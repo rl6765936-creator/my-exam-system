@@ -70,6 +70,8 @@ _DEFS: list[SettingDef] = [
     # ---- בקשות דחייה ----
     SettingDef("postponement.secretary_review", False, "bool", "בקשת דחייה עוברת קודם בדיקת מזכירות", "⏳ שאלה 7",
                "בקשות דחייה"),
+    SettingDef("history.secretary_view", "all", "choice", "מה המזכירות רואות בהיסטוריית השינויים", "⏳ שאלה 9",
+               "היסטוריה", choices=(("all", "הכול"),)),
     SettingDef("postponement.reasons", ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"], "str_list",
                "רשימת העילות לבקשת דחייה", "⏳ שאלה 8", "בקשות דחייה"),
     # ---- השלמות ----

@@ -20,7 +20,9 @@ from ..services import clash as engine
 from ..services import events as svc
 from ..services.files import save_upload
 from ..services.groups import build_participants, group_students, participant_ids
-from ..services.history import record
+from ..services.history import ENTITY_TYPES, record
+from ..services.history import can_view as can_view_history
+from ..services.history import entries as history_entries
 from ..services.makeup import slot_examinees
 from ..services.notify import notify
 from ..services.school_calendar import SchoolDays
@@ -416,8 +418,7 @@ def event_history(eid: int, user: User = Depends(require_roles(*STAFF)), db: Ses
     e = _get_event(db, eid)
     if not full_event_view(db, user, e):
         forbid()
-    rows = db.query(History).filter(History.entity_type == "event", History.entity_id == eid).order_by(History.created_at).all()
-    return [history_out(h) for h in rows]
+    return [history_out(h) for h in history_entries(db, "event", eid)]
 
 
 def _readable(v):
@@ -433,6 +434,7 @@ def _readable(v):
 
 
 def history_out(h: History) -> dict:
+    """actor – בשם מי; typed_by – מי הקלידה, רק כשזו מישהי אחרת (למשל מזכירה בשם מרכזת)."""
     return {"id": h.id, "action": h.action, "at": h.created_at.isoformat(),
             "actor": h.actor.full_name if h.actor else "המערכת",
             "typed_by": h.typed_by.full_name if h.typed_by and h.typed_by_id != h.actor_id else None,
@@ -442,8 +444,12 @@ def history_out(h: History) -> dict:
 
 @router.get("/history/{etype}/{eid}")
 def generic_history(etype: str, eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    rows = db.query(History).filter(History.entity_type == etype, History.entity_id == eid).order_by(History.created_at).all()
-    return [history_out(h) for h in rows]
+    """ההיסטוריה של ישות, מהישנה לחדשה (משימה 006). ההרשאה לפי סוג הישות: services/history.can_view."""
+    if etype not in ENTITY_TYPES:
+        raise HTTPException(404, "סוג ישות לא מוכר")
+    if not can_view_history(db, user, etype, eid):
+        forbid()
+    return [history_out(h) for h in history_entries(db, etype, eid)]
 
 
 @router.post("/events/{eid}/files")
