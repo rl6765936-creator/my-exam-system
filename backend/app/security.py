@@ -1,9 +1,11 @@
 """התחברות והרשאות (משימות 003, 004, ואפיון ההרשאות).
 
-איך מגינים על נקודת קצה חדשה:
+איך מגינים על נקודת קצה חדשה (פירוט ב-CLAUDE.md):
     @router.get("/x")
     def x(user: User = Depends(require_roles(Role.secretary))): ...
-מזכירת-על נחשבת גם מזכירה. לסינון לפי תחום אחריות: acting_ids / my_subject_ids / can_manage_event.
+מזכירת-על נחשבת גם מזכירה.
+תחום אחריות: רשימה מסוננת ב-scope_filter (מחוץ לתחום = לא מופיע), ופעולה על פריט בודד
+מחוץ לתחום מחזירה 403 (can_manage_event / in_scope + forbid).
 """
 from datetime import timedelta
 
@@ -13,8 +15,8 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, false, func, or_
+from sqlalchemy.orm import Query, Session
 
 from .clock import today, utcnow
 from .config import settings
@@ -173,6 +175,52 @@ def my_specialization_ids(db: Session, user: User) -> set[int]:
         if s.specialization_id:
             out.add(s.specialization_id)
     return out
+
+
+# ---------- סינון לפי תחום אחריות (משימה 004, אפיון טכנולוגי 3.2) ----------
+
+def sees_whole_institution(user: User) -> bool:
+    """מזכירות והנהלה רואות את כל המוסד."""
+    return is_secretary(user) or has_role(user, Role.management)
+
+
+def _scope_condition(db: Session, user: User, subject_col, owner_col):
+    """None = בלי הגבלה. אחרת תנאי SQL: המקצוע שלה, ואם אין לשורה מקצוע – האירוע שלה (או של מי שהיא מחליפה)."""
+    if sees_whole_institution(user):
+        return None
+    if not has_role(user, Role.coordinator) or (subject_col is None and owner_col is None):
+        return false()
+    conds = []
+    if subject_col is not None:
+        conds.append(subject_col.in_(my_subject_ids(db, user)))
+    if owner_col is not None:
+        mine = owner_col.in_(acting_ids(db, user))
+        conds.append(and_(subject_col.is_(None), mine) if subject_col is not None else mine)
+    return or_(*conds)
+
+
+def scope_filter(db: Session, user: User, query: Query, *, subject_col=None, owner_col=None) -> Query:
+    """מסננת שאילתה לפי תחומי האחריות של המשתמשת המחוברת.
+
+    מזכירה והנהלה: הכול. מרכזת: שורות של המקצועות שלה (subject_col), ושורות בלי מקצוע של אירועים
+    שלה (owner_col). כל תפקיד אחר: רשימה ריקה (לתלמידה יש נקודות קצה משלה תחת /api/student).
+    """
+    cond = _scope_condition(db, user, subject_col, owner_col)
+    return query if cond is None else query.filter(cond)
+
+
+def in_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
+    """אותו כלל כמו scope_filter, לפריט בודד (צפייה)."""
+    return sees_whole_institution(user) or in_coordinator_scope(db, user, subject_id, owner_id)
+
+
+def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
+    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות והנהלה."""
+    if not has_role(user, Role.coordinator):
+        return False
+    if subject_id is not None:
+        return subject_id in my_subject_ids(db, user)
+    return owner_id is not None and owner_id in acting_ids(db, user)
 
 
 # ---------- אירועים ----------

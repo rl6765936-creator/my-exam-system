@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Navigate } from 'react-router-dom'
 import { api, getToken, post, setToken, setUnauthorizedHandler } from './api'
 
 export type Me = {
@@ -76,3 +77,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export const useAuth = () => useContext(AuthCtx)
+
+/** תפקידי הצוות (כמו STAFF בשרת). */
+export const STAFF = ['coordinator', 'secretary', 'management'] as const
+
+/**
+ * מסתיר מסך או תפריט ממי שאין לה את התפקיד. ההרשאה האמיתית נבדקת בשרת (security.py);
+ * כאן רק לא מציגים את מה שהשרת ממילא יחסום. מסך שלם: בלי fallback מפנים למסך הבית.
+ */
+export function RequireRole({ roles, children, fallback }: { roles: readonly string[]; children: ReactNode; fallback?: ReactNode }) {
+  const { has } = useAuth()
+  if (has(...roles)) return <>{children}</>
+  return <>{fallback === undefined ? <Navigate to="/" replace /> : fallback}</>
+}

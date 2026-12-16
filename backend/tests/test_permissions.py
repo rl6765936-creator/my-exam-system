@@ -1,0 +1,157 @@
+"""משימה 004: שכבת ההרשאות – תפקיד (403) ותחום אחריות (רשימה מסוננת או 403)."""
+from datetime import timedelta
+
+import pytest
+
+from app.clock import today
+from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Subject, User
+from app.security import in_coordinator_scope, in_scope, scope_filter
+
+BOARD = "/api/board?start=2026-01-01&end=2027-12-31"
+
+# תפקיד -> משתמשת דמו
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
+
+# נקודת קצה -> מי מורשית (כל השאר מקבלות 403)
+MATRIX = [
+    ("/api/me/events", {STUDENT}),
+    ("/api/me/makeups", {STUDENT}),
+    ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
+    (BOARD, {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
+    ("/api/calls", {COORD, KODESH, SEC, SUPER}),
+    ("/api/assignments", {SEC, SUPER}),
+    ("/api/graduates", {SEC, SUPER}),
+    ("/api/import-rows", {SEC, SUPER}),
+    ("/api/admin/users", {SUPER}),
+]
+
+
+@pytest.mark.parametrize("url,allowed", MATRIX, ids=[m[0] for m in MATRIX])
+@pytest.mark.parametrize("who", ALL)
+def test_role_matrix(client, as_, url, allowed, who):
+    r = client.get(url, headers=as_(who))
+    expected = 200 if who in allowed else 403
+    assert r.status_code == expected, f"{who} {url}: {r.status_code} {r.text[:200]}"
+    if expected == 403:
+        assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
+
+
+def test_no_token_is_401(client):
+    assert client.get("/api/debts").status_code == 401
+    assert client.get("/api/debts", headers={"Authorization": "Bearer junk"}).status_code == 401
+
+
+# ---------- תחום אחריות ----------
+
+def _user(db, username) -> User:
+    return db.query(User).filter_by(username=username).one()
+
+
+def _subject_of(db, username) -> Subject:
+    return db.query(Subject).filter_by(coordinator_id=_user(db, username).id).order_by(Subject.id).first()
+
+
+def _open_debt_of(db, username) -> Debt:
+    subj_ids = [s.id for s in db.query(Subject).filter_by(coordinator_id=_user(db, username).id)]
+    d = db.query(Debt).filter(Debt.subject_id.in_(subj_ids),
+                              Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).first()
+    assert d is not None
+    return d
+
+
+def test_coordinator_debt_list_only_her_subjects(client, as_, db):
+    mine = {s.name for s in db.query(Subject).filter_by(coordinator_id=_user(db, COORD).id)}
+    rows = client.get("/api/debts?status=all", headers=as_(COORD)).json()
+    assert rows and all(r["subject"] in mine for r in rows)
+    everyone = client.get("/api/debts?status=all", headers=as_(SEC)).json()
+    assert len(everyone) > len(rows)  # למזכירה יש גם חובות של מקצועות אחרים
+    assert len(client.get("/api/debts?status=all", headers=as_(MGMT)).json()) == len(everyone)
+
+
+def test_coordinator_asking_other_subject_gets_empty_list(client, as_, db):
+    other = _subject_of(db, "chana")
+    assert client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(SEC)).json()
+    assert client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(COORD)).json() == []
+
+
+def test_coordinator_action_on_other_subject_is_403(client, as_, db):
+    d = _open_debt_of(db, "chana")
+    r = client.post(f"/api/debts/{d.id}/close", headers=as_(COORD), json={"reason": "בדיקה"})
+    assert r.status_code == 403
+    db.expire_all()
+    assert db.get(Debt, d.id).status in (DebtStatus.open, DebtStatus.in_progress)
+
+
+def test_coordinator_and_secretary_still_limited_to_her_subjects_for_coordinator_actions(client, as_, db):
+    # אסתר היא גם מרכזת וגם מזכירה. סגירה ידנית של חובה שייכת למרכזת המקצוע בלבד
+    d = _open_debt_of(db, "chana")
+    r = client.post(f"/api/debts/{d.id}/close", headers=as_("esther"), json={"reason": "בדיקה"})
+    assert r.status_code == 403
+
+
+def test_eligibility_other_subject_is_403(client, as_, db):
+    subj_ids = [s.id for s in db.query(Subject).filter_by(coordinator_id=_user(db, "chana").id)]
+    mr = db.query(MakeupRequest).join(MakeupRequest.debt).filter(Debt.subject_id.in_(subj_ids)).first()
+    assert mr is not None
+    r = client.post("/api/eligibility/decide", headers=as_(COORD), json={"ids": [mr.id], "approve": True})
+    assert r.status_code == 403
+
+
+def test_coordinator_attendance_of_foreign_event_is_403(client, as_, db):
+    chana = _user(db, "chana")
+    e = db.query(Event).filter(Event.owner_id == chana.id, Event.subject_id.isnot(None)).first()
+    assert e is not None
+    assert client.get(f"/api/events/{e.id}/attendance", headers=as_(COORD)).status_code == 403
+    assert client.get(f"/api/events/{e.id}/attendance", headers=as_("chana")).status_code == 200
+    assert client.get(f"/api/events/{e.id}/attendance", headers=as_(SEC)).status_code == 200
+
+
+def test_substitute_sees_scope_of_the_coordinator_she_replaces(client, as_, db):
+    chana, miriam = _user(db, "chana"), _user(db, COORD)
+    other = _subject_of(db, "chana")
+    before = client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(COORD)).json()
+    assert before == []
+    a = Availability(user_id=chana.id, unavailable_until=today() + timedelta(days=3), substitute_id=miriam.id)
+    db.add(a)
+    db.commit()
+    try:
+        during = client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(COORD)).json()
+        assert during and all(r["subject"] == other.name for r in during)
+    finally:
+        db.delete(a)
+        db.commit()
+
+
+# ---------- הפונקציות עצמן ----------
+
+def test_scope_filter_per_role(db):
+    total = db.query(Debt).count()
+
+    def count(username):
+        return scope_filter(db, _user(db, username), db.query(Debt).join(Debt.event),
+                            subject_col=Debt.subject_id, owner_col=Event.owner_id).count()
+
+    assert count(SEC) == total and count(SUPER) == total and count(MGMT) == total
+    assert count(STUDENT) == 0  # תלמידה לא מקבלת שום דבר דרך רשימות הצוות
+    assert 0 < count(COORD) < total
+    assert 0 < count(KODESH) < total
+
+
+def test_scope_filter_without_columns_is_empty_for_coordinator(db):
+    assert scope_filter(db, _user(db, COORD), db.query(Debt)).count() == 0
+    assert scope_filter(db, _user(db, SEC), db.query(Debt)).count() == db.query(Debt).count()
+
+
+def test_in_scope_rules(db):
+    miriam, sara, talmida, esther = (_user(db, u) for u in (COORD, SEC, STUDENT, "esther"))
+    mine, other = _subject_of(db, COORD), _subject_of(db, "chana")
+    assert in_scope(db, miriam, mine.id) and not in_scope(db, miriam, other.id)
+    assert in_scope(db, sara, other.id) and not in_scope(db, talmida, mine.id)
+    # בלי מקצוע: לפי בעלת האירוע
+    assert in_scope(db, miriam, None, miriam.id) and not in_scope(db, miriam, None, sara.id)
+    # פעולת מרכזת: מזכירה לא נכללת, ומרכזת-מזכירה רק במקצועות שלה
+    assert not in_coordinator_scope(db, sara, other.id)
+    assert in_scope(db, esther, other.id) and not in_coordinator_scope(db, esther, other.id)
