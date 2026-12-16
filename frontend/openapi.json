@@ -2505,6 +2505,7 @@
     },
     "/api/demo/run-daily": {
       "post": {
+        "description": "הרצה ידנית של המשימות היומיות והסיכום, דרך תשתית משימות הרקע (כל ריצה נרשמת ב-job_runs).",
         "operationId": "demo_run_daily_api_demo_run_daily_post",
         "responses": {
           "200": {
@@ -4996,6 +4997,133 @@
         "summary": "My Missing"
       }
     },
+    "/api/me/notifications": {
+      "get": {
+        "description": "ההתראות שלי (רק של המשתמשת המחוברת) ומספר שלא נקראו.",
+        "operationId": "my_notifications_api_me_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "archive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Notifications"
+      }
+    },
+    "/api/me/notifications/read-all": {
+      "post": {
+        "operationId": "read_all_api_me_notifications_read_all_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read All"
+      }
+    },
+    "/api/me/notifications/{nid}/read": {
+      "post": {
+        "operationId": "read_one_api_me_notifications__nid__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "nid",
+            "required": true,
+            "schema": {
+              "title": "Nid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read One"
+      }
+    },
     "/api/me/postpone": {
       "post": {
         "operationId": "postpone_api_me_postpone_post",
@@ -5184,6 +5312,7 @@
     },
     "/api/notifications": {
       "get": {
+        "description": "ההתראות שלי (רק של המשתמשת המחוברת) ומספר שלא נקראו.",
         "operationId": "my_notifications_api_notifications_get",
         "parameters": [
           {
@@ -5193,6 +5322,16 @@
             "schema": {
               "default": false,
               "title": "Archive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread",
               "type": "boolean"
             }
           }
@@ -6556,6 +6695,7 @@
     },
     "/health": {
       "get": {
+        "description": "בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה.",
         "operationId": "health_health_get",
         "responses": {
           "200": {

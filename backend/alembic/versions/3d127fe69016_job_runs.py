@@ -1,7 +1,7 @@
 """job runs
 
 Revision ID: 3d127fe69016
-Revises: e4d0e309436b
+Revises: 7c3a91d2e016
 Create Date: 2026-12-16 22:58:04.028851
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '3d127fe69016'
-down_revision: Union[str, Sequence[str], None] = 'e4d0e309436b'
+down_revision: Union[str, Sequence[str], None] = '7c3a91d2e016'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
