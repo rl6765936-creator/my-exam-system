@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .routers import core, events, makeup, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
+from . import tasks  # noqa: F401  (רישום משימות הרקע)
 
 logging.basicConfig(level=logging.INFO)
 
@@ -41,29 +42,7 @@ for r in (core.router, events.router, makeup.router, ops.router, student.router)
 
 @app.on_event("startup")
 def _start_scheduler():
-    if not settings.enable_scheduler:
-        return
-    from apscheduler.schedulers.background import BackgroundScheduler
-
-    from .db import SessionLocal
-    from .services.digest import run_digest
-    from .services.events import expire_and_remind
-    from .services.lifecycle import run_daily
-
-    def job(fn):
-        def run():
-            db = SessionLocal()
-            try:
-                fn(db)
-            except Exception:  # pragma: no cover
-                logging.exception("scheduled job failed")
-                db.rollback()
-            finally:
-                db.close()
-        return run
-
-    sched = BackgroundScheduler(timezone=settings.timezone)
-    sched.add_job(job(expire_and_remind), "interval", minutes=30)
-    sched.add_job(job(run_daily), "cron", hour=settings.digest_hour, minute=0)
-    sched.add_job(job(run_digest), "cron", hour=settings.digest_hour, minute=5)
-    sched.start()
+    """המשימות רצות בתהליך Worker נפרד (python -m app.worker). כאן רק כשאין Worker (ENABLE_SCHEDULER=1)."""
+    if settings.enable_scheduler:
+        from .worker import start_background
+        start_background()

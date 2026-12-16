@@ -41,6 +41,8 @@ services:
         value: console
       - key: SECRETARY_PHONE
         value: 03-0000000
+      # בתוכנית החינמית אין שירות Worker, ולכן המשימות המתוזמנות רצות בתוך תהליך ה-API.
+      # כשיהיה Worker נפרד (python -m app.worker) – להעביר ל-"0". ראו DECISIONS.md, החלטה 61.
       - key: ENABLE_SCHEDULER
         value: "1"
       - key: UPLOAD_DIR

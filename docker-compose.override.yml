@@ -1,0 +1,15 @@
+# תהליך ה-Worker (משימות רקע ומשימות מתוזמנות, אפיון טכנולוגי §6).
+# Docker Compose ממזג את הקובץ הזה אוטומטית עם docker-compose.yml, ולכן `docker compose up -d` מעלה גם אותו.
+# הרצת משימה ידנית: docker compose run --rm worker python -m app.worker run digest.daily
+services:
+  worker:
+    build: ./backend
+    command: sh -c "alembic upgrade head && python -m app.worker"
+    environment:
+      DATABASE_URL: postgresql+psycopg://exam:exam@db:5432/exam
+      EMAIL_BACKEND: console
+      CALLER_BACKEND: dummy
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
