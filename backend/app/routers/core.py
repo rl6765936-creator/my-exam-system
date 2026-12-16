@@ -24,6 +24,7 @@ from ..services.groups import group_name, group_students
 from ..services.history import record
 from ..services.lifecycle import membership_impact
 from ..services.notify import notify, users_with
+from ..services.util import normalize_national_id, valid_national_id
 
 router = APIRouter()
 
@@ -246,9 +247,10 @@ def student_impact(body: StudentIn, student_id: int | None = None,
 
 @router.post("/students")
 def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
-    if db.query(Student).filter(Student.national_id == body.national_id.strip()).first():
+    nid = _checked_national_id(body.national_id)
+    if db.query(Student).filter(Student.national_id == nid).first():
         bad("כבר קיימת תלמידה עם ת\"ז זו")
-    s = Student(first_name=body.first_name, last_name=body.last_name, national_id=body.national_id.strip(),
+    s = Student(first_name=body.first_name, last_name=body.last_name, national_id=nid,
                 phone=body.phone, email=body.email, home_class_id=body.home_class_id,
                 graduation_year=body.graduation_year)
     db.add(s)
@@ -257,6 +259,13 @@ def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secr
     _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
     db.commit()
     return student_out(s)
+
+
+def _checked_national_id(raw: str) -> str:
+    """ת"ז נבדקת לפי ספרת ביקורת ונשמרת כ-9 ספרות."""
+    if not valid_national_id(raw):
+        bad("מספר תעודת הזהות אינו תקין. בדקי את הספרות ונסי שוב")
+    return normalize_national_id(raw)
 
 
 def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
@@ -285,10 +294,11 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
         setattr(s, f, getattr(body, f))
     if body.stop_reminders is not None:
         s.stop_reminders = body.stop_reminders
-    if body.national_id.strip() != s.national_id:
-        if db.query(Student).filter(Student.national_id == body.national_id.strip()).first():
+    nid = _checked_national_id(body.national_id)
+    if nid != s.national_id:
+        if db.query(Student).filter(Student.national_id == nid).first():
             bad("כבר קיימת תלמידה עם ת\"ז זו")
-        s.national_id = body.national_id.strip()
+        s.national_id = nid
     record(db, "student", s.id, "עריכת פרטים", actor=user, old={k: old[k] for k in ("phone", "email")},
            new={"phone": s.phone, "email": s.email})
     _set_membership(db, s, body.home_class_id, body.specialization_ids, user)

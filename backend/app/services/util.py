@@ -46,3 +46,30 @@ def fmt_date(d: date | None) -> str:
 
 def fmt_time(t: time | None) -> str:
     return t.strftime("%H:%M") if t else ""
+
+
+def normalize_national_id(nid: str) -> str:
+    """ת"ז כפי שנשמרת: ספרות בלבד, 9 ספרות עם אפסים מובילים."""
+    nid = (nid or "").strip()
+    return nid.zfill(9) if nid.isdigit() else nid
+
+
+def valid_national_id(nid: str) -> bool:
+    """בדיקת ספרת הביקורת של ת"ז ישראלית: עד 9 ספרות, הסכום המשוקלל מתחלק ב-10."""
+    nid = (nid or "").strip()
+    if not nid.isdigit() or len(nid) > 9 or int(nid) == 0:
+        return False
+    total = 0
+    for i, ch in enumerate(nid.zfill(9)):
+        d = int(ch) * (1 if i % 2 == 0 else 2)
+        total += d - 9 if d > 9 else d
+    return total % 10 == 0
+
+
+def with_check_digit(base8: str) -> str:
+    """מוסיפה ספרת ביקורת ל-8 ספרות (לנתוני דמו ולבדיקות)."""
+    base8 = base8.zfill(8)
+    for c in "0123456789":
+        if valid_national_id(base8 + c):
+            return base8 + c
+    raise ValueError(base8)
