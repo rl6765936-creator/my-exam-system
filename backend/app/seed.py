@@ -25,6 +25,7 @@ from .services import makeup as mk
 from .services.groups import build_participants
 from .services.history import record
 from .services.school_calendar import SchoolDays
+from .services.util import with_check_digit
 
 PASSWORD = os.environ.get("SEED_PASSWORD", "demo1234")
 
@@ -128,7 +129,8 @@ def run():
     spec_list = list(specs)
     year_end = (T.year + 1) if T.month >= 9 else T.year
     for i in range(40):
-        st = Student(first_name=FIRST[i], last_name=LAST[i % len(LAST)], national_id=str(300000000 + i * 7919),
+        st = Student(first_name=FIRST[i], last_name=LAST[i % len(LAST)],
+                     national_id=with_check_digit(str(30000000 + i * 7919)),
                      phone=f"054-8{i:06d}", email=f"student{i + 1}@example.org", home_class_id=classes[i % 4].id,
                      graduation_year=year_end if classes[i % 4].name.startswith("שנה ב") else year_end + 1)
         # כל תלמידה בהתמחות אחת או שתיים. חלק משותף לחינוך מיוחד ולמחשבים, כדי שיהיו התנגשויות.
