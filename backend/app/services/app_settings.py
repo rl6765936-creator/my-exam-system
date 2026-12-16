@@ -1,0 +1,266 @@
+"""הגדרות מערכת (משימה 106; אפיון טכנולוגי §14 ו-§4.7).
+
+כל ערך שעדיין פתוח (⏳ – ממתין לתשובת המרכזות) או עלול להשתנות נשמר בטבלה settings,
+ולא בקוד. מזכירת-על משנה אותו במסך "הגדרות מערכת", והשינוי נרשם בהיסטוריה.
+
+שירות הקריאה היחיד:
+    from app.services import app_settings
+    app_settings.get("makeups.max_per_day")          # → 2
+
+- המפתחות, הסוגים וברירות המחדל רשומים כאן, ב-REGISTRY. ברירת המחדל משמשת כשאין שורה בטבלה
+  (למשל במסד חדש לפני seed), והמיגרציה יוצרת שורה לכל מפתח.
+- הערכים נשמרים במטמון בזיכרון לכל היותר CACHE_SECONDS, ומתרעננים מיד בתהליך שבו נשמר שינוי.
+  תהליך אחר (למשל worker) רואה את השינוי אחרי פקיעת המטמון.
+- מפתח לא מוכר הוא שגיאה (KeyError), כדי שטעות הקלדה לא תחזיר בשקט ערך ריק.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from ..clock import now
+from ..models import Setting, User
+
+CACHE_SECONDS = 60
+
+
+@dataclass(frozen=True)
+class SettingDef:
+    key: str
+    default: Any
+    kind: str  # int / bool / time / choice / str_list / day_month_list
+    label: str  # תיאור בעברית, למסך הניהול
+    source: str  # מקור באפיון
+    group: str  # כותרת במסך
+    minimum: int | None = None
+    maximum: int | None = None
+    nullable: bool = False  # int בלבד: null = "ללא"
+    choices: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+
+
+_DEFS: list[SettingDef] = [
+    # ---- בקשות אישור על התנגשות ----
+    SettingDef("approval.response_hours.normal", 48, "int", "זמן תגובה לבקשת אישור רגילה (שעות)",
+               "עסקי §8.2", "בקשות אישור", minimum=1, maximum=720),
+    SettingDef("approval.response_hours.urgent", 12, "int", "זמן תגובה לבקשת אישור דחופה (שעות)",
+               "עסקי §8.2", "בקשות אישור", minimum=1, maximum=720),
+    SettingDef("approval.urgent_if_days_before", 3, "int",
+               "בקשה דחופה אוטומטית כשהמבחן בעוד פחות מ- (ימים)", "עסקי §8.2", "בקשות אישור", minimum=0, maximum=60),
+    # ---- מועדים חלופיים ושרשרת ----
+    SettingDef("alternatives.count", 3, "int", "כמה מועדים חלופיים מציעים", "עסקי §8.1", "מועדים חלופיים ושרשרת",
+               minimum=1, maximum=10),
+    SettingDef("alternatives.window_school_days", 20, "int", "טווח החיפוש של מועדים חלופיים (ימי לימודים לכל כיוון)",
+               "עסקי §8.1; החלון 💬", "מועדים חלופיים ושרשרת", minimum=1, maximum=200),
+    SettingDef("chain.max_swaps", 2, "int", "מספר ההחלפות המרבי בשרשרת", "⏳ שאלה 12", "מועדים חלופיים ושרשרת",
+               minimum=1, maximum=4),
+    # ---- אחרי המבחן ----
+    SettingDef("attendance.list_reminder_school_days", 3, "int",
+               "תזכורת למזכירות על רשימה שלא אושרה אחרי (ימי לימודים)", "עסקי §6.1.5", "אחרי המבחן",
+               minimum=1, maximum=60),
+    SettingDef("absences.enabled", False, "bool", "תהליך סף חוסרים פעיל", "⏳ שאלה 13", "אחרי המבחן"),
+    SettingDef("summons.enabled", False, "bool", "זימון לשיחת בירור פעיל", "⏳ שאלה 13", "אחרי המבחן"),
+    SettingDef("results.store_score", False, "bool", "שמירת ציון מספרי (ולא רק עבר / לא עבר)", "⏳ שאלה 11",
+               "אחרי המבחן"),
+    # ---- בקשות דחייה ----
+    SettingDef("postponement.secretary_review", False, "bool", "בקשת דחייה עוברת קודם בדיקת מזכירות", "⏳ שאלה 7",
+               "בקשות דחייה"),
+    SettingDef("postponement.reasons", ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"], "str_list",
+               "רשימת העילות לבקשת דחייה", "⏳ שאלה 8", "בקשות דחייה"),
+    # ---- השלמות ----
+    SettingDef("makeups.max_per_day", 2, "int", "מבחני השלמה ביום לתלמידה בלי אישור חריגה", "עסקי §7.1.4",
+               "השלמות", minimum=1, maximum=5),
+    SettingDef("makeups.eligibility_reminder_days", 5, "int", "תזכורת למרכזת על בקשת זכאות שממתינה אחרי (ימי לימודים)",
+               "⏳ שאלה 24", "השלמות", minimum=1, maximum=60),
+    SettingDef("makeups.old_duty_months", 3, "int", "חובה נחשבת ותיקה אחרי (חודשים)", "⏳ שאלה 25", "השלמות",
+               minimum=1, maximum=36),
+    SettingDef("makeups.max_attempts", None, "int", "מספר ניסיונות מרבי לחובה (ריק = ללא הגבלה)", "⏳ שאלה 23",
+               "השלמות", minimum=1, maximum=20, nullable=True),
+    SettingDef("makeups.missing_form_school_days", 3, "int", "התראה על טופס השלמה חסר כשהמועד בעוד (ימי לימודים)",
+               "עסקי §7.1.5", "השלמות", minimum=1, maximum=30),
+    SettingDef("payments.enabled", False, "bool", "תשלום על השלמה פעיל", "⏳ שאלה 21", "השלמות"),
+    # ---- צינתוק ----
+    SettingDef("voice.enabled_by_default", True, "bool", "צינתוק דלוק כברירת מחדל", "⏳ שאלה 16", "צינתוק"),
+    SettingDef("voice.default_timing", "1_day", "choice", "מועד ברירת המחדל לצינתוק", "עסקי §7.2.3", "צינתוק",
+               choices=(("2_days", "יומיים לפני"), ("1_day", "יום לפני"), ("morning", "בבוקר המבחן"))),
+    # ---- התראות ובוגרות ----
+    SettingDef("digest.send_time", "07:00", "time", "שעת הסיכום היומי במייל", "💬", "התראות ובוגרות"),
+    SettingDef("graduates.reminder_dates", [[1, 9], [1, 3]], "day_month_list",
+               "תאריכי התזכורת החצי-שנתית לבוגרות (יום.חודש)", "💬; ⏳ שאלה 20", "התראות ובוגרות"),
+]
+
+REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
+
+_lock = threading.Lock()
+_cache: dict[str, Any] | None = None
+_loaded_at = 0.0
+_listeners: dict[str, list[Callable[[Any], None]]] = {}
+
+
+class SettingError(ValueError):
+    """ערך לא תקין. ההודעה בעברית, ומוצגת למשתמשת."""
+
+
+# ---------------- קריאה ----------------
+
+def _load(db: Session | None) -> dict[str, Any]:
+    from ..db import SessionLocal
+
+    own = db is None
+    s = SessionLocal() if own else db
+    try:
+        rows = {r.key: r.value for r in s.query(Setting).all()}
+    finally:
+        if own:
+            s.close()
+    return {k: rows.get(k, d.default) for k, d in REGISTRY.items()}
+
+
+def _values(db: Session | None = None) -> dict[str, Any]:
+    global _cache, _loaded_at
+    with _lock:
+        if _cache is None or time.monotonic() - _loaded_at > CACHE_SECONDS:
+            _cache = _load(db)
+            _loaded_at = time.monotonic()
+        return _cache
+
+
+def get(key: str, db: Session | None = None) -> Any:
+    """הערך הנוכחי של הגדרה. db – אופציונלי; בלעדיו נפתח חיבור קצר כשהמטמון פג."""
+    if key not in REGISTRY:
+        raise KeyError(f"הגדרה לא מוכרת: {key}")
+    return _values(db)[key]
+
+
+def invalidate() -> None:
+    """ניקוי המטמון. נקרא אוטומטית אחרי שמירה; בבדיקות – אחרי שינוי ישיר בטבלה."""
+    global _cache
+    with _lock:
+        _cache = None
+
+
+def on_change(key: str, fn: Callable[[Any], None]) -> None:
+    """פונקציה שתרוץ בתהליך הנוכחי אחרי שינוי של key (למשל תזמון מחדש של הסיכום היומי)."""
+    _listeners.setdefault(key, []).append(fn)
+
+
+# ---------------- כתיבה ----------------
+
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def validate(key: str, value: Any) -> Any:
+    """בודקת ומנרמלת ערך לפי סוג ההגדרה. זורקת SettingError עם הודעה בעברית."""
+    d = REGISTRY.get(key)
+    if d is None:
+        raise SettingError(f"הגדרה לא מוכרת: {key}")
+    if d.kind == "int":
+        if value is None or value == "":
+            if d.nullable:
+                return None
+            raise SettingError("חובה למלא מספר")
+        if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).strip().lstrip("-").isdigit():
+            raise SettingError("צריך להיות מספר שלם")
+        value = int(value)
+        if d.minimum is not None and value < d.minimum:
+            raise SettingError(f"הערך המינימלי הוא {d.minimum}")
+        if d.maximum is not None and value > d.maximum:
+            raise SettingError(f"הערך המרבי הוא {d.maximum}")
+        return value
+    if d.kind == "bool":
+        if not isinstance(value, bool):
+            raise SettingError("צריך להיות כן או לא")
+        return value
+    if d.kind == "time":
+        if not isinstance(value, str) or not _TIME.match(value):
+            raise SettingError("שעה בפורמט HH:MM, למשל 07:00")
+        return value
+    if d.kind == "choice":
+        allowed = [c for c, _ in d.choices]
+        if value not in allowed:
+            raise SettingError("ערך לא מהרשימה")
+        return value
+    if d.kind == "str_list":
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise SettingError("צריכה להיות רשימה של טקסטים")
+        items = [x.strip() for x in value if x.strip()]
+        if not items:
+            raise SettingError("הרשימה לא יכולה להיות ריקה")
+        if len(set(items)) != len(items):
+            raise SettingError("יש ערך שמופיע פעמיים")
+        return items
+    if d.kind == "day_month_list":
+        if not isinstance(value, list) or not value:
+            raise SettingError("צריך לפחות תאריך אחד")
+        out = []
+        for x in value:
+            if (not isinstance(x, (list, tuple)) or len(x) != 2
+                    or not all(isinstance(n, int) and not isinstance(n, bool) for n in x)):
+                raise SettingError("כל תאריך הוא יום וחודש")
+            day, month = x
+            if not (1 <= month <= 12 and 1 <= day <= 28):
+                raise SettingError("יום בין 1 ל-28 וחודש בין 1 ל-12")
+            out.append([day, month])
+        if len({tuple(x) for x in out}) != len(out):
+            raise SettingError("יש תאריך שמופיע פעמיים")
+        return out
+    raise SettingError("סוג הגדרה לא מוכר")  # pragma: no cover
+
+
+def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
+    """שומרת ערך חדש, רושמת בהיסטוריה, ומנקה את המטמון. ה-commit באחריות הקוראת."""
+    from .history import record
+
+    value = validate(key, value)
+    row = db.get(Setting, key)
+    old = row.value if row is not None else REGISTRY[key].default
+    if old == value:
+        return value
+    if row is None:
+        row = Setting(key=key)
+        db.add(row)
+    row.value = value
+    row.updated_by_id = actor.id
+    row.updated_at = now()
+    record(db, "setting", 0, f"שינוי הגדרה: {REGISTRY[key].label}"[:100], actor=actor,
+           old={"key": key, "value": old}, new={"key": key, "value": value})
+    db.flush()
+    invalidate()
+    for fn in _listeners.get(key, []):
+        fn(value)
+    return value
+
+
+def ensure_defaults(db: Session) -> int:
+    """יוצרת שורה עם ברירת המחדל לכל מפתח שחסר בטבלה. מחזירה כמה נוצרו."""
+    have = {k for (k,) in db.query(Setting.key).all()}
+    added = 0
+    for k, d in REGISTRY.items():
+        if k not in have:
+            db.add(Setting(key=k, value=d.default))
+            added += 1
+    db.flush()
+    invalidate()
+    return added
+
+
+def listing(db: Session) -> list[dict]:
+    """כל ההגדרות למסך הניהול, לפי סדר הרישום."""
+    rows = {r.key: r for r in db.query(Setting).all()}
+    out = []
+    for k, d in REGISTRY.items():
+        r = rows.get(k)
+        out.append({
+            "key": k, "label": d.label, "group": d.group, "source": d.source, "kind": d.kind,
+            "value": r.value if r is not None else d.default, "default": d.default,
+            "min": d.minimum, "max": d.maximum, "nullable": d.nullable,
+            "choices": [{"value": c, "label": lbl} for c, lbl in d.choices],
+            "updated_at": r.updated_at.isoformat() if r is not None and r.updated_at else None,
+            "updated_by": r.updated_by.full_name if r is not None and r.updated_by else None,
+        })
+    return out

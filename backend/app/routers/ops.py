@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..clock import now
-from ..config import settings
+from ..services import app_settings
 from ..db import get_db
 from ..models import (
     AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
@@ -316,7 +316,8 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
               user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
               db: Session = Depends(get_db)):
     subj = _report_subjects(db, user)
-    limit = now() - timedelta(days=30 * settings.old_debt_months)
+    months = app_settings.get("makeups.old_duty_months", db)
+    limit = now() - timedelta(days=30 * months)
     q = db.query(Debt).filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]), Debt.created_at < limit)
     rows = []
     for d in q.order_by(Debt.created_at).all():
@@ -333,7 +334,7 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
         data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "עילה", "תאריך", "סטטוס"],
                                       [[r["student"], r["home_class"], r["subject"], r["reason"], r["date"], r["status"]] for r in rows])
         return _xlsx(data, "old-debts.xlsx")
-    return {"months": settings.old_debt_months, "rows": rows}
+    return {"months": months, "rows": rows}
 
 
 # ---------------- מסכי בית ----------------

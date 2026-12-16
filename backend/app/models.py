@@ -182,6 +182,17 @@ class History(Base):
     approver: Mapped[User | None] = relationship(foreign_keys=[approver_id])
 
 
+class Setting(Base):
+    """הגדרת מערכת (אפיון טכנולוגי §4.7 ו-§14). המפתחות וברירות המחדל: services/app_settings.REGISTRY."""
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[object | None] = mapped_column(JSON(none_as_null=False))
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    updated_by: Mapped[User | None] = relationship()
+
+
 class Channel(str, enum.Enum):
     in_app = "in_app"
     email = "email"

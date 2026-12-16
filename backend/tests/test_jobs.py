@@ -50,9 +50,10 @@ def test_real_tasks_registered_with_spec_schedule():
     from app.config import settings
     r = jobs.registry()
     assert r["approvals.tick"].every_minutes == settings.approvals_tick_minutes == 5
-    assert r["lifecycle.daily"].daily_at == time(settings.digest_hour, settings.daily_jobs_minute)
+    # השעה מגיעה מההגדרה digest.send_time (טבלת settings, ברירת מחדל 07:00)
+    assert r["lifecycle.daily"].daily_time == time(7, 0)
     # הסיכום רץ אחרי המשימות היומיות, כדי לכלול את מה שהן יצרו
-    assert r["digest.daily"].daily_at > r["lifecycle.daily"].daily_at
+    assert r["digest.daily"].daily_time > r["lifecycle.daily"].daily_time
 
 
 def test_every_run_is_recorded_with_result_and_fake_clock(reg, db):

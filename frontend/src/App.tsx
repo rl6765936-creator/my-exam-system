@@ -23,6 +23,7 @@ import { ImportQueue, Imports } from './pages/Imports'
 import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
 import Admin from './pages/Admin'
+import SystemSettings from './pages/SystemSettings'
 import { MissingReport, OldDebts } from './pages/Reports'
 import Settings from './pages/Settings'
 import Postpones from './pages/Postpones'
@@ -75,6 +76,7 @@ export default function App() {
             <Route path="/reports/missing" element={<RequireRole pattern="/reports/missing"><MissingReport /></RequireRole>} />
             <Route path="/reports/old-debts" element={<RequireRole pattern="/reports/old-debts"><OldDebts /></RequireRole>} />
             <Route path="/admin" element={<RequireRole pattern="/admin"><Admin /></RequireRole>} />
+            <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />
             <Route path="/settings" element={<RequireRole pattern="/settings"><Settings /></RequireRole>} />
             <Route path="/demo" element={<RequireRole pattern="/demo"><Demo /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -165,6 +167,7 @@ function Shell({ children }: { children: ReactNode }) {
                 <>
                   <div className="nav-sec">{T.nav.sections.admin}</div>
                   {L('/admin', T.nav.admin.users)}
+                  {L('/admin/settings', T.nav.admin.systemSettings)}
                 </>
               )}
               <div className="nav-sec">{T.nav.sections.general}</div>

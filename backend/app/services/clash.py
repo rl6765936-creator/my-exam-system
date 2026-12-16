@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
-from ..config import settings
+from . import app_settings
 from ..models import (
     EXAM_TYPES, Event, EventStatus, EventType, MakeupRequest, MakeupSlot, MRStatus, Debt, SlotStatus,
 )
@@ -185,22 +185,26 @@ def load_score(db: Session, d: date, student_ids: set[int]) -> int:
 
 def alternatives(db: Session, *, target: date, student_ids: set[int], event_type: EventType, blocked_before: int = 0,
                  blocked_after: int = 0, exclude_event_ids: set[int] | None = None, allowed=None,
-                 count: int = 3) -> list[dict]:
-    """3 תאריכים קרובים בלי התנגשות ובלי ימים חסומים, ממוינים לפי עומס. allowed(d) -> bool לסינון נוסף."""
+                 count: int | None = None) -> list[dict]:
+    """alternatives.count תאריכים קרובים בלי התנגשות ובלי ימים חסומים, ממוינים לפי עומס.
+
+    החיפוש עד alternatives.window_school_days ימי לימודים לכל כיוון. allowed(d) -> bool לסינון נוסף.
+    """
+    count = count or app_settings.get("alternatives.count", db)
     sd = SchoolDays(db)
     first_allowed = today() + timedelta(days=1)
     exclude = set(exclude_event_ids or ())
-    events = _load_events(db, target, exclude, {})
-    # טווח רחב יותר לאירועים, כי מחפשים עד alternatives_search_days
-    lo = target - timedelta(days=settings.alternatives_search_days + WINDOW)
-    hi = target + timedelta(days=settings.alternatives_search_days + WINDOW)
+    window = app_settings.get("alternatives.window_school_days", db)
+    first, last = sd.add(target, -window), sd.add(target, window)
+    # טווח רחב יותר לאירועים, בגלל ימים חסומים של אירועים שמחוץ לחלון
     events = db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner)).filter(
-        Event.status.in_(ACTIVE), Event.date.between(lo, hi)).all()
+        Event.status.in_(ACTIVE),
+        Event.date.between(first - timedelta(days=WINDOW), last + timedelta(days=WINDOW))).all()
     events = [e for e in events if e.id not in exclude]
     found: list[date] = []
-    for delta in range(1, settings.alternatives_search_days + 1):
+    for delta in range(1, max((last - target).days, (target - first).days) + 1):
         for d in (target + timedelta(days=delta), target - timedelta(days=delta)):
-            if d < first_allowed or not sd.is_school_day(d):
+            if d < first_allowed or d < first or d > last or not sd.is_school_day(d):
                 continue
             if allowed and not allowed(d):
                 continue

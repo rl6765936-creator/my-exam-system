@@ -16,7 +16,7 @@ from datetime import datetime
 from . import tasks  # noqa: F401  (רישום המשימות)
 from .config import settings
 from .services import after_exam, lifecycle, makeup  # noqa: F401  (רישום מאזינים)
-from .services import jobs
+from .services import app_settings, jobs
 
 log = logging.getLogger("worker")
 
@@ -32,11 +32,39 @@ def build_scheduler(scheduler_cls):
         if spec.every_minutes:
             sched.add_job(jobs.run_job, "interval", minutes=spec.every_minutes, id=spec.name,
                           args=[spec.name], kwargs={"trigger": "schedule"})
-        elif spec.daily_at:
-            sched.add_job(jobs.run_job, "cron", hour=spec.daily_at.hour, minute=spec.daily_at.minute, id=spec.name,
+        elif (t := spec.daily_time) is not None:
+            sched.add_job(jobs.run_job, "cron", hour=t.hour, minute=t.minute, id=spec.name,
                           args=[spec.name], kwargs={"trigger": "schedule"})
     sched.add_job(jobs.run_queued, "interval", seconds=settings.job_queue_poll_seconds, id="queue")
     return sched
+
+
+def reschedule_daily(sched) -> None:
+    """תזמון מחדש של המשימות היומיות לפי השעה הנוכחית (למשל אחרי שינוי digest.send_time)."""
+    for spec in jobs.registry().values():
+        t = spec.daily_time
+        if t is not None and sched.get_job(spec.name) is not None:
+            sched.reschedule_job(spec.name, trigger="cron", hour=t.hour, minute=t.minute)
+
+
+def watch_settings(sched) -> None:
+    """שינוי שעת הסיכום חל בלי להפעיל מחדש.
+
+    באותו תהליך (ENABLE_SCHEDULER=1) – מיד, דרך app_settings.on_change. ב-Worker נפרד השינוי נשמר
+    בתהליך ה-API, ולכן ה-Worker בודק כל כמה דקות אם השעה השתנתה (אחרי פקיעת המטמון של app_settings).
+    """
+    app_settings.on_change("digest.send_time", lambda _v: reschedule_daily(sched))
+    last = {s.name: s.daily_time for s in jobs.registry().values() if s.daily_at}
+
+    def check() -> None:
+        now_times = {s.name: s.daily_time for s in jobs.registry().values() if s.daily_at}
+        if now_times != last:
+            log.info("שעת המשימות היומיות השתנתה: %s", now_times)
+            last.clear()
+            last.update(now_times)
+            reschedule_daily(sched)
+
+    sched.add_job(check, "interval", minutes=settings.settings_poll_minutes, id="settings.watch")
 
 
 def start_background():
@@ -44,6 +72,7 @@ def start_background():
     from apscheduler.schedulers.background import BackgroundScheduler
     jobs.catch_up()
     sched = build_scheduler(BackgroundScheduler)
+    watch_settings(sched)
     sched.start()
     return sched
 
@@ -78,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Worker עולה: %s", ", ".join(jobs.registry()))
     jobs.catch_up()
     sched = build_scheduler(BlockingScheduler)
+    watch_settings(sched)
     try:
         sched.start()
     except (KeyboardInterrupt, SystemExit):

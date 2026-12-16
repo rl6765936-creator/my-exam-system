@@ -1,4 +1,4 @@
-"""הגדרות המערכת. כל ברירת מחדל של שאלה פתוחה (⏳) מרוכזת כאן, בהגדרה אחת שקל לשנות."""
+"""הגדרות פריסה: חיבורים, מפתחות, ספקים. הגדרות עסקיות נמצאות בטבלת settings (services/app_settings.py)."""
 import os
 from dataclasses import dataclass, field
 
@@ -49,9 +49,10 @@ class Settings:
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "0") == "1")
     # ⏳ שאלה טכנית 11: procrastinate או המתזמן הקיים. ברירת מחדל: המתזמן הקיים (APScheduler).
     job_runner: str = field(default_factory=lambda: _env("JOB_RUNNER", "apscheduler"))
-    digest_hour: int = field(default_factory=lambda: int(_env("DIGEST_HOUR", "7")))
-    daily_jobs_minute: int = 0  # המשימות היומיות ב-digest_hour:00
-    digest_minute: int = 5  # הסיכום היומי אחריהן, כדי שיכלול את מה שהן יצרו
+    # שעת המשימות היומיות והסיכום: ההגדרה digest.send_time בטבלת settings (services/app_settings).
+    # הסיכום רץ כמה דקות אחרי המשימות היומיות, כדי שיכלול את מה שהן יצרו.
+    digest_after_daily_minutes: int = 5
+    settings_poll_minutes: int = 5  # כל כמה דקות ה-Worker בודק אם שעת הסיכום השתנתה במסך ההגדרות
     approvals_tick_minutes: int = 5  # אפיון טכנולוגי §6: approvals.tick כל 5 דקות
     job_queue_poll_seconds: int = 5  # כל כמה שניות ה-Worker בודק את תור המשימות
     job_misfire_grace_minutes: int = 60  # ריצה שהתאחרה (Worker עמוס או עלה באיחור) עדיין רצה בטווח הזה
@@ -95,33 +96,9 @@ class Settings:
             errors.append("SMTP_PASSWORD חייב להיות מוגדר במשתני הסביבה")
         return errors
 
-    # ---- ברירות מחדל לשאלות פתוחות (⏳) ----
-    # שאלה 11: ציון מספרי או עבר/לא עבר. כרגע עבר/לא עבר, ציון נשמר ולא מוצג.
-    show_numeric_grade: bool = False
-    # שאלה 12: אורך שרשרת החלפות. ברירת מחדל 2 החלפות.
-    chain_max_swaps: int = 2
-    # שאלה 16: צינתוק דלוק כברירת מחדל.
-    call_enabled_by_default: bool = True
-    # שאלה 23: מגבלת ניסיונות. None = אין מגבלה.
-    max_attempts: int | None = None
-    # שאלה 24: תזכורת על בקשת זכאות אחרי X ימי לימודים.
-    eligibility_reminder_days: int = 3
-    # שאלה 25: חובה ותיקה אחרי X חודשים.
-    old_debt_months: int = 3
-    # 6.1.5: תזכורת למזכירות על רשימה שלא אושרה אחרי 3 ימי לימודים.
-    list_reminder_days: int = 3
-    # 7.1.5: התראה על טופס חסר כמה ימי לימודים לפני מועד.
-    missing_form_days: int = 3
-    # 8.2: זמני תגובה.
-    approval_hours_normal: int = 48
-    approval_hours_urgent: int = 12
-    urgent_if_exam_within_days: int = 3
-    # 8.1: טווח חיפוש מועדים חלופיים (ימים קדימה).
-    alternatives_search_days: int = 60
-    # שאלה 8: רשימת עילות לבקשת דחייה.
-    postpone_reasons: tuple = ("מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר")
-    # שאלה 20: תזכורת לבוגרות – תאריכים בשנה (חודש, יום). ללא סוף, עם "להפסיק לשלוח".
-    grad_reminder_dates: tuple = ((1, 15), (7, 15))
+    # ערכים לשאלות פתוחות (⏳) וערכים שעלולים להשתנות לא נמצאים כאן, אלא בטבלת settings.
+    # קוראים אותם רק דרך services/app_settings.get (משימה 106, אפיון טכנולוגי §14).
+
     # שנת הלימודים: 1 בספטמבר עד 31 באוגוסט.
     school_year_start_month: int = 9
 

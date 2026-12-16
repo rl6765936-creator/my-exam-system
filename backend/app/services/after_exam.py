@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
-from ..config import settings
+from . import app_settings
 from ..models import (
     AttendanceResult, AttStatus, Debt, DebtReason, DebtStatus, Event, EventStatus, ListStatus, MakeupRequest,
     MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
@@ -247,9 +247,9 @@ def remind_pending_lists(db: Session) -> int:
     n = 0
     for e in db.query(Event).filter(Event.list_status == ListStatus.pending,
                                     Event.list_secretary_reminded.is_(False)).all():
-        if e.list_pending_since and sd.between(e.list_pending_since, today()) >= settings.list_reminder_days:
+        if e.list_pending_since and sd.between(e.list_pending_since, today()) >= app_settings.get("attendance.list_reminder_school_days", db):
             for s in secretaries(db):
-                notify(db, s, "list_not_approved", f"רשימה לא אושרה {settings.list_reminder_days} ימי לימודים: {e.title}",
+                notify(db, s, "list_not_approved", f"רשימה לא אושרה {app_settings.get("attendance.list_reminder_school_days", db)} ימי לימודים: {e.title}",
                        body=f"מרכזת: {e.owner.full_name}", link=f"/events/{e.id}?tab=attendance")
             e.list_secretary_reminded = True
             n += 1
@@ -289,7 +289,7 @@ def submit_postpone(db: Session, event: Event, student: Student, reason: str, re
         if st["deadline_passed"]:
             bad("אפשר להגיש בקשת דחייה עד יום לפני המבחן")
         bad("אי אפשר להגיש בקשת דחייה למבחן הזה")
-    if reason not in settings.postpone_reasons:
+    if reason not in app_settings.get("postponement.reasons", db):
         bad("יש לבחור עילה מהרשימה")
     by_secretary = actor.student_id != student.id
     r = PostponeRequest(student_id=student.id, event_id=event.id, reason=reason, reason_text=reason_text,

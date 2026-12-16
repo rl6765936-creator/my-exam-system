@@ -1,5 +1,6 @@
 """התחברות, "מי אני", התראות, נתוני בסיס, ניהול משתמשות (משימות 003, 005, 007, אפיון הרשאות)."""
 from datetime import timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
+from ..services import app_settings
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -79,7 +81,7 @@ def me_payload(db: Session, u: User) -> dict:
     if u.student:
         d["student"] = student_out(u.student)
     d["secretary_phone"] = settings.secretary_phone
-    d["postpone_reasons"] = list(settings.postpone_reasons)
+    d["postpone_reasons"] = list(app_settings.get("postponement.reasons", db))
     return d
 
 
@@ -320,6 +322,31 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
 # ---------------- ניהול משתמשות ורשימת מקצועות (מזכירת-על) ----------------
 
 SUPER = require_roles(Role.super_secretary)
+
+
+# ---------------- הגדרות מערכת (משימה 106; אפיון טכנולוגי §14) ----------------
+# תפקיד admin = מזכירת-על (DECISIONS.md, החלטה 73)
+
+class SettingIn(BaseModel):
+    value: Any = None
+
+
+@router.get("/settings")
+def settings_list(user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    return app_settings.listing(db)
+
+
+@router.put("/settings/{key}")
+def settings_update(key: str, body: SettingIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    if key not in app_settings.REGISTRY:
+        raise HTTPException(404, "הגדרה לא מוכרת")
+    try:
+        app_settings.set_value(db, key, body.value, actor=user)
+    except app_settings.SettingError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return next(x for x in app_settings.listing(db) if x["key"] == key)
 
 
 @router.get("/admin/users")

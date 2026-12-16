@@ -59,7 +59,7 @@ export const T = {
       missingReport: 'דוח מה חסר',
       openDebts: 'חובות פתוחים',
     },
-    admin: { users: 'משתמשות ומקצועות' },
+    admin: { users: 'משתמשות ומקצועות', systemSettings: 'הגדרות מערכת' },
     settings: 'הגדרות',
     demo: 'כלי דמו',
   },

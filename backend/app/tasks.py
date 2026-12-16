@@ -1,11 +1,24 @@
 """המשימות המתוזמנות של המערכת (אפיון טכנולוגי §6). הוספת משימה: ראו CLAUDE.md, "משימות רקע"."""
-from datetime import time
+from datetime import datetime, time, timedelta
 
 from .config import settings
+from .services import app_settings
 from .services.digest import run_digest
 from .services.events import expire_and_remind
 from .services.jobs import job
 from .services.lifecycle import run_daily
+
+
+def daily_jobs_time() -> time:
+    """שעת המשימות היומיות = שעת הסיכום היומי (הגדרה digest.send_time, משתנה במסך ההגדרות)."""
+    h, m = (int(x) for x in app_settings.get("digest.send_time").split(":"))
+    return time(h, m)
+
+
+def digest_time() -> time:
+    """הסיכום רץ כמה דקות אחרי המשימות היומיות, כדי שיכלול את מה שהן יצרו."""
+    t = datetime.combine(datetime.min.date(), daily_jobs_time())
+    return (t + timedelta(minutes=settings.digest_after_daily_minutes)).time()
 
 
 @job("approvals.tick", every_minutes=settings.approvals_tick_minutes)
@@ -14,14 +27,14 @@ def approvals_tick(db):
     return expire_and_remind(db)
 
 
-@job("lifecycle.daily", daily_at=time(settings.digest_hour, settings.daily_jobs_minute))
+@job("lifecycle.daily", daily_at=daily_jobs_time)
 def lifecycle_daily(db):
     """המשימות היומיות של אב הטיפוס: רשימות שלא אושרו, טופס חסר, תזכורות זכאות, צינתוקים, בוגרות.
     יפוצלו למשימות של §6 (attendance.unapproved_lists, makeups.missing_forms וכו') במשימות של כל נושא."""
     return run_daily(db)
 
 
-@job("digest.daily", daily_at=time(settings.digest_hour, settings.digest_minute))
+@job("digest.daily", daily_at=digest_time)
 def digest_daily(db):
     """סיכום יומי במייל לכל מרכזת. פעם אחת ביום (מפתח הריצה היומי)."""
     return {"sent": run_digest(db)}

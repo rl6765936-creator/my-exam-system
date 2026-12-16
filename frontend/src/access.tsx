@@ -40,7 +40,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/coordinator/debts': COORDINATOR,
   '/coordinator/calls': COORDINATOR,
   '/coordinator/missing': COORDINATOR,
-  '/postpone': COORDINATOR,
+  '/postpone': WORKERS, // הרשימה בשרת פתוחה גם למזכירות; ההחלטה עצמה רק למרכזת
   // מזכירות
   '/secretary/today': SECRETARY,
   '/secretary/assignments': SECRETARY,
@@ -53,6 +53,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/secretary/students': SECRETARY,
   // ניהול המערכת
   '/admin': ADMIN,
+  '/admin/settings': ADMIN,
 }
 
 /** התבנית שמתאימה לכתובת (למשל /events/12 ← /events/:id), או undefined. */

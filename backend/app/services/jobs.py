@@ -1,6 +1,7 @@
 """תשתית משימות רקע ומשימות מתוזמנות (אפיון טכנולוגי §6, TECH-07).
 
 - `@job(...)` רושם משימה: מתוזמנת (`every_minutes` / `daily_at`) או לפי דרישה בלבד (בלי תזמון).
+  `daily_at` יכול להיות שעה קבועה או פונקציה שמחזירה שעה (למשל מתוך טבלת settings), והיא נקראת בכל פעם מחדש.
 - `run_job(name)` מריץ משימה עכשיו ורושם את הריצה ב-`job_runs`. `at=` מריץ עם שעון מזויף.
 - `enqueue(db, name, **payload)` מוסיף משימה לתור (באותה טרנזקציה של הקוראת); `run_queued()` מריץ את התור.
 - `catch_up()` מריץ משימה יומית שזמנה עבר היום ולא רצה בהצלחה (למשל ה-Worker היה למטה).
@@ -32,26 +33,37 @@ log = logging.getLogger("jobs")
 SCHEDULED_TRIGGERS = ("schedule", "catch_up")
 
 
+DailyAt = time | Callable[[], time]
+
+
 @dataclass(frozen=True)
 class JobSpec:
     name: str
     fn: Callable[..., Any]
     every_minutes: int | None = None
-    daily_at: time | None = None
+    daily_at: DailyAt | None = None
+
+    @property
+    def daily_time(self) -> time | None:
+        """השעה היומית הנוכחית. כשהיא פונקציה (הגדרה שמזכירת-על יכולה לשנות) – נקראת עכשיו."""
+        if self.daily_at is None:
+            return None
+        return self.daily_at() if callable(self.daily_at) else self.daily_at
 
     @property
     def schedule_text(self) -> str:
         if self.every_minutes:
             return f"כל {self.every_minutes} דקות"
-        if self.daily_at:
-            return f"כל יום ב-{self.daily_at.strftime('%H:%M')}"
+        t = self.daily_time
+        if t:
+            return f"כל יום ב-{t.strftime('%H:%M')}"
         return "לפי דרישה / מהתור"
 
 
 _registry: dict[str, JobSpec] = {}
 
 
-def job(name: str, *, every_minutes: int | None = None, daily_at: time | None = None):
+def job(name: str, *, every_minutes: int | None = None, daily_at: DailyAt | None = None):
     """רישום משימה. הפונקציה מקבלת Session ואת ה-payload כ-kwargs, ומחזירה תוצאה שאפשר לשמור כ-JSON."""
     if every_minutes and daily_at:
         raise ValueError("every_minutes או daily_at, לא שניהם")
@@ -132,7 +144,8 @@ def catch_up(*, at: datetime | None = None) -> list[JobRun]:
     with clock.frozen(at):
         current = clock.now().time()
         for spec in _registry.values():
-            if spec.daily_at and current >= spec.daily_at and not _done(run_key(spec, "catch_up")):
+            t = spec.daily_time
+            if t and current >= t and not _done(run_key(spec, "catch_up")):
                 runs.append(run_job(spec.name, trigger="catch_up"))
     return runs
 

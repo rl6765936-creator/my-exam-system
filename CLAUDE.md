@@ -4,7 +4,7 @@
 - איך בונים: `docs/tech-spec.md` (האפיון הטכנולוגי: ארכיטקטורה, מודל נתונים, מנועים, API, משימות רקע, הגדרות). החלטות ✅ שם מחייבות; המלצות 💬 עוד לא אושרו, ועד שיאושרו לא מחליפים ספרייה שכבר קיימת במאגר.
 - ניתוח ותרשימים: `docs/uml/uml-analysis.md` (התרשימים ב-`docs/uml/media/`, המקור ב-`uml-analysis.docx`). מכונות המצבים בפרק 10 שם והכללים בפרק 12 מחייבים; ממצאי פרק 14 (F1–F14) הם המלצות עד שהצוות מחליט.
 - כל החלטה עצמאית נרשמת ב-`DECISIONS.md` (מספר, נושא, החלטה, סיבה, מיקום בקוד).
-- ברירות מחדל לשאלות פתוחות נמצאות רק ב-`backend/app/config.py`.
+- ערכים לשאלות פתוחות (⏳) וכל ערך עסקי שעלול להשתנות נמצאים בטבלת `settings` (אפיון טכנולוגי §14), ולא בקוד. קוראים אותם רק דרך שירות אחד: `services/app_settings.get("<מפתח>")`. מפתח חדש מוסיפים ל-`REGISTRY` שם (מפתח, סוג, ברירת מחדל, תיאור ומקור באפיון) ובמיגרציה שמכניסה את השורה. מזכירת-על משנה ערכים במסך "הגדרות מערכת" (`/admin/settings`). `backend/app/config.py` מיועד רק להגדרות פריסה (חיבורים, מפתחות, ספקים).
 - כל חישוב ימים נעשה בימי לימודים דרך `services/school_calendar.SchoolDays`.
 - כל שינוי משמעותי נרשם בהיסטוריה (`services/history.record`), וכל הודעה עוברת דרך `services/notify.notify`.
 - קשר בין מודולים עובר דרך אירועי מערכת (`services/bus.py`, אפיון טכנולוגי §2.3): מודול לא כותב לטבלאות של מודול אחר. שליחה: `bus.publish(db, bus.AttendanceListApproved(event=e, results=res, actor=user))`. האזנה: `@bus.subscribe(bus.AttendanceListApproved)` על פונקציה `(db, ev)`. כל האירועים מוגדרים כמחלקות עם שדות קבועים ב-`bus.py` (`bus.ALL_EVENTS`). המאזינים רצים מיד, באותה טרנזקציה, ומאזין שנכשל מבטל את כל הפעולה. לכן לא תופסים שגיאות סביב `publish`, ולא עושים `commit` בתוך מאזין.
@@ -58,10 +58,10 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 - הן רצות בתהליך Worker נפרד מאותו קוד: `cd backend && python -m app.worker` (ב-Docker Compose: השירות `worker` ב-`docker-compose.override.yml`). המתזמן: APScheduler (החלטה 54).
 - התשתית: `services/jobs.py`. המשימות עצמן: `app/tasks.py`. כל ריצה נרשמת בטבלה `job_runs` (סטטוס, תוצאה, שגיאה, זמנים).
-- **משימה מתוזמנת חדשה:** ב-`app/tasks.py`, עם התזמון מתוך `config.py` (לא מספר בקוד):
+- **משימה מתוזמנת חדשה:** ב-`app/tasks.py`, בלי מספר בקוד: שעה עסקית מטבלת `settings` (פונקציה שמחזירה `time`, נקראת מחדש בכל תזמון), ותדירות טכנית מ-`config.py`. שינוי של `digest.send_time` במסך ההגדרות מתזמן מחדש את המשימות היומיות בלי הפעלה מחדש (`worker.watch_settings`):
 
   ```python
-  @job("makeups.missing_forms", daily_at=time(settings.digest_hour, 0))   # או every_minutes=settings.xxx
+  @job("makeups.missing_forms", daily_at=daily_jobs_time)   # או every_minutes=settings.xxx
   def missing_forms(db):
       ...                      # בלי db.commit() חובה – התשתית עושה commit בסוף, ו-rollback בכישלון
       return {"notified": n}  # התוצאה נשמרת ב-job_runs (JSON)
