@@ -1,14 +1,14 @@
 """צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי, החוסרים והתוצאות (089–103)."""
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, DebtStatus, Event, EventParticipant, EventStatus, GroupType, InstitutionDay, MakeupRequest,
+    CallPref, Debt, DebtStatus, Event, EventParticipant, EventStatus, InstitutionDay, MakeupRequest,
     MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role, SlotChangeRequest, SlotStatus, Student, User,
 )
 from ..security import bad, forbid, require_roles
@@ -18,7 +18,7 @@ from ..services.after_exam import (
 )
 from ..services.groups import group_name
 from ..services.school_calendar import school_year_bounds
-from ..services.util import CALL_PREF_LABEL, DEBT_REASON_STUDENT, EVENT_TYPE_LABEL, POSTPONE_STATUS_LABEL, fmt_date, fmt_time
+from ..services.util import CALL_PREF_LABEL, DEBT_REASON_STUDENT, EVENT_TYPE_LABEL, POSTPONE_STATUS_LABEL, fmt_time
 
 router = APIRouter(prefix="/me")
 STUDENT = require_roles(Role.student, Role.secretary)

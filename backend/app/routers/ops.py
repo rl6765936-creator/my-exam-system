@@ -6,16 +6,16 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
+from ..clock import now
 from ..config import settings
 from ..db import get_db
 from ..models import (
-    AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, EventStatus, HomeClass, ImportJob, ImportRow,
-    InstitutionDay, DayType, ListStatus, PostponeRequest, QuizRecord, Role, StoredFile, Student,
-    StudentSpecialization, Subject, User, EXAM_TYPES,
+    AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
+    InstitutionDay, DayType, PostponeRequest, QuizRecord, Role, StoredFile, Student,
+    StudentSpecialization, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_manage_event, forbid, full_event_view, has_role, is_secretary,
+    STAFF, WORKERS, acting_ids, bad, can_manage_event, forbid, has_role, is_secretary,
     my_subject_ids, require_roles,
 )
 from ..services import after_exam as ae
@@ -27,8 +27,7 @@ from ..services.files import read_file
 from ..services.groups import participant_ids
 from ..services.history import record
 from ..services.lifecycle import calendar_snapshot, run_daily
-from ..services.school_calendar import SchoolDays
-from ..services.util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, fmt_date
+from ..services.util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL
 
 router = APIRouter()
 SEC = require_roles(Role.secretary)

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from ..config import settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
-    ExceptionRequest, GroupType, ImportRow, InstitutionDay, ListStatus, MakeupForm, MakeupRequest, MakeupSlot,
-    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, Subject, User,
+    EXAM_TYPES, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
+    ExceptionRequest, GroupType, ImportRow, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
+    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
     GradReminder,
 )
 from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, my_subject_ids
@@ -338,7 +338,6 @@ def secretary_today(db: Session) -> list[dict]:
     rows = db.query(ImportRow).filter(ImportRow.status == "pending").count()
     changes = db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").count()
     rem = db.query(GradReminder).filter(GradReminder.status == "prepared").count()
-    from .makeup import OPEN_DEBT
     lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
     return [
         {"key": "assignments", "label": "שיבוצים לאישור", "value": assign, "link": "/secretary/assignments"},

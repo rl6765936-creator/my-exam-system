@@ -4,16 +4,28 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+
 from .config import settings
 from .routers import core, events, makeup, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 
 logging.basicConfig(level=logging.INFO)
 
+
+def _origins(raw: str) -> list[str]:
+    """ב-Render מתקבל שם מארח בלי https:// – משלימים."""
+    out = []
+    for o in raw.split(","):
+        o = o.strip().rstrip("/")
+        if o:
+            out.append(o if o.startswith("http") else f"https://{o}")
+    return out
+
+
 app = FastAPI(title="מערכת ניהול מבחנים", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+    allow_origins=_origins(settings.cors_origins),
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
 

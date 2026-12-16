@@ -1,0 +1,67 @@
+# Render Blueprint: חיבור המאגר ב-Render (New → Blueprint) יוצר את שלושת הרכיבים.
+databases:
+  - name: exam-db
+    plan: free
+    databaseName: exam
+    user: exam
+
+services:
+  # שרת: FastAPI
+  - type: web
+    name: exam-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # מיגרציות → נתוני דמו (רק אם המסד ריק) → הפעלת השרת
+    startCommand: alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: DATABASE_URL
+        fromDatabase:
+          name: exam-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        fromService:
+          type: web
+          name: exam-web
+          property: host
+      - key: FRONTEND_URL
+        fromService:
+          type: web
+          name: exam-web
+          property: host
+      - key: EMAIL_BACKEND
+        value: console
+      - key: SECRETARY_PHONE
+        value: 03-0000000
+      - key: ENABLE_SCHEDULER
+        value: "1"
+      - key: UPLOAD_DIR
+        value: ./uploads
+
+  # לקוח: React + Vite כאתר סטטי
+  - type: web
+    name: exam-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: exam-api
+          property: host

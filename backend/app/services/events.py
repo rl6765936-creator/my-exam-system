@@ -4,19 +4,18 @@
 """
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..config import settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventStatus, EventType, GroupType,
-    PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
 from ..security import active_substitute, bad, is_kodesh_domain
 from . import clash as engine
-from .groups import build_participants, group_name, participant_ids
+from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
 from .school_calendar import SchoolDays

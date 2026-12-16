@@ -11,15 +11,14 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from ..config import settings
 from ..models import (
-    EXAM_TYPES, Clash, Debt, DebtStatus, Event, EventParticipant, EventStatus, EventType, GradReminder,
+    EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventStatus, EventType, GradReminder,
     GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
     Specialization, Student, StudentStatus, Subject, User,
 )
 from ..security import bad
 from . import bus
 from . import clash as engine
-from .events import check_event, student_event_link
-from .groups import participant_ids
+from .events import check_event
 from .history import record
 from .importer import Template, register
 from .makeup import OPEN_DEBT, slot_examinees, subject_coordinator

@@ -13,14 +13,13 @@ from ..models import (
     InstitutionDay, MakeupSlot, MRStatus, Note, RequestStatus, Role, SlotStatus, Student, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_manage_event, can_use_group, forbid, full_event_view, get_current_user,
-    has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
+    STAFF, WORKERS, acting_ids, bad, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
 )
 from ..serializers import event_out
 from ..services import clash as engine
 from ..services import events as svc
 from ..services.files import save_upload
-from ..services.groups import build_participants, group_name, group_students, participant_ids
+from ..services.groups import build_participants, group_students, participant_ids
 from ..services.history import record
 from ..services.makeup import slot_examinees
 from ..services.notify import notify

@@ -12,7 +12,7 @@ from ..clock import now, today
 from ..config import settings
 from ..models import (
     AttendanceResult, AttStatus, Debt, DebtReason, DebtStatus, Event, EventStatus, ListStatus, MakeupRequest,
-    MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
+    MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
 )
 from ..security import bad
 from . import bus
@@ -23,7 +23,7 @@ from .importer import Template, register, student_by_nid
 from .makeup import create_debt, set_result
 from .notify import notify, secretaries
 from .school_calendar import SchoolDays
-from .util import ATT_LABEL, fmt_date
+from .util import fmt_date
 
 ATT_FROM_TEXT = {"נכחה": "present", "נעדרה": "absent", "עברה": "passed", "לא עברה": "failed"}
 

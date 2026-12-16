@@ -1,6 +1,5 @@
 """השלמות ובוגרות – צד המרכזות והמזכירות (משימות 022–050)."""
-import io
-from datetime import date, timedelta
+from datetime import timedelta
 from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -9,15 +8,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
-from ..config import settings
 from ..db import get_db
 from ..models import (
     Call, CallItem, Debt, DebtStatus, Event, ExceptionRequest, GradReminder, GradReminderRecipient, GradStatus,
     MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotChangeRequest, SlotComment, SlotStatus, Student,
-    StudentStatus, Subject, User, HomeClass, Note,
+    StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, forbid, has_role, is_secretary, my_subject_ids, require_roles,
+    STAFF, acting_ids, bad, forbid, has_role, is_secretary, my_subject_ids, require_roles,
 )
 from ..services import makeup as mk
 from ..services.files import save_upload
@@ -27,7 +25,7 @@ from ..services.kit import build_kit
 from ..services.lifecycle import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
 from ..services.notify import coordinators, notify
 from ..services.util import (
-    CALL_PREF_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL,
+    DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL,
     fmt_date, fmt_time,
 )
 

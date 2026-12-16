@@ -14,7 +14,7 @@ from ..models import (
     PostponeRequest,
 )
 from ..security import (
-    STAFF, acting_ids, active_substitute, bad, create_token, get_current_user, has_role, hash_password,
+    STAFF, bad, create_token, get_current_user, has_role, hash_password,
     is_secretary, login_block_reason, my_specialization_ids, my_subject_ids, require_roles, verify_password,
     allowed_groups,
 )
@@ -45,8 +45,10 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {settings.secretary_phone}")
     if reason:
         raise HTTPException(403, reason)
-    first_in_year = u.first_login_year != today().year
-    u.first_login_year = today().year
+    from ..services.school_calendar import school_year_bounds
+    sy = school_year_bounds(today())[0].year  # שנת הלימודים (תשפ"ז מתחילה בספטמבר 2026)
+    first_in_year = u.first_login_year != sy
+    u.first_login_year = sy
     prev = u.last_login_at
     u.last_login_at = now()
     db.commit()

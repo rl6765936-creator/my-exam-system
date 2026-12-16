@@ -15,8 +15,8 @@ from .clock import today
 from .db import Base, SessionLocal, engine
 from .models import (
     AttStatus, DayType, Debt, Event, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow, ImportStatus,
-    InstitutionDay, MakeupRequest, MakeupSlot, MRStatus, Perm, Role, Specialization, Student, StudentStatus,
-    Subject, User, GradStatus, CallPref, QuizRecord,
+    InstitutionDay, MakeupSlot, MRStatus, Perm, Role, Specialization, Student, StudentStatus,
+    Subject, User, GradStatus, QuizRecord,
 )
 from .security import hash_password
 from .services import after_exam as ae
@@ -313,7 +313,7 @@ def run():
                           student_id=st.id, present=j % 2 == 0))
 
     db.commit()
-    print("נוצרו נתוני דמו. סיסמה לכל המשתמשות:", PASSWORD)
+    print("נוצרו נתוני דמו.", "הסיסמה: כפי שהוגדרה ב-SEED_PASSWORD" if "SEED_PASSWORD" in os.environ else "סיסמה: demo1234")
 
 
 if __name__ == "__main__":

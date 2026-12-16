@@ -3,6 +3,21 @@ import os
 from dataclasses import dataclass, field
 
 
+def _load_dotenv(path: str = ".env") -> None:
+    """טעינת קובץ .env מקומי (אם קיים) בלי לדרוס משתני סביבה שכבר הוגדרו."""
+    if not os.path.exists(path):
+        return
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            if v.strip() and k.strip() not in os.environ:
+                os.environ[k.strip()] = v.strip()
+
+
+_load_dotenv()
+
+
 def _env(name: str, default: str | None = None) -> str | None:
     return os.environ.get(name, default)
 
