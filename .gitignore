@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+backend/uploads/
+node_modules/
+frontend/dist/
+.pytest_cache/
+.ruff_cache/
+*.log
+frontend/.vite/

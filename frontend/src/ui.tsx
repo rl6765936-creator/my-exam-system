@@ -1,0 +1,193 @@
+import { createContext, useContext, useState, type ReactNode } from 'react'
+
+/* ---------- סוגי אירועים ---------- */
+export const EV_TYPES: Record<string, { label: string; color: string }> = {
+  internal_exam: { label: 'מבחן פנימי', color: '#1f5e4e' },
+  external_exam: { label: 'מבחן חיצוני', color: '#a8382a' },
+  submission: { label: 'הגשה', color: '#c09a1a' },
+  project: { label: 'פרויקט', color: '#6d3b5e' },
+  trip: { label: 'טיול', color: '#2d6f86' },
+  activity: { label: 'פעילות', color: '#5b7b2a' },
+}
+export const EXAM_TYPES = ['internal_exam', 'external_exam']
+
+/* ---------- אייקונים (SVG בעבודת יד, קו 2px) ---------- */
+const P: Record<string, ReactNode> = {
+  exam: <><rect x="5" y="3" width="14" height="18" /><path d="M8 8h8M8 12h8M8 16h4" /></>,
+  external: <><rect x="5" y="3" width="14" height="18" /><path d="M9 9l6 6M15 9l-6 6" /></>,
+  submission: <><path d="M4 14v6h16v-6" /><path d="M12 3v12M7 8l5-5 5 5" /></>,
+  project: <><path d="M3 20h18M6 20V9l6-5 6 5v11" /><path d="M10 20v-5h4v5" /></>,
+  trip: <><path d="M3 20l6-11 4 6 3-4 5 9z" /><circle cx="17" cy="6" r="2" /></>,
+  activity: <><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 3" /></>,
+  approval: <><path d="M4 12l5 5L20 6" /></>,
+  postpone: <><path d="M4 12h12M12 7l5 5-5 5" /><path d="M20 4v16" /></>,
+  list: <><path d="M8 6h12M8 12h12M8 18h12" /><path d="M3 6h1M3 12h1M3 18h1" /></>,
+  eligibility: <><circle cx="9" cy="8" r="3.5" /><path d="M3 20c0-4 3-6 6-6s6 2 6 6" /><path d="M16 11l2 2 4-4" /></>,
+  exception: <><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></>,
+  draft: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" /></>,
+  form: <><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4" /><path d="M9 13h6M9 17h6" /></>,
+  import_clash: <><path d="M4 7h10M4 12h7M4 17h10" /><path d="M16 10l5 5M21 10l-5 5" /></>,
+  bell: <><path d="M6 17V11a6 6 0 0112 0v6l2 2H4z" /><path d="M10 21h4" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  plus: <><path d="M12 5v14M5 12h14" /></>,
+  phone: <><path d="M5 4h4l2 5-3 2a11 11 0 005 5l2-3 5 2v4a2 2 0 01-2 2C10 21 3 14 3 6a2 2 0 012-2z" /></>,
+  print: <><path d="M7 9V3h10v6" /><rect x="3" y="9" width="18" height="8" /><path d="M7 14h10v7H7z" /></>,
+  lock: <><rect x="5" y="11" width="14" height="10" /><path d="M8 11V7a4 4 0 018 0v4" /></>,
+  moved: <><path d="M4 8h13l-4-4M20 16H7l4 4" /></>,
+  makeup: <><path d="M4 4v6h6" /><path d="M5 15a8 8 0 102-9L4 10" /></>,
+  file: <><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4" /></>,
+  holiday: <><path d="M12 3v18M5 8h14M7 13h10" /></>,
+  out: <><path d="M14 4h6v16h-6" /><path d="M10 12H3M6 8l-4 4 4 4" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-5 4-7 8-7s8 2 8 7" /></>,
+}
+export function Icon({ name, size }: { name: string; size?: number }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square"
+      style={size ? { width: size, height: size } : undefined} aria-hidden>
+      {P[name] ?? P.exam}
+    </svg>
+  )
+}
+export const typeIcon = (t: string) =>
+  ({ internal_exam: 'exam', external_exam: 'external', submission: 'submission', project: 'project', trip: 'trip', activity: 'activity' } as Record<string, string>)[t] || 'exam'
+
+export function TypeTag({ type, label }: { type: string; label?: string }) {
+  const t = EV_TYPES[type]
+  return (
+    <span className="tag" style={{ borderColor: t?.color, color: t?.color, background: '#fff' }}>
+      <Icon name={typeIcon(type)} /> {label || t?.label || type}
+    </span>
+  )
+}
+
+/* ---------- הודעות קופצות ---------- */
+type Toast = { id: number; text: string; bad?: boolean }
+const ToastCtx = createContext<(text: string, bad?: boolean) => void>(() => {})
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<Toast[]>([])
+  const push = (text: string, bad = false) => {
+    const id = Date.now() + Math.random()
+    setItems((x) => [...x, { id, text, bad }])
+    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), bad ? 6500 : 3500)
+  }
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="toast-wrap">
+        {items.map((t) => (
+          <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')}>{t.text}</div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  )
+}
+export const useToast = () => useContext(ToastCtx)
+
+/** מריץ פעולה מול השרת ומציג הודעה. מחזיר את התוצאה או undefined אם נכשלה. */
+export function useAct() {
+  const toast = useToast()
+  return async function act<T>(f: () => Promise<T>, okText?: string): Promise<T | undefined> {
+    try {
+      const r = await f()
+      if (okText) toast(okText)
+      return r
+    } catch (e: any) {
+      toast(e.message || 'שגיאה', true)
+      return undefined
+    }
+  }
+}
+
+/* ---------- רכיבים ---------- */
+export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={'modal' + (wide ? ' wide' : '')} role="dialog">
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="x" onClick={onClose} aria-label="סגירה">×</button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+  return (
+    <label className={'field ' + (className || '')}>
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+}
+
+export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="seg">
+      {options.map(([v, l]) => (
+        <button key={String(v)} type="button" className={v === value ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
+export function Loading({ error }: { error?: string | null }) {
+  if (error) return <div className="note bad">{error}</div>
+  return <div className="empty">טוען…</div>
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="empty">{children}</div>
+}
+
+export function PageHead({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {sub && <p>{sub}</p>}
+      </div>
+      {children && <div className="row wrap">{children}</div>}
+    </div>
+  )
+}
+
+/** תיבת נימוק: אי אפשר לשלוח בלי טקסט. */
+export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger }: {
+  label?: string; onSend: (text: string) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+}) {
+  const [t, setT] = useState('')
+  return (
+    <div className="stack-sm" style={{ marginTop: 8 }}>
+      <Field label={label}>
+        <textarea value={t} onChange={(e) => setT(e.target.value)} autoFocus />
+      </Field>
+      <div className="row">
+        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={!t.trim()} onClick={() => onSend(t.trim())}>{sendText}</button>
+        <button className="btn sm ghost" onClick={onCancel}>ביטול</button>
+      </div>
+    </div>
+  )
+}
+
+export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; tabs: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="tabs">
+      {tabs.map(([k, l]) => (
+        <button key={k} className={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
+export function LoadBar({ level }: { level: number }) {
+  return <div className={`loadbar lv${level}`} title={['פנוי', 'עומס קל', 'עומס בינוני', 'עומס כבד'][level]}><i /></div>
+}
+
+export function Phone({ n }: { n?: string | null }) {
+  if (!n) return null
+  return <span className="num" style={{ whiteSpace: 'nowrap' }}><Icon name="phone" /> {n}</span>
+}

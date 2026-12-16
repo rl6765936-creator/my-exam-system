@@ -1,0 +1,77 @@
+from datetime import timedelta
+
+from app.clock import today
+from app.models import ApprovalRequest, Event, Notification, Specialization, Subject, User
+from app.services.school_calendar import SchoolDays
+
+
+def _body(db, coord_username, subject_name, spec_name, d, **kw):
+    subj = db.query(Subject).filter_by(name=subject_name).one()
+    spec = db.query(Specialization).filter_by(name=spec_name).one()
+    b = {"type": "internal_exam", "title": f"בדיקה – {subject_name}", "subject_id": subj.id,
+         "group_type": "specialization", "group_id": spec.id, "date": d.isoformat(), "time": "09:00",
+         "blocked_before": 0, "postponable": True}
+    b.update(kw)
+    return b
+
+
+def test_create_clean_event_publishes_and_notifies(client, as_, db):
+    d = SchoolDays(db).next_school_day(today() + timedelta(days=40))
+    r = client.post("/api/events", headers=as_("miriam"), json=_body(db, "miriam", "לקויות למידה", "חינוך מיוחד", d))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["saved"] and out["status"] == "published"
+    eid = out["event"]["id"]
+    db.expire_all()
+    assert db.query(Notification).filter(Notification.link.like(f"%event={eid}%")).count() > 0
+
+
+def test_clash_needs_approval_then_approved(client, as_, db):
+    # חנה מנסה לקבוע מבחן למחשבים ביום שבו יש למרים מבחן? נבנה התנגשות עם אירוע של חנה עצמה ושל מרים
+    sd = SchoolDays(db)
+    d = sd.next_school_day(today() + timedelta(days=50))
+    r = client.post("/api/events", headers=as_("miriam"), json=_body(db, "miriam", "דידקטיקה בחינוך המיוחד", "חינוך מיוחד", d))
+    assert r.json()["status"] == "published"
+    # מבחן לכל המחשבים באותו יום – יש תלמידות משותפות לחינוך מיוחד ומחשבים?
+    body = _body(db, "chana", "מבני נתונים", "מחשבים", d)
+    r = client.post("/api/events", headers=as_("chana"), json=body)
+    out = r.json()
+    assert out["has_clash"] and out["alternatives"]
+    r = client.post("/api/events", headers=as_("chana"), json={**body, "send_request": True})
+    out = r.json()
+    assert out["status"] == "pending"
+    req = db.get(ApprovalRequest, out["request_id"])
+    r = client.post(f"/api/approvals/{req.id}/decide", headers=as_("miriam"), json={"decision": "approved"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(Event, out["event"]["id"]).status.value == "published"
+
+
+def test_seeded_pending_request_can_be_rejected_with_reason(client, as_, db):
+    req = db.query(ApprovalRequest).filter_by(status="pending").first()
+    assert req is not None
+    miriam = db.query(User).filter_by(username="miriam").one()
+    r = client.post(f"/api/approvals/{req.id}/decide", headers=as_("miriam"), json={"decision": "rejected", "note": "יום עמוס"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(ApprovalRequest, req.id).status.value == "rejected"
+    assert miriam  # המאשרת
+
+
+def test_other_coordinator_sees_planning_only(client, as_, db):
+    e = db.query(Event).join(User, Event.owner_id == User.id).filter(User.username == "miriam").first()
+    r = client.get(f"/api/events/{e.id}", headers=as_("chana"))
+    assert r.status_code == 200
+    assert r.json()["full"] is False
+    assert "participants" not in r.json() or not r.json()["participants"]
+    r = client.get(f"/api/events/{e.id}", headers=as_("miriam"))
+    assert r.json()["full"] is True
+
+
+def test_draft_and_coordinator_home(client, as_):
+    r = client.get("/api/home/coordinator", headers=as_("miriam"))
+    assert r.status_code == 200
+    h = r.json()
+    assert {"actions", "info", "sent", "board", "counters"} <= set(h)
+    kinds = {a["type"] for a in h["actions"]}
+    assert "draft" in kinds or "list" in kinds or "eligibility" in kinds

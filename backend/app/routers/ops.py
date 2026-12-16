@@ -1,0 +1,400 @@
+"""נוכחות, ייבוא, לוח המוסד, דוחות, מסכי בית, קבצים וכלי דמו."""
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from ..clock import now
+from ..config import settings
+from ..db import get_db
+from ..models import (
+    AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
+    InstitutionDay, DayType, PostponeRequest, QuizRecord, Role, StoredFile, Student,
+    StudentSpecialization, User,
+)
+from ..security import (
+    STAFF, WORKERS, acting_ids, bad, can_manage_event, forbid, has_role, is_secretary,
+    my_subject_ids, require_roles,
+)
+from ..services import after_exam as ae
+from ..services import bus
+from ..services import home as hm
+from ..services import importer
+from ..services.digest import info_items, run_digest
+from ..services.files import read_file
+from ..services.groups import participant_ids
+from ..services.history import record
+from ..services.lifecycle import calendar_snapshot, run_daily
+from ..services.util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL
+
+router = APIRouter()
+SEC = require_roles(Role.secretary)
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx(data: bytes, name: str) -> Response:
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+# ---------------- נוכחות ותוצאות (019–021, 024) ----------------
+
+def _event_for_results(db: Session, user: User, eid: int) -> Event:
+    e = db.get(Event, eid)
+    if e is None:
+        raise HTTPException(404, "לא נמצא")
+    if not (is_secretary(user) or can_manage_event(db, user, e) or e.subject_id in my_subject_ids(db, user)):
+        forbid("מרכזת רואה רק מבחנים שלה")
+    return e
+
+
+@router.get("/events/{eid}/attendance")
+def attendance(eid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
+    e = _event_for_results(db, user, eid)
+    res = ae.results_for(db, e)
+    db.commit()
+    appr = ae.approver_for_list(db, e)
+    return {
+        "list_status": e.list_status.value, "can_approve": appr is not None and appr.id in acting_ids(db, user),
+        "counts": ae.list_counts(db, e),
+        "rows": [{"student_id": r.student_id, "name": r.student.full_name, "national_id": r.student.national_id,
+                  "status": r.status.value, "status_label": ATT_LABEL[r.status.value], "source": r.source}
+                 for r in sorted(res, key=lambda r: r.student.full_name)],
+    }
+
+
+@router.get("/events/{eid}/attendance/template.xlsx")
+def attendance_template(eid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
+                        db: Session = Depends(get_db)):
+    e = _event_for_results(db, user, eid)
+    rows = sorted([[s.national_id, s.full_name, "", "", ""] for s in
+                   db.query(Student).filter(Student.id.in_(participant_ids(e))).all()], key=lambda r: r[1])
+    return _xlsx(importer.template_xlsx(["ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"], rows), f"attendance-{e.id}.xlsx")
+
+
+class AttIn(BaseModel):
+    student_id: int
+    status: AttStatus
+
+
+@router.post("/events/{eid}/attendance")
+def set_att(eid: int, body: AttIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
+            db: Session = Depends(get_db)):
+    e = _event_for_results(db, user, eid)
+    if body.student_id not in participant_ids(e):
+        bad("התלמידה אינה משתתפת")
+    if body.status == AttStatus.postponed:
+        bad("\"נדחה באישור\" נקבע רק מבקשת דחייה")
+    ae.set_attendance(db, e, body.student_id, body.status, user, "manual")
+    ae.mark_list_pending(db, e)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/events/{eid}/attendance/approve")
+def approve_att(eid: int, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    e = _event_for_results(db, user, eid)
+    appr = ae.approver_for_list(db, e)
+    if appr is None or appr.id not in acting_ids(db, user):
+        forbid("רק מרכזת המקצוע מאשרת את הרשימה")
+    counts = ae.approve_list(db, e, user)
+    db.commit()
+    return counts
+
+
+# ---------------- בקשת דחייה – צד המרכזת (099) ----------------
+
+class DecideIn(BaseModel):
+    approve: bool
+    note: str | None = None
+
+
+@router.post("/postpone/{rid}/decide")
+def postpone_decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    r = db.get(PostponeRequest, rid)
+    if r is None:
+        raise HTTPException(404, "לא נמצא")
+    appr = ae.approver_for_list(db, r.event)
+    if appr is None or appr.id not in acting_ids(db, user):
+        forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
+    ae.decide_postpone(db, r, user, body.approve, body.note)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/postpone")
+def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
+    out = []
+    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).limit(300).all():
+        appr = ae.approver_for_list(db, r.event)
+        if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
+            continue
+        out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
+                    "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
+                    "status": r.status.value, "decision_note": r.decision_note,
+                    "by_secretary": r.submitted_by_id is not None})
+    return out
+
+
+# ---------------- ייבוא (010, 011, 052, 080) ----------------
+
+IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.coordinator, Role.secretary),
+                "viewing": (Role.coordinator, Role.secretary), "makeup_results": (Role.secretary,),
+                "board": (Role.secretary,)}
+
+
+@router.post("/imports/preview")
+async def import_preview(kind: str = Form(...), context: str = Form("{}"), file: UploadFile = File(...),
+                         user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    import json
+    if kind not in IMPORT_ROLES or not has_role(user, *IMPORT_ROLES[kind]):
+        forbid("אין הרשאה לייבוא מהסוג הזה")
+    ctx = json.loads(context or "{}")
+    if kind == "attendance":
+        _event_for_results(db, user, int(ctx["event_id"]))
+    content = await file.read()
+    return importer.preview(db, kind, content, file.filename or "file.xlsx", user, ctx)
+
+
+@router.post("/imports/{iid}/commit")
+def import_commit(iid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    job = db.get(ImportJob, iid)
+    if job is None or job.user_id != user.id:
+        forbid()
+    return importer.commit(db, iid, user)
+
+
+@router.get("/imports/templates/{kind}.xlsx")
+def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    t = importer.TEMPLATES.get(kind)
+    if t is None:
+        raise HTTPException(404, "לא נמצא")
+    cols = list(t.columns)
+    if kind == "board":
+        cols += ["מורה", "ימים חסומים לפני"]
+    return _xlsx(importer.template_xlsx(cols, []), f"{kind}-template.xlsx")
+
+
+@router.get("/imports")
+def import_list(user: User = Depends(SEC), db: Session = Depends(get_db)):
+    return [{"id": j.id, "kind": j.kind, "title": importer.TEMPLATES[j.kind].title, "filename": j.filename,
+             "user": j.user.full_name, "at": j.created_at.isoformat(), "status": j.status.value, "counts": j.counts}
+            for j in db.query(ImportJob).order_by(ImportJob.id.desc()).limit(100).all()]
+
+
+@router.get("/import-rows")
+def queue(user: User = Depends(SEC), db: Session = Depends(get_db)):
+    return [{"id": r.id, "kind": r.import_job.kind, "title": importer.TEMPLATES[r.import_job.kind].title,
+             "content": r.content, "reason": r.reason, "filename": r.import_job.filename,
+             "at": r.created_at.isoformat()}
+            for r in db.query(ImportRow).filter(ImportRow.status == "pending").order_by(ImportRow.id).all()]
+
+
+class ResolveIn(BaseModel):
+    target_id: int | None = None
+    reject: bool = False
+
+
+@router.post("/import-rows/{rid}/resolve")
+def resolve(rid: int, body: ResolveIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    r = db.get(ImportRow, rid)
+    importer.resolve_row(db, r, body.target_id, user, body.reject)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/quiz-records")
+def quiz_records(kind: str | None = None, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    q = db.query(QuizRecord)
+    if kind:
+        q = q.filter(QuizRecord.kind == kind)
+    subj = None if (is_secretary(user) or has_role(user, Role.management)) else my_subject_ids(db, user)
+    out = []
+    for r in q.order_by(QuizRecord.date.desc()).limit(1000).all():
+        if subj is not None and r.subject_id not in subj:
+            continue
+        out.append({"id": r.id, "kind": r.kind, "item": r.item, "date": r.date.isoformat(),
+                    "subject": r.subject.name if r.subject else None, "student": r.student.full_name,
+                    "present": r.present})
+    return out
+
+
+# ---------------- לוח המוסד (014, 079) ----------------
+
+@router.get("/calendar")
+def calendar_list(user: User = Depends(require_roles(*STAFF, Role.student)), db: Session = Depends(get_db)):
+    return [{"id": d.id, "date": d.date.isoformat(), "type": d.type.value, "name": d.name}
+            for d in db.query(InstitutionDay).order_by(InstitutionDay.date).all()]
+
+
+class DaysIn(BaseModel):
+    start: date
+    end: date
+    type: DayType
+    name: str
+
+
+@router.post("/calendar")
+def calendar_add(body: DaysIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    if body.end < body.start:
+        bad("טווח תאריכים לא תקין")
+    dates = [body.start + timedelta(days=i) for i in range((body.end - body.start).days + 1)]
+    before = calendar_snapshot(db, dates)
+    added = []
+    for d in dates:
+        ex = db.query(InstitutionDay).filter_by(date=d).first()
+        if ex:
+            ex.type, ex.name = body.type, body.name
+        else:
+            db.add(InstitutionDay(date=d, type=body.type, name=body.name))
+        added.append((d, body.name))
+    db.flush()
+    record(db, "calendar", 0, "הוספת ימים ללוח המוסד", actor=user,
+           new={"start": body.start, "end": body.end, "type": body.type, "name": body.name})
+    # אירוע פנימי "לוח המוסד השתנה"
+    bus.publish(db, "calendar_changed", dates=dates, before=before, added_off=added, actor=user)
+    db.commit()
+    return {"ok": True, "days": len(dates)}
+
+
+@router.delete("/calendar/{did}")
+def calendar_delete(did: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    d = db.get(InstitutionDay, did)
+    if d is None:
+        raise HTTPException(404, "לא נמצא")
+    before = calendar_snapshot(db, [d.date])
+    record(db, "calendar", 0, "הסרת יום מלוח המוסד", actor=user, old={"date": d.date, "name": d.name})
+    dates = [d.date]
+    db.delete(d)
+    db.flush()
+    bus.publish(db, "calendar_changed", dates=dates, before=before, added_off=[], actor=user)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------- דוחות (049, 054) ----------------
+
+def _report_subjects(db: Session, user: User) -> set[int] | None:
+    if is_secretary(user) or has_role(user, Role.management):
+        return None
+    return my_subject_ids(db, user)
+
+
+@router.get("/reports/missing")
+def missing_report(start: date | None = None, end: date | None = None, home_class_id: int | None = None,
+                   specialization_id: int | None = None, export: bool = False,
+                   user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
+                   db: Session = Depends(get_db)):
+    """שורה לכל תלמידה עם מספר החוסרים לפי סוג. מרכזת – רק המקצוע שלה."""
+    subj = _report_subjects(db, user)
+    q = db.query(Student).filter(Student.status == "active")
+    if home_class_id:
+        q = q.filter(Student.home_class_id == home_class_id)
+    if specialization_id:
+        q = q.join(StudentSpecialization).filter(StudentSpecialization.specialization_id == specialization_id)
+    rows = []
+    for s in q.order_by(Student.last_name).all():
+        items = ae.missing_for_student(db, s.id, start, end, subj)
+        if not items:
+            continue
+        rows.append({"student_id": s.id, "name": s.full_name, "home_class": s.home_class.name if s.home_class else "",
+                     "exam": sum(1 for i in items if i["kind"] == "exam" and not i["completed"]),
+                     "quiz": sum(1 for i in items if i["kind"] == "quiz"),
+                     "viewing": sum(1 for i in items if i["kind"] == "viewing"),
+                     "completed": sum(1 for i in items if i["completed"]), "items": items})
+    if export:
+        data = importer.template_xlsx(["שם", "כיתה", "מבחנים", "בחנים", "צפייה", "הושלמו"],
+                                      [[r["name"], r["home_class"], r["exam"], r["quiz"], r["viewing"], r["completed"]] for r in rows])
+        return _xlsx(data, "missing-report.xlsx")
+    return rows
+
+
+@router.get("/reports/old-debts")
+def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,
+              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
+              db: Session = Depends(get_db)):
+    subj = _report_subjects(db, user)
+    limit = now() - timedelta(days=30 * settings.old_debt_months)
+    q = db.query(Debt).filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]), Debt.created_at < limit)
+    rows = []
+    for d in q.order_by(Debt.created_at).all():
+        if subj is not None and d.subject_id not in subj:
+            continue
+        if subject_id and d.subject_id != subject_id:
+            continue
+        if home_class_id and d.student.home_class_id != home_class_id:
+            continue
+        rows.append({"id": d.id, "student": d.student.full_name, "home_class": d.student.home_class.name if d.student.home_class else "",
+                     "subject": d.subject.name if d.subject else d.event.title, "reason": DEBT_REASON_LABEL[d.reason.value],
+                     "date": d.created_at.date().isoformat(), "status": DEBT_STATUS_LABEL[d.status.value]})
+    if export:
+        data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "עילה", "תאריך", "סטטוס"],
+                                      [[r["student"], r["home_class"], r["subject"], r["reason"], r["date"], r["status"]] for r in rows])
+        return _xlsx(data, "old-debts.xlsx")
+    return {"months": settings.old_debt_months, "rows": rows}
+
+
+# ---------------- מסכי בית ----------------
+
+@router.get("/home/coordinator")
+def coordinator_home(user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    days = int((user.settings or {}).get("board_days", 10))
+    archive = info_items(db, user)
+    return {
+        "actions": hm.action_items(db, user),
+        "info": [{"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "link": n.link,
+                  "created_at": n.created_at.isoformat(), "action_label": n.action_label} for n in archive],
+        "info_since": user.updates_read_at.isoformat() if user.updates_read_at else None,
+        "sent": hm.sent_requests(db, user),
+        "board": hm.two_weeks(db, user, days),
+        "counters": hm.counters(db, user),
+        "unavailable": hm.is_unavailable(db, user) is not None,
+    }
+
+
+@router.get("/home/count")
+def home_count(user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    if has_role(user, Role.coordinator):
+        return {"count": len(hm.action_items(db, user))}
+    if is_secretary(user):
+        return {"count": sum(x["value"] for x in hm.secretary_today(db))}
+    return {"count": 0}
+
+
+@router.get("/home/secretary")
+def secretary_home(user: User = Depends(SEC), db: Session = Depends(get_db)):
+    groups = hm.secretary_today(db)
+    return {"groups": groups, "empty": all(g["value"] == 0 for g in groups)}
+
+
+# ---------------- קבצים ----------------
+
+@router.get("/files/{fid}")
+def download(fid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """הורדה רק למשתמשות מורשות (צוות). תלמידות לא מקבלות קבצים של אירועים."""
+    f = db.get(StoredFile, fid)
+    if f is None:
+        raise HTTPException(404, "לא נמצא")
+    from urllib.parse import quote
+    return Response(read_file(f), media_type=f.mime,
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.name)}"})
+
+
+# ---------------- כלי דמו: הרצת המשימות היומיות ותיבת דואר ----------------
+
+@router.post("/demo/run-daily")
+def demo_run_daily(user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    res = run_daily(db)
+    res["digest"] = run_digest(db)
+    return res
+
+
+@router.get("/demo/outbox")
+def demo_outbox(user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    return {
+        "emails": [{"id": m.id, "to": m.to, "subject": m.subject, "html": m.html, "at": m.created_at.isoformat()}
+                   for m in db.query(EmailOutbox).order_by(EmailOutbox.id.desc()).limit(100).all()],
+        "calls": [{"id": c.id, "phone": c.phone, "text": c.text, "at": c.created_at.isoformat()}
+                  for c in db.query(CallLog).order_by(CallLog.id.desc()).limit(100).all()],
+    }

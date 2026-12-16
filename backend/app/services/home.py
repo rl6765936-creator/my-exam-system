@@ -1,0 +1,350 @@
+"""מסך הבית של המרכזת ("בקשות ממתינות"), ומסך "מה מחכה לי היום" של המזכירות.
+
+action_items(db, user) – אזור 1 "דורש טיפול ממך". אותה שאילתה משמשת את הסיכום היומי.
+כל סוג פריט הוא "ספק" ב-PROVIDERS: פונקציה (db, user, acting_ids) -> list[dict].
+רישום ספק חדש: מוסיפים פונקציה ל-PROVIDERS.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from sqlalchemy.orm import Session, selectinload
+
+from ..clock import now, today
+from ..config import settings
+from ..models import (
+    EXAM_TYPES, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
+    ExceptionRequest, GroupType, ImportRow, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
+    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
+    GradReminder,
+)
+from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, my_subject_ids
+from . import clash as engine
+from .events import can_decide
+from .groups import group_name, participant_ids
+from .makeup import slot_examinees
+from .school_calendar import SchoolDays
+from .util import REQ_KIND_LABEL, fmt_date, fmt_time
+
+
+def _item(type_, id_, title, subtitle=None, *, urgent=False, due=None, link=None, actions=(), data=None,
+          for_name=None, created=None, tag=None):
+    return {"type": type_, "id": id_, "title": title, "subtitle": subtitle, "urgent": urgent,
+            "due_at": due.isoformat() if isinstance(due, (datetime, date)) else due, "link": link,
+            "actions": list(actions), "data": data or {}, "for_name": for_name,
+            "created_at": (created or now()).isoformat(), "tag": tag}
+
+
+def _for_name(db, user, owner_id):
+    if owner_id and owner_id != user.id:
+        u = db.get(User, owner_id)
+        return u.full_name if u else None
+    return None
+
+
+def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
+    out = []
+    reqs = db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).all()
+    for r in reqs:
+        for d in r.decisions:
+            if d.decision is not None:
+                continue
+            mine = d.acting_id == user.id or (d.approver_id == user.id and d.acting_id is None) or (
+                d.acting_id is None and d.approver_id != user.id and can_decide(db, user, d) and user.has_perm("kodesh"))
+            if not mine:
+                continue
+            ev = r.event
+            my_events = [c for c in (r.clashes or []) if c.get("approver_id") == d.approver_id]
+            target = (r.new_value or {}).get("date") or ev.date.isoformat()
+            affected = sum(len(c.get("student_ids", [])) for c in my_events)
+            out.append(_item(
+                "approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {ev.title}",
+                (f"מול {', '.join(c['title'] for c in my_events)} · " if my_events else "")
+                + f"{fmt_date(date.fromisoformat(target))} · {affected} תלמידות מושפעות",
+                urgent=r.urgent, due=r.due_at, link=f"/events/{ev.id}", actions=["approve", "reject", "details"],
+                data={"kind": r.kind.value, "requester_phone": r.requester.phone},
+                for_name=_for_name(db, user, d.approver_id), created=r.created_at))
+            break
+    return out
+
+
+def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
+    subj = my_subject_ids(db, user)
+    out = []
+    for r in db.query(PostponeRequest).filter(PostponeRequest.status == PostponeStatus.pending).all():
+        e = r.event
+        if not ((e.subject_id and e.subject_id in subj) or (not e.subject_id and e.owner_id in ids)):
+            continue
+        passed = e.date < today()
+        st = r.student
+        out.append(_item(
+            "postpone", r.id, f"בקשת דחייה: {st.full_name}" + (f" ({st.home_class.name})" if st.home_class else ""),
+            f"{e.title} · {fmt_date(e.date)} · עילה: {r.reason}" + (f" ({r.reason_text})" if r.reason_text else ""),
+            link=f"/events/{e.id}", actions=["approve", "reject"], tag="המבחן כבר עבר" if passed else None,
+            for_name=_for_name(db, user, (e.subject.coordinator_id if e.subject else e.owner_id)), created=r.created_at,
+            data={"submitted_by_secretary": r.submitted_by_id is not None}))
+    return out
+
+
+def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
+    from .after_exam import approver_for_list, list_counts
+    out = []
+    sd = SchoolDays(db)
+    for e in db.query(Event).filter(Event.list_status == ListStatus.pending).all():
+        appr = approver_for_list(db, e)
+        if not appr or appr.id not in ids:
+            continue
+        c = list_counts(db, e)
+        due = sd.add(e.list_pending_since, settings.list_reminder_days) if e.list_pending_since else None
+        out.append(_item("list", e.id, f"רשימת נוכחות לאישור: {e.title}",
+                         f"{fmt_date(e.date)} · {c['absent']} נעדרו · {c['failed']} לא עברו · {c['not_entered']} טרם הוזן",
+                         due=datetime.combine(due, datetime.min.time()) if due else None,
+                         link=f"/events/{e.id}?tab=attendance", actions=["open"],
+                         for_name=_for_name(db, user, appr.id)))
+    return out
+
+
+def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
+    subj = my_subject_ids(db, user)
+    rows = []
+    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_eligibility).all():
+        d = mr.debt
+        if not ((d.subject_id and d.subject_id in subj) or (not d.subject_id and d.event.owner_id in ids)):
+            continue
+        prev = [{"attempt": p.attempt_no, "status": p.status.value} for p in d.requests if p.id != mr.id]
+        rows.append({"id": mr.id, "student": d.student.full_name, "event": d.event.title,
+                     "reason": d.reason.value, "attempt": mr.attempt_no, "previous": prev,
+                     "created_at": mr.created_at.isoformat()})
+    if not rows:
+        return []
+    sd = SchoolDays(db)
+    oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
+    due = sd.add(oldest.date(), settings.eligibility_reminder_days)
+    return [_item("eligibility", 0, f"{len(rows)} בקשות זכאות להשלמה", None, actions=["approve_all", "approve", "reject"],
+                  due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest)]
+
+
+def p_exceptions(db: Session, user: User, ids: set[int]) -> list[dict]:
+    out = []
+    for ex in db.query(ExceptionRequest).filter(ExceptionRequest.status == "pending").all():
+        if ex.approver_id not in ids:
+            continue
+        mr = ex.request
+        from .makeup import makeups_on_day
+        others = makeups_on_day(db, mr.debt.student_id, mr.slot.date, exclude_mr=mr.id)
+        out.append(_item("exception", ex.id, f"בקשת חריגה (מבחן שלישי ביום): {mr.debt.student.full_name}",
+                         f"{mr.debt.event.title} · {fmt_date(mr.slot.date)} · יחד עם: " + ", ".join(o.debt.event.title for o in others),
+                         due=datetime.combine(mr.slot.date, datetime.min.time()), actions=["approve", "reject"],
+                         for_name=_for_name(db, user, ex.approver_id), created=ex.created_at))
+    return out
+
+
+def p_drafts(db: Session, user: User, ids: set[int]) -> list[dict]:
+    out = []
+    for e in db.query(Event).options(selectinload(Event.participants)).filter(
+            Event.status == EventStatus.draft, Event.owner_id == user.id).all():
+        f = engine.check(db, date=e.date, student_ids=participant_ids(e), event_type=e.type,
+                         blocked_before=e.blocked_before, blocked_after=e.blocked_after, exclude_event_ids={e.id})
+        taken = any(x.kind == "clash" and x.subkind == "same_day" for x in f)
+        out.append(_item("draft", e.id, f"מועד לא סופי: {e.title}", fmt_date(e.date), link=f"/events/{e.id}",
+                         actions=["publish", "cancel"], tag="היום נתפס" if taken else None, created=e.created_at))
+    return out
+
+
+def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
+    from .lifecycle import missing_forms
+    out = []
+    for slot, e, cnt in missing_forms(db):
+        coord_id = e.subject.coordinator_id if e.subject and e.subject.coordinator_id else e.owner_id
+        if coord_id not in ids:
+            continue
+        out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}",
+                         f"מועד ההשלמה {fmt_date(slot.date)} · {cnt} נבחנות",
+                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=makeup",
+                         actions=["upload"], for_name=_for_name(db, user, coord_id)))
+    return out
+
+
+def p_import_clashes(db: Session, user: User, ids: set[int]) -> list[dict]:
+    out = []
+    for c in db.query(Clash).filter(Clash.resolved.is_(False), Clash.source.in_(["import", "calendar", "join"])).all():
+        e, other = c.event, c.existing_event
+        if e is None or (e.owner_id not in ids and (other is None or other.owner_id not in ids)):
+            continue
+        if e.status != EventStatus.published:
+            continue
+        label = {"import": "התנגשות מהלוח המיובא", "calendar": "התנגשות אחרי שינוי בלוח המוסד",
+                 "join": "התנגשות אחרי צירוף תלמידה"}[c.source]
+        out.append(_item("import_clash", c.id, f"{label}: {e.title} מול {other.title if other else ''}",
+                         f"{fmt_date(e.date)} · {len(c.student_ids or [])} תלמידות", link=f"/events/{e.id}",
+                         actions=["move", "keep"], created=c.created_at))
+    return out
+
+
+PROVIDERS = [p_approvals, p_postpone, p_lists, p_eligibility, p_exceptions, p_drafts, p_missing_forms,
+             p_import_clashes]
+
+
+def sort_items(items: list[dict]) -> list[dict]:
+    limit = now() + timedelta(hours=24)
+
+    def key(it):
+        due = datetime.fromisoformat(it["due_at"]) if it["due_at"] else None
+        urgent = it["urgent"] or (due is not None and due <= limit)
+        if urgent:
+            return (0, due or datetime.max, it["created_at"])
+        if due:
+            return (1, due, it["created_at"])
+        return (2, datetime.max, it["created_at"])
+    return sorted(items, key=key)
+
+
+def is_unavailable(db: Session, user: User) -> Availability | None:
+    return db.query(Availability).filter(Availability.user_id == user.id,
+                                         Availability.unavailable_until >= today()).first()
+
+
+def action_items(db: Session, user: User) -> list[dict]:
+    if not has_role(user, "coordinator"):
+        return []
+    ids = acting_ids(db, user)
+    if is_unavailable(db, user):
+        ids.discard(user.id)  # הכול אצל המחליפה
+        if not ids:
+            return []
+    items = []
+    for p in PROVIDERS:
+        if p is p_drafts and user.id not in ids:
+            continue
+        items += p(db, user, ids)
+    return sort_items(items)
+
+
+# ---------------- אזור 3: בקשות ששלחתי ----------------
+
+def sent_requests(db: Session, user: User) -> list[dict]:
+    out = []
+    for r in db.query(ApprovalRequest).filter(ApprovalRequest.requester_id == user.id,
+                                              ApprovalRequest.status == RequestStatus.pending).all():
+        appr = []
+        for d in r.decisions:
+            u = db.get(User, d.approver_id)
+            acting = db.get(User, d.acting_id) if d.acting_id and d.acting_id != d.approver_id else None
+            appr.append({"name": u.full_name, "phone": (acting or u).phone,
+                         "status": "אישרה" if d.decision == "approved" else "ממתינה",
+                         "substitute": acting.full_name if acting else None})
+        out.append({"id": r.id, "event_id": r.event_id, "title": r.event.title, "kind": REQ_KIND_LABEL[r.kind.value],
+                    "target": (r.new_value or {}).get("date") or r.event.date.isoformat(), "urgent": r.urgent,
+                    "due_at": r.due_at.isoformat(), "approvers": appr})
+    return out
+
+
+# ---------------- אזור 4: השבועיים הקרובים ----------------
+
+def my_scope_events(db: Session, user: User, start: date, end: date) -> list[Event]:
+    specs = my_specialization_ids(db, user)
+    q = db.query(Event).options(selectinload(Event.participants)).filter(Event.date.between(start, end))
+    evs = []
+    for e in q.all():
+        if e.status in (EventStatus.cancelled, EventStatus.rejected, EventStatus.expired):
+            continue
+        if e.status == EventStatus.draft and e.owner_id != user.id:
+            continue
+        mine = (e.group_type == GroupType.specialization and e.group_id in specs) or (
+            is_kodesh(user) and e.group_type in (GroupType.home_class, GroupType.institution))
+        if mine:
+            evs.append(e)
+    return evs
+
+
+def two_weeks(db: Session, user: User, days: int = 10) -> dict:
+    sd = SchoolDays(db)
+    start = today()
+    dates = []
+    cur = start
+    while len(dates) < days:
+        if sd.is_school_day(cur):
+            dates.append(cur)
+        cur += timedelta(days=1)
+    end = dates[-1]
+    span = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    evs = my_scope_events(db, user, start - timedelta(days=30), end + timedelta(days=30))
+    my_students = set().union(*[participant_ids(e) for e in evs]) if evs else set()
+    blocked = set()
+    for e in evs:
+        if e.type in EXAM_TYPES and e.status == EventStatus.published:
+            for i in range(1, e.blocked_before + 1):
+                blocked.add(sd.add(e.date, -i))
+            for i in range(1, e.blocked_after + 1):
+                blocked.add(sd.add(e.date, i))
+    subj = my_subject_ids(db, user)
+    off = {d.date: d for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()}
+    days_out = []
+    for d in span:
+        day_evs = [e for e in evs if e.date == d]
+        score = sum(len(participant_ids(e)) * (2 if e.type in EXAM_TYPES else 1)
+                    for e in day_evs if e.status == EventStatus.published)
+        slots = []
+        for s in db.query(MakeupSlot).filter(MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled).all():
+            cnt = len([m for m in slot_examinees(db, s, (MRStatus.assigned, MRStatus.pending_assignment))
+                       if m.debt.subject_id in subj])
+            if cnt:
+                slots.append({"id": s.id, "time": fmt_time(s.time), "count": cnt})
+        days_out.append({
+            "date": d.isoformat(), "school_day": sd.is_school_day(d), "holiday": off[d].name if d in off else None,
+            "blocked": d in blocked, "level": engine.load_level(score, len(my_students) or 1),
+            "events": [event_brief(db, e) for e in day_evs], "makeup_slots": slots,
+        })
+    return {"days": days_out}
+
+
+def event_brief(db: Session, e: Event) -> dict:
+    spec_color = None
+    if e.group_type == GroupType.specialization:
+        from ..models import Specialization
+        sp = db.get(Specialization, e.group_id)
+        spec_color = sp.color if sp else None
+    return {"id": e.id, "title": e.title, "type": e.type.value, "date": e.date.isoformat(), "time": fmt_time(e.time),
+            "status": e.status.value, "group": group_name(db, e.group_type, e.group_id), "color": spec_color,
+            "students": len(participant_ids(e)), "owner_id": e.owner_id, "moved": e.moved}
+
+
+# ---------------- אזור 5: תמונת מצב ----------------
+
+def counters(db: Session, user: User) -> list[dict]:
+    subj = my_subject_ids(db, user)
+    ids = acting_ids(db, user)
+    debts = db.query(Debt).filter(Debt.subject_id.in_(subj), Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).all() if subj else []
+    old_limit = now() - timedelta(days=30 * settings.old_debt_months)
+    no_att = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
+                                    Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none).count()
+    from .lifecycle import missing_forms
+    mf = len({e.id for slot, e, c in missing_forms(db) if (e.subject_id in subj) or e.owner_id in ids})
+    return [
+        {"key": "debts", "label": "חובות השלמה פתוחות", "value": len(debts), "link": "/coordinator/debts"},
+        {"key": "old_debts", "label": "מתוכן – ותיקות", "value": len([d for d in debts if d.created_at < old_limit]),
+         "link": "/reports/old-debts"},
+        {"key": "no_attendance", "label": "מבחנים שעברו בלי נוכחות", "value": no_att, "link": "/coordinator/events?filter=no_attendance"},
+        {"key": "missing_forms", "label": "מבחנים קרובים בלי טופס השלמה", "value": mf, "link": "/coordinator/events?filter=missing_form"},
+    ]
+
+
+# ---------------- מזכירות: "מה מחכה לי היום" (050) ----------------
+
+def secretary_today(db: Session) -> list[dict]:
+    from .lifecycle import missing_forms
+    assign = db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_assignment).count()
+    past = db.query(MakeupSlot).filter(MakeupSlot.status == SlotStatus.held).count()
+    rows = db.query(ImportRow).filter(ImportRow.status == "pending").count()
+    changes = db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").count()
+    rem = db.query(GradReminder).filter(GradReminder.status == "prepared").count()
+    lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
+    return [
+        {"key": "assignments", "label": "שיבוצים לאישור", "value": assign, "link": "/secretary/assignments"},
+        {"key": "missing_forms", "label": "מועדים קרובים בלי טופס", "value": len(missing_forms(db)), "link": "/secretary/slots"},
+        {"key": "no_results", "label": "מועדים שעברו ואין להם תוצאות", "value": past, "link": "/secretary/slots"},
+        {"key": "grad_reminder", "label": "תזכורת לבוגרות שמחכה", "value": rem, "link": "/secretary/graduates"},
+        {"key": "queue", "label": "שורות ייבוא לטיפול", "value": rows, "link": "/secretary/queue"},
+        {"key": "slot_changes", "label": "בקשות שינוי וביטול שיבוץ", "value": changes, "link": "/secretary/assignments"},
+        {"key": "lists", "label": "רשימות שלא אושרו 3 ימי לימודים", "value": lists, "link": "/board"},
+    ]

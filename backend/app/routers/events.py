@@ -1,0 +1,626 @@
+"""אירועים, לוח מרכזי, לוח עומס, בקשות אישור (משימות 017–018, 059–087)."""
+from datetime import date, timedelta
+from datetime import date as Date, time as Time
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel
+from sqlalchemy.orm import Session, selectinload
+
+from ..clock import today
+from ..db import get_db
+from ..models import (
+    EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
+    InstitutionDay, MakeupSlot, MRStatus, Note, RequestStatus, Role, SlotStatus, Student, Subject, User,
+)
+from ..security import (
+    STAFF, WORKERS, acting_ids, bad, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
+)
+from ..serializers import event_out
+from ..services import clash as engine
+from ..services import events as svc
+from ..services.files import save_upload
+from ..services.groups import build_participants, group_students, participant_ids
+from ..services.history import record
+from ..services.makeup import slot_examinees
+from ..services.notify import notify
+from ..services.school_calendar import SchoolDays
+from ..services.util import ATT_LABEL, fmt_date
+
+router = APIRouter()
+
+
+class EventIn(BaseModel):
+    type: EventType
+    title: str
+    subject_id: int | None = None
+    group_type: GroupType
+    group_id: int | None = None
+    date: Date
+    time: Time
+    prep_start: Date | None = None
+    duration_minutes: int | None = None
+    teacher_name: str | None = None
+    description: str | None = None
+    internal_notes: str | None = None
+    fixed: bool | None = False
+    blocked_before: int | None = 0
+    blocked_after: int | None = 0
+    postponable: bool = False
+    max_postpone_days: int | None = None
+    allow_advance: bool = False
+    exclude_ids: list[int] = []
+    add_ids: list[int] = []
+    on_behalf_of: int | None = None
+    draft: bool = False
+    send_request: bool = False
+    urgent: bool = False
+    confirm_load: bool = False
+
+
+FIELDS = ["type", "title", "subject_id", "group_type", "group_id", "date", "time", "prep_start", "duration_minutes",
+          "teacher_name", "description", "internal_notes", "fixed", "blocked_before", "blocked_after", "postponable",
+          "max_postpone_days", "allow_advance"]
+
+
+def _my_students(db: Session, user: User) -> set[int]:
+    """התלמידות "של" המרכזת: משתתפות באירועים שלה ובקבוצות שבאחריותה."""
+    ids = set()
+    for gt, gid in allowed_groups(db, user):
+        if gt == "institution":
+            continue
+        ids |= {s.id for s in group_students(db, GroupType(gt), gid)}
+    return ids
+
+
+def _resolve_owner(db: Session, user: User, body: EventIn) -> tuple[User, User | None]:
+    if body.on_behalf_of and is_secretary(user):
+        owner = db.get(User, body.on_behalf_of)
+        if owner is None or not owner.has(Role.coordinator):
+            bad("יש לבחור מרכזת")
+        return owner, user
+    if has_role(user, Role.coordinator):
+        return user, None
+    if is_secretary(user):
+        bad("מזכירה יוצרת אירוע רק בשם מרכזת")
+    forbid()
+
+
+def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
+    if not can_use_group(db, owner, body.group_type, body.group_id, body.type):
+        forbid("אי אפשר ליצור אירוע לקבוצה שאינה באחריות המרכזת")
+    if body.subject_id and body.subject_id not in my_subject_ids(db, owner):
+        subj = db.get(Subject, body.subject_id)
+        if not (subj and subj.is_kodesh and is_kodesh(owner)):
+            forbid("המקצוע אינו באחריות המרכזת")
+    if body.add_ids:
+        allowed = set()
+        for gt, gid in allowed_groups(db, owner, body.type):
+            if gt != "institution":
+                allowed |= {s.id for s in group_students(db, GroupType(gt), gid)}
+        if set(body.add_ids) - allowed:
+            forbid("אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת")
+
+
+def _analysis(db: Session, user: User, e: Event, findings) -> dict:
+    mine = _my_students(db, user)
+    return {
+        "findings": svc.findings_view(db, user, findings, mine),
+        "has_clash": any(f.kind == "clash" for f in findings),
+        "needs_approval_from": sorted({f.owner_name for f in findings if f.kind == "clash" and f.approver_id != e.owner_id}),
+        "alternatives": svc.alternatives_for(db, e) if any(f.kind == "clash" for f in findings) else [],
+    }
+
+
+def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | None = None) -> dict:
+    owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
+    data = svc.normalize_fields(body.model_dump())
+    _validate_scope(db, owner, body)
+    if existing is None:
+        e = Event(owner_id=owner.id, typed_by_id=(typed_by or owner).id, status=EventStatus.draft)
+        db.add(e)
+    else:
+        e = existing
+        e.participants.clear()
+        db.flush()
+    for f in FIELDS:
+        setattr(e, f, data[f])
+    db.flush()
+    build_participants(db, e, set(body.exclude_ids), set(body.add_ids))
+    db.flush()
+    if body.draft:
+        e.status = EventStatus.draft
+        record(db, "event", e.id, "יצירה כמועד לא סופי" if existing is None else "עריכה", actor=owner, typed_by=typed_by)
+        notify(db, owner, "draft_saved", f"קבעת מועד לא סופי ל{e.title}", body="כדאי לברר ולאשר",
+               link=f"/events/{e.id}")
+        db.commit()
+        return {"saved": True, "status": "draft", "event": event_out(db, user, e)}
+    findings = svc.check_event(db, e)
+    a = _analysis(db, user, e, findings)
+    other_approvers = svc.approvers_needed(findings, owner)
+    if other_approvers and not body.send_request:
+        db.rollback()
+        return {"saved": False, **a}
+    loads = [f for f in findings if f.kind == "load"]
+    if loads and not other_approvers and not body.confirm_load:
+        db.rollback()
+        return {"saved": False, "load_only": True, **a}
+    record(db, "event", e.id, "יצירה" if existing is None else "עריכה לפני פרסום", actor=owner, typed_by=typed_by,
+           new={k: data[k] for k in ("title", "date", "group_type", "group_id")})
+    if typed_by:
+        notify(db, owner, "on_behalf", f"אירוע נוצר בשמך על ידי {typed_by.full_name}: {e.title}",
+               body=fmt_date(e.date), link=f"/events/{e.id}", channels=("digest",))
+    if other_approvers:
+        e.status = EventStatus.pending
+        req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=owner,
+                                 reason=None, urgent_flag=body.urgent)
+        db.commit()
+        return {"saved": True, "status": "pending", "request_id": req.id, "event": event_out(db, user, e), **a}
+    svc.publish(db, e, owner)
+    db.commit()
+    return {"saved": True, "status": "published", "event": event_out(db, user, e), **a}
+
+
+@router.post("/events")
+def create_event(body: EventIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    return _create_or_check(db, user, body)
+
+
+def _get_event(db: Session, eid: int) -> Event:
+    e = db.query(Event).options(selectinload(Event.participants)).get(eid)
+    if e is None:
+        raise HTTPException(404, "האירוע לא נמצא")
+    return e
+
+
+def _visible(db: Session, user: User, e: Event) -> None:
+    if e.status == EventStatus.draft and e.owner_id != user.id and not can_manage_event(db, user, e):
+        raise HTTPException(404, "האירוע לא נמצא")
+
+
+def _manage(db: Session, user: User, e: Event) -> User | None:
+    """מחזיר typed_by (אם מזכירה פועלת בשם מרכזת)."""
+    if not can_manage_event(db, user, e):
+        forbid("רק המרכזת האחראית רשאית לשנות את האירוע")
+    return user if user.id != e.owner_id else None
+
+
+@router.get("/events/{eid}")
+def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    _visible(db, user, e)
+    d = event_out(db, user, e)
+    if d["full"]:
+        reqs = db.query(ApprovalRequest).filter_by(event_id=e.id).order_by(ApprovalRequest.id.desc()).all()
+        d["requests"] = [{
+            "id": r.id, "kind": r.kind.value, "status": r.status.value, "urgent": r.urgent, "due_at": r.due_at.isoformat(),
+            "requester": r.requester.full_name, "requester_id": r.requester_id, "new_value": r.new_value, "reason": r.reason,
+            "approvers": [{"name": d.approver.full_name, "phone": (d.acting or d.approver).phone,
+                           "substitute": d.acting.full_name if d.acting and d.acting_id != d.approver_id else None,
+                           "decision": d.decision, "note": d.note} for d in r.decisions],
+        } for r in reqs]
+        d["notes"] = [{"author": n.author.full_name, "text": n.text, "created_at": n.created_at.isoformat()}
+                      for n in db.query(Note).filter_by(target_type="event", target_id=e.id).all()]
+    return d
+
+
+@router.put("/events/{eid}")
+def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """עריכה מלאה לפני הפרסום. עריכה של אירוע ממתין מבטלת את הבקשה הישנה ומריצה בדיקה מחדש (076)."""
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    if e.status not in (EventStatus.draft, EventStatus.pending, EventStatus.rejected, EventStatus.expired):
+        bad("אחרי הפרסום משנים רק פרטים, או דרך שינוי תאריך / ביטול / רשימה")
+    for r in db.query(ApprovalRequest).filter_by(event_id=e.id, status=RequestStatus.pending).all():
+        r.status = RequestStatus.cancelled
+        record(db, "approval", r.id, "בוטלה בגלל עריכה", actor=user)
+    db.flush()
+    return _create_or_check(db, user, body, existing=e)
+
+
+@router.delete("/events/{eid}")
+def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    if e.status == EventStatus.published:
+        bad("אירוע שפורסם מבטלים, לא מוחקים")
+    db.delete(e)
+    db.commit()
+    return {"ok": True}
+
+
+class PublishDraftIn(BaseModel):
+    send_request: bool = False
+    urgent: bool = False
+    confirm_load: bool = False
+
+
+@router.post("/events/{eid}/publish")
+def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
+    e = _get_event(db, eid)
+    typed_by = _manage(db, user, e)
+    if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
+        bad("האירוע אינו טיוטה")
+    findings = svc.check_event(db, e)
+    a = _analysis(db, user, e, findings)
+    others = svc.approvers_needed(findings, e.owner)
+    if others and not body.send_request:
+        return {"saved": False, **a}
+    if [f for f in findings if f.kind == "load"] and not others and not body.confirm_load:
+        return {"saved": False, "load_only": True, **a}
+    if others:
+        e.status = EventStatus.pending
+        req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=e.owner,
+                                 reason=None, urgent_flag=body.urgent)
+        db.commit()
+        return {"saved": True, "status": "pending", "request_id": req.id, **a}
+    svc.publish(db, e, e.owner)
+    db.commit()
+    return {"saved": True, "status": "published", **a}
+
+
+class DetailsIn(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    duration_minutes: int | None = None
+    teacher_name: str | None = None
+    internal_notes: str | None = None
+    time: Time | None = None
+    notify_students: bool = True
+
+
+@router.patch("/events/{eid}/details")
+def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077)."""
+    e = _get_event(db, eid)
+    typed_by = _manage(db, user, e)
+    changes_old, changes_new = {}, {}
+    for f in ("title", "description", "duration_minutes", "teacher_name", "internal_notes", "time"):
+        v = getattr(body, f)
+        if v is not None and v != getattr(e, f):
+            changes_old[f], changes_new[f] = getattr(e, f), v
+            setattr(e, f, v)
+    if not changes_new:
+        return event_out(db, user, e)
+    record(db, "event", e.id, "תיקון פרטים", actor=e.owner if typed_by else user, typed_by=typed_by,
+           old=changes_old, new=changes_new)
+    visible = set(changes_new) - {"internal_notes"}
+    if body.notify_students and visible and e.status == EventStatus.published:
+        for s in svc.students_of(db, participant_ids(e)):
+            notify(db, s, "event_details", f"עודכנו פרטים ב{e.title}",
+                   body=f"{fmt_date(e.date)} בשעה {e.time.strftime('%H:%M')}", link=svc.student_event_link(e),
+                   group_key=f"event-change-{e.id}")
+    svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
+    db.commit()
+    return event_out(db, user, e)
+
+
+# ---------------- שינוי תאריך ושרשרת ----------------
+
+class DateIn(BaseModel):
+    date: Date
+    reason: str | None = None
+    send_request: bool = False
+    urgent: bool = False
+
+
+@router.post("/events/{eid}/change-date/preview")
+def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    imp = svc.change_date_impact(db, e, body.date)
+    findings = imp.pop("findings")
+    a = _analysis(db, user, e, findings)
+    a["alternatives"] = svc.alternatives_for(db, e, body.date, allowed=svc.date_rules_checker(db, e)) if a["has_clash"] else []
+    chains = svc.chain_search(db, e, body.date) if a["has_clash"] and e.type in EXAM_TYPES else []
+    return {**imp, **a, "chains": chains}
+
+
+@router.post("/events/{eid}/change-date")
+def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    typed_by = _manage(db, user, e)
+    if e.status != EventStatus.published:
+        bad("שינוי תאריך רק לאירוע שפורסם. לפני הפרסום עורכים את האירוע")
+    if not (body.reason or "").strip():
+        bad("סיבה היא שדה חובה")
+    err = svc.date_rules_error(db, e, body.date)
+    if err:
+        bad(err)
+    findings = svc.check_event(db, e, on_date=body.date)
+    requester = e.owner
+    others = svc.approvers_needed(findings, requester)
+    if others:
+        if not body.send_request:
+            a = _analysis(db, user, e, findings)
+            return {"saved": False, **a}
+        req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
+                                 reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
+                                 new={"date": body.date.isoformat()}, target_date=body.date)
+        db.commit()
+        return {"saved": True, "status": "pending", "request_id": req.id}
+    svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
+    db.commit()
+    return {"saved": True, "status": "published", "event": event_out(db, user, e)}
+
+
+class ChainIn(BaseModel):
+    steps: list[dict]
+    reason: str
+    urgent: bool = False
+
+
+@router.post("/events/{eid}/chain")
+def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    if not body.reason.strip():
+        bad("סיבה היא שדה חובה")
+    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent)
+    db.commit()
+    return {"request_id": req.id, "status": req.status.value}
+
+
+class ReasonIn(BaseModel):
+    reason: str
+
+
+@router.get("/events/{eid}/cancel/preview")
+def cancel_preview(eid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    adj = svc.adjacent_coordinators(db, e, [e.date])
+    return {"students": len(participant_ids(e)),
+            "adjacent": [{"coordinator": u.full_name, "event": x.title, "date": x.date.isoformat(), "common": c} for u, x, c in adj]}
+
+
+@router.post("/events/{eid}/cancel")
+def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    typed_by = _manage(db, user, e)
+    if e.status != EventStatus.published:
+        bad("אפשר לבטל רק אירוע שפורסם")
+    svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
+    db.commit()
+    return {"ok": True}
+
+
+class ListIn(BaseModel):
+    add: list[int] = []
+    remove: list[int] = []
+    reason: str
+    urgent: bool = False
+
+
+@router.post("/events/{eid}/participants")
+def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    typed_by = _manage(db, user, e)
+    if e.status != EventStatus.published:
+        bad("לפני הפרסום משנים את הרשימה בעריכת האירוע")
+    if body.add:
+        allowed = set()
+        for gt, gid in allowed_groups(db, e.owner, e.type):
+            if gt != "institution":
+                allowed |= {s.id for s in group_students(db, GroupType(gt), gid)}
+        if set(body.add) - allowed:
+            forbid("אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת")
+    res = svc.change_list(db, e, set(body.add), set(body.remove), body.reason, e.owner, typed_by=typed_by,
+                          urgent=body.urgent)
+    db.commit()
+    return res
+
+
+@router.get("/events/{eid}/history")
+def event_history(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    if not full_event_view(db, user, e):
+        forbid()
+    rows = db.query(History).filter(History.entity_type == "event", History.entity_id == eid).order_by(History.created_at).all()
+    return [history_out(h) for h in rows]
+
+
+def _readable(v):
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            if k == "status" and isinstance(x, str):
+                from ..services.util import EVENT_STATUS_LABEL
+                x = EVENT_STATUS_LABEL.get(x, ATT_LABEL.get(x, x))
+            out[k] = x
+        return out
+    return v
+
+
+def history_out(h: History) -> dict:
+    return {"id": h.id, "action": h.action, "at": h.created_at.isoformat(),
+            "actor": h.actor.full_name if h.actor else "המערכת",
+            "typed_by": h.typed_by.full_name if h.typed_by and h.typed_by_id != h.actor_id else None,
+            "approver": h.approver.full_name if h.approver else None, "old": _readable(h.old_value),
+            "new": _readable(h.new_value), "reason": h.reason}
+
+
+@router.get("/history/{etype}/{eid}")
+def generic_history(etype: str, eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    rows = db.query(History).filter(History.entity_type == etype, History.entity_id == eid).order_by(History.created_at).all()
+    return [history_out(h) for h in rows]
+
+
+@router.post("/events/{eid}/files")
+async def upload_event_file(eid: int, file: UploadFile = File(...), user: User = Depends(require_roles(*WORKERS)),
+                            db: Session = Depends(get_db)):
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    f = await save_upload(db, file, user)
+    db.add(EventFile(event_id=e.id, file_id=f.id))
+    record(db, "event", e.id, "צירוף קובץ", actor=user, new={"file": f.name})
+    db.commit()
+    return {"id": f.id, "name": f.name}
+
+
+class NoteIn(BaseModel):
+    text: str
+
+
+@router.post("/events/{eid}/notes")
+def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.management)), db: Session = Depends(get_db)):
+    """הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי."""
+    e = _get_event(db, eid)
+    db.add(Note(author_id=user.id, target_type="event", target_id=e.id, text=body.text))
+    notify(db, e.owner, "management_note", f"הערת הנהלה על {e.title}", body=body.text, link=f"/events/{e.id}",
+           channels=("digest",))
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------- רשימות ולוחות ----------------
+
+@router.get("/events")
+def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
+                db: Session = Depends(get_db)):
+    q = db.query(Event).options(selectinload(Event.participants))
+    if scope == "mine":
+        ids = acting_ids(db, user)
+        evs = [e for e in q.order_by(Event.date.desc()).all() if e.owner_id in ids or can_manage_event(db, user, e)]
+    else:
+        evs = q.order_by(Event.date.desc()).limit(500).all()
+    if filter == "no_attendance":
+        from ..models import ListStatus
+        evs = [e for e in evs if e.date < today() and e.status == EventStatus.published and e.type in EXAM_TYPES
+               and e.list_status == ListStatus.none]
+    elif filter == "pending_list":
+        from ..models import ListStatus
+        evs = [e for e in evs if e.list_status == ListStatus.pending]
+    elif filter == "missing_form":
+        from ..services.lifecycle import missing_forms
+        ids = {e.id for _, e, _ in missing_forms(db)}
+        evs = [e for e in evs if e.id in ids]
+    return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
+
+
+@router.get("/board")
+def board(start: date, end: date, group_type: str | None = None, group_id: int | None = None, type: str | None = None,
+          owner_id: int | None = None, scope: str = "all", with_load: bool = False,
+          user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """לוח מרכזי: אירועים מפורסמים וממתינים (טיוטות רק של המשתמשת), מועדי השלמה, חגים (074, 075)."""
+    evs = db.query(Event).options(selectinload(Event.participants)).filter(Event.date.between(start, end)).all()
+    mine_students = _my_students(db, user) if scope == "my_students" and has_role(user, Role.coordinator) else None
+    specs = my_specialization_ids(db, user) if scope == "my_spec" else None
+    out = []
+    for e in evs:
+        if e.status in (EventStatus.cancelled, EventStatus.rejected, EventStatus.expired):
+            continue
+        if e.status == EventStatus.draft and e.owner_id != user.id:
+            continue
+        if group_type and (e.group_type.value != group_type or (group_id and e.group_id != group_id)):
+            continue
+        if type and e.type.value != type:
+            continue
+        if owner_id and e.owner_id != owner_id:
+            continue
+        if mine_students is not None and not (participant_ids(e) & mine_students) and e.owner_id != user.id:
+            continue
+        if specs is not None and not (e.group_type == GroupType.specialization and e.group_id in specs):
+            if not (is_kodesh(user) and e.group_type != GroupType.specialization):
+                continue
+        d = event_out(db, user, e)
+        d.pop("participants", None)
+        from ..models import Specialization
+        if e.group_type == GroupType.specialization:
+            sp = db.get(Specialization, e.group_id)
+            d["color"] = sp.color if sp else None
+        out.append(d)
+    slots = []
+    for s in db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled).all():
+        slots.append({"id": s.id, "date": s.date.isoformat(), "time": s.time.strftime("%H:%M"), "status": s.status.value,
+                      "subjects": [x.name for x in s.subjects] + [x.title for x in s.events],
+                      "students": len(slot_examinees(db, s, (MRStatus.assigned, MRStatus.pending_assignment)))})
+    holidays = [{"date": d.date.isoformat(), "name": d.name, "type": d.type.value}
+                for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()]
+    load = None
+    if with_load:
+        ids = _my_students(db, user) if has_role(user, Role.coordinator) else {s.id for s in db.query(Student).all()}
+        scores = engine.load_by_day(db, start, end, ids)
+        load = {d.isoformat(): engine.load_level(v, len(ids)) for d, v in scores.items()}
+    return {"events": out, "makeup_slots": slots, "holidays": holidays, "load": load}
+
+
+class LoadIn(BaseModel):
+    start: Date
+    end: date
+    group_type: GroupType | None = None
+    group_id: int | None = None
+    student_ids: list[int] | None = None
+    exclude_event_id: int | None = None
+    event_id: int | None = None
+
+
+@router.post("/load")
+def load_month(body: LoadIn, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """לוח עומס צבוע: ציון עומס לכל יום לפי המשתתפות, וסימון ימים שאינם ימי לימודים (068)."""
+    if body.event_id:
+        ids = participant_ids(_get_event(db, body.event_id))
+    elif body.student_ids is not None:
+        ids = set(body.student_ids)
+    elif body.group_type:
+        ids = {s.id for s in group_students(db, body.group_type, body.group_id)}
+    else:
+        ids = set()
+    scores = engine.load_by_day(db, body.start, body.end, ids, {body.exclude_event_id or body.event_id} - {None})
+    sd = SchoolDays(db)
+    days = []
+    cur = body.start
+    while cur <= body.end:
+        off = sd.off.get(cur)
+        days.append({"date": cur.isoformat(), "school_day": sd.is_school_day(cur),
+                     "holiday": off.name if off else ("שבת" if cur.weekday() == 5 else None),
+                     "score": scores.get(cur, 0), "level": engine.load_level(scores.get(cur, 0), len(ids))})
+        cur += timedelta(days=1)
+    return {"days": days, "students": len(ids)}
+
+
+# ---------------- בקשות אישור ----------------
+
+class DecideIn(BaseModel):
+    decision: str  # approved / rejected
+    note: str | None = None
+
+
+@router.post("/approvals/{rid}/decide")
+def decide_request(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    req = db.get(ApprovalRequest, rid)
+    if req is None:
+        raise HTTPException(404, "לא נמצא")
+    if body.decision not in ("approved", "rejected"):
+        bad("החלטה לא תקינה")
+    svc.decide(db, req, user, body.decision, body.note)
+    db.commit()
+    return {"status": req.status.value}
+
+
+@router.post("/approvals/{rid}/cancel")
+def cancel_my_request(rid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    req = db.get(ApprovalRequest, rid)
+    if req is None:
+        raise HTTPException(404, "לא נמצא")
+    if req.requester_id != user.id and not can_manage_event(db, user, req.event):
+        forbid()
+    req_user = req.requester if req.requester_id != user.id else user
+    svc.cancel_request(db, req, req_user)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/clashes/{cid}/keep")
+def keep_clash(cid: int, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    """התנגשות מהלוח המיובא: "השאר כך"."""
+    c = db.get(Clash, cid)
+    if c is None:
+        raise HTTPException(404, "לא נמצא")
+    ids = acting_ids(db, user)
+    if c.event.owner_id not in ids and (c.existing_event is None or c.existing_event.owner_id not in ids):
+        forbid()
+    c.resolved = True
+    record(db, "event", c.event_id, "התנגשות מהלוח – הושארה כך", actor=user)
+    db.commit()
+    return {"ok": True}
