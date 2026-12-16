@@ -80,6 +80,8 @@ def me_payload(db: Session, u: User) -> dict:
         d["student"] = student_out(u.student)
     d["secretary_phone"] = settings.secretary_phone
     d["postpone_reasons"] = list(settings.postpone_reasons)
+    # ניתוק אחרי חוסר פעילות (החלטה 92): רק לתלמידה, כי היא נכנסת ממחשבים משותפים
+    d["idle_logout_minutes"] = (settings.student_idle_logout_minutes or None) if "student" in d.get("roles", []) else None
     return d
 
 

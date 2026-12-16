@@ -22,7 +22,7 @@ export const T = {
     student: {
       home: 'הלוח שלי',
       makeups: 'ההשלמות שלי',
-      missing: 'מה חסר לי',
+      missing: 'החוסרים שלי',
       requests: 'הבקשות שלי',
       results: 'התוצאות שלי',
     },
