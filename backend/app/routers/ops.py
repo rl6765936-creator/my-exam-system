@@ -342,8 +342,10 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
 def coordinator_home(user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
     days = int((user.settings or {}).get("board_days", 10))
     archive = info_items(db, user)
+    actions = hm.action_items(db, user)
     return {
-        "actions": hm.action_items(db, user),
+        "actions": actions,
+        "groups": hm.group_items(actions),
         "info": [{"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "link": n.link,
                   "created_at": n.created_at.isoformat(), "action_label": n.action_label} for n in archive],
         "info_since": user.updates_read_at.isoformat() if user.updates_read_at else None,

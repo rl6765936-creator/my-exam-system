@@ -54,6 +54,22 @@ npm run lint && npm run typecheck && npm test && npm run build
 3. בודקות את הקובץ שנוצר ב-`alembic/versions/` (במיוחד `downgrade`), ומתקנות ידנית אם צריך.
 4. `alembic upgrade head && alembic check && alembic downgrade -1 && alembic upgrade head` – המיגרציה עוברת קדימה ואחורה ותואמת למודלים.
 5. ראש מיגרציות אחד בלבד. אם שתי משימות הוסיפו מיגרציה במקביל: `alembic merge heads`.
+## ספק חדש ל"בקשות ממתינות" (מסך הבית של המרכזת)
+
+כל סוג בקשה שממתינה למרכזת (אישור התנגשות, זכאות, בקשת דחייה, אישור רשימה...) הוא "ספק" ב-`backend/app/services/home.py`. המסך, מונה התפריט והסיכום היומי אוספים מכל הספקים הרשומים.
+
+```python
+@register_provider("postpone", "בקשת דחייה")          # סוג (מפתח באנגלית) ושם הקבוצה בעברית
+def p_postpone(db, user, ids):                         # ids = המרכזת ומי שהיא מחליפה (acting_ids)
+    return [_item("postpone", r.id, "כותרת", "שורת משנה", urgent=r.urgent, due=r.due_at,
+                  link=f"/events/{e.id}", actions=["approve", "reject"]) for r in ...]
+```
+
+- הפונקציה מחזירה רק פריטים בתחום של `ids` (תחום אחריות), ולא משנה נתונים.
+- `urgent=True` או `due` בעוד פחות מ-24 שעות – הפריט דחוף. `group_items` מקבץ לפי סוג, עם מונה, והדחופות ראשונות.
+- בלקוח: אייקון ושם לסוג ב-`TYPE_ICON` / `TYPE_LABEL` (`frontend/src/pages/CoordinatorHome.tsx`), ופעולות חדשות ב-`ActionItem`. בלי זה מוצג השם מהשרת.
+- בדיקה: ספק דוגמה ב-`backend/tests/test_pending_requests.py` (`register_provider` בפיקסצ'ר ו-`unregister_provider` בסוף).
+
 ## משימות רקע ומשימות מתוזמנות (אפיון טכנולוגי §6)
 
 - הן רצות בתהליך Worker נפרד מאותו קוד: `cd backend && python -m app.worker` (ב-Docker Compose: השירות `worker` ב-`docker-compose.override.yml`). המתזמן: APScheduler (החלטה 54).
