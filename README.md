@@ -6,6 +6,8 @@
 - **לקוח:** React + TypeScript + Vite (`frontend/`)
 - **מסד נתונים:** PostgreSQL
 - **מקור האמת:** `docs/spec.md` (האפיון המאוחד), `docs/permissions-spec.md` ו-`docs/coordinator-home-spec.md` (התוספות), `docs/tasks.json` (103 המשימות)
+- **אפיון טכנולוגי:** `docs/tech-spec.md`
+- **תרשימי UML וניתוח מערכת:** `docs/uml/uml-analysis.md` (ו-`uml-analysis.docx`)
 - **החלטות עצמאיות:** `DECISIONS.md`
 
 ## הרצה מקומית
