@@ -1,0 +1,322 @@
+"""נתוני דמו: משתמשת לכל תפקיד, כיתות, התמחויות, 40 תלמידות, ואירועים סביב התאריך של היום.
+
+הרצה:  python -m app.seed          (רק אם המסד ריק)
+        python -m app.seed --reset  (מוחק הכול ובונה מחדש)
+הסיסמה של כל משתמשות הדמו נלקחת מ-SEED_PASSWORD (ברירת מחדל: demo1234).
+"""
+import os
+import random
+import sys
+from datetime import date, datetime, time, timedelta
+
+from sqlalchemy import text
+
+from .clock import today
+from .db import Base, SessionLocal, engine
+from .models import (
+    AttStatus, DayType, Debt, Event, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow, ImportStatus,
+    InstitutionDay, MakeupRequest, MakeupSlot, MRStatus, Perm, Role, Specialization, Student, StudentStatus,
+    Subject, User, GradStatus, CallPref, QuizRecord,
+)
+from .security import hash_password
+from .services import after_exam as ae
+from .services import events as ev
+from .services import makeup as mk
+from .services.groups import build_participants
+from .services.history import record
+from .services.school_calendar import SchoolDays
+
+PASSWORD = os.environ.get("SEED_PASSWORD", "demo1234")
+
+FIRST = ["אסתי", "חיה", "רבקי", "מלכי", "שירה", "נחמה", "יעל", "טובי", "בתיה", "אילה", "הדסה", "מיכל", "רחלי",
+         "שולמית", "פייגי", "צירי", "גיטי", "חני", "דבורי", "נעמי", "אביגיל", "תמר", "שפרה", "ברכי", "יהודית",
+         "רות", "אסנת", "מרים", "לאה", "שרי", "פנינה", "הודיה", "אפרת", "יוכבד", "זהבה", "נאוה", "דינה", "עדינה",
+         "חוה", "ציפי"]
+LAST = ["כהן", "לוי", "פרידמן", "גולדברג", "רוזנברג", "שפירא", "וייס", "קליין", "הורוביץ", "ברגר", "פרלמן",
+        "אדלר", "גרוס", "שטרן", "זילברמן", "ליכטנשטיין", "פישר", "מילר", "ויזל", "בלום"]
+
+
+def reset():
+    Base.metadata.drop_all(engine)
+    with engine.begin() as c:
+        c.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    Base.metadata.create_all(engine)
+    cfg_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "alembic.ini")
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(cfg_path)
+    cfg.set_main_option("script_location", os.path.join(os.path.dirname(cfg_path), "alembic"))
+    command.stamp(cfg, "head")
+
+
+def run():
+    random.seed(7)
+    db = SessionLocal()
+    if db.query(User).count():
+        print("המסד כבר מכיל נתונים – מדלגת. להרצה מחדש: python -m app.seed --reset")
+        return
+    T = today()
+    sd = SchoolDays(db)
+
+    def sday(n: int) -> date:
+        """n ימי לימודים מהיום (שלילי – אחורה)."""
+        return sd.add(T, n) if n else sd.next_school_day(T)
+
+    # ---------- לוח המוסד ----------
+    hol = [(date(2026, 12, 5), date(2026, 12, 11), DayType.vacation, "חופשת חנוכה"),
+           (date(2027, 3, 23), date(2027, 3, 23), DayType.holiday, "פורים"),
+           (date(2027, 4, 14), date(2027, 4, 29), DayType.vacation, "חופשת פסח")]
+    d_off = T + timedelta(days=9)
+    while d_off.weekday() == 5:
+        d_off += timedelta(days=1)
+    hol.append((d_off, d_off, DayType.vacation, "יום עיון למורות – אין לימודים"))
+    for a, b, t, name in hol:
+        cur = a
+        while cur <= b:
+            if not db.query(InstitutionDay).filter_by(date=cur).first():
+                db.add(InstitutionDay(date=cur, type=t, name=name))
+            cur += timedelta(days=1)
+    db.flush()
+    sd = SchoolDays(db)
+
+    # ---------- כיתות, התמחויות, מקצועות ----------
+    classes = [HomeClass(name=n) for n in ("שנה א' – כיתה 1", "שנה א' – כיתה 2", "שנה ב' – כיתה 1", "שנה ב' – כיתה 2")]
+    specs = [Specialization(name=n, color=c) for n, c in (
+        ("חינוך מיוחד", "#2f7d6d"), ("מחשבים", "#3a5ba0"), ("גרפיקה", "#b5527a"), ("הוראת אנגלית", "#c47f17"),
+        ("גננות", "#6b8e23"))]
+    db.add_all(classes + specs)
+    db.flush()
+    S = {s.name: s for s in specs}
+
+    def user(username, name, roles, perms=(), phone=None, specs_=()):
+        u = User(username=username, full_name=name, password_hash=hash_password(PASSWORD), roles=list(roles),
+                 perms=list(perms), phone=phone, email=f"{username}@example.org")
+        u.specializations = list(specs_)
+        db.add(u)
+        db.flush()
+        return u
+
+    rivka = user("rivka", "רבקה אלון", [Role.super_secretary.value], phone="052-7000001")
+    leah = user("leah", "לאה ברנד", [Role.super_secretary.value], phone="052-7000002")
+    sara = user("sara", "שרה גבאי", [Role.secretary.value], phone="052-7000003")
+    miriam = user("miriam", "מרים דהן", [Role.coordinator.value], phone="052-7100001", specs_=[S["חינוך מיוחד"]])
+    chana = user("chana", "חנה וולף", [Role.coordinator.value], phone="052-7100002", specs_=[S["מחשבים"], S["גרפיקה"]])
+    esther = user("esther", "אסתר זך", [Role.coordinator.value, Role.secretary.value], phone="052-7100003",
+                  specs_=[S["הוראת אנגלית"]])
+    dvora = user("dvora", "דבורה חזן", [Role.coordinator.value], phone="052-7100004", specs_=[S["גננות"]])
+    bracha = user("bracha", "ברכה שרייבר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200001")
+    pessi = user("pessi", "פסי קינסטלכר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200002")
+    hanhala = user("hanhala", "הנהלת הסמינר", [Role.management.value], phone="052-7300001")
+
+    subjects = {}
+    for name, spec, coord, kod in [
+        ("דידקטיקה בחינוך המיוחד", "חינוך מיוחד", miriam, False), ("לקויות למידה", "חינוך מיוחד", miriam, False),
+        ("תכנות", "מחשבים", chana, False), ("מבני נתונים", "מחשבים", chana, False),
+        ("עיצוב גרפי", "גרפיקה", chana, False), ("טיפוגרפיה", "גרפיקה", chana, False),
+        ("דקדוק אנגלי", "הוראת אנגלית", esther, False), ("ספרות אנגלית", "הוראת אנגלית", esther, False),
+        ("התפתחות הילד", "גננות", dvora, False), ("דרכי הוראה בגן", "גננות", dvora, False),
+        ("תנ\"ך", None, bracha, True), ("הלכה", None, bracha, True), ("השקפה", None, pessi, True),
+    ]:
+        s = Subject(name=name, specialization_id=S[spec].id if spec else None, coordinator_id=coord.id, is_kodesh=kod)
+        db.add(s)
+        subjects[name] = s
+    db.flush()
+
+    # ---------- תלמידות ----------
+    students = []
+    spec_list = list(specs)
+    year_end = (T.year + 1) if T.month >= 9 else T.year
+    for i in range(40):
+        st = Student(first_name=FIRST[i], last_name=LAST[i % len(LAST)], national_id=str(300000000 + i * 7919),
+                     phone=f"054-8{i:06d}", email=f"student{i + 1}@example.org", home_class_id=classes[i % 4].id,
+                     graduation_year=year_end if classes[i % 4].name.startswith("שנה ב") else year_end + 1)
+        # כל תלמידה בהתמחות אחת או שתיים. חלק משותף לחינוך מיוחד ולמחשבים, כדי שיהיו התנגשויות.
+        sp = [spec_list[i % 5]]
+        if i % 3 == 0:
+            sp.append(S["מחשבים"] if spec_list[i % 5].name != "מחשבים" else S["חינוך מיוחד"])
+        st.specializations = sp
+        db.add(st)
+        students.append(st)
+    db.flush()
+    talmida = students[0]  # אסתי כהן: כיתה 1, חינוך מיוחד + מחשבים
+    # משתמשת לכל תלמידה (talmida = הראשונה, ו-student2..student40)
+    for i, st in enumerate(students):
+        db.add(User(username="talmida" if i == 0 else f"student{i + 1}", full_name=st.full_name,
+                    password_hash=hash_password(PASSWORD), roles=[Role.student.value], student_id=st.id))
+    db.flush()
+
+    def mkevent(owner, type_, title, subject, gt, gid, d, tm="09:00", status=EventStatus.published, typed_by=None,
+                **kw):
+        e = Event(type=type_, title=title, subject_id=subject.id if subject else None, group_type=gt, group_id=gid,
+                  date=d, time=time.fromisoformat(tm), owner_id=owner.id, typed_by_id=(typed_by or owner).id,
+                  status=status, fixed=kw.pop("fixed", type_ == EventType.external_exam),
+                  postponable=kw.pop("postponable", type_ in (EventType.internal_exam, EventType.submission, EventType.project)),
+                  blocked_before=kw.pop("blocked_before", 1 if type_ in ev.EXAM_TYPES else 0),
+                  max_postpone_days=kw.pop("max_postpone_days", 10 if type_ == EventType.internal_exam else None),
+                  allow_advance=kw.pop("allow_advance", False), **kw)
+        db.add(e)
+        db.flush()
+        build_participants(db, e)
+        db.flush()
+        record(db, "event", e.id, "יצירה", actor=owner, typed_by=typed_by)
+        return e
+
+    SP, HC, INST = GroupType.specialization, GroupType.home_class, GroupType.institution
+    sub = subjects
+    # ---------- אירועים בעבר ----------
+    past1 = mkevent(miriam, EventType.internal_exam, "דידקטיקה בחינוך המיוחד – מבחן אמצע", sub["דידקטיקה בחינוך המיוחד"],
+                    SP, S["חינוך מיוחד"].id, sday(-25), teacher_name="הגב' פרץ", duration_minutes=90)
+    past2 = mkevent(chana, EventType.internal_exam, "תכנות – בוחן מסכם", sub["תכנות"], SP, S["מחשבים"].id, sday(-18),
+                    teacher_name="הגב' רוט")
+    past3 = mkevent(miriam, EventType.internal_exam, "לקויות למידה", sub["לקויות למידה"], SP, S["חינוך מיוחד"].id,
+                    sday(-4), teacher_name="הגב' שחר")
+    past4 = mkevent(bracha, EventType.internal_exam, "תנ\"ך – ספר שמואל", sub["תנ\"ך"], HC, classes[0].id, sday(-12))
+    past5 = mkevent(esther, EventType.internal_exam, "דקדוק אנגלי", sub["דקדוק אנגלי"], SP, S["הוראת אנגלית"].id, sday(-6))
+
+    # נוכחות ותוצאות: past1 ו-past2 – רשימה אושרה (נוצרות חובות); past3 – ממתינה לאישור; past5 – בלי רשימה
+    def fill(e, absent_every=5, fail_every=7):
+        for j, sid in enumerate(sorted(ev.participant_ids(e))):
+            stt = AttStatus.absent if j % absent_every == 1 else AttStatus.failed if j % fail_every == 3 else AttStatus.passed
+            ae.set_attendance(db, e, sid, stt, miriam if e.owner_id == miriam.id else e.owner, "import")
+        ae.mark_list_pending(db, e)
+
+    for e in (past1, past2, past4):
+        fill(e)
+        if e.id == past1.id:
+            # התלמידה הראשית נעדרה במבחן הזה
+            ae.set_attendance(db, e, talmida.id, AttStatus.absent, miriam, "import")
+        ae.approve_list(db, e, e.owner)
+    fill(past3, 4, 6)
+    past3.list_pending_since = sday(-2)
+    db.flush()
+
+    # ---------- אירועים קרובים ----------
+    up = {}
+    up["exam_ms"] = mkevent(miriam, EventType.internal_exam, "לקויות למידה – מבחן סוף נושא", sub["לקויות למידה"], SP,
+                            S["חינוך מיוחד"].id, sday(5), teacher_name="הגב' שחר", duration_minutes=120,
+                            description="חומר: פרקים 4–7 בחוברת", blocked_before=2)
+    up["exam_cs"] = mkevent(chana, EventType.internal_exam, "מבני נתונים", sub["מבני נתונים"], SP, S["מחשבים"].id, sday(9),
+                            teacher_name="הגב' רוט", duration_minutes=90)
+    up["ext"] = mkevent(esther, EventType.external_exam, "בחינת משרד החינוך – אנגלית", sub["ספרות אנגלית"], SP,
+                        S["הוראת אנגלית"].id, sday(12))
+    up["proj"] = mkevent(chana, EventType.project, "פרויקט עיצוב לוגו", sub["עיצוב גרפי"], SP, S["גרפיקה"].id, sday(8),
+                         prep_start=sday(-10), description="הגשה מודפסת + קובץ")
+    up["sub"] = mkevent(dvora, EventType.submission, "הגשת תיק עבודות – גננות", sub["דרכי הוראה בגן"], SP, S["גננות"].id, sday(3))
+    up["trip"] = mkevent(bracha, EventType.trip, "טיול שנתי – כל המוסד", None, INST, None, sday(15), tm="07:30")
+    up["kodesh"] = mkevent(pessi, EventType.internal_exam, "השקפה – מבחן מחצית", sub["השקפה"], HC, classes[0].id, sday(7))
+    up["act"] = mkevent(miriam, EventType.activity, "סדנת הדרכה מעשית", None, SP, S["חינוך מיוחד"].id, sday(5), tm="13:00")
+    up["ms2"] = mkevent(miriam, EventType.internal_exam, "דידקטיקה – מבחן מסכם", sub["דידקטיקה בחינוך המיוחד"], SP,
+                        S["חינוך מיוחד"].id, sday(14), duration_minutes=90, blocked_before=1, allow_advance=True)
+    up["cs_far"] = mkevent(chana, EventType.internal_exam, "תכנות – מבחן מחצית", sub["תכנות"], SP, S["מחשבים"].id, sday(18))
+    up["imported"] = mkevent(dvora, EventType.internal_exam, "התפתחות הילד", sub["התפתחות הילד"], SP, S["גננות"].id, sday(11),
+                             source="import", typed_by=sara)
+    # אירוע שהמזכירה יצרה בשם מרכזת
+    up["onbehalf"] = mkevent(esther, EventType.submission, "הגשת עבודה – ספרות", sub["ספרות אנגלית"], SP,
+                             S["הוראת אנגלית"].id, sday(6), typed_by=sara)
+    # טיוטה ("מועד לא סופי") של מרים
+    up["draft"] = mkevent(miriam, EventType.internal_exam, "לקויות למידה – בוחן חוזר", sub["לקויות למידה"], SP,
+                          S["חינוך מיוחד"].id, sday(9), status=EventStatus.draft)
+    db.flush()
+    # כל האירועים המפורסמים "נראו" חוץ מהחדשים, כדי שתגית "חדש" תופיע רק עליהם
+    for e in db.query(Event).all():
+        for p in e.participants:
+            if e.id not in (up["exam_cs"].id, up["kodesh"].id):
+                p.seen_at = datetime.now()
+
+    # ---------- בקשת אישור: חנה רוצה מבחן ביום של המבחן של מרים ----------
+    clash_ev = mkevent(chana, EventType.internal_exam, "עיצוב גרפי – מבחן עיוני", sub["עיצוב גרפי"], SP, S["מחשבים"].id,
+                       up["exam_ms"].date, status=EventStatus.pending, teacher_name="הגב' אורן")
+    findings = ev.check_event(db, clash_ev)
+    ev.create_request(db, event=clash_ev, kind=ev.RequestKind.create, findings=findings, requester=chana, reason=None,
+                      urgent_flag=False)
+
+    # ---------- התראות לתלמידות על המבחנים החדשים ----------
+    from .services.notify import notify
+    for e in (up["exam_cs"], up["kodesh"]):
+        for s in ev.students_of(db, ev.participant_ids(e)):
+            notify(db, s, "event_new", f"{ev.EVENT_TYPE_LABEL[e.type.value]} חדש: {e.title}",
+                   body=f"{ev.fmt_date(e.date)} בשעה {ev.fmt_time(e.time)}", link=ev.student_event_link(e))
+
+    # ---------- בקשת דחייה ממתינה ----------
+    pp_sid = sorted(sid for sid in ev.participant_ids(up["exam_ms"]) if sid != talmida.id)[0]
+    pp_st = db.get(Student, pp_sid)
+    ae.submit_postpone(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one())
+
+    # ---------- מועדי השלמה ----------
+    slot_past = MakeupSlot(date=sday(-2), time=time(14, 0), created_by_id=sara.id, status=mk.SlotStatus.held)
+    slot_past.subjects = [sub["תכנות"], sub["תנ\"ך"]]
+    slot1 = MakeupSlot(date=sday(6), time=time(14, 30), created_by_id=sara.id)
+    slot1.subjects = [sub["דידקטיקה בחינוך המיוחד"], sub["תכנות"], sub["תנ\"ך"]]
+    slot2 = MakeupSlot(date=sday(13), time=time(15, 0), created_by_id=sara.id)
+    slot2.subjects = [sub["דידקטיקה בחינוך המיוחד"], sub["תכנות"], sub["לקויות למידה"], sub["תנ\"ך"]]
+    db.add_all([slot_past, slot1, slot2])
+    db.flush()
+
+    debts = db.query(Debt).order_by(Debt.id).all()
+    # חלק מהחובות: בקשות בשלבים שונים
+    by_event = {}
+    for d in debts:
+        by_event.setdefault(d.event_id, []).append(d)
+    cs_debts = by_event.get(past2.id, [])
+    ms_debts = [d for d in by_event.get(past1.id, []) if d.student_id != talmida.id]
+    kd_debts = by_event.get(past4.id, [])
+    # בקשות שממתינות לזכאות אצל מרים
+    for d in ms_debts[:3]:
+        mk.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
+    # משובצות במועד שעבר (ממתין לתוצאות)
+    for d in cs_debts[:3]:
+        r = mk.open_requests(db, [d], sara)[0]
+        mk.decide_eligibility(db, [r], chana, True, None)
+        r.slot_id = slot_past.id
+        mk.set_mr_status(db, r, MRStatus.pending_assignment, sara)
+        mk.set_mr_status(db, r, MRStatus.assigned, sara)
+    # ממתינה לאישור שיבוץ אצל המזכירות
+    for d in cs_debts[3:5] + kd_debts[:1]:
+        r = mk.open_requests(db, [d], sara)[0]
+        approver = chana if d in cs_debts else bracha
+        mk.decide_eligibility(db, [r], approver, True, None)
+        mk.pick_slot(db, r, slot1, sara)
+    # משובצת במועד קרוב + צינתוק
+    for d in kd_debts[1:3]:
+        r = mk.open_requests(db, [d], sara)[0]
+        mk.decide_eligibility(db, [r], bracha, True, None)
+        mk.pick_slot(db, r, slot2, sara)
+        mk.approve_assignment(db, r, sara)
+    # חובות ותיקות (לדוח): מזיזים אחורה את תאריך היצירה של חלק
+    for d in cs_debts[5:]:
+        d.created_at = datetime.now() - timedelta(days=120)
+
+    # ---------- טופס השלמה לאחד המבחנים ----------
+    # (ללא קובץ אמיתי – המזכירה יכולה להעלות בדמו)
+
+    # ---------- בוגרת ----------
+    grad = students[38]
+    grad.status = StudentStatus.graduate
+    grad.grad_status = GradStatus.no_cert
+    grad.grad_since = T - timedelta(days=200)
+    gd = Debt(student_id=grad.id, event_id=past4.id, reason=mk.DebtReason.absent, subject_id=sub["תנ\"ך"].id,
+              status=mk.DebtStatus.open, created_at=datetime.now() - timedelta(days=210))
+    db.add(gd)
+
+    # ---------- שורת ייבוא לטיפול ----------
+    job = ImportJob(kind="quiz", filename="בחנים-תכנות.xlsx", file_hash="seed", user_id=chana.id,
+                    status=ImportStatus.saved, counts={"saved": 6, "queued": 1})
+    db.add(job)
+    db.flush()
+    db.add(ImportRow(import_id=job.id, content={"ת\"ז": "999999999", "פריט": "בוחן 3", "תאריך": sday(-8).isoformat(),
+                                                "מקצוע": "תכנות", "נכחה": "לא"}, reason="ת\"ז לא קיימת במערכת"))
+    for j, st in enumerate([s for s in students if S["מחשבים"] in s.specializations][:6]):
+        db.add(QuizRecord(kind="quiz", item="בוחן 3", date=sday(-8), subject_id=sub["תכנות"].id, student_id=st.id,
+                          present=j % 3 != 0, import_id=job.id))
+        db.add(QuizRecord(kind="viewing", item="צפייה בשיעור לדוגמה", date=sday(-7), subject_id=sub["לקויות למידה"].id,
+                          student_id=st.id, present=j % 2 == 0))
+
+    db.commit()
+    print("נוצרו נתוני דמו. סיסמה לכל המשתמשות:", PASSWORD)
+
+
+if __name__ == "__main__":
+    if "--reset" in sys.argv:
+        reset()
+    run()

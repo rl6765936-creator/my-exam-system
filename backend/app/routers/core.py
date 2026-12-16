@@ -1,0 +1,461 @@
+"""התחברות, "מי אני", התראות, נתוני בסיס, ניהול משתמשות (משימות 003, 005, 007, אפיון הרשאות)."""
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from ..clock import now, today
+from ..config import settings
+from ..db import get_db
+from ..models import (
+    Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
+    StudentSpecialization, StudentStatus, Subject, User, Debt, ApprovalRequest, ApprovalDecision, RequestStatus,
+    PostponeRequest,
+)
+from ..security import (
+    STAFF, acting_ids, active_substitute, bad, create_token, get_current_user, has_role, hash_password,
+    is_secretary, login_block_reason, my_specialization_ids, my_subject_ids, require_roles, verify_password,
+    allowed_groups,
+)
+from ..serializers import student_out, user_out
+from ..services import bus
+from ..services.groups import group_name, group_students
+from ..services.history import record
+from ..services.lifecycle import membership_impact
+from ..services.notify import notify, users_with
+
+router = APIRouter()
+
+
+# ---------------- התחברות ----------------
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+@router.post("/auth/login")
+def login(body: LoginIn, db: Session = Depends(get_db)):
+    u = db.query(User).filter(User.username == body.username.strip()).first()
+    if u is None or not verify_password(body.password, u.password_hash):
+        raise HTTPException(401, "שם משתמשת או סיסמה שגויים")
+    reason = login_block_reason(u)
+    if reason == "graduate":
+        raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {settings.secretary_phone}")
+    if reason:
+        raise HTTPException(403, reason)
+    first_in_year = u.first_login_year != today().year
+    u.first_login_year = today().year
+    prev = u.last_login_at
+    u.last_login_at = now()
+    db.commit()
+    return {"token": create_token(u), "user": me_payload(db, u), "previous_login": prev.isoformat() if prev else None,
+            "first_in_year": first_in_year}
+
+
+def me_payload(db: Session, u: User) -> dict:
+    d = user_out(u)
+    d["settings"] = u.settings or {}
+    d["subjects"] = [{"id": s.id, "name": s.name} for s in db.query(Subject).filter(Subject.id.in_(my_subject_ids(db, u))).all()]
+    d["specializations"] = [{"id": s.id, "name": s.name, "color": s.color}
+                            for s in db.query(Specialization).filter(Specialization.id.in_(my_specialization_ids(db, u))).all()]
+    groups = []
+    for gt, gid in sorted(allowed_groups(db, u), key=lambda x: (x[0], x[1] or 0)):
+        groups.append({"group_type": gt, "group_id": gid, "name": group_name(db, gt, gid)})
+    d["groups"] = groups
+    av = db.query(Availability).filter(Availability.user_id == u.id, Availability.unavailable_until >= today()).first()
+    d["unavailable"] = {"until": av.unavailable_until.isoformat(), "substitute": av.substitute.full_name} if av else None
+    subbing = []
+    for a in db.query(Availability).filter(Availability.substitute_id == u.id, Availability.unavailable_until >= today()).all():
+        subbing.append({"name": db.get(User, a.user_id).full_name, "until": a.unavailable_until.isoformat()})
+    d["substituting"] = subbing
+    if u.student:
+        d["student"] = student_out(u.student)
+    d["secretary_phone"] = settings.secretary_phone
+    d["postpone_reasons"] = list(settings.postpone_reasons)
+    return d
+
+
+@router.get("/me")
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return me_payload(db, user)
+
+
+class SettingsIn(BaseModel):
+    settings: dict
+
+
+@router.put("/me/settings")
+def save_settings(body: SettingsIn, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    allowed = {"landing", "board_days", "sort", "collapsed", "board_filter", "board_view", "approval_email"}
+    user.settings = {k: v for k, v in body.settings.items() if k in allowed}
+    db.commit()
+    return user.settings
+
+
+# ---------------- זמינות ומחליפה (072) ----------------
+
+class AvailabilityIn(BaseModel):
+    until: str | None = None
+    substitute_id: int | None = None
+
+
+@router.put("/me/availability")
+def set_availability(body: AvailabilityIn, user: User = Depends(require_roles(Role.coordinator)),
+                     db: Session = Depends(get_db)):
+    from datetime import date
+    av = db.query(Availability).filter_by(user_id=user.id).first()
+    if body.until is None:
+        if av:
+            # "חזרתי מוקדם": הודעה חד-פעמית על מה שהמחליפה החליטה
+            decided = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
+                                                        ApprovalDecision.acting_id == av.substitute_id,
+                                                        ApprovalDecision.decided_at.isnot(None)).count()
+            if decided:
+                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/")
+            record(db, "user", user.id, "חזרה מהיעדרות", actor=user)
+            db.delete(av)
+        db.commit()
+        return {"ok": True}
+    if not body.substitute_id:
+        bad("אי אפשר לסמן \"לא זמינה\" בלי לבחור מרכזת מחליפה")
+    sub = db.get(User, body.substitute_id)
+    if sub is None or not sub.has(Role.coordinator) or sub.id == user.id or not sub.active:
+        bad("יש לבחור מרכזת מחליפה אחרת")
+    until = date.fromisoformat(body.until)
+    if av is None:
+        av = Availability(user_id=user.id, unavailable_until=until, substitute_id=sub.id)
+        db.add(av)
+    else:
+        av.unavailable_until, av.substitute_id = until, sub.id
+    # בקשות שכבר ממתינות – מנותבות למחליפה
+    for d in db.query(ApprovalDecision).join(ApprovalRequest).filter(
+            ApprovalDecision.approver_id == user.id, ApprovalDecision.decision.is_(None),
+            ApprovalRequest.status == RequestStatus.pending).all():
+        d.acting_id = sub.id
+    record(db, "user", user.id, "לא זמינה עד", actor=user, new={"until": until, "substitute": sub.full_name})
+    notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {until.strftime('%d.%m.%Y')}", link="/")
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------- התראות (007, 095) ----------------
+
+def _notif_out(n: Notification) -> dict:
+    return {"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "link": n.link, "read": n.read,
+            "urgent": n.urgent, "created_at": n.created_at.isoformat(), "action_label": n.action_label}
+
+
+@router.get("/notifications")
+def my_notifications(archive: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    q = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app)
+    if archive:
+        q = q.filter(Notification.read.is_(True), Notification.created_at >= now() - timedelta(days=30))
+    items = q.order_by(Notification.created_at.desc()).limit(200).all()
+    unread = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app,
+                                           Notification.read.is_(False)).count()
+    return {"items": [_notif_out(n) for n in items], "unread": unread,
+            "since": user.updates_read_at.isoformat() if user.updates_read_at else None}
+
+
+@router.post("/notifications/{nid}/read")
+def read_one(nid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    n = db.get(Notification, nid)
+    if n is None or n.user_id != user.id:
+        raise HTTPException(404, "לא נמצא")
+    n.read = True
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/notifications/read-all")
+def read_all(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(Notification).filter(Notification.user_id == user.id, Notification.read.is_(False)).update({"read": True})
+    user.updates_read_at = now()
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------- נתוני בסיס (002) ----------------
+
+@router.get("/basedata")
+def basedata(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    coords = users_with(db, Role.coordinator)
+    return {
+        "home_classes": [{"id": h.id, "name": h.name} for h in db.query(HomeClass).order_by(HomeClass.name).all()],
+        "specializations": [{"id": s.id, "name": s.name, "color": s.color} for s in db.query(Specialization).order_by(Specialization.name).all()],
+        "subjects": [{"id": s.id, "name": s.name, "specialization_id": s.specialization_id,
+                      "coordinator_id": s.coordinator_id, "coordinator": s.coordinator.full_name if s.coordinator else None,
+                      "is_kodesh": s.is_kodesh}
+                     for s in db.query(Subject).order_by(Subject.name).all()],
+        "coordinators": [{"id": u.id, "name": u.full_name, "phone": u.phone, "kodesh": u.has_perm(Perm.kodesh),
+                          "specialization_ids": [s.id for s in u.specializations]} for u in coords]
+        if has_role(user, *STAFF) else [],
+    }
+
+
+@router.get("/groups/{group_type}/{group_id}/students")
+def group_students_api(group_type: str, group_id: int, user: User = Depends(require_roles(*STAFF)),
+                       db: Session = Depends(get_db)):
+    from ..models import GroupType
+    return [student_out(s, with_contact=False) for s in group_students(db, GroupType(group_type), group_id or None)]
+
+
+@router.get("/students")
+def list_students(q: str = "", status: str | None = None, home_class_id: int | None = None,
+                  specialization_id: int | None = None,
+                  user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    query = db.query(Student)
+    if status:
+        query = query.filter(Student.status == StudentStatus(status))
+    if home_class_id:
+        query = query.filter(Student.home_class_id == home_class_id)
+    if specialization_id:
+        query = query.join(StudentSpecialization).filter(StudentSpecialization.specialization_id == specialization_id)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.filter((Student.first_name.ilike(like)) | (Student.last_name.ilike(like)) |
+                             (Student.national_id.ilike(like)))
+    return [student_out(s, with_contact=is_secretary(user)) for s in query.order_by(Student.last_name, Student.first_name).limit(500).all()]
+
+
+class StudentIn(BaseModel):
+    first_name: str
+    last_name: str
+    national_id: str
+    phone: str | None = None
+    email: str | None = None
+    home_class_id: int | None = None
+    specialization_ids: list[int] = []
+    graduation_year: int | None = None
+    stop_reminders: bool | None = None
+
+
+@router.post("/students/impact")
+def student_impact(body: StudentIn, student_id: int | None = None,
+                   user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
+    """הצגת השפעה לפני שמירת שיוך."""
+    if student_id is None:
+        return {"events_added": 0, "events_removed": 0}
+    s = db.get(Student, student_id)
+    return membership_impact(db, s, body.home_class_id, set(body.specialization_ids))
+
+
+@router.post("/students")
+def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
+    if db.query(Student).filter(Student.national_id == body.national_id.strip()).first():
+        bad("כבר קיימת תלמידה עם ת\"ז זו")
+    s = Student(first_name=body.first_name, last_name=body.last_name, national_id=body.national_id.strip(),
+                phone=body.phone, email=body.email, home_class_id=body.home_class_id,
+                graduation_year=body.graduation_year)
+    db.add(s)
+    db.flush()
+    record(db, "student", s.id, "הוספת תלמידה", actor=user)
+    _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
+    db.commit()
+    return student_out(s)
+
+
+def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
+    old = {("home_class", s.home_class_id)} if s.home_class_id else set()
+    old |= {("specialization", x.id) for x in s.specializations}
+    s.home_class_id = home_class_id
+    s.specializations = db.query(Specialization).filter(Specialization.id.in_(spec_ids or [])).all()
+    new = {("home_class", home_class_id)} if home_class_id else set()
+    new |= {("specialization", x) for x in (spec_ids or [])}
+    db.flush()
+    if old != new:
+        record(db, "student", s.id, "שינוי שיוך", actor=user, old=sorted(old, key=str), new=sorted(new, key=str))
+        # אירוע פנימי "השיוך השתנה"
+        bus.publish(db, "membership_changed", student=s, joined=sorted(new - old, key=str),
+                    left=sorted(old - new, key=str), actor=user)
+
+
+@router.put("/students/{sid}")
+def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles(Role.secretary)),
+                   db: Session = Depends(get_db)):
+    s = db.get(Student, sid)
+    if s is None:
+        raise HTTPException(404, "לא נמצא")
+    old = student_out(s)
+    for f in ("first_name", "last_name", "phone", "email", "graduation_year"):
+        setattr(s, f, getattr(body, f))
+    if body.stop_reminders is not None:
+        s.stop_reminders = body.stop_reminders
+    if body.national_id.strip() != s.national_id:
+        if db.query(Student).filter(Student.national_id == body.national_id.strip()).first():
+            bad("כבר קיימת תלמידה עם ת\"ז זו")
+        s.national_id = body.national_id.strip()
+    record(db, "student", s.id, "עריכת פרטים", actor=user, old={k: old[k] for k in ("phone", "email")},
+           new={"phone": s.phone, "email": s.email})
+    _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
+    db.commit()
+    return student_out(s)
+
+
+# ---------------- ניהול משתמשות ורשימת מקצועות (מזכירת-על) ----------------
+
+SUPER = require_roles(Role.super_secretary)
+
+
+@router.get("/admin/users")
+def admin_users(user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    out = []
+    for u in db.query(User).order_by(User.full_name).all():
+        if u.has(Role.student):
+            continue
+        d = user_out(u)
+        d["subjects"] = [s.name for s in db.query(Subject).filter(Subject.coordinator_id == u.id).all()]
+        d["specialization_ids"] = [s.id for s in u.specializations]
+        out.append(d)
+    return out
+
+
+class UserIn(BaseModel):
+    username: str
+    full_name: str
+    password: str | None = None
+    roles: list[str]
+    perms: list[str] = []
+    phone: str | None = None
+    email: str | None = None
+    specialization_ids: list[int] = []
+
+
+def _notify_perm_change(db: Session, target: User, actor: User, what: str):
+    notify(db, target, "perm_change", f"ההרשאות שלך עודכנו: {what}", channels=("in_app", "digest"))
+    if target.id == actor.id:
+        for u in users_with(db, Role.super_secretary):
+            if u.id != actor.id:
+                notify(db, u, "perm_change", f"{actor.full_name} שינתה הרשאות של עצמה: {what}")
+
+
+@router.post("/admin/users")
+def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    if db.query(User).filter(User.username == body.username).first():
+        bad("שם המשתמשת תפוס")
+    if not body.password:
+        bad("יש לקבוע סיסמה ראשונית")
+    u = User(username=body.username, full_name=body.full_name, password_hash=hash_password(body.password),
+             roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
+             perms=[p for p in body.perms if p in Perm._value2member_map_], phone=body.phone, email=body.email)
+    u.specializations = db.query(Specialization).filter(Specialization.id.in_(body.specialization_ids)).all()
+    db.add(u)
+    db.flush()
+    record(db, "user", u.id, "יצירת חשבון", actor=user, new={"roles": u.roles, "perms": u.perms})
+    db.commit()
+    return user_out(u)
+
+
+@router.put("/admin/users/{uid}")
+def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    u = db.get(User, uid)
+    if u is None:
+        raise HTTPException(404, "לא נמצא")
+    new_roles = [r for r in body.roles if r in Role._value2member_map_ and r != "student"]
+    if Role.super_secretary.value in (u.roles or []) and Role.super_secretary.value not in new_roles:
+        if len(users_with(db, Role.super_secretary)) <= 2:
+            bad("במערכת צריכות להיות לפחות שתי מזכירות-על")
+    old = {"roles": u.roles, "perms": u.perms, "specializations": [s.id for s in u.specializations]}
+    u.full_name, u.phone, u.email = body.full_name, body.phone, body.email
+    u.roles = new_roles
+    u.perms = [p for p in body.perms if p in Perm._value2member_map_]
+    u.specializations = db.query(Specialization).filter(Specialization.id.in_(body.specialization_ids)).all()
+    if body.password:
+        u.password_hash = hash_password(body.password)
+    new = {"roles": u.roles, "perms": u.perms, "specializations": [s.id for s in u.specializations]}
+    if old != new:
+        record(db, "user", u.id, "שינוי הרשאות", actor=user, old=old, new=new)
+        _notify_perm_change(db, u, user, "תפקידים, הרשאות או התמחויות")
+    db.commit()
+    return user_out(u)
+
+
+@router.post("/admin/users/{uid}/deactivate")
+def admin_deactivate(uid: int, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    u = db.get(User, uid)
+    if db.query(Subject).filter(Subject.coordinator_id == uid).count():
+        bad("אי אפשר להשבית מרכזת שעדיין יש לה מקצועות. קודם מעבירים אותם")
+    if u.has(Role.super_secretary) and len(users_with(db, Role.super_secretary)) <= 2:
+        bad("במערכת צריכות להיות לפחות שתי מזכירות-על")
+    u.active = False
+    record(db, "user", u.id, "השבתת חשבון", actor=user)
+    for a in db.query(Availability).filter(Availability.substitute_id == uid).all():
+        notify(db, db.get(User, a.user_id), "substitute_gone", f"{u.full_name} הושבתה. יש לבחור מחליפה אחרת", link="/settings")
+    db.commit()
+    return {"ok": True}
+
+
+class SubjectIn(BaseModel):
+    name: str
+    specialization_id: int | None = None
+    is_kodesh: bool = False
+
+
+@router.post("/admin/subjects")
+def admin_create_subject(body: SubjectIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    s = Subject(name=body.name, specialization_id=body.specialization_id, is_kodesh=body.is_kodesh)
+    db.add(s)
+    db.flush()
+    record(db, "subject", s.id, "הוספת מקצוע", actor=user)
+    db.commit()
+    return {"id": s.id}
+
+
+class SpecIn(BaseModel):
+    name: str
+    color: str | None = None
+
+
+@router.post("/admin/specializations")
+def admin_create_spec(body: SpecIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    s = Specialization(name=body.name, color=body.color)
+    db.add(s)
+    db.flush()
+    db.commit()
+    return {"id": s.id}
+
+
+@router.put("/admin/specializations/{sid}")
+def admin_update_spec(sid: int, body: SpecIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    s = db.get(Specialization, sid)
+    s.name, s.color = body.name, body.color
+    db.commit()
+    return {"ok": True}
+
+
+class TransferIn(BaseModel):
+    to_user_id: int
+
+
+@router.post("/admin/subjects/{sid}/transfer")
+def transfer_subject(sid: int, body: TransferIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    """העברת מקצוע: מבחנים, בקשות ממתינות וחובות עוברים. טיוטות נשארות אצל הקודמת (5.2)."""
+    subj = db.get(Subject, sid)
+    to = db.get(User, body.to_user_id)
+    if subj is None or to is None or not to.has(Role.coordinator):
+        bad("מרכזת לא תקינה")
+    frm_id = subj.coordinator_id
+    subj.coordinator_id = to.id
+    moved_events = 0
+    if frm_id:
+        for e in db.query(Event).filter(Event.subject_id == sid, Event.owner_id == frm_id,
+                                        Event.status != EventStatus.draft).all():
+            e.owner_id = to.id
+            moved_events += 1
+        for d in db.query(ApprovalDecision).join(ApprovalRequest).join(Event, Event.id == ApprovalRequest.event_id).filter(
+                ApprovalDecision.approver_id == frm_id, ApprovalDecision.decision.is_(None),
+                ApprovalRequest.status == RequestStatus.pending, Event.subject_id == sid).all():
+            d.approver_id = to.id
+    debts = db.query(Debt).filter(Debt.subject_id == sid, Debt.status.in_(["open", "in_progress"])).count()
+    pending_pp = db.query(PostponeRequest).join(Event).filter(Event.subject_id == sid, PostponeRequest.status == "pending").count()
+    record(db, "subject", sid, "העברת מקצוע", actor=user, old={"coordinator_id": frm_id}, new={"coordinator_id": to.id})
+    notify(db, to, "subject_transfer", f"המקצוע {subj.name} הועבר אלייך",
+           body=f"{moved_events} אירועים, {debts} חובות פתוחות, {pending_pp} בקשות דחייה ממתינות", link="/",
+           channels=("in_app", "digest"))
+    if frm_id:
+        notify(db, db.get(User, frm_id), "subject_transfer", f"המקצוע {subj.name} הועבר ל{to.full_name}",
+               channels=("in_app",))
+    db.commit()
+    return {"events": moved_events, "debts": debts, "postpone": pending_pp}

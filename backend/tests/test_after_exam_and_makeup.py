@@ -1,0 +1,75 @@
+from app.models import (AttStatus, Debt, DebtStatus, Event, MakeupRequest, MakeupSlot, MRStatus, PostponeRequest,
+                        User)
+from app.services import after_exam as ae
+from app.services import digest
+from app.services import makeup as mk
+
+
+def test_approved_list_created_debts(db):
+    assert db.query(Debt).filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).count() > 0
+
+
+def test_correction_cancels_debt(db):
+    talmida = db.query(User).filter_by(username="talmida").one()
+    d = (db.query(Debt).filter_by(status=DebtStatus.open).filter(Debt.reason == mk.DebtReason.absent,
+                                                                  Debt.student_id != talmida.student_id).first())
+    e = d.event
+    coord = ae.approver_for_list(db, e)
+    ae.set_attendance(db, e, d.student_id, AttStatus.passed, coord, "manual")
+    db.commit()
+    db.refresh(d)
+    assert d.status == DebtStatus.cancelled
+
+
+def test_postpone_approved_makes_request_eligible(client, as_, db):
+    r = db.query(PostponeRequest).filter_by(status="pending").first()
+    res = client.post(f"/api/postpone/{r.id}/decide", headers=as_("miriam"), json={"approve": True})
+    assert res.status_code == 200, res.text
+    db.expire_all()
+    d = db.query(Debt).filter_by(student_id=r.student_id, event_id=r.event_id).one()
+    assert d.reason == mk.DebtReason.postponed
+    assert any(m.status == MRStatus.eligible for m in d.requests)
+
+
+def test_full_makeup_flow(client, as_, db):
+    talmida = db.query(User).filter_by(username="talmida").one()
+    cards = client.get("/api/me/makeups", headers=as_("talmida")).json()["cards"]
+    card = next(c for c in cards if c["next_action"] == "request")
+    did = card["id"]
+    assert client.post("/api/me/makeups/request", headers=as_("talmida"), json={"debt_ids": [did]}).status_code == 200
+    db.expire_all()
+    mr = db.query(MakeupRequest).join(Debt).filter(Debt.id == did).order_by(MakeupRequest.id.desc()).first()
+    assert mr.status == MRStatus.pending_eligibility
+    coord = mr.debt.subject.coordinator.username
+    r = client.post("/api/eligibility/decide", headers=as_(coord), json={"ids": [mr.id], "approve": True})
+    assert r.status_code == 200, r.text
+    slots = client.get(f"/api/me/makeups/{did}/slots", headers=as_("talmida")).json()
+    assert slots, "יש מועד השלמה מתאים"
+    r = client.post(f"/api/me/makeups/{did}/pick", headers=as_("talmida"), json={"slot_id": slots[0]["id"]})
+    assert r.status_code == 200, r.text
+    r = client.post("/api/assignments/approve", headers=as_("sara"), json={"ids": [mr.id]})
+    assert r.status_code == 200
+    db.expire_all()
+    mr = db.get(MakeupRequest, mr.id)
+    assert mr.status == MRStatus.assigned
+    slot = db.get(MakeupSlot, mr.slot_id)
+    mk.set_result(db, mr, "passed", db.query(User).filter_by(username="sara").one())
+    db.commit()
+    db.expire_all()
+    assert db.get(Debt, did).status == DebtStatus.closed_passed
+    assert talmida and slot
+
+
+def test_digest_sends_to_every_coordinator(db):
+    n = digest.run_digest(db)
+    assert n >= 4
+
+
+def test_student_sees_only_her_events(client, as_, db):
+    r = client.get("/api/me/events", headers=as_("talmida"))
+    assert r.status_code == 200
+    talmida = db.query(User).filter_by(username="talmida").one()
+    ids = [e["id"] for e in r.json()["items"] if e.get("kind", "event") == "event"]
+    for eid in ids[:5]:
+        e = db.get(Event, eid)
+        assert talmida.student_id in {p.student_id for p in e.participants}

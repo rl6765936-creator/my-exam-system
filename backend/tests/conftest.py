@@ -1,0 +1,54 @@
+"""בדיקות רצות מול מסד נפרד (TEST_DATABASE_URL), שנבנה מחדש עם נתוני הדמו בתחילת הריצה."""
+import os
+
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://exam:exam@localhost:5432/exam_test")
+os.environ["ENABLE_SCHEDULER"] = "0"
+os.environ.setdefault("JWT_SECRET", "test-secret-key-that-is-long-enough-1234")
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import seed  # noqa: E402
+from app.db import SessionLocal  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def seeded():
+    seed.reset()
+    seed.run()
+    yield
+
+
+@pytest.fixture()
+def db():
+    s = SessionLocal()
+    yield s
+    s.close()
+
+
+@pytest.fixture(scope="session")
+def client():
+    return TestClient(app)
+
+
+_tokens: dict[str, str] = {}
+
+
+def login(client, username):
+    if username not in _tokens:
+        r = client.post("/api/auth/login", json={"username": username, "password": seed.PASSWORD})
+        assert r.status_code == 200, r.text
+        _tokens[username] = r.json()["token"]
+    return {"Authorization": f"Bearer {_tokens[username]}"}
+
+
+@pytest.fixture()
+def as_():
+    from fastapi.testclient import TestClient as _TC  # noqa
+    c = TestClient(app)
+
+    def _h(username):
+        return login(c, username)
+    return _h

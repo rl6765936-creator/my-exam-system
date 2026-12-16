@@ -1,0 +1,194 @@
+"""התחברות והרשאות (משימות 003, 004, ואפיון ההרשאות).
+
+איך מגינים על נקודת קצה חדשה:
+    @router.get("/x")
+    def x(user: User = Depends(require_roles(Role.secretary))): ...
+מזכירת-על נחשבת גם מזכירה. לסינון לפי תחום אחריות: acting_ids / my_subject_ids / can_manage_event.
+"""
+from datetime import timedelta
+
+import bcrypt
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from .clock import today, utcnow
+from .config import settings
+from .db import get_db
+from .models import Availability, Event, EventType, GroupType, Perm, Role, StudentStatus, Subject, User
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+class GraduateLocked(Exception):
+    pass
+
+
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(rounds=8)).decode()
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode(), hashed.encode())
+    except ValueError:
+        return False
+
+
+def create_token(user: User) -> str:
+    payload = {"sub": str(user.id), "exp": utcnow() + timedelta(hours=settings.jwt_hours)}
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def login_block_reason(user: User) -> str | None:
+    if not user.active:
+        return "החשבון מושבת"
+    if user.has(Role.student):
+        if user.student is None or user.student.status != StudentStatus.active:
+            return "graduate"
+    return None
+
+
+def get_current_user(
+    cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)
+) -> User:
+    if cred is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "לא מחוברת")
+    try:
+        data = jwt.decode(cred.credentials, settings.jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "החיבור פג, יש להתחבר מחדש")
+    user = db.get(User, int(data["sub"]))
+    if user is None or login_block_reason(user):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "אין גישה")
+    return user
+
+
+def expand(roles) -> set[str]:
+    vals = {r.value if hasattr(r, "value") else r for r in roles}
+    return vals
+
+
+def user_roles(user: User) -> set[str]:
+    r = set(user.roles or [])
+    if Role.super_secretary.value in r:
+        r.add(Role.secretary.value)
+    return r
+
+
+def has_role(user: User, *roles) -> bool:
+    return bool(user_roles(user) & expand(roles))
+
+
+def require_roles(*roles: Role):
+    def dep(user: User = Depends(get_current_user)) -> User:
+        if not has_role(user, *roles):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "אין הרשאה לפעולה הזו")
+        return user
+    return dep
+
+
+STAFF = (Role.coordinator, Role.secretary, Role.super_secretary, Role.management)
+WORKERS = (Role.coordinator, Role.secretary, Role.super_secretary)  # בלי הנהלה (צפייה בלבד)
+
+
+def is_secretary(user: User) -> bool:
+    return has_role(user, Role.secretary)
+
+
+def is_kodesh(user: User) -> bool:
+    return has_role(user, Role.coordinator) and user.has_perm(Perm.kodesh)
+
+
+# ---------- מחליפה ----------
+
+def acting_ids(db: Session, user: User) -> set[int]:
+    """המרכזת עצמה, ועוד כל מרכזת שהיא מחליפה כרגע (עד התאריך שהוגדר)."""
+    ids = {user.id}
+    if has_role(user, Role.coordinator):
+        for a in db.query(Availability).filter(Availability.substitute_id == user.id,
+                                               Availability.unavailable_until >= today()).all():
+            ids.add(a.user_id)
+    return ids
+
+
+def active_substitute(db: Session, user_id: int) -> User | None:
+    a = db.query(Availability).filter(Availability.user_id == user_id,
+                                      Availability.unavailable_until >= today()).first()
+    return a.substitute if a else None
+
+
+def my_subject_ids(db: Session, user: User) -> set[int]:
+    ids = acting_ids(db, user)
+    return {s.id for s in db.query(Subject).filter(Subject.coordinator_id.in_(ids)).all()}
+
+
+def my_specialization_ids(db: Session, user: User) -> set[int]:
+    out = {s.id for s in user.specializations}
+    for uid in acting_ids(db, user) - {user.id}:
+        u = db.get(User, uid)
+        out |= {s.id for s in u.specializations}
+    for s in db.query(Subject).filter(Subject.id.in_(my_subject_ids(db, user))).all():
+        if s.specialization_id:
+            out.add(s.specialization_id)
+    return out
+
+
+# ---------- אירועים ----------
+
+def is_kodesh_domain(event: Event) -> bool:
+    return event.group_type in (GroupType.home_class, GroupType.institution)
+
+
+def created_on_behalf(event: Event) -> bool:
+    return event.typed_by_id is not None and event.typed_by_id != event.owner_id
+
+
+def can_manage_event(db: Session, user: User, event: Event) -> bool:
+    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע."""
+    if has_role(user, Role.coordinator):
+        if event.owner_id in acting_ids(db, user):
+            return True
+        if is_kodesh(user) and is_kodesh_domain(event):
+            return True  # אירועי כיתות אם וכל המוסד שייכים לברכה ופסי יחד
+        if event.subject_id and event.subject_id in my_subject_ids(db, user):
+            return True  # מקצוע שהועבר אליה
+    if is_secretary(user) and created_on_behalf(event):
+        return True
+    return False
+
+
+def full_event_view(db: Session, user: User, event: Event) -> bool:
+    """צפייה מלאה (כולל הערות פנימיות, קבצים ושמות). אחרת – רק פרטי תכנון."""
+    if is_secretary(user) or has_role(user, Role.management):
+        return True
+    return can_manage_event(db, user, event)
+
+
+def allowed_groups(db: Session, user: User, event_type: EventType | None = None) -> set[tuple[str, int | None]]:
+    """הקבוצות שהמשתמשת רשאית ליצור להן אירוע."""
+    from .models import HomeClass
+    groups: set[tuple[str, int | None]] = set()
+    if not has_role(user, Role.coordinator):
+        return groups
+    groups |= {(GroupType.specialization.value, sid) for sid in my_specialization_ids(db, user)}
+    if is_kodesh(user):
+        groups |= {(GroupType.home_class.value, h.id) for h in db.query(HomeClass).all()}
+        if event_type is None or event_type not in (EventType.internal_exam, EventType.external_exam):
+            groups.add((GroupType.institution.value, None))
+    return groups
+
+
+def can_use_group(db: Session, user: User, group_type: GroupType, group_id: int | None,
+                  event_type: EventType | None = None) -> bool:
+    gid = None if group_type == GroupType.institution else group_id
+    return (group_type.value, gid) in allowed_groups(db, user, event_type)
+
+
+def forbid(msg: str = "אין הרשאה לפעולה הזו"):
+    raise HTTPException(status.HTTP_403_FORBIDDEN, msg)
+
+
+def bad(msg: str):
+    raise HTTPException(status.HTTP_400_BAD_REQUEST, msg)

@@ -1,0 +1,719 @@
+"""כל הישויות של המערכת (פרק 9.2 באפיון)."""
+from __future__ import annotations
+
+import enum
+from datetime import date, datetime, time
+
+from sqlalchemy import (
+    JSON, Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, Text, Time, UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .clock import now
+from .db import Base
+
+
+def E(enum_cls):
+    return Enum(enum_cls, native_enum=False, length=40, values_callable=lambda e: [m.value for m in e])
+
+
+# ---------------- נתוני בסיס (SH-01) ----------------
+
+class Role(str, enum.Enum):
+    """תפקידים בסיסיים (אפיון הרשאות, 2.1). משתמשת יכולה להחזיק כמה תפקידים."""
+    coordinator = "coordinator"  # מרכזת
+    secretary = "secretary"  # מזכירה
+    super_secretary = "super_secretary"  # מזכירת-על
+    management = "management"  # הנהלה
+    student = "student"  # תלמידה
+
+
+class Perm(str, enum.Enum):
+    """הרשאות נוספות (אפיון הרשאות, 2.2)."""
+    kodesh = "kodesh"  # אירועי כיתות אם וכל המוסד (ברכה ופסי)
+
+
+class StudentStatus(str, enum.Enum):
+    active = "active"  # פעילה
+    graduate = "graduate"  # בוגרת
+
+
+class GradStatus(str, enum.Enum):
+    no_cert = "no_cert"  # ללא תעודה
+    waiting_cert = "waiting_cert"  # ממתינה לתעודה
+    got_cert = "got_cert"  # קיבלה תעודה
+
+
+class HomeClass(Base):
+    __tablename__ = "home_classes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+
+
+class Specialization(Base):
+    __tablename__ = "specializations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    color: Mapped[str | None] = mapped_column(String(20))  # צבע ההתמחות בלוחות
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    # מקצוע משויך להתמחות, או לכיתות האם (specialization_id ריק)
+    specialization_id: Mapped[int | None] = mapped_column(ForeignKey("specializations.id"))
+    # לכל מקצוע מרכזת אחת בלבד (אפיון הרשאות, החלטה 3)
+    coordinator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    is_kodesh: Mapped[bool] = mapped_column(Boolean, default=False)  # מקצוע קודש (כיתות אם)
+    specialization: Mapped[Specialization | None] = relationship()
+    coordinator: Mapped["User | None"] = relationship(foreign_keys=[coordinator_id])
+
+
+class Student(Base):
+    __tablename__ = "students"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str] = mapped_column(String(100))
+    national_id: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[StudentStatus] = mapped_column(E(StudentStatus), default=StudentStatus.active)
+    home_class_id: Mapped[int | None] = mapped_column(ForeignKey("home_classes.id"))
+    graduation_year: Mapped[int | None] = mapped_column(Integer)  # שנת סיום מתוכננת
+    # בוגרת
+    grad_status: Mapped[GradStatus | None] = mapped_column(E(GradStatus))
+    grad_since: Mapped[date | None] = mapped_column(Date)
+    grad_cert_date: Mapped[date | None] = mapped_column(Date)
+    stop_reminders: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    home_class: Mapped[HomeClass | None] = relationship()
+    specializations: Mapped[list[Specialization]] = relationship(secondary="student_specializations")
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+
+class StudentSpecialization(Base):
+    __tablename__ = "student_specializations"
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    specialization_id: Mapped[int] = mapped_column(ForeignKey("specializations.id", ondelete="CASCADE"), primary_key=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    full_name: Mapped[str] = mapped_column(String(200))
+    roles: Mapped[list] = mapped_column(JSON, default=list)  # רשימת Role
+    perms: Mapped[list] = mapped_column(JSON, default=list)  # רשימת Perm
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)  # הגדרות תצוגה (מסך הבית של המרכזת, פרק 9)
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(200))
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
+    updates_read_at: Mapped[datetime | None] = mapped_column(DateTime)  # "קראתי הכול"
+    last_digest_at: Mapped[datetime | None] = mapped_column(DateTime)
+    first_login_year: Mapped[int | None] = mapped_column(Integer)  # כניסה ראשונה בשנה
+
+    student: Mapped[Student | None] = relationship(foreign_keys=[student_id])
+    subjects: Mapped[list[Subject]] = relationship(foreign_keys="Subject.coordinator_id", viewonly=True)
+    specializations: Mapped[list[Specialization]] = relationship(secondary="coordinator_specializations")
+
+    def has(self, *roles) -> bool:
+        vals = {r.value if hasattr(r, "value") else r for r in roles}
+        return bool(vals & set(self.roles or []))
+
+    def has_perm(self, perm) -> bool:
+        return (perm.value if hasattr(perm, "value") else perm) in (self.perms or [])
+
+
+class CoordinatorSpecialization(Base):
+    __tablename__ = "coordinator_specializations"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    specialization_id: Mapped[int] = mapped_column(ForeignKey("specializations.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Note(Base):
+    """הערת הנהלה על אירוע או על תלמידה. תלמידות לא רואות אותן."""
+    __tablename__ = "notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    target_type: Mapped[str] = mapped_column(String(20))  # event / student
+    target_id: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    author: Mapped["User"] = relationship()
+
+
+class Availability(Base):
+    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה)."""
+    __tablename__ = "availability"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    unavailable_until: Mapped[date] = mapped_column(Date)
+    substitute_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    substitute: Mapped[User] = relationship(foreign_keys=[substitute_id])
+
+
+# ---------------- משותף: היסטוריה, התראות, קבצים, ייבוא ----------------
+
+class History(Base):
+    __tablename__ = "history"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(50), index=True)
+    entity_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(100))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # בשם מי
+    typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מי הקלידה
+    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    old_value: Mapped[dict | None] = mapped_column(JSON)
+    new_value: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
+    typed_by: Mapped[User | None] = relationship(foreign_keys=[typed_by_id])
+    approver: Mapped[User | None] = relationship(foreign_keys=[approver_id])
+
+
+class Channel(str, enum.Enum):
+    in_app = "in_app"
+    email = "email"
+    digest = "digest"
+    call = "call"
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)  # לבוגרות
+    kind: Mapped[str] = mapped_column(String(60))
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str | None] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(300))
+    channel: Mapped[Channel] = mapped_column(E(Channel), default=Channel.in_app)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False)
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    group_key: Mapped[str | None] = mapped_column(String(100))
+    ref_type: Mapped[str | None] = mapped_column(String(50))
+    ref_id: Mapped[int | None] = mapped_column(Integer)
+    needs_action: Mapped[bool] = mapped_column(Boolean, default=False)
+    digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    action_label: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class EmailOutbox(Base):
+    __tablename__ = "email_outbox"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    to: Mapped[str] = mapped_column(String(200))
+    subject: Mapped[str] = mapped_column(String(300))
+    html: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="sent")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class CallLog(Base):
+    """כל שיחה שנשלחה דרך ספק השיחות (SH-06)."""
+    __tablename__ = "call_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(String(30))
+    text: Mapped[str] = mapped_column(Text)
+    ref: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(20), default="sent")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class StoredFile(Base):
+    __tablename__ = "files"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(300))
+    mime: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(String(500))
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    uploaded_by: Mapped[User | None] = relationship()
+
+
+class ImportStatus(str, enum.Enum):
+    preview = "preview"
+    saved = "saved"
+
+
+class ImportJob(Base):
+    __tablename__ = "imports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(50))
+    filename: Mapped[str] = mapped_column(String(300))
+    file_hash: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    context: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[ImportStatus] = mapped_column(E(ImportStatus), default=ImportStatus.preview)
+    counts: Mapped[dict | None] = mapped_column(JSON)
+    preview: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    user: Mapped[User] = relationship()
+
+
+class ImportRow(Base):
+    """שורה לטיפול ידני אצל המזכירות."""
+    __tablename__ = "import_rows"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_id: Mapped[int] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"))
+    content: Mapped[dict] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / resolved / rejected
+    handled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    import_job: Mapped[ImportJob] = relationship()
+
+
+# ---------------- לוח המוסד ----------------
+
+class DayType(str, enum.Enum):
+    holiday = "holiday"  # חג
+    vacation = "vacation"  # חופשה
+
+
+class InstitutionDay(Base):
+    __tablename__ = "institution_days"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[date] = mapped_column(Date, unique=True, index=True)
+    type: Mapped[DayType] = mapped_column(E(DayType))
+    name: Mapped[str] = mapped_column(String(200))
+
+
+# ---------------- נושא 1: אירועים ----------------
+
+class EventType(str, enum.Enum):
+    internal_exam = "internal_exam"  # מבחן פנימי
+    external_exam = "external_exam"  # מבחן חיצוני
+    submission = "submission"  # הגשה
+    project = "project"  # פרויקט
+    trip = "trip"  # טיול
+    activity = "activity"  # פעילות
+
+
+EXAM_TYPES = {EventType.internal_exam, EventType.external_exam}
+
+
+class GroupType(str, enum.Enum):
+    home_class = "home_class"
+    specialization = "specialization"
+    institution = "institution"  # כל המוסד
+
+
+class EventStatus(str, enum.Enum):
+    draft = "draft"  # טיוטה (מועד לא סופי)
+    pending = "pending"  # ממתין לאישור
+    published = "published"  # מפורסם
+    rejected = "rejected"  # נדחה
+    expired = "expired"  # בוטל – עבר הזמן
+    cancelled = "cancelled"  # בוטל
+
+
+class ListStatus(str, enum.Enum):
+    none = "none"
+    pending = "pending"  # ממתינה לאישור מרכזת
+    approved = "approved"  # אושרה והועברה לזוג 3
+
+
+class Event(Base):
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[EventType] = mapped_column(E(EventType))
+    title: Mapped[str] = mapped_column(String(200))  # שם או מקצוע
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
+    group_type: Mapped[GroupType] = mapped_column(E(GroupType))
+    group_id: Mapped[int | None] = mapped_column(Integer)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    time: Mapped[time] = mapped_column(Time)
+    prep_start: Mapped[date | None] = mapped_column(Date)
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    teacher_name: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    internal_notes: Mapped[str | None] = mapped_column(Text)
+    fixed: Mapped[bool] = mapped_column(Boolean, default=False)  # קבוע / גמיש
+    blocked_before: Mapped[int] = mapped_column(Integer, default=0)
+    blocked_after: Mapped[int] = mapped_column(Integer, default=0)
+    postponable: Mapped[bool] = mapped_column(Boolean, default=False)
+    max_postpone_days: Mapped[int | None] = mapped_column(Integer)
+    allow_advance: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[EventStatus] = mapped_column(E(EventStatus), default=EventStatus.published)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual / import
+    moved: Mapped[bool] = mapped_column(Boolean, default=False)  # הוזז
+    needs_attention: Mapped[str | None] = mapped_column(String(300))  # נפל על חג וכו'
+    list_status: Mapped[ListStatus] = mapped_column(E(ListStatus), default=ListStatus.none)
+    list_approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    list_approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    list_pending_since: Mapped[date | None] = mapped_column(Date)
+    list_secretary_reminded: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    owner: Mapped[User] = relationship(foreign_keys=[owner_id])
+    typed_by: Mapped[User | None] = relationship(foreign_keys=[typed_by_id])
+    subject: Mapped[Subject | None] = relationship()
+    participants: Mapped[list["EventParticipant"]] = relationship(back_populates="event", cascade="all, delete-orphan")
+    files: Mapped[list[StoredFile]] = relationship(secondary="event_files")
+
+
+class EventFile(Base):
+    __tablename__ = "event_files"
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), primary_key=True)
+
+
+class EventParticipant(Base):
+    __tablename__ = "event_participants"
+    __table_args__ = (UniqueConstraint("event_id", "student_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    how: Mapped[str] = mapped_column(String(20), default="group")  # group / manual / auto_join
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False)  # הוצאה ידנית
+    pending_add: Mapped[bool] = mapped_column(Boolean, default=False)  # ממתינה לאישור הוספה
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime)  # לתגית "חדש"
+    event: Mapped[Event] = relationship(back_populates="participants")
+    student: Mapped[Student] = relationship()
+
+
+class Clash(Base):
+    __tablename__ = "clashes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    existing_event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))  # clash / load
+    subkind: Mapped[str] = mapped_column(String(30))
+    student_ids: Mapped[list] = mapped_column(JSON)
+    source: Mapped[str] = mapped_column(String(20), default="import")  # import / calendar / join
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False)  # "השאר כך" או הוזז
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    event: Mapped["Event"] = relationship(foreign_keys=[event_id])
+    existing_event: Mapped["Event | None"] = relationship(foreign_keys=[existing_event_id])
+
+
+class RequestKind(str, enum.Enum):
+    create = "create"
+    date = "date"
+    cancel = "cancel"
+    list = "list"
+    chain = "chain"
+
+
+class RequestStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+    expired = "expired"
+
+
+class ApprovalRequest(Base):
+    __tablename__ = "approval_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    kind: Mapped[RequestKind] = mapped_column(E(RequestKind))
+    old_value: Mapped[dict | None] = mapped_column(JSON)
+    new_value: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False)
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    due_at: Mapped[datetime] = mapped_column(DateTime)
+    reminded: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[RequestStatus] = mapped_column(E(RequestStatus), default=RequestStatus.pending)
+    clashes: Mapped[list | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    event: Mapped[Event] = relationship()
+    requester: Mapped[User] = relationship()
+    decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
+
+
+class ApprovalDecision(Base):
+    __tablename__ = "approval_decisions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
+    approver_id: Mapped[int] = mapped_column(ForeignKey("users.id"))  # המאשרת המקורית
+    acting_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מי פעלה בפועל (מחליפה)
+    decision: Mapped[str | None] = mapped_column(String(20))  # approved / rejected
+    note: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    request: Mapped[ApprovalRequest] = relationship(back_populates="decisions")
+    approver: Mapped[User] = relationship(foreign_keys=[approver_id])
+    acting: Mapped[User | None] = relationship(foreign_keys=[acting_id])
+
+
+class Chain(Base):
+    __tablename__ = "chains"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
+    steps: Mapped[list] = mapped_column(JSON)  # [{event_id, from, to}]
+    fail_reason: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------- נושא 2: אחרי המבחן ----------------
+
+class PostponeStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+
+
+class PostponeRequest(Base):
+    __tablename__ = "postpone_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(String(200))
+    reason_text: Mapped[str | None] = mapped_column(Text)
+    submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מזכירה שהגישה בשם התלמידה
+    status: Mapped[PostponeStatus] = mapped_column(E(PostponeStatus), default=PostponeStatus.pending)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    student: Mapped[Student] = relationship()
+    event: Mapped[Event] = relationship()
+
+
+class AttStatus(str, enum.Enum):
+    not_entered = "not_entered"  # טרם הוזן
+    present = "present"  # נכחה
+    absent = "absent"  # נעדרה
+    passed = "passed"  # עברה
+    failed = "failed"  # לא עברה
+    postponed = "postponed"  # נדחה באישור
+
+
+class AttendanceResult(Base):
+    __tablename__ = "attendance_results"
+    __table_args__ = (UniqueConstraint("event_id", "student_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    status: Mapped[AttStatus] = mapped_column(E(AttStatus), default=AttStatus.not_entered)
+    grade: Mapped[float | None] = mapped_column()
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # import / manual / postpone
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    student: Mapped[Student] = relationship()
+
+
+class QuizRecord(Base):
+    """בוחן או נוכחות בצפייה (פריט, תאריך, מקצוע, תלמידה, נכחה / חסרה)."""
+    __tablename__ = "quiz_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))  # quiz / viewing
+    item: Mapped[str] = mapped_column(String(200))
+    date: Mapped[date] = mapped_column(Date)
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    present: Mapped[bool] = mapped_column(Boolean)
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"))
+    student: Mapped[Student] = relationship()
+    subject: Mapped[Subject | None] = relationship()
+
+
+# ---------------- נושא 3: השלמות ובוגרות ----------------
+
+class DebtReason(str, enum.Enum):
+    absent = "absent"  # נעדרה
+    failed = "failed"  # לא עברה
+    postponed = "postponed"  # דחייה מאושרת
+
+
+class DebtStatus(str, enum.Enum):
+    open = "open"  # פתוחה
+    in_progress = "in_progress"  # בתהליך
+    closed_passed = "closed_passed"  # נסגרה – עברה
+    closed_manual = "closed_manual"  # נסגרה ידנית
+    cancelled = "cancelled"  # בוטלה
+
+
+class Debt(Base):
+    __tablename__ = "debts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"))
+    reason: Mapped[DebtReason] = mapped_column(E(DebtReason))
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
+    specialization_id: Mapped[int | None] = mapped_column(ForeignKey("specializations.id"))
+    teacher_name: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[DebtStatus] = mapped_column(E(DebtStatus), default=DebtStatus.open)
+    close_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    student: Mapped[Student] = relationship()
+    event: Mapped[Event] = relationship()
+    subject: Mapped[Subject | None] = relationship()
+    requests: Mapped[list["MakeupRequest"]] = relationship(back_populates="debt", order_by="MakeupRequest.attempt_no")
+
+
+class MRStatus(str, enum.Enum):
+    pending_eligibility = "pending_eligibility"  # ממתינה לזכאות
+    rejected = "rejected"  # נדחתה
+    eligible = "eligible"  # זכאות אושרה (אפשר לבחור מועד)
+    pending_assignment = "pending_assignment"  # ממתינה לאישור שיבוץ
+    assigned = "assigned"  # שובצה
+    passed = "passed"  # עברה
+    failed = "failed"  # לא עברה
+    no_show = "no_show"  # לא הגיעה
+    cancelled = "cancelled"  # בוטלה
+
+
+class CallPref(str, enum.Enum):
+    two_days = "two_days"
+    one_day = "one_day"
+    morning = "morning"
+    none = "none"
+
+
+class MakeupRequest(Base):
+    __tablename__ = "makeup_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    debt_id: Mapped[int] = mapped_column(ForeignKey("debts.id"), index=True)
+    attempt_no: Mapped[int] = mapped_column(Integer)
+    opened_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[MRStatus] = mapped_column(E(MRStatus))
+    eligibility_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    eligibility_note: Mapped[str | None] = mapped_column(Text)
+    slot_id: Mapped[int | None] = mapped_column(ForeignKey("makeup_slots.id"))
+    assignment_approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    result_note: Mapped[str | None] = mapped_column(Text)  # סיבת אי-הגעה
+    grade: Mapped[float | None] = mapped_column()
+    call_pref: Mapped[CallPref] = mapped_column(E(CallPref), default=CallPref.one_day)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    debt: Mapped[Debt] = relationship(back_populates="requests")
+    slot: Mapped["MakeupSlot | None"] = relationship()
+    opened_by: Mapped[User | None] = relationship(foreign_keys=[opened_by_id])
+
+
+class SlotStatus(str, enum.Enum):
+    published = "published"  # פורסם
+    changed = "changed"  # שונה
+    cancelled = "cancelled"  # בוטל
+    held = "held"  # התקיים – ממתין לתוצאות
+    done = "done"  # הושלם
+
+
+class MakeupSlot(Base):
+    __tablename__ = "makeup_slots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    time: Mapped[time] = mapped_column(Time)
+    status: Mapped[SlotStatus] = mapped_column(E(SlotStatus), default=SlotStatus.published)
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    subjects: Mapped[list[Subject]] = relationship(secondary="slot_subjects")
+    events: Mapped[list[Event]] = relationship(secondary="slot_events")
+    comments: Mapped[list["SlotComment"]] = relationship(cascade="all, delete-orphan")
+
+
+class SlotSubject(Base):
+    __tablename__ = "slot_subjects"
+    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_slots.id", ondelete="CASCADE"), primary_key=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), primary_key=True)
+
+
+class SlotEvent(Base):
+    __tablename__ = "slot_events"
+    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_slots.id", ondelete="CASCADE"), primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+
+
+class SlotComment(Base):
+    __tablename__ = "slot_comments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_slots.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    user: Mapped[User] = relationship()
+
+
+class MakeupForm(Base):
+    __tablename__ = "makeup_forms"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), unique=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("files.id"))
+    uploaded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    file: Mapped[StoredFile] = relationship()
+
+
+class ExceptionRequest(Base):
+    """חריגה: מבחן השלמה שלישי באותו יום."""
+    __tablename__ = "exceptions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("makeup_requests.id"))
+    kind: Mapped[str] = mapped_column(String(30), default="third_exam")
+    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / approved / rejected
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    request: Mapped[MakeupRequest] = relationship()
+
+
+class SlotChangeRequest(Base):
+    __tablename__ = "slot_change_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("makeup_requests.id"))
+    kind: Mapped[str] = mapped_column(String(20))  # change / cancel
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    request: Mapped[MakeupRequest] = relationship()
+
+
+class Call(Base):
+    """צינתוק: תלמידה, תאריך שליחה, מבחנים (פריטים), סטטוס."""
+    __tablename__ = "calls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    send_date: Mapped[date] = mapped_column(Date, index=True)
+    send_morning: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled / sent / cancelled
+    coordinator_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    student: Mapped[Student] = relationship()
+    items: Mapped[list["CallItem"]] = relationship(back_populates="call", cascade="all, delete-orphan")
+
+
+class CallItem(Base):
+    __tablename__ = "call_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"))
+    request_id: Mapped[int] = mapped_column(ForeignKey("makeup_requests.id"))
+    cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
+    cancelled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    call: Mapped[Call] = relationship(back_populates="items")
+    request: Mapped[MakeupRequest] = relationship()
+
+
+class GradReminder(Base):
+    __tablename__ = "grad_reminders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[date] = mapped_column(Date, unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="prepared")  # prepared / sent
+    channels: Mapped[list] = mapped_column(JSON, default=lambda: ["email", "call"])
+    recipients: Mapped[list["GradReminderRecipient"]] = relationship(cascade="all, delete-orphan")
+
+
+class GradReminderRecipient(Base):
+    __tablename__ = "grad_reminder_recipients"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reminder_id: Mapped[int] = mapped_column(ForeignKey("grad_reminders.id", ondelete="CASCADE"))
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    removed: Mapped[bool] = mapped_column(Boolean, default=False)
+    removed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    student: Mapped[Student] = relationship()
