@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -16,6 +17,10 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://exam:exam@localhost:5432/exam_test
+      TEST_DATABASE_URL: postgresql+psycopg://exam:exam@localhost:5432/exam_test
+      ENABLE_SCHEDULER: "0"
     defaults:
       run:
         working-directory: backend
@@ -24,10 +29,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r requirements.txt
-      - run: pytest -q
-        env:
-          TEST_DATABASE_URL: postgresql+psycopg://exam:exam@localhost:5432/exam_test
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: ruff (lint)
+        run: ruff check .
+      - name: mypy (types)
+        run: mypy
+      - name: migrations (upgrade, check against models, downgrade)
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+          alembic upgrade head
+      - name: pytest
+        run: pytest -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -39,5 +55,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - name: eslint
+        run: npm run lint
+      - name: tsc
+        run: npm run typecheck
+      - name: vitest
+        run: npm test
+      - name: build
+        run: npm run build
