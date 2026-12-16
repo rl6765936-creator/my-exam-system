@@ -57,6 +57,21 @@ python -m app.seed --reset  # מוחק הכול ובונה מחדש
 
 הבדיקות (`pytest`) מריצות `seed.reset()` ו-`seed.run()` בתחילת הריצה על המסד שב-`TEST_DATABASE_URL` (ברירת מחדל `exam_test`).
 
+בדיקות הלקוח: `cd frontend && npm test` (vitest).
+
+### טיפוסים מה-API (OpenAPI)
+
+הלקוח משתמש בטיפוסי TypeScript שנוצרים מה-OpenAPI של השרת. אחרי כל שינוי בנקודת קצה או במודל קלט/פלט:
+
+```bash
+cd frontend
+npm run gen:api     # מייצא את backend ל-openapi.json, ומייצר ממנו src/generated/api-schema.ts
+```
+
+לא צריך שרת רץ או מסד. צריך את סביבת ה-Python של `backend` פעילה (הפקודה מריצה `python -m app.openapi_export`). את שני הקבצים שנוצרו מכניסים ל-commit. אם שכחת, הבדיקה `test_frontend_openapi_is_in_sync` בשרת תיכשל.
+
+שגיאות מהשרת מגיעות תמיד בפורמט `{code, message_he, details}`, והלקוח מציג את `message_he` (ראו `backend/app/errors.py` ו-`frontend/src/api.ts`).
+
 ## משתמשות הדמו
 
 הסיסמה של כולן: `demo1234` (או מה שהוגדר ב-`SEED_PASSWORD`). במסך הכניסה יש כפתורים שנכנסים בלחיצה.

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 
+from . import errors
 from .config import settings
 from .routers import core, events, makeup, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
@@ -28,6 +29,7 @@ app.add_middleware(
     allow_origins=_origins(settings.cors_origins),
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
+errors.install(app)  # שגיאות בפורמט אחד: {code, message_he, details}
 
 
 @app.get("/health")
@@ -36,7 +38,7 @@ def health():
 
 
 for r in (core.router, events.router, makeup.router, ops.router, student.router):
-    app.include_router(r, prefix="/api")
+    app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 
 
 @app.on_event("startup")
