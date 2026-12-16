@@ -11,3 +11,39 @@
 - טקסט למשתמשות בעברית, בלשון נקבה.
 - עיצוב: פינות חדות, מסגרות דיו 2px, צל קשה מוסט. הצבעים והגופנים ב-`frontend/src/styles.css`.
 - בדיקות: `cd backend && pytest` (מסד `exam_test`). בנייה: `cd frontend && npm run build`.
+
+## מבנה תיקיות
+
+- `backend/app/` – השרת: `main.py` (נקודת כניסה ו-`/health`), `config.py` (הגדרות), `db.py`, `models.py` (כל הישויות), `security.py` (התחברות והרשאות), `services/` (לוגיקה עסקית, קובץ לכל נושא), `routers/` (נקודות קצה תחת `/api`), `seed.py` (נתוני דמו).
+- `backend/alembic/versions/` – מיגרציות. `backend/tests/` – בדיקות pytest, קובץ `test_<נושא>.py` לכל נושא.
+- `frontend/src/` – הלקוח: `pages/` (מסך לכל תהליך, `pages/student/` למסכי תלמידה), `components/` (רכיבים משותפים), `api.ts` (תקשורת עם השרת), `ui.tsx` ו-`styles.css`.
+- מבנה המודולים של האפיון הטכנולוגי (§2.4) עוד לא אומץ. ראו `DECISIONS.md`, החלטה 27.
+
+## שמות
+
+- Python: קבצים ופונקציות ב-`snake_case`, מחלקות ב-`PascalCase`. טבלאות ברבים ב-`snake_case`.
+- TypeScript: רכיבים וקבצי מסכים ב-`PascalCase.tsx`, שאר הקבצים ב-`camelCase.ts`. בדיקה ליד הקובץ: `X.test.tsx`.
+- ענף לכל משימה: `task/<מספר>-<שם-קצר>`. PR עם `Closes #<issue>`.
+
+## בדיקות, לינט וטיפוסים (כמו ב-CI)
+
+```bash
+docker compose up -d                 # PostgreSQL עם המסדים exam ו-exam_test
+cd backend
+pip install -r requirements-dev.txt
+ruff check . && mypy                 # לינט וטיפוסים (הגדרות ב-pyproject.toml)
+pytest -q                            # מסד אחר: TEST_DATABASE_URL=postgresql+psycopg://...
+cd ../frontend
+npm ci
+npm run lint && npm run typecheck && npm test && npm run build
+```
+
+כל כלל עסקי מקבל לפחות בדיקה אחת, וכל נקודת קצה חדשה נבדקת לכל תפקיד (מי מורשית ומי מקבלת 403).
+
+## הוספת מיגרציה
+
+1. משנים את המודל ב-`backend/app/models.py`.
+2. `cd backend && alembic revision --autogenerate -m "תיאור קצר באנגלית"`.
+3. בודקות את הקובץ שנוצר ב-`alembic/versions/` (במיוחד `downgrade`), ומתקנות ידנית אם צריך.
+4. `alembic upgrade head && alembic check && alembic downgrade -1 && alembic upgrade head` – המיגרציה עוברת קדימה ואחורה ותואמת למודלים.
+5. ראש מיגרציות אחד בלבד. אם שתי משימות הוסיפו מיגרציה במקביל: `alembic merge heads`.

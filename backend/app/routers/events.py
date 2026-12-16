@@ -238,7 +238,7 @@ class PublishDraftIn(BaseModel):
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
     findings = svc.check_event(db, e)

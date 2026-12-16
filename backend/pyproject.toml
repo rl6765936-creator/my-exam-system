@@ -1,0 +1,24 @@
+# הגדרות כלי הפיתוח של השרת (לינט ובדיקת טיפוסים). ראו DECISIONS.md, החלטה 28.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# בנתוני הדמו יש משתנים עם שמות שנשמרים לקריאוּת, גם אם לא משתמשים בהם
+"app/seed.py" = ["F841"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["app"]
+ignore_missing_imports = true
+# חוב טיפוסים מאב הטיפוס (בעיקר ערכים שיכולים להיות None). מצמצמים את הרשימה בהדרגה.
+disable_error_code = [
+  "union-attr", "arg-type", "assignment", "return-value", "index", "dict-item",
+  "var-annotated", "attr-defined", "valid-type", "operator", "return",
+]

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../auth'
+import HealthStatus from '../components/HealthStatus'
 import { Field, Icon } from '../ui'
 
 // משתמשות הדמו (נוצרות ב-seed). הסיסמה של כולן: demo1234 אלא אם הוגדר אחרת בשרת.
@@ -61,6 +62,7 @@ export default function Login() {
       <div className="login-form">
         <div className="card stack">
           <h2>כניסה למערכת</h2>
+          <HealthStatus />
           <form className="stack" onSubmit={submit}>
             <Field label="שם משתמשת">
               <input type="text" value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" />

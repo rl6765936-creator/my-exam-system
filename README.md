@@ -12,28 +12,37 @@
 
 ## הרצה מקומית
 
-צריך: Python 3.12 ומעלה, Node 20 ומעלה, ו-PostgreSQL.
+צריך: Docker (או PostgreSQL מקומי), Python 3.12 ומעלה, ו-Node 20 ומעלה.
 
 ```bash
-# 1. מסד נתונים (פעם אחת)
-createuser -s exam && psql -c "ALTER USER exam PASSWORD 'exam'" && createdb -O exam exam
+# 1. מסד נתונים: PostgreSQL עם המסדים exam ו-exam_test (משתמשת exam, סיסמה exam)
+docker compose up -d
 
 # 2. שרת
 cd backend
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env            # אפשר להשאיר כמו שהוא
 alembic upgrade head
 python -m app.seed              # נתוני דמו (רק אם המסד ריק). --reset בונה הכול מחדש
-uvicorn app.main:app --reload   # http://localhost:8000
+uvicorn app.main:app --reload   # http://localhost:8000  ·  בדיקה: http://localhost:8000/health
 
 # 3. לקוח (בחלון נוסף)
 cd frontend
-npm install
-npm run dev                     # http://localhost:5173
+npm ci
+npm run dev                     # http://localhost:5173  (בדף הכניסה מוצג אם השרת פעיל)
 ```
 
-בדיקות: `cd backend && pytest` (צריך מסד נפרד בשם `exam_test`: `createdb -O exam exam_test`).
+בלי Docker: `createuser -s exam && psql -c "ALTER USER exam PASSWORD 'exam'" && createdb -O exam exam && createdb -O exam exam_test`.
+
+## בדיקות, לינט ו-CI
+
+```bash
+cd backend && ruff check . && mypy && pytest -q
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
+```
+
+`pytest` משתמש במסד `exam_test` (אפשר לשנות עם `TEST_DATABASE_URL`) ובונה אותו מחדש בכל ריצה. GitHub Actions (`.github/workflows/ci.yml`) מריץ את כל אלה בכל PR, וגם בודק שהמיגרציות עולות, תואמות למודלים ויורדות חזרה. הקונבנציות, ואיך מוסיפים מיגרציה: `CLAUDE.md`.
 
 ## משתמשות הדמו
 
@@ -114,10 +123,13 @@ backend/
     seed.py            נתוני דמו
   alembic/             מיגרציות
   tests/               pytest
+  pyproject.toml       הגדרות ruff ו-mypy
 frontend/src/
   pages/               מסך לכל תהליך באפיון; pages/student למסכי התלמידה
+  components/          רכיבים משותפים (ובדיקות vitest לידם)
   ui.tsx, styles.css   רכיבים ועיצוב
 docs/                  האפיון והמשימות
 render.yaml            פריסה ל-Render
+docker-compose.yml     PostgreSQL לפיתוח מקומי
 DECISIONS.md           החלטות שקיבלתי בעצמי
 ```
