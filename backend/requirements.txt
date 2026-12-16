@@ -15,3 +15,5 @@ python-bidi==0.6.12
 pypdf==7.4.0
 pytest==9.2.0
 httpx==0.29.0
+sentry-sdk==3.1.0
+PyYAML==6.0.3

@@ -1,12 +1,15 @@
 """נקודת הכניסה של השרת."""
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from . import errors
 from .config import settings
+from .db import get_db
+from .monitoring import HTTPSOnlyMiddleware, init_sentry
 from .routers import core, events, makeup, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
@@ -24,7 +27,16 @@ def _origins(raw: str) -> list[str]:
     return out
 
 
+# סביבה פרוסה (staging/production) לא עולה עם הגדרות חסרות או לא בטוחות
+_config_errors = settings.deployment_errors()
+if _config_errors and settings.is_deployed:
+    raise RuntimeError("הגדרות לא תקינות: " + "; ".join(_config_errors))
+
+init_sentry(settings)
+
 app = FastAPI(title="מערכת ניהול מבחנים", version="0.1.0")
+if settings.is_deployed:
+    app.add_middleware(HTTPSOnlyMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins(settings.cors_origins),
@@ -34,8 +46,10 @@ errors.install(app)  # שגיאות בפורמט אחד: {code, message_he, deta
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok"}
+def health(db: Session = Depends(get_db)):
+    """בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה."""
+    db.execute(text("SELECT 1"))
+    return {"status": "ok", "env": settings.app_env, "commit": settings.release}
 
 
 for r in (core.router, events.router, makeup.router, ops.router, student.router):

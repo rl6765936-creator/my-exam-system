@@ -1,0 +1,81 @@
+# גיבוי יומי של מסד ה-production (אפיון טכנולוגי §12). נוהל מלא: docs/operations.md
+# הגיבוי מוצפן (gpg, AES256) ונשמר כ-artifact ל-30 יום. GitHub מוחק אותו אוטומטית אחרי 30 יום.
+# סודות (ב-Environment בשם production-backup, מוגבל לענף main):
+#   PRODUCTION_DATABASE_URL – External Database URL של exam-db-production
+#   BACKUP_PASSPHRASE       – סיסמת ההצפנה (שמורה גם מחוץ ל-GitHub, אצל בעלת המערכת)
+# משתנה: BACKUP_ENABLED=true – מפעיל את הגיבוי המתוזמן (אחרי הקמת production).
+name: DB backup
+on:
+  schedule:
+    - cron: "0 0 * * *"   # 02:00 בחורף / 03:00 בקיץ שעון ישראל – בחלון התחזוקה הלילי
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      label:
+        type: string
+        default: daily
+      required:
+        description: להיכשל אם הגיבוי לא מוגדר (לפני עלייה ל-production)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    environment: production-backup
+    timeout-minutes: 30
+    steps:
+      - name: Check configuration
+        id: cfg
+        env:
+          ENABLED: ${{ vars.BACKUP_ENABLED }}
+          REQUIRED: ${{ inputs.required }}
+          HAS_URL: ${{ secrets.PRODUCTION_DATABASE_URL != '' }}
+          HAS_PASS: ${{ secrets.BACKUP_PASSPHRASE != '' }}
+        run: |
+          if [ "$ENABLED" != "true" ] && [ "$REQUIRED" != "true" ]; then
+            echo "::notice::הגיבוי עוד לא הופעל (BACKUP_ENABLED). ראו docs/operations.md"
+            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$HAS_URL" != "true" ] || [ "$HAS_PASS" != "true" ]; then
+            echo "::error::חסרים הסודות PRODUCTION_DATABASE_URL או BACKUP_PASSPHRASE ב-Environment production-backup"
+            exit 1
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.run == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+      - name: Install PostgreSQL 16 client
+        if: steps.cfg.outputs.run == 'true'
+        run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+      - name: Dump and encrypt
+        if: steps.cfg.outputs.run == 'true'
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          LABEL: ${{ inputs.label || 'daily' }}
+        run: |
+          file=$(python -m app.infra.backup dump --out ../backups --label "exam-$LABEL")
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "$file.gpg" "$file"
+          rm -f "$file"
+          ls -l ../backups
+      - uses: actions/upload-artifact@v4
+        if: steps.cfg.outputs.run == 'true'
+        with:
+          name: db-backup-${{ inputs.label || 'daily' }}-${{ github.run_id }}
+          path: backups/*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0
