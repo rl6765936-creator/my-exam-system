@@ -1,11 +1,11 @@
-"""רכיב ייבוא אקסל אחד לכל המערכת (משימות 010, 011).
+"""רכיב ייבוא אקסל אחד לכל המערכת (משימות 010, 011). איך מגדירים תבנית חדשה: CLAUDE.md, "ייבוא אקסל".
 
-הגדרת תבנית חדשה: מחלקה עם
-    kind, title, columns (כותרות צפויות), key(row) לזיהוי כפולות,
+תבנית = מחלקה שיורשת מ-Template ונרשמת ב-@register:
+    kind, title, columns (כותרות צפויות), key(row) לזיהוי כפולות (ברירת מחדל: ת"ז מנורמלת),
     classify(db, row, ctx) -> ("ok", data) | ("unknown", reason) | ("error", reason)
-    save(db, items, ctx, user) -> שומרת את השורות התקינות
+    save(db, items, ctx, user) -> שומרת את השורות התקינות (can_commit = False לתבנית לתצוגה בלבד)
     resolve(db, row, student_id, ctx, user) -> שמירה אחרי שיוך ידני (לא חובה)
-ורישום ב-TEMPLATES.
+התצוגה המקדימה (preview) לא כותבת שום נתון עסקי: רק רשומת ImportJob עם התוצאה.
 """
 from __future__ import annotations
 
@@ -35,9 +35,11 @@ class Template:
     columns: list[str] = []
     queue_unknown = True  # שורה שלא זוהתה עוברת לתור של המזכירות (אחרת – שגיאה)
     check_duplicate_file = True
+    can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 89)
 
     def key(self, row: dict):
-        return row.get("ת\"ז")
+        """מפתח לזיהוי שורה כפולה בקובץ. ברירת מחדל: ת"ז בלי אפסים מובילים (החלטה 87)."""
+        return normalize_nid(row.get("ת\"ז"))
 
     def classify(self, db: Session, row: dict, ctx: dict):
         raise NotImplementedError
@@ -65,6 +67,11 @@ def cell(v) -> str:
 
 
 def parse_xlsx(content: bytes) -> list[dict]:
+    return [row for _, row in parse_xlsx_lines(content)]
+
+
+def parse_xlsx_lines(content: bytes) -> list[tuple[int, dict]]:
+    """(מספר השורה באקסל, השורה). שורות ריקות מדולגות, אבל המספור נשאר כמו בקובץ."""
     try:
         wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     except Exception:
@@ -75,16 +82,22 @@ def parse_xlsx(content: bytes) -> list[dict]:
         return []
     header = [cell(h) for h in rows[0]]
     out = []
-    for r in rows[1:]:
+    for line, r in enumerate(rows[1:], start=2):
         vals = [cell(v) for v in r]
         if not any(vals):
             continue
-        out.append({header[i]: vals[i] if i < len(vals) else "" for i in range(len(header)) if header[i]})
+        out.append((line, {header[i]: vals[i] if i < len(vals) else "" for i in range(len(header)) if header[i]}))
     return out
 
 
+def normalize_nid(nid) -> str:
+    """ת"ז בלי רווחים ובלי אפסים מובילים: 012345678 ו-12345678 הן אותה תלמידה."""
+    return str(nid or "").strip().lstrip("0")
+
+
 def student_by_nid(db: Session, nid: str) -> Student | None:
-    nid = (nid or "").strip().lstrip("0")
+    """זיהוי תלמידה לפי ת"ז בלבד, לא לפי שם (אפיון טכנולוגי §9)."""
+    nid = normalize_nid(nid)
     if not nid:
         return None
     for s in db.query(Student).filter(Student.national_id.in_([nid, nid.zfill(9)])).all():
@@ -96,7 +109,8 @@ def preview(db: Session, kind: str, content: bytes, filename: str, user: User, c
     t = TEMPLATES.get(kind)
     if t is None:
         bad("סוג ייבוא לא מוכר")
-    rows = parse_xlsx(content)
+    lines = parse_xlsx_lines(content)
+    rows = [row for _, row in lines]
     missing = [c for c in t.columns if rows and c not in rows[0]]
     if missing:
         bad("חסרות עמודות בקובץ: " + ", ".join(missing))
@@ -107,12 +121,13 @@ def preview(db: Session, kind: str, content: bytes, filename: str, user: User, c
                                              ImportJob.status == ImportStatus.saved).first()
     ok, unknown, dups, errors = [], [], [], []
     seen = set()
-    for i, row in enumerate(rows, start=2):
+    for i, row in lines:
         k = t.key(row)
-        if k in seen:
+        if k and k in seen:
             dups.append({"line": i, "row": row, "reason": "שורה כפולה"})
             continue
-        seen.add(k)
+        if k:
+            seen.add(k)
         status, data = t.classify(db, row, ctx)
         item = {"line": i, "row": row}
         if status == "ok":
@@ -128,7 +143,7 @@ def preview(db: Session, kind: str, content: bytes, filename: str, user: User, c
                     preview={"ok": ok, "unknown": unknown, "duplicates": dups, "errors": errors})
     db.add(job)
     db.commit()
-    return {"import_id": job.id, "title": t.title, "ok": ok, "unknown": unknown, "duplicates": dups,
+    return {"import_id": job.id, "title": t.title, "can_commit": t.can_commit, "ok": ok, "unknown": unknown, "duplicates": dups,
             "errors": errors, "already_imported": already is not None,
             "already_imported_at": already.created_at.isoformat() if already else None}
 
@@ -138,6 +153,8 @@ def commit(db: Session, import_id: int, user: User) -> dict:
     if job is None or job.status != ImportStatus.preview:
         bad("הייבוא לא נמצא או כבר נשמר")
     t = TEMPLATES[job.kind]
+    if not t.can_commit:
+        bad("את הייבוא הזה אפשר רק לבדוק בתצוגה מקדימה. הוא לא נשמר")
     p = job.preview
     saved = t.save(db, [x["data"] for x in p["ok"]], job.context or {}, user)
     queued = 0
@@ -165,6 +182,24 @@ def resolve_row(db: Session, row: ImportRow, target_id: int | None, user: User, 
     TEMPLATES[job.kind].resolve(db, row, target_id, job.context or {}, user)
     row.status = "resolved"
     row.student_id = target_id if job.kind != "board" else None
+
+
+@register
+class StudentListTemplate(Template):
+    """תבנית דוגמה (משימה 010): רשימת תלמידות לפי ת"ז. בודקת שכל ת"ז קיימת במערכת, ולא שומרת כלום."""
+    kind = "students"
+    title = "רשימת תלמידות לפי ת\"ז"
+    columns = ["ת\"ז", "שם"]
+    can_commit = False
+    check_duplicate_file = False
+
+    def classify(self, db: Session, row: dict, ctx: dict):
+        if not normalize_nid(row.get("ת\"ז")):
+            return "error", "חסרה ת\"ז"
+        st = student_by_nid(db, row["ת\"ז"])
+        if st is None:
+            return "unknown", "ת\"ז לא קיימת במערכת"
+        return "ok", {"student_id": st.id, "student": st.full_name}
 
 
 def template_xlsx(headers: list[str], rows: list[list]) -> bytes:

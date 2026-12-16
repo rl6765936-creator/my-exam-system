@@ -19,11 +19,16 @@ export function checkFile(f: File, extensions: string[] = UPLOAD_EXTENSIONS): st
 }
 
 /** רכיב העלאה לשימוש חוזר: שולח את הקובץ בשדה file לנתיב שקיבל, ומחזיר את תשובת השרת. */
-export default function FileUpload<R = unknown>({ path, onUploaded, extensions = UPLOAD_EXTENSIONS, label = T.files.choose }: {
+export default function FileUpload<R = unknown>({ path, onUploaded, extensions = UPLOAD_EXTENSIONS, label = T.files.choose,
+  fields, hint = T.files.allowed(MAX_UPLOAD_MB), done = T.files.uploaded }: {
   path: string
   onUploaded?: (result: R) => void
   extensions?: string[]
   label?: string
+  /** שדות נוספים שנשלחים עם הקובץ (למשל סוג הייבוא) */
+  fields?: Record<string, string>
+  hint?: string
+  done?: string
 }) {
   const act = useAct()
   const input = useRef<HTMLInputElement>(null)
@@ -33,13 +38,15 @@ export default function FileUpload<R = unknown>({ path, onUploaded, extensions =
   const pick = async (f: File | undefined) => {
     if (input.current) input.current.value = ''
     if (!f) return
-    const problem = checkFile(f, extensions)
+    const found = checkFile(f, extensions)
+    const problem = found === T.files.badType && extensions !== UPLOAD_EXTENSIONS ? T.files.onlyTypes(extensions) : found
     setError(problem)
     if (problem) return
     const fd = new FormData()
+    for (const [k, v] of Object.entries(fields ?? {})) fd.append(k, v)
     fd.append('file', f)
     setBusy(true)
-    const r = await act(() => api<R>(path, { form: fd }), T.files.uploaded)
+    const r = await act(() => api<R>(path, { form: fd }), done)
     setBusy(false)
     if (r !== undefined) onUploaded?.(r)
   }
@@ -51,7 +58,7 @@ export default function FileUpload<R = unknown>({ path, onUploaded, extensions =
         <input ref={input} type="file" hidden disabled={busy} accept={extensions.join(',')}
           onChange={(x) => pick(x.target.files?.[0])} />
       </label>
-      <div className="faint">{T.files.allowed(MAX_UPLOAD_MB)}</div>
+      <div className="faint">{hint}</div>
       {error && <div className="note bad" role="alert">{error}</div>}
     </div>
   )

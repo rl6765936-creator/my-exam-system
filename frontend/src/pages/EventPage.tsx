@@ -5,6 +5,7 @@ import FileUpload from '../components/FileUpload'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
 
@@ -294,27 +295,48 @@ function Attendance({ e }: { e: any }) {
   )
 }
 
+type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string } }
+
+function PreviewGroup({ title, rows, tone, note }: { title: string; rows: PreviewRow[]; tone: string; note?: string }) {
+  const X = T.imports
+  return (
+    <details className="stack-sm" open={rows.length > 0 && tone !== 'ok'}>
+      <summary><span className={`tag ${tone}`}>{title}: <b className="num">{rows.length}</b></span>{note && <span className="faint"> {note}</span>}</summary>
+      {!rows.length ? <div className="faint">{X.none}</div> : (
+        <div className="t-wrap" style={{ maxHeight: 260 }}>
+          <table className="t">
+            <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? X.student : X.reason}</th></tr></thead>
+            <tbody>{rows.map((x) => (
+              <tr key={x.line}><td className="num">{x.line}</td><td>{Object.values(x.row).join(' | ')}</td>
+                <td>{tone === 'ok' ? (x.data?.student ?? '') : x.reason}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  )
+}
+
+/** תצוגה מקדימה גנרית לכל סוג ייבוא (משימה 010): תקינות, לא זוהו, כפולות (ושגיאות). */
 export function ImportPreview({ p, onDone }: { p: any; onDone: (result?: any) => void }) {
   const act = useAct()
+  const X = T.imports
+  const canCommit = p.can_commit !== false
   return (
     <div className="card stack">
-      <h3>{p.title}: תצוגה מקדימה</h3>
-      {p.already_imported && <div className="note bad">הקובץ הזה כבר יובא ב-{dateTime(p.already_imported_at)}. ייבוא חוזר עלול לשכפל נתונים.</div>}
-      <div className="row wrap">
-        <span className="tag ok">תקינות: <b className="num">{p.ok.length}</b></span>
-        <span className="tag mark">לא מזוהות (יעברו לתור): <b className="num">{p.unknown.length}</b></span>
-        <span className="tag">כפולות: <b className="num">{p.duplicates.length}</b></span>
-        <span className="tag bad">שגיאות: <b className="num">{p.errors.length}</b></span>
-      </div>
-      {[...p.unknown, ...p.errors, ...p.duplicates].slice(0, 12).map((x: any) => (
-        <div key={x.line} className="faint">שורה {x.line}: {x.reason} · {Object.values(x.row).join(' | ')}</div>
-      ))}
+      <h3>{X.title(p.title)}</h3>
+      {p.already_imported && <div className="note bad">{X.already(dateTime(p.already_imported_at))}</div>}
+      {!canCommit && <div className="note">{X.previewOnly}</div>}
+      <PreviewGroup title={X.ok} rows={p.ok} tone="ok" />
+      <PreviewGroup title={X.unknown} rows={p.unknown} tone="mark" note={canCommit ? X.unknownNote : undefined} />
+      <PreviewGroup title={X.duplicates} rows={p.duplicates} tone="" />
+      {p.errors.length > 0 && <PreviewGroup title={X.errors} rows={p.errors} tone="bad" />}
       <div className="row">
-        <button className="btn primary" disabled={!p.ok.length && !p.unknown.length} onClick={async () => {
-          const r = await act(() => post(`/imports/${p.import_id}/commit`), 'נשמר')
+        {canCommit && <button className="btn primary" disabled={!p.ok.length && !p.unknown.length} onClick={async () => {
+          const r = await act(() => post(`/imports/${p.import_id}/commit`), X.saved)
           if (r) onDone(r)
-        }}>שמירה</button>
-        <button className="btn ghost" onClick={onDone}>ביטול</button>
+        }}>{X.save}</button>}
+        <button className="btn ghost" onClick={() => onDone()}>{canCommit ? X.cancel : X.close}</button>
       </div>
     </div>
   )

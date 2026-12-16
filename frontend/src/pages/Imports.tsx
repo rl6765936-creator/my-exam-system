@@ -1,46 +1,44 @@
 import { useState } from 'react'
-import { api, download, post } from '../api'
+import { download, post } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, short } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
+import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
+import { T } from '../texts'
 import { ImportPreview } from './EventPage'
 
 const KINDS: [string, string, string][] = [
   ['board', 'לוח המבחנים', 'ייבוא הלוח שנבנה ב-Google Sheets. כל שורה נבדקת מול הלוח, והתנגשויות נשלחות למרכזות'],
   ['quiz', 'בחנים', 'נוכחות בבחנים. שורה עם ת"ז לא מוכרת עוברת לתור הטיפול'],
   ['viewing', 'צפייה בשיעורים', 'נוכחות בצפייה בשיעורים לדוגמה'],
+  ['students', 'רשימת תלמידות', 'בדיקת רשימת תלמידות לפי ת"ז: מי קיימת במערכת, מי לא זוהתה ומי מופיעה פעמיים. לא נשמר כלום'],
 ]
 
 export function Imports() {
   const { has } = useAuth()
   const act = useAct()
-  const kinds = KINDS.filter(([k]) => k !== 'board' || has('secretary'))
+  const kinds = KINDS.filter(([k]) => !['board', 'students'].includes(k) || has('secretary'))
   const [kind, setKind] = useState(kinds[0][0])
-  const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<any>(null)
   const [report, setReport] = useState<any>(null)
   const jobs = useApi<any[]>(has('secretary') ? '/imports' : null)
-  const records = useApi<any[]>(kind !== 'board' ? `/quiz-records?kind=${kind}` : null)
-  const run = async () => {
-    if (!file) return
-    const fd = new FormData()
-    fd.append('kind', kind); fd.append('context', '{}'); fd.append('file', file)
-    setPreview(await act(() => api('/imports/preview', { form: fd })))
-  }
+  const hasRecords = kind === 'quiz' || kind === 'viewing'
+  const records = useApi<any[]>(hasRecords ? `/quiz-records?kind=${kind}` : null)
   return (
     <div className="stack">
       <PageHead title="ייבוא קבצים" sub="קובץ Excel ← תצוגה מקדימה ← שמירה. אותו קובץ פעמיים מקבל אזהרה" />
-      <Tabs value={kind} tabs={kinds.map(([k, l]) => [k, l])} onChange={(k) => { setKind(k); setPreview(null); setFile(null); setReport(null) }} />
+      <Tabs value={kind} tabs={kinds.map(([k, l]) => [k, l])} onChange={(k) => { setKind(k); setPreview(null); setReport(null) }} />
       <div className="card stack-sm">
         <div className="muted">{KINDS.find((k) => k[0] === kind)![2]}</div>
         <div className="row wrap">
           <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, `תבנית-${kind}.xlsx`))}>הורדת תבנית</button>
-          <input type="file" accept=".xlsx" onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null) }} />
-          <button className="btn primary" disabled={!file} onClick={run}>תצוגה מקדימה</button>
+          <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={['.xlsx']}
+            label={T.imports.pick} hint={T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
+            onUploaded={(p) => { setReport(null); setPreview(p) }} />
         </div>
       </div>
-      {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setFile(null); setReport(r ?? null); jobs.reload(); records.reload() }} />}
+      {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setReport(r ?? null); jobs.reload(); records.reload() }} />}
       {report && (
         <div className="card stack-sm">
           <h3>תוצאת הייבוא</h3>
@@ -61,7 +59,7 @@ export function Imports() {
           ) : <div className="note ok">לא נמצאו התנגשויות בלוח שיובא</div>)}
         </div>
       )}
-      {kind !== 'board' && records.data && (
+      {hasRecords && records.data && (
         <>
           <h2>רשומות שנשמרו</h2>
           {!records.data.length ? <Empty>אין רשומות</Empty> : (

@@ -142,7 +142,7 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
 
 IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.coordinator, Role.secretary),
                 "viewing": (Role.coordinator, Role.secretary), "makeup_results": (Role.secretary,),
-                "board": (Role.secretary,)}
+                "board": (Role.secretary,), "students": (Role.secretary,)}
 
 
 @router.post("/imports/preview")
@@ -154,7 +154,7 @@ async def import_preview(kind: str = Form(...), context: str = Form("{}"), file:
     ctx = json.loads(context or "{}")
     if kind == "attendance":
         _event_for_results(db, user, int(ctx["event_id"]))
-    content = await file.read()
+    _, content = await files.read_checked_upload(file, (".xlsx",), "קובץ Excel (xlsx)")
     return importer.preview(db, kind, content, file.filename or "file.xlsx", user, ctx)
 
 
