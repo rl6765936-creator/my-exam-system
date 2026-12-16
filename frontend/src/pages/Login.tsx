@@ -62,7 +62,7 @@ export default function Login() {
         <div className="card stack">
           <h2>כניסה למערכת</h2>
           <form className="stack" onSubmit={submit}>
-            <Field label="שם משתמשת">
+            <Field label="תעודת זהות או מייל" hint="תלמידה: מספר תעודת הזהות. צוות: כתובת המייל">
               <input type="text" value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" />
             </Field>
             <Field label="סיסמה">

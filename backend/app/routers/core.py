@@ -15,7 +15,8 @@ from ..models import (
 )
 from ..security import (
     STAFF, bad, create_token, get_current_user, has_role, hash_password,
-    is_secretary, login_block_reason, my_specialization_ids, my_subject_ids, require_roles, verify_password,
+    find_login_user, is_secretary, login_block_reason, needs_rehash, my_specialization_ids, my_subject_ids,
+    require_roles, verify_password,
     allowed_groups,
 )
 from ..serializers import student_out, user_out
@@ -31,15 +32,17 @@ router = APIRouter()
 # ---------------- התחברות ----------------
 
 class LoginIn(BaseModel):
-    username: str
+    username: str  # ת"ז לתלמידה, מייל לצוות (או שם משתמשת של אב הטיפוס)
     password: str
 
 
 @router.post("/auth/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
-    u = db.query(User).filter(User.username == body.username.strip()).first()
+    u = find_login_user(db, body.username)
     if u is None or not verify_password(body.password, u.password_hash):
-        raise HTTPException(401, "שם משתמשת או סיסמה שגויים")
+        raise HTTPException(401, "פרטי הכניסה או הסיסמה שגויים")
+    if needs_rehash(u.password_hash):
+        u.password_hash = hash_password(body.password)
     reason = login_block_reason(u)
     if reason == "graduate":
         raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {settings.secretary_phone}")
