@@ -1,0 +1,207 @@
+"""תשתית משימות רקע (issue #106, אפיון טכנולוגי §6): רישום ריצות, אידמפוטנטיות, תור, שעון מזויף, Worker."""
+import os
+import uuid
+from datetime import date, datetime, time
+
+import pytest
+from sqlalchemy import inspect
+
+from app import clock
+from app.db import engine
+from app.models import JobRun, Note
+from app.services import jobs
+
+
+@pytest.fixture()
+def reg(monkeypatch):
+    """רישום משימות בדיקה בלבד, כדי לא להריץ את המשימות האמיתיות על נתוני הדמו."""
+    monkeypatch.setattr(jobs, "_registry", {})
+    calls: list[dict] = []
+    tag = uuid.uuid4().hex[:8]
+
+    @jobs.job(f"t{tag}.daily", daily_at=time(7, 0))
+    def daily(db):
+        calls.append({"job": "daily", "today": clock.today()})
+        return {"today": clock.today(), "n": len(calls)}
+
+    @jobs.job(f"t{tag}.tick", every_minutes=5)
+    def tick(db):
+        calls.append({"job": "tick"})
+        return len(calls)
+
+    @jobs.job(f"t{tag}.boom")
+    def boom(db):
+        from app.models import User
+        db.add(Note(author_id=db.query(User.id).first()[0], target_type="event", target_id=0, text="לא אמור להישמר"))
+        db.flush()
+        raise RuntimeError("בום")
+
+    @jobs.job(f"t{tag}.echo")
+    def echo(db, value=None):
+        calls.append({"job": "echo", "value": value})
+        return {"value": value}
+
+    return {"tag": tag, "calls": calls, "daily": f"t{tag}.daily", "tick": f"t{tag}.tick",
+            "boom": f"t{tag}.boom", "echo": f"t{tag}.echo"}
+
+
+def test_real_tasks_registered_with_spec_schedule():
+    from app import tasks  # noqa: F401
+    from app.config import settings
+    r = jobs.registry()
+    assert r["approvals.tick"].every_minutes == settings.approvals_tick_minutes == 5
+    assert r["lifecycle.daily"].daily_at == time(settings.digest_hour, settings.daily_jobs_minute)
+    # הסיכום רץ אחרי המשימות היומיות, כדי לכלול את מה שהן יצרו
+    assert r["digest.daily"].daily_at > r["lifecycle.daily"].daily_at
+
+
+def test_every_run_is_recorded_with_result_and_fake_clock(reg, db):
+    at = datetime(2031, 3, 4, 9, 30)
+    run = jobs.run_job(reg["daily"], at=at)
+    assert run.status == "ok"
+    assert run.result == {"today": "2031-03-04", "n": 1}
+    assert run.trigger == "manual" and run.run_key is None
+    assert run.started_at == at and run.finished_at == at
+    assert reg["calls"][0]["today"] == date(2031, 3, 4)
+    assert clock._fake_now is None  # השעון חזר לקדמותו
+    stored = db.get(JobRun, run.id)
+    assert stored.status == "ok" and stored.result["n"] == 1
+
+
+def test_failed_run_is_recorded_and_rolled_back(reg, db):
+    run = jobs.run_job(reg["boom"])
+    assert run.status == "failed"
+    assert "בום" in run.error and run.finished_at is not None
+    assert db.query(Note).filter_by(text="לא אמור להישמר").count() == 0
+
+
+def test_scheduled_daily_job_runs_once_per_day(reg):
+    first = jobs.run_job(reg["daily"], trigger="schedule", at=datetime(2031, 5, 6, 7, 0))
+    again = jobs.run_job(reg["daily"], trigger="schedule", at=datetime(2031, 5, 6, 7, 1))
+    assert first.status == "ok" and first.run_key == f"{reg['daily']}:2031-05-06"
+    assert again.status == "skipped" and again.result == {"reason": "already_done"}
+    assert len(reg["calls"]) == 1
+    # יום חדש – רצה שוב
+    assert jobs.run_job(reg["daily"], trigger="schedule", at=datetime(2031, 5, 7, 7, 0)).status == "ok"
+    # ריצה ידנית (כלי הדמו) רצה תמיד ולא נחשבת לריצה של היום
+    assert jobs.run_job(reg["daily"], at=datetime(2031, 5, 7, 8, 0)).status == "ok"
+    assert len(reg["calls"]) == 3
+
+
+def test_failed_scheduled_run_does_not_count_as_done(reg, monkeypatch):
+    spec = jobs.get(reg["daily"])
+    monkeypatch.setitem(jobs._registry, reg["daily"], jobs.JobSpec(spec.name, lambda db: 1 / 0, None, spec.daily_at))
+    at = datetime(2031, 6, 1, 7, 0)
+    assert jobs.run_job(reg["daily"], trigger="schedule", at=at).status == "failed"
+    monkeypatch.setitem(jobs._registry, reg["daily"], spec)
+    assert jobs.run_job(reg["daily"], trigger="schedule", at=at).status == "ok"
+
+
+def test_same_job_does_not_run_twice_in_parallel(reg):
+    with jobs._lock(reg["tick"]) as got:
+        assert got
+        run = jobs.run_job(reg["tick"], trigger="schedule")
+    assert run.status == "skipped" and run.result == {"reason": "already_running"}
+    assert reg["calls"] == []
+    assert jobs.run_job(reg["tick"], trigger="schedule").status == "ok"
+
+
+def test_queue_runs_only_after_commit_and_only_once(reg, db):
+    run = jobs.enqueue(db, reg["echo"], value=7)
+    assert run.status == "queued"
+    db.rollback()  # הקוראת לא עשתה commit – המשימה לא נכנסה לתור
+    assert [r for r in jobs.run_queued() if r.name == reg["echo"]] == []
+
+    jobs.enqueue(db, reg["echo"], value=8)
+    db.commit()
+    done = [r for r in jobs.run_queued(at=datetime(2031, 7, 1, 10, 0)) if r.name == reg["echo"]]
+    assert [(r.status, r.result, r.trigger) for r in done] == [("ok", {"value": 8}, "queue")]
+    assert done[0].finished_at == datetime(2031, 7, 1, 10, 0)
+    assert jobs.run_queued() == []
+    with pytest.raises(KeyError):
+        jobs.enqueue(db, "no.such.job")
+
+
+def test_catch_up_runs_missed_daily_job_once(reg):
+    # לפני השעה – לא רצה
+    assert jobs.catch_up(at=datetime(2031, 8, 3, 6, 59)) == []
+    # ה-Worker עלה ב-09:00 ולא הייתה ריצה היום – רצה עכשיו
+    runs = jobs.catch_up(at=datetime(2031, 8, 3, 9, 0))
+    assert [(r.name, r.trigger, r.status) for r in runs] == [(reg["daily"], "catch_up", "ok")]
+    assert jobs.catch_up(at=datetime(2031, 8, 3, 9, 5)) == []
+    # משימה מתוזמנת של אותו יום מזהה שהעבודה כבר נעשתה
+    assert jobs.run_job(reg["daily"], trigger="schedule", at=datetime(2031, 8, 3, 9, 6)).status == "skipped"
+
+
+def test_worker_cli_list_and_run(reg, capsys):
+    from app import worker
+    assert worker.main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert reg["tick"] in out and "כל 5 דקות" in out and "כל יום ב-07:00" in out
+    assert worker.main(["run", reg["echo"], "--payload", '{"value": "א"}', "--at", "2031-09-01T07:00"]) == 0
+    assert '"value": "א"' in capsys.readouterr().out
+    assert worker.main(["run", reg["boom"]]) == 1
+
+
+def test_worker_scheduler_has_every_job_and_queue(reg):
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    from app import worker
+    sched = worker.build_scheduler(BackgroundScheduler)
+    ids = {j.id for j in sched.get_jobs()}
+    assert ids == {reg["daily"], reg["tick"], "queue"}  # משימה בלי תזמון רצה רק מהתור או ידנית
+    daily = next(j for j in sched.get_jobs() if j.id == reg["daily"])
+    assert str(daily.trigger.fields[5]) == "7" and str(daily.trigger.fields[6]) == "0"  # hour, minute
+    assert daily.kwargs == {"trigger": "schedule"}
+
+
+def test_api_process_does_not_run_scheduler_by_default():
+    from app.config import Settings
+    os.environ.pop("ENABLE_SCHEDULER", None)
+    try:
+        assert Settings().enable_scheduler is False
+    finally:
+        os.environ["ENABLE_SCHEDULER"] = "0"
+
+
+# ---------------- הרשאות: הרצה ידנית דרך כלי הדמו ----------------
+
+def test_demo_run_daily_permissions(client, as_):
+    assert client.post("/api/demo/run-daily").status_code == 401
+    for u in ("talmida", "hanhala"):
+        assert client.post("/api/demo/run-daily", headers=as_(u)).status_code == 403
+
+
+@pytest.mark.parametrize("username", ["miriam", "sara", "rivka"])
+def test_demo_run_daily_goes_through_jobs(client, as_, db, monkeypatch, username):
+    monkeypatch.setattr(jobs, "_registry", {})
+    jobs.job("lifecycle.daily", daily_at=time(7, 0))(lambda db: {"approvals": {"expired": 0}})
+    jobs.job("digest.daily", daily_at=time(7, 5))(lambda db: {"sent": 4})
+    before = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).count()
+    r = client.post("/api/demo/run-daily", headers=as_(username))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"approvals": {"expired": 0}, "digest": 4}
+    runs = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).all()
+    assert len(runs) == before + 2 and {x.trigger for x in runs[-2:]} == {"manual"}
+
+
+def test_demo_run_daily_failure_is_reported(client, as_, monkeypatch):
+    monkeypatch.setattr(jobs, "_registry", {})
+    jobs.job("lifecycle.daily")(lambda db: 1 / 0)
+    jobs.job("digest.daily")(lambda db: {"sent": 0})
+    r = client.post("/api/demo/run-daily", headers=as_("miriam"))
+    assert r.status_code == 500 and "נכשלה" in r.json()["detail"]
+
+
+# ---------------- מיגרציה ----------------
+
+def test_job_runs_migration_down_and_up():
+    from alembic import command
+    from alembic.config import Config
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = Config(os.path.join(base, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(base, "alembic"))
+    command.downgrade(cfg, "e4d0e309436b")  # המיגרציה שלפני job_runs
+    assert "job_runs" not in inspect(engine).get_table_names()
+    command.upgrade(cfg, "head")
+    assert "job_runs" in inspect(engine).get_table_names()

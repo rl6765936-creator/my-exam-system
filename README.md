@@ -26,6 +26,7 @@ cp .env.example .env            # אפשר להשאיר כמו שהוא
 alembic upgrade head
 python -m app.seed              # נתוני דמו (רק אם המסד ריק). --reset בונה הכול מחדש
 uvicorn app.main:app --reload   # http://localhost:8000  ·  בדיקה: http://localhost:8000/health
+python -m app.worker            # בחלון נוסף: משימות רקע ומתוזמנות (Worker)
 
 # 3. לקוח (בחלון נוסף)
 cd frontend

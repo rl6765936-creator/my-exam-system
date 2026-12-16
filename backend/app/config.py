@@ -41,8 +41,17 @@ class Settings:
     # ספק שיחות: dummy (ברירת מחדל)
     caller_backend: str = field(default_factory=lambda: _env("CALLER_BACKEND", "dummy"))
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
-    enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "1") == "1")
+    # משימות רקע (אפיון טכנולוגי §6). הן רצות בתהליך Worker נפרד: python -m app.worker
+    # ENABLE_SCHEDULER=1 מריץ את המתזמן גם בתוך תהליך ה-API (רק כשאין Worker, למשל Render חינמי).
+    enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "0") == "1")
+    # ⏳ שאלה טכנית 11: procrastinate או המתזמן הקיים. ברירת מחדל: המתזמן הקיים (APScheduler).
+    job_runner: str = field(default_factory=lambda: _env("JOB_RUNNER", "apscheduler"))
     digest_hour: int = field(default_factory=lambda: int(_env("DIGEST_HOUR", "7")))
+    daily_jobs_minute: int = 0  # המשימות היומיות ב-digest_hour:00
+    digest_minute: int = 5  # הסיכום היומי אחריהן, כדי שיכלול את מה שהן יצרו
+    approvals_tick_minutes: int = 5  # אפיון טכנולוגי §6: approvals.tick כל 5 דקות
+    job_queue_poll_seconds: int = 5  # כל כמה שניות ה-Worker בודק את תור המשימות
+    job_misfire_grace_minutes: int = 60  # ריצה שהתאחרה (Worker עמוס או עלה באיחור) עדיין רצה בטווח הזה
     timezone: str = "Asia/Jerusalem"
 
     # ---- ברירות מחדל לשאלות פתוחות (⏳) ----

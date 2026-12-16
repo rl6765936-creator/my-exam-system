@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import enum
 from datetime import date, datetime, time
+from typing import Any
 
 from sqlalchemy import (
     JSON, Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, Text, Time, UniqueConstraint,
@@ -241,6 +242,23 @@ class CallLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
     student: Mapped["Student | None"] = relationship()
+
+
+class JobRun(Base):
+    """ריצה של משימת רקע: מתוזמנת, ידנית או מהתור (אפיון טכנולוגי §6). כל ריצה נרשמת עם התוצאה."""
+    __tablename__ = "job_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), index=True)
+    trigger: Mapped[str] = mapped_column(String(20))  # schedule / catch_up / manual / queue
+    # מפתח אידמפוטנטיות: משימה יומית רצה בהצלחה פעם אחת ליום (name:YYYY-MM-DD)
+    run_key: Mapped[str | None] = mapped_column(String(120), index=True)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), index=True)  # queued / running / ok / failed / skipped
+    result: Mapped[Any] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class StoredFile(Base):
