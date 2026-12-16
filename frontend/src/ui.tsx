@@ -1,4 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
+import { errorText } from './api'
+import { T } from './texts'
 
 /* ---------- סוגי אירועים ---------- */
 export const EV_TYPES: Record<string, { label: string; color: string }> = {
@@ -92,8 +94,8 @@ export function useAct() {
       const r = await f()
       if (okText) toast(okText)
       return r
-    } catch (e: any) {
-      toast(e.message || 'שגיאה', true)
+    } catch (e) {
+      toast(errorText(e), true)
       return undefined
     }
   }
@@ -136,7 +138,7 @@ export function Seg<T extends string | number>({ value, options, onChange }: { v
 
 export function Loading({ error }: { error?: string | null }) {
   if (error) return <div className="note bad">{error}</div>
-  return <div className="empty">טוען…</div>
+  return <div className="empty">{T.app.loading}</div>
 }
 
 export function Empty({ children }: { children: ReactNode }) {

@@ -8,6 +8,7 @@
 - כל חישוב ימים נעשה בימי לימודים דרך `services/school_calendar.SchoolDays`.
 - כל שינוי משמעותי נרשם בהיסטוריה (`services/history.record`), וכל הודעה עוברת דרך `services/notify.notify`.
 - הרשאות נבדקות בשרת (`security.py`), לא רק בלקוח.
+- לקוח: מסך חדש נרשם ב-`ROUTE_ROLES` (`frontend/src/access.tsx`) ונעטף ב-`RequireRole`; טקסטים חדשים ב-`frontend/src/texts.ts`; שגיאות בשרת בפורמט `{code, message_he, details}` (`app/errors.py`). אחרי שינוי ב-API: `cd frontend && npm run gen:api`.
 - טקסט למשתמשות בעברית, בלשון נקבה.
 - עיצוב: פינות חדות, מסגרות דיו 2px, צל קשה מוסט. הצבעים והגופנים ב-`frontend/src/styles.css`.
 - בדיקות: `cd backend && pytest` (מסד `exam_test`). בנייה: `cd frontend && npm run build`.

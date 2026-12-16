@@ -1,0 +1,77 @@
+// כל הטקסטים בעברית של מעטפת הלקוח (ניווט, שגיאות, הודעות כלליות). בלשון נקבה.
+// מסכים חדשים מוסיפים כאן את הטקסטים שלהם; מסכים קיימים עוברים לכאן בהדרגה (DECISIONS.md, החלטה 49).
+
+export const T = {
+  app: {
+    brand: 'לוח מבחנים',
+    tagline: 'מערכת ניהול מבחנים והשלמות',
+    loading: 'טוען…',
+    logout: 'יציאה',
+    newEvent: 'אירוע חדש',
+    notifications: 'התראות',
+    noNotifications: 'אין התראות',
+    markAllRead: 'סימון הכול כנקרא',
+    urgent: 'דחוף',
+    backEarly: 'חזרתי מוקדם',
+    unavailableUntil: 'את מסומנת כלא זמינה עד',
+    substitute: 'המחליפה:',
+    routedToSubstitute: 'העניינים שלך מגיעים אליה.',
+    substituting: (name: string, until: string) => `את מחליפה את ${name} עד ${until}`,
+  },
+  nav: {
+    student: {
+      home: 'הלוח שלי',
+      makeups: 'ההשלמות שלי',
+      missing: 'מה חסר לי',
+      requests: 'הבקשות שלי',
+      results: 'התוצאות שלי',
+    },
+    home: 'מסך הבית',
+    board: 'לוח מרכזי',
+    sections: {
+      coordinator: 'ההתמחות שלי',
+      secretary: 'מזכירות',
+      management: 'הנהלה',
+      admin: 'ניהול המערכת',
+      general: 'כללי',
+    },
+    coordinator: {
+      events: 'אירועים ורשימות',
+      debts: 'חובות השלמה',
+      missing: 'מה חסר',
+      postpones: 'בקשות דחייה',
+    },
+    secretary: {
+      today: 'מה מחכה לי היום',
+      assignments: 'אישור שיבוצים',
+      slots: 'מועדי השלמה',
+      allDebts: 'כל החובות',
+      calls: 'צינתוקים',
+      imports: 'ייבוא קבצים',
+      queue: 'תור שורות ייבוא',
+      students: 'תלמידות ושיוכים',
+      graduates: 'בוגרות',
+      calendar: 'לוח שנה מוסדי',
+      missingReport: 'דוח מה חסר',
+      oldDebts: 'חובות ותיקות',
+    },
+    management: {
+      missingReport: 'דוח מה חסר',
+      openDebts: 'חובות פתוחים',
+    },
+    admin: { users: 'משתמשות ומקצועות' },
+    settings: 'הגדרות',
+    demo: 'כלי דמו',
+  },
+  access: {
+    forbidden: 'אין לך הרשאה למסך הזה. הועברת למסך הבית שלך',
+    noArea: 'לא הוגדר לך תפקיד במערכת. אפשר לפנות למזכירות',
+  },
+  errors: {
+    generic: 'אירעה שגיאה. אפשר לנסות שוב',
+    network: 'אין חיבור לשרת. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב',
+    server: 'אירעה שגיאה בשרת. אפשר לנסות שוב בעוד רגע',
+    status: (status: number) => `שגיאה ${status}`,
+    download: 'ההורדה נכשלה',
+  },
+} as const

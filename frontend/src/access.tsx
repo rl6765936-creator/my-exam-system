@@ -1,0 +1,106 @@
+// ניתוב לפי תפקיד: כל מסך פתוח רק לתפקידים שלו, וכל תפקיד נוחת באזור שלו.
+// זו רק שכבת נוחות. ההרשאות עצמן נאכפות בשרת (security.py), ואותה חלוקה נבדקת שם
+// ב-backend/tests/test_api_shell.py.
+import { useEffect, type ReactNode } from 'react'
+import { matchPath, Navigate } from 'react-router-dom'
+import { hasRole, useAuth, type Me, type Role } from './auth'
+import { T } from './texts'
+import { useToast } from './ui'
+
+const STAFF: Role[] = ['coordinator', 'secretary', 'management']
+const WORKERS: Role[] = ['coordinator', 'secretary']
+const STUDENT: Role[] = ['student']
+const COORDINATOR: Role[] = ['coordinator']
+const SECRETARY: Role[] = ['secretary'] // כולל מזכירת-על
+const ADMIN: Role[] = ['super_secretary']
+
+/** כל המסכים והתפקידים שמורשות להיכנס אליהם. מסך שלא מופיע כאן חסום לכולן. */
+export const ROUTE_ROLES: Record<string, Role[]> = {
+  // תלמידה
+  '/me': STUDENT,
+  '/me/makeups': STUDENT,
+  '/me/missing': STUDENT,
+  '/me/requests': STUDENT,
+  '/me/results': STUDENT,
+  // צוות (צפייה)
+  '/board': STAFF,
+  '/events/:id': STAFF,
+  '/slots/:id': STAFF,
+  '/debts': STAFF,
+  '/reports/missing': STAFF,
+  '/reports/old-debts': STAFF,
+  '/settings': STAFF,
+  '/demo': STAFF,
+  // יצירה ועריכה של אירועים
+  '/events/new': WORKERS,
+  '/events/:id/edit': WORKERS,
+  // מרכזת
+  '/home': COORDINATOR,
+  '/coordinator/events': COORDINATOR,
+  '/coordinator/debts': COORDINATOR,
+  '/coordinator/calls': COORDINATOR,
+  '/coordinator/missing': COORDINATOR,
+  '/postpone': COORDINATOR,
+  // מזכירות
+  '/secretary/today': SECRETARY,
+  '/secretary/assignments': SECRETARY,
+  '/secretary/slots': SECRETARY,
+  '/secretary/queue': SECRETARY,
+  '/secretary/imports': SECRETARY,
+  '/secretary/graduates': SECRETARY,
+  '/secretary/calls': SECRETARY,
+  '/secretary/calendar': SECRETARY,
+  '/secretary/students': SECRETARY,
+  // ניהול המערכת
+  '/admin': ADMIN,
+}
+
+/** התבנית שמתאימה לכתובת (למשל /events/12 ← /events/:id), או undefined. */
+export function routePattern(pathname: string): string | undefined {
+  const path = pathname.split(/[?#]/)[0]
+  // קודם התאמה מדויקת, כדי ש-/events/new לא ייתפס כ-/events/:id
+  if (ROUTE_ROLES[path]) return path
+  return Object.keys(ROUTE_ROLES).find((p) => matchPath({ path: p, end: true }, path))
+}
+
+/** האם המשתמשת רשאית להיכנס לכתובת. */
+export function canAccess(me: Pick<Me, 'roles'> | null, pathname: string): boolean {
+  const p = routePattern(pathname)
+  return !!p && hasRole(me, ...ROUTE_ROLES[p])
+}
+
+/** מסך הבית של כל תפקיד. */
+export function landingPath(me: Pick<Me, 'roles' | 'settings'> | null): string {
+  if (!me) return '/'
+  if (hasRole(me, 'student')) return '/me'
+  if (hasRole(me, 'coordinator')) return me.settings?.landing === 'board' ? '/board' : '/home'
+  if (hasRole(me, 'secretary')) return '/secretary/today'
+  if (hasRole(me, 'management')) return '/board'
+  return '/'
+}
+
+/** נכנסת לכתובת שאינה שלה: הודעה, ומעבר למסך הבית שלה. */
+function Forbidden() {
+  const toast = useToast()
+  useEffect(() => {
+    toast(T.access.forbidden, true)
+  }, []) // eslint-disable-line
+  return <Navigate to="/" replace />
+}
+
+/** שומר על מסך: מציג אותו רק לתפקידים שמורשות לפי ROUTE_ROLES[pattern]. */
+export function RequireRole({ pattern, children }: { pattern: string; children: ReactNode }) {
+  const { me } = useAuth()
+  const roles = ROUTE_ROLES[pattern]
+  if (!roles || !hasRole(me, ...roles)) return <Forbidden />
+  return <>{children}</>
+}
+
+/** מפנה כל תפקיד לאזור שלו. משתמשת בלי תפקיד מוכר נשארת עם הודעה. */
+export function Landing() {
+  const { me } = useAuth()
+  if (!me) return null
+  const to = landingPath(me)
+  if (to === '/') return <div className="note bad">{T.access.noArea}</div>
+  return <Navigate to={to} replace />
+}
