@@ -21,6 +21,7 @@ import { ImportQueue, Imports } from './pages/Imports'
 import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
 import Admin from './pages/Admin'
+import SystemSettings from './pages/SystemSettings'
 import { MissingReport, OldDebts } from './pages/Reports'
 import Settings from './pages/Settings'
 import Postpones from './pages/Postpones'
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="/reports/missing" element={<MissingReport />} />
             <Route path="/reports/old-debts" element={<OldDebts />} />
             <Route path="/admin" element={<Admin />} />
+            <Route path="/admin/settings" element={<SystemSettings />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/demo" element={<Demo />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -172,6 +174,7 @@ function Shell({ children }: { children: ReactNode }) {
                 <>
                   <div className="nav-sec">ניהול המערכת</div>
                   {L('/admin', 'משתמשות ומקצועות')}
+                  {L('/admin/settings', 'הגדרות מערכת')}
                 </>
               )}
               <div className="nav-sec">כללי</div>

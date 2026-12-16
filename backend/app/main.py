@@ -62,8 +62,25 @@ def _start_scheduler():
                 db.close()
         return run
 
+    from .services import app_settings
+
+    def daily_times(hhmm: str) -> tuple[dict, dict]:
+        """המשימות היומיות בשעת הסיכום, והסיכום עצמו חמש דקות אחריהן."""
+        h, m = (int(x) for x in hhmm.split(":"))
+        later = h * 60 + m + 5
+        return {"hour": h, "minute": m}, {"hour": (later // 60) % 24, "minute": later % 60}
+
+    first, second = daily_times(app_settings.get("digest.send_time"))
     sched = BackgroundScheduler(timezone=settings.timezone)
     sched.add_job(job(expire_and_remind), "interval", minutes=30)
-    sched.add_job(job(run_daily), "cron", hour=settings.digest_hour, minute=0)
-    sched.add_job(job(run_digest), "cron", hour=settings.digest_hour, minute=5)
+    sched.add_job(job(run_daily), "cron", id="daily", **first)
+    sched.add_job(job(run_digest), "cron", id="digest", **second)
+
+    def reschedule(hhmm: str) -> None:
+        # שינוי שעת הסיכום במסך ההגדרות חל מיד, בלי להפעיל את השרת מחדש
+        a, b = daily_times(hhmm)
+        sched.reschedule_job("daily", trigger="cron", **a)
+        sched.reschedule_job("digest", trigger="cron", **b)
+
+    app_settings.on_change("digest.send_time", reschedule)
     sched.start()

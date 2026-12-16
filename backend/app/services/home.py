@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
-from ..config import settings
+from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
     ExceptionRequest, GroupType, ImportRow, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
@@ -95,7 +95,7 @@ def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
         if not appr or appr.id not in ids:
             continue
         c = list_counts(db, e)
-        due = sd.add(e.list_pending_since, settings.list_reminder_days) if e.list_pending_since else None
+        due = sd.add(e.list_pending_since, app_settings.get("attendance.list_reminder_school_days", db)) if e.list_pending_since else None
         out.append(_item("list", e.id, f"רשימת נוכחות לאישור: {e.title}",
                          f"{fmt_date(e.date)} · {c['absent']} נעדרו · {c['failed']} לא עברו · {c['not_entered']} טרם הוזן",
                          due=datetime.combine(due, datetime.min.time()) if due else None,
@@ -119,7 +119,7 @@ def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
         return []
     sd = SchoolDays(db)
     oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
-    due = sd.add(oldest.date(), settings.eligibility_reminder_days)
+    due = sd.add(oldest.date(), app_settings.get("makeups.eligibility_reminder_days", db))
     return [_item("eligibility", 0, f"{len(rows)} בקשות זכאות להשלמה", None, actions=["approve_all", "approve", "reject"],
                   due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest)]
 
@@ -315,7 +315,7 @@ def counters(db: Session, user: User) -> list[dict]:
     subj = my_subject_ids(db, user)
     ids = acting_ids(db, user)
     debts = db.query(Debt).filter(Debt.subject_id.in_(subj), Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).all() if subj else []
-    old_limit = now() - timedelta(days=30 * settings.old_debt_months)
+    old_limit = now() - timedelta(days=30 * app_settings.get("makeups.old_duty_months", db))
     no_att = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
                                     Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none).count()
     from .lifecycle import missing_forms

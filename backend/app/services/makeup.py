@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from ..clock import today
-from ..config import settings
+from . import app_settings
 from ..models import (
     AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, ExceptionRequest, GradStatus,
     MakeupRequest, MakeupSlot, MRStatus, SlotStatus, Student, StudentStatus, User,
@@ -165,7 +165,8 @@ def open_requests(db: Session, debts: list[Debt], actor: User) -> list[MakeupReq
             bad("החובה כבר סגורה")
         if active_request(debt):
             bad(f"יש כבר בקשה פעילה ל{debt.event.title}")
-        if settings.max_attempts and len(debt.requests) >= settings.max_attempts:
+        max_attempts = app_settings.get("makeups.max_attempts", db)
+        if max_attempts and len(debt.requests) >= max_attempts:
             bad("הגעת למספר הניסיונות המרבי")
         mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id,
                            status=MRStatus.pending_eligibility, call_pref=default_call_pref())
@@ -249,7 +250,8 @@ def pick_slot(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User) -> 
     set_mr_status(db, mr, MRStatus.pending_assignment, actor)
     others = makeups_on_day(db, mr.debt.student_id, slot.date, exclude_mr=mr.id)
     exception = None
-    if len(others) >= 2:
+    # עד makeups.max_per_day מבחני השלמה ביום; מבחן נוסף דורש אישור חריגה (עסקי §7.1.4)
+    if len(others) >= app_settings.get("makeups.max_per_day", db):
         coord = subject_coordinator(db, mr.debt)
         exception = ExceptionRequest(request_id=mr.id, approver_id=coord.id if coord else None)
         db.add(exception)
@@ -394,8 +396,14 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
 
 # ---------------- צינתוק (041–043) ----------------
 
+# ערכי voice.default_timing (אפיון טכנולוגי §4.6) מול CallPref
+_TIMING = {"2_days": CallPref.two_days, "1_day": CallPref.one_day, "morning": CallPref.morning}
+
+
 def default_call_pref() -> CallPref:
-    return CallPref.one_day if settings.call_enabled_by_default else CallPref.none
+    if not app_settings.get("voice.enabled_by_default"):
+        return CallPref.none
+    return _TIMING.get(app_settings.get("voice.default_timing"), CallPref.one_day)
 
 
 def call_send_date(slot_date: date, pref: CallPref) -> tuple[date, bool]:
