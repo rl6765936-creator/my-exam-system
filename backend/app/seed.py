@@ -90,8 +90,10 @@ def run():
     db.flush()
     S = {s.name: s for s in specs}
 
+    pw_hash = hash_password(PASSWORD)  # Argon2 איטי בכוונה: גיבוב אחד לכל משתמשות הדמו
+
     def user(username, name, roles, perms=(), phone=None, specs_=()):
-        u = User(username=username, full_name=name, password_hash=hash_password(PASSWORD), roles=list(roles),
+        u = User(username=username, full_name=name, password_hash=pw_hash, roles=list(roles),
                  perms=list(perms), phone=phone, email=f"{username}@example.org")
         u.specializations = list(specs_)
         db.add(u)
@@ -145,7 +147,7 @@ def run():
     # משתמשת לכל תלמידה (talmida = הראשונה, ו-student2..student40)
     for i, st in enumerate(students):
         db.add(User(username="talmida" if i == 0 else f"student{i + 1}", full_name=st.full_name,
-                    password_hash=hash_password(PASSWORD), roles=[Role.student.value], student_id=st.id))
+                    password_hash=pw_hash, roles=[Role.student.value], student_id=st.id))
     db.flush()
 
     def mkevent(owner, type_, title, subject, gt, gid, d, tm="09:00", status=EventStatus.published, typed_by=None,

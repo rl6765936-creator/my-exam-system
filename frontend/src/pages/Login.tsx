@@ -64,7 +64,7 @@ export default function Login() {
           <h2>כניסה למערכת</h2>
           <HealthStatus />
           <form className="stack" onSubmit={submit}>
-            <Field label="שם משתמשת">
+            <Field label="תעודת זהות או מייל" hint="תלמידה: מספר תעודת הזהות. צוות: כתובת המייל">
               <input type="text" value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" />
             </Field>
             <Field label="סיסמה">

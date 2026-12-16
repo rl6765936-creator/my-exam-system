@@ -9,14 +9,17 @@ from datetime import timedelta
 
 import bcrypt
 import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .clock import today, utcnow
 from .config import settings
 from .db import get_db
-from .models import Availability, Event, EventType, GroupType, Perm, Role, StudentStatus, Subject, User
+from .models import Availability, Event, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -25,15 +28,52 @@ class GraduateLocked(Exception):
     pass
 
 
+_hasher = PasswordHasher()
+
+
 def hash_password(pw: str) -> str:
-    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(rounds=8)).decode()
+    """גיבוב Argon2 (אפיון טכנולוגי §3.3)."""
+    return _hasher.hash(pw)
+
+
+def is_legacy_hash(hashed: str) -> bool:
+    """גיבוב bcrypt מאב הטיפוס. מתעדכן ל-Argon2 בהתחברות המוצלחת הבאה (החלטה 34)."""
+    return hashed.startswith("$2")
 
 
 def verify_password(pw: str, hashed: str) -> bool:
+    if is_legacy_hash(hashed):
+        try:
+            return bcrypt.checkpw(pw.encode(), hashed.encode())
+        except ValueError:
+            return False
     try:
-        return bcrypt.checkpw(pw.encode(), hashed.encode())
-    except ValueError:
+        return _hasher.verify(hashed, pw)
+    except (VerificationError, InvalidHashError):
         return False
+
+
+def needs_rehash(hashed: str) -> bool:
+    return is_legacy_hash(hashed) or _hasher.check_needs_rehash(hashed)
+
+
+def find_login_user(db: Session, identifier: str) -> User | None:
+    """מי מנסה להתחבר (אפיון טכנולוגי §3.1): תלמידה לפי ת"ז, צוות לפי מייל.
+    שם משתמשת נשאר כדרך כניסה נוספת למשתמשות הדמו של אב הטיפוס (החלטה 35)."""
+    ident = (identifier or "").strip()
+    if not ident:
+        return None
+    if ident.isdigit():
+        nid = ident.zfill(9)
+        rows = (db.query(User).join(Student, User.student_id == Student.id)
+                .filter(Student.national_id.in_([ident, nid])).all())
+        rows = [u for u in rows if u.has(Role.student)]
+    elif "@" in ident:
+        rows = [u for u in db.query(User).filter(func.lower(User.email) == ident.lower()).all()
+                if not u.has(Role.student)]
+    else:
+        rows = db.query(User).filter(User.username == ident).all()
+    return rows[0] if len(rows) == 1 else None
 
 
 def create_token(user: User) -> str:
