@@ -220,14 +220,27 @@ class EmailOutbox(Base):
 
 
 class CallLog(Base):
-    """כל שיחה שנשלחה דרך ספק השיחות (SH-06)."""
+    """כל שיחה שנשלחה דרך ספק השיחות (SH-06, אפיון טכנולוגי §8.2): למי, מתי, מה, סטטוס.
+
+    status: queued (נמסרה לספק, ממתינה) / sent (נמסרה) / failed (נכשלה גם בניסיון החוזר).
+    """
     __tablename__ = "call_log"
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str] = mapped_column(String(30))
     text: Mapped[str] = mapped_column(Text)
-    ref: Mapped[str | None] = mapped_column(String(100))
-    status: Mapped[str] = mapped_column(String(20), default="sent")
+    ref: Mapped[str | None] = mapped_column(String(100))  # מזהה פנימי של מי ששלחה (למשל call-12)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True)  # למי (תלמידה/בוגרת)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # למי (משתמשת צוות)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime)  # מתי השיחה אמורה לצאת
+    provider: Mapped[str | None] = mapped_column(String(30))
+    provider_ref: Mapped[str | None] = mapped_column(String(100))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=now, onupdate=now)
+    student: Mapped[Student | None] = relationship()
+    user: Mapped[User | None] = relationship()
 
 
 class StoredFile(Base):

@@ -395,6 +395,8 @@ def demo_outbox(user: User = Depends(require_roles(*STAFF)), db: Session = Depen
     return {
         "emails": [{"id": m.id, "to": m.to, "subject": m.subject, "html": m.html, "at": m.created_at.isoformat()}
                    for m in db.query(EmailOutbox).order_by(EmailOutbox.id.desc()).limit(100).all()],
-        "calls": [{"id": c.id, "phone": c.phone, "text": c.text, "at": c.created_at.isoformat()}
+        "calls": [{"id": c.id, "phone": c.phone, "text": c.text, "at": c.created_at.isoformat(),
+                   "to": c.student.full_name if c.student else (c.user.full_name if c.user else None),
+                   "status": c.status, "attempts": c.attempts}
                   for c in db.query(CallLog).order_by(CallLog.id.desc()).limit(100).all()],
     }

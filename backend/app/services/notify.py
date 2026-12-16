@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now
 from ..config import settings
-from ..models import CallLog, Channel, EmailOutbox, Notification, Role, Student, StudentStatus, User
+from ..models import Channel, EmailOutbox, Notification, Role, Student, StudentStatus, User
 
 log = logging.getLogger("notify")
 
@@ -78,29 +78,7 @@ def send_email(db: Session, to: str | None, subject: str, html_body: str) -> Non
 
 
 # ---------------- ספק שיחות (צינתוק) ----------------
-
-class Caller:
-    """ממשק לספק שיחות. ספק אמיתי צריך לממש send(phone, text, ref) ולהחזיר סטטוס."""
-
-    def send(self, db: Session, phone: str, text: str, ref: str | None) -> str:  # pragma: no cover
-        raise NotImplementedError
-
-
-class DummyCaller(Caller):
-    def send(self, db, phone, text, ref):
-        log.info("CALL to=%s text=%s", phone, text)
-        db.add(CallLog(phone=phone, text=text, ref=ref, status="sent"))
-        return "sent"
-
-
-def caller() -> Caller:
-    return DummyCaller()
-
-
-def place_call(db: Session, phone: str | None, text: str, ref: str | None = None) -> str:
-    if not phone:
-        return "no_phone"
-    return caller().send(db, phone, text, ref)
+# השליחה, הרישום והניסיון החוזר: services/voice.py. המתאם לספק: integrations/voice.py.
 
 
 # ---------------- notify ----------------
@@ -160,8 +138,10 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             addr = (student.email if student and student.status == StudentStatus.graduate else None) or (user.email if user else None)
             send_email(db, addr, title, render_email(title, body, link))
         elif ch == "call":
+            from .voice import place_call
             phone = student.phone if student else (user.phone if user else None)
-            place_call(db, phone, f"{title}. {body or ''}", ref=kind)
+            place_call(db, phone, f"{title}. {body or ''}", ref=kind, student=student,
+                       user=None if student else user)
     db.flush()
     return first
 

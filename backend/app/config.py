@@ -38,8 +38,11 @@ class Settings:
     smtp_user: str | None = field(default_factory=lambda: _env("SMTP_USER"))
     smtp_password: str | None = field(default_factory=lambda: _env("SMTP_PASSWORD"))
     smtp_from: str = field(default_factory=lambda: _env("SMTP_FROM", "exams@example.org"))
-    # ספק שיחות: dummy (ברירת מחדל)
+    # ספק שיחות (צינתוק, אפיון טכנולוגי §8.2). ⏳ שאלה טכנית 1: הספק עוד לא נבחר.
+    # ברירת מחדל: dummy – מתאם מדומה שרק כותב ללוג ולטבלה call_log. ראו README.
     caller_backend: str = field(default_factory=lambda: _env("CALLER_BACKEND", "dummy"))
+    # §5.7: שיחה שנכשלה מקבלת ניסיון חוזר אחד, ואז failed ודיווח למזכירות.
+    voice_retries: int = 1
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "1") == "1")
     digest_hour: int = field(default_factory=lambda: int(_env("DIGEST_HOUR", "7")))

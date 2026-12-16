@@ -49,6 +49,7 @@ def _start_scheduler():
     from .services.digest import run_digest
     from .services.events import expire_and_remind
     from .services.lifecycle import run_daily
+    from .services.voice import refresh_calls
 
     def job(fn):
         def run():
@@ -64,6 +65,7 @@ def _start_scheduler():
 
     sched = BackgroundScheduler(timezone=settings.timezone)
     sched.add_job(job(expire_and_remind), "interval", minutes=30)
+    sched.add_job(job(refresh_calls), "interval", minutes=30)  # סטטוס צינתוקים שממתינים אצל הספק
     sched.add_job(job(run_daily), "cron", hour=settings.digest_hour, minute=0)
     sched.add_job(job(run_digest), "cron", hour=settings.digest_hour, minute=5)
     sched.start()
