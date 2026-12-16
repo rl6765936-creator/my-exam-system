@@ -63,13 +63,22 @@ def test_every_key_exists_in_the_table(db):
         assert rows[key] == default, key
 
 
+# מיגרציות שמכניסות הגדרות: קובץ ← שם המילון בתוכו
+SETTINGS_MIGRATIONS = {
+    "5b8e2f41a106_settings_table.py": "DEFAULTS",
+    "9d4c7a20b006_audit_log.py": "NEW_SETTINGS",
+}
+
+
 def test_migration_defaults_match_registry():
-    """המיגרציה והרישום בקוד חייבים להתחיל מאותם ערכים."""
-    path = os.path.join(ROOT, "alembic", "versions", "5b8e2f41a106_settings_table.py")
-    spec = importlib.util.spec_from_file_location("mig_settings", path)
-    mig = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mig)
-    assert mig.DEFAULTS == {k: d.default for k, d in app_settings.REGISTRY.items()}
+    """המיגרציות והרישום בקוד חייבים להתחיל מאותם ערכים."""
+    from_migrations = {}
+    for name, var in SETTINGS_MIGRATIONS.items():
+        spec = importlib.util.spec_from_file_location(name[:-3], os.path.join(ROOT, "alembic", "versions", name))
+        mig = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mig)
+        from_migrations.update(getattr(mig, var))
+    assert from_migrations == {k: d.default for k, d in app_settings.REGISTRY.items()}
 
 
 # ---------- שירות קריאה אחד ----------
