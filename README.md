@@ -73,6 +73,14 @@ npm run gen:api     # מייצא את backend ל-openapi.json, ומייצר ממ
 
 שגיאות מהשרת מגיעות תמיד בפורמט `{code, message_he, details}`, והלקוח מציג את `message_he` (ראו `backend/app/errors.py` ו-`frontend/src/api.ts`).
 
+### PDF ואקסל: תלויות מערכת
+
+הפקת PDF (`backend/app/services/pdf.py`) וייצוא לאקסל (`backend/app/services/excel.py`) עובדים עם ספריות Python בלבד: reportlab, python-bidi ו-pypdf ל-PDF, ו-openpyxl לאקסל. כולן מותקנות ב-`pip install -r requirements.txt`, ו**אין צורך בחבילות מערכת** (לא ב-Linux, לא ב-Windows/Mac ולא ב-Docker או ב-Render).
+
+- הגופן העברי (DejaVu Sans) נמצא בקוד, ב-`backend/app/assets/DejaVuSans.ttf`, ומוטמע בכל PDF. אין צורך להתקין גופנים במחשב או בשרת.
+- ב-Docker: אפשר להשתמש בתמונה הרגילה `python:3.13-slim` בלי `apt-get` נוסף.
+- WeasyPrint היא רק המלצה באפיון הטכנולוגי (💬) ולא נבחרה (ראו `DECISIONS.md`, החלטה 59). אם תאושר בעתיד, היא תצטרך חבילות מערכת (Pango ו-HarfBuzz; בדביאן/אובונטו: `apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core`), ואז יש להוסיף אותן כאן וב-Dockerfile.
+
 ## משתמשות הדמו
 
 הסיסמה של כולן: `demo1234` (או מה שהוגדר ב-`SEED_PASSWORD`). במסך הכניסה יש כפתורים שנכנסים בלחיצה.
@@ -161,7 +169,7 @@ backend/
   app/
     models.py          כל הישויות
     security.py        התחברות והרשאות לפי תפקיד ותחום אחריות
-    services/          הלוגיקה: clash (מנוע התנגשויות), events, makeup, after_exam, lifecycle, home, digest, notify, importer, kit
+    services/          הלוגיקה: clash (מנוע התנגשויות), events, makeup, after_exam, lifecycle, home, digest, notify, importer, kit, pdf, excel
     routers/           ה-API (‎/api/...)
     seed.py            נתוני דמו
   alembic/             מיגרציות

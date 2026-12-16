@@ -13,11 +13,12 @@ import hashlib
 import io
 from datetime import date, datetime
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from ..models import ImportJob, ImportRow, ImportStatus, Student, User
 from ..security import bad
+from .excel import table_xlsx
 from .notify import notify, secretaries
 
 TEMPLATES: dict[str, "Template"] = {}
@@ -167,14 +168,5 @@ def resolve_row(db: Session, row: ImportRow, target_id: int | None, user: User, 
 
 
 def template_xlsx(headers: list[str], rows: list[list]) -> bytes:
-    wb = Workbook()
-    ws = wb.active
-    ws.sheet_view.rightToLeft = True
-    ws.append(headers)
-    for r in rows:
-        ws.append(r)
-    for col in ws.columns:
-        ws.column_dimensions[col[0].column_letter].width = 18
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    """תבנית או ייצוא לאקסל. עוטף את השירות המשותף services/excel.table_xlsx."""
+    return table_xlsx(headers, rows)
