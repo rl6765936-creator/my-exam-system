@@ -153,19 +153,26 @@ def _notif_out(n: Notification) -> dict:
             "urgent": n.urgent, "created_at": n.created_at.isoformat(), "action_label": n.action_label}
 
 
+# הנתיבים תחת /me הם השמות מהאפיון הטכנולוגי (§7.2, §10). הנתיבים הישנים נשארים ללקוח הקיים.
 @router.get("/notifications")
-def my_notifications(archive: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.get("/me/notifications")
+def my_notifications(archive: bool = False, unread: bool = False, user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """ההתראות שלי (רק של המשתמשת המחוברת) ומספר שלא נקראו."""
     q = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app)
-    if archive:
+    if unread:
+        q = q.filter(Notification.read.is_(False))
+    elif archive:
         q = q.filter(Notification.read.is_(True), Notification.created_at >= now() - timedelta(days=30))
     items = q.order_by(Notification.created_at.desc()).limit(200).all()
-    unread = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app,
-                                           Notification.read.is_(False)).count()
-    return {"items": [_notif_out(n) for n in items], "unread": unread,
+    unread_count = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app,
+                                                 Notification.read.is_(False)).count()
+    return {"items": [_notif_out(n) for n in items], "unread": unread_count,
             "since": user.updates_read_at.isoformat() if user.updates_read_at else None}
 
 
 @router.post("/notifications/{nid}/read")
+@router.post("/me/notifications/{nid}/read")
 def read_one(nid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     n = db.get(Notification, nid)
     if n is None or n.user_id != user.id:
@@ -176,6 +183,7 @@ def read_one(nid: int, user: User = Depends(get_current_user), db: Session = Dep
 
 
 @router.post("/notifications/read-all")
+@router.post("/me/notifications/read-all")
 def read_all(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     db.query(Notification).filter(Notification.user_id == user.id, Notification.read.is_(False)).update({"read": True})
     user.updates_read_at = now()

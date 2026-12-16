@@ -8,6 +8,7 @@
 - כל חישוב ימים נעשה בימי לימודים דרך `services/school_calendar.SchoolDays`.
 - כל שינוי משמעותי נרשם בהיסטוריה (`services/history.record`), וכל הודעה עוברת דרך `services/notify.notify`.
 - קשר בין מודולים עובר דרך אירועי מערכת (`services/bus.py`, אפיון טכנולוגי §2.3): מודול לא כותב לטבלאות של מודול אחר. שליחה: `bus.publish(db, bus.AttendanceListApproved(event=e, results=res, actor=user))`. האזנה: `@bus.subscribe(bus.AttendanceListApproved)` על פונקציה `(db, ev)`. כל האירועים מוגדרים כמחלקות עם שדות קבועים ב-`bus.py` (`bus.ALL_EVENTS`). המאזינים רצים מיד, באותה טרנזקציה, ומאזין שנכשל מבטל את כל הפעולה. לכן לא תופסים שגיאות סביב `publish`, ולא עושים `commit` בתוך מאזין.
+- התראות: `notify(db, to, kind, title, body=None, link=None, channels=("in_app",), urgent=False, group_key=None, ref_type=None, ref_id=None, needs_action=False, action_label=None)`. `to` היא `User` או `Student` (התראה לתלמידה מגיעה לפעמון של חשבון התלמידה; בוגרת מקבלת אוטומטית אזור אישי, מייל ושיחה). ערוצים: `in_app` (פעמון ומונה), `digest` (לידיעתך + סיכום יומי), `email`, `call`. `link` הוא הנתיב בלקוח שהפעמון פותח. `group_key` מאחד: התראה שלא נקראה, לאותה נמענת, עם אותו מפתח, מאותו יום, מתעדכנת במקום שורה חדשה, ושורת תוכן זהה לא נכפלת (למשל `event-change-<id>` לשינויים באירוע). לכמה נמענות: `notify_many`. לא כותבות ישירות לטבלת `notifications`.
 - הרשאות נבדקות בשרת (`security.py`), לא רק בלקוח.
 - טקסט למשתמשות בעברית, בלשון נקבה.
 - עיצוב: פינות חדות, מסגרות דיו 2px, צל קשה מוסט. הצבעים והגופנים ב-`frontend/src/styles.css`.
