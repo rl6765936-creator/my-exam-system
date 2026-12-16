@@ -1,0 +1,106 @@
+"""ROUTE_ROLES בלקוח (frontend/src/access.tsx) מול ההרשאות בשרת.
+
+לכל מסך: הקריאה הראשית שהמסך עושה כשהוא נפתח. כל תפקיד שהלקוח מכניס למסך חייב לקבל 200,
+כדי שלא תראה מסך ואז 403. כשהקריאה הראשית ייחודית למסך (exact), גם ההפך נבדק:
+תפקיד שהלקוח לא מכניס מקבל 403 מהשרת.
+
+הטבלה נקראת ישירות מ-access.tsx, כך שכל שינוי שם בלי שינוי בשרת (או להפך) מפיל את הבדיקה.
+מסך חדש ב-ROUTE_ROLES חייב להיכנס ל-MAIN_CALL.
+"""
+import re
+from pathlib import Path
+
+import pytest
+
+from app.models import Event, MakeupSlot
+
+ACCESS_TSX = Path(__file__).resolve().parents[2] / "frontend" / "src" / "access.tsx"
+
+USERS = {
+    "student": "talmida",
+    "coordinator": "miriam",
+    "secretary": "sara",
+    "super_secretary": "rivka",
+    "management": "hanhala",
+}
+
+
+def _client_roles(role_list: list[str]) -> set[str]:
+    """כמו hasRole בלקוח: מזכירת-על נחשבת גם מזכירה."""
+    out = set(role_list)
+    if "secretary" in out:
+        out.add("super_secretary")
+    return out
+
+
+def parse_route_roles() -> dict[str, set[str]]:
+    src = ACCESS_TSX.read_text(encoding="utf-8")
+    consts = {name: re.findall(r"'(\w+)'", body)
+              for name, body in re.findall(r"const (\w+): Role\[\] = \[([^\]]*)\]", src)}
+    table = re.search(r"ROUTE_ROLES[^=]*=\s*\{(.*?)\n\}", src, re.S)
+    assert table, "ROUTE_ROLES לא נמצאה ב-access.tsx"
+    routes = {}
+    for path, const in re.findall(r"'(/[^']*)':\s*(\w+)", table.group(1)):
+        assert const in consts, f"קבוצת תפקידים לא מוכרת: {const}"
+        routes[path] = _client_roles(consts[const])
+    return routes
+
+
+# מסך ← (הקריאה הראשית בפתיחה, האם היא ייחודית למסך)
+MAIN_CALL: dict[str, tuple[str, bool]] = {
+    "/me": ("/api/me/events", True),
+    "/me/makeups": ("/api/me/makeups", True),
+    "/me/missing": ("/api/me/missing", True),
+    "/me/requests": ("/api/me/requests", True),
+    "/me/results": ("/api/me/results", True),
+    "/board": ("/api/board?start=2026-01-01&end=2026-01-31", True),
+    "/events/:id": ("/api/events/{event}", True),
+    "/slots/:id": ("/api/slots/{slot}", True),
+    "/debts": ("/api/debts?status=open", True),
+    "/reports/missing": ("/api/reports/missing", True),
+    "/reports/old-debts": ("/api/reports/old-debts", True),
+    "/settings": ("/api/basedata", False),
+    "/demo": ("/api/demo/outbox", True),
+    "/events/new": ("/api/basedata", False),
+    "/events/:id/edit": ("/api/events/{event}", False),
+    "/home": ("/api/home/coordinator", True),
+    "/coordinator/events": ("/api/events?scope=mine", False),
+    "/coordinator/debts": ("/api/debts?status=open", False),
+    "/coordinator/calls": ("/api/calls", False),
+    "/coordinator/missing": ("/api/reports/missing", False),
+    "/postpone": ("/api/postpone", False),
+    "/secretary/today": ("/api/home/secretary", True),
+    "/secretary/assignments": ("/api/assignments", True),
+    "/secretary/slots": ("/api/slots", False),
+    "/secretary/queue": ("/api/import-rows", True),
+    "/secretary/imports": ("/api/imports", True),
+    "/secretary/graduates": ("/api/graduates", True),
+    "/secretary/calls": ("/api/calls", False),
+    "/secretary/calendar": ("/api/calendar", False),
+    "/secretary/students": ("/api/students", False),
+    "/admin": ("/api/admin/users", True),
+    "/admin/settings": ("/api/settings", True),
+}
+
+ROUTES = parse_route_roles()
+
+
+def test_every_route_has_a_main_call():
+    assert set(ROUTES) == set(MAIN_CALL), set(ROUTES) ^ set(MAIN_CALL)
+
+
+@pytest.fixture()
+def ids(db):
+    return {"event": db.query(Event.id).order_by(Event.id).first()[0],
+            "slot": db.query(MakeupSlot.id).order_by(MakeupSlot.id).first()[0]}
+
+
+@pytest.mark.parametrize("route", sorted(MAIN_CALL))
+@pytest.mark.parametrize("role", list(USERS))
+def test_route_roles_match_server(client, as_, ids, route, role):
+    path, exact = MAIN_CALL[route]
+    r = client.get(path.format(**ids), headers=as_(USERS[role]))
+    if role in ROUTES[route]:
+        assert r.status_code == 200, f"{role} נכנסת ל-{route} בלקוח, אבל השרת מחזיר {r.status_code} על {path}"
+    elif exact:
+        assert r.status_code == 403, f"{role} חסומה ב-{route} בלקוח, אבל השרת מחזיר {r.status_code} על {path}"

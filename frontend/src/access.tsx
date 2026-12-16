@@ -1,6 +1,6 @@
 // ניתוב לפי תפקיד: כל מסך פתוח רק לתפקידים שלו, וכל תפקיד נוחת באזור שלו.
 // זו רק שכבת נוחות. ההרשאות עצמן נאכפות בשרת (security.py), ואותה חלוקה נבדקת שם
-// ב-backend/tests/test_api_shell.py.
+// ב-backend/tests/test_route_roles.py (שקוראת את הטבלה הזו) וב-test_api_shell.py.
 import { useEffect, type ReactNode } from 'react'
 import { matchPath, Navigate } from 'react-router-dom'
 import { hasRole, useAuth, type Me, type Role } from './auth'
