@@ -4100,6 +4100,7 @@
     },
     "/api/history/{etype}/{eid}": {
       "get": {
+        "description": "ההיסטוריה של ישות, מהישנה לחדשה (משימה 006). ההרשאה לפי סוג הישות: services/history.can_view.",
         "operationId": "generic_history_api_history__etype___eid__get",
         "parameters": [
           {

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 # טבלאות שחייבות להיות במסד משוחזר תקין
-REQUIRED_TABLES = ("alembic_version", "users", "students", "events", "history")
+REQUIRED_TABLES = ("alembic_version", "users", "students", "events", "audit_log")
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 

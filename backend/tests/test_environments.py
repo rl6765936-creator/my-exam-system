@@ -338,13 +338,13 @@ def test_backup_restore_roundtrip(tmp_path):
     url = os.environ["DATABASE_URL"]
     with SessionLocal() as s:
         users_before = s.execute(text("SELECT count(*) FROM users")).scalar()
-        history_before = s.execute(text("SELECT count(*) FROM history")).scalar()
+        history_before = s.execute(text("SELECT count(*) FROM audit_log")).scalar()
     file = backup.dump(url, tmp_path)
     assert file.stat().st_size > 0
 
     engine.dispose()  # חיבורים פתוחים לא יחסמו את מחיקת הטבלאות בשחזור
     with SessionLocal() as s:
-        s.execute(text("DELETE FROM history"))
+        s.execute(text("DELETE FROM audit_log"))
         s.commit()
     engine.dispose()
 
@@ -353,7 +353,7 @@ def test_backup_restore_roundtrip(tmp_path):
     assert info["users"] == users_before
     assert info["alembic"] == sorted(backup.alembic_heads())
     with SessionLocal() as s:
-        assert s.execute(text("SELECT count(*) FROM history")).scalar() == history_before
+        assert s.execute(text("SELECT count(*) FROM audit_log")).scalar() == history_before
 
 
 # ---------- עלייה של השרת בסביבה פרוסה ----------

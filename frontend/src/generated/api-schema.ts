@@ -949,7 +949,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Generic History */
+        /**
+         * Generic History
+         * @description ההיסטוריה של ישות, מהישנה לחדשה (משימה 006). ההרשאה לפי סוג הישות: services/history.can_view.
+         */
         get: operations["generic_history_api_history__etype___eid__get"];
         put?: never;
         post?: never;
