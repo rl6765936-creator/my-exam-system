@@ -32,6 +32,12 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
+      # pg_dump/pg_restore באותה גרסה כמו המסד (16). לקוח חדש יותר כותב SET transaction_timeout,
+      # ש-PostgreSQL 16 לא מכיר, ובדיקת הגיבוי והשחזור נכשלת. ראו DECISIONS.md, החלטה 71.
+      - name: postgresql-client 16
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - name: ruff (lint)
         run: ruff check .
       - name: mypy (types)
