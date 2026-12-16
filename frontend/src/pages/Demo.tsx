@@ -4,6 +4,9 @@ import { dateTime } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Loading, Modal, PageHead, useAct } from '../ui'
 
+// סטטוס שיחה בספק השיחות (backend/app/services/voice.py)
+const CALL_STATUS: Record<string, string> = { scheduled: 'מתוזמנת', sent: 'יצאה', failed: 'נכשלה' }
+
 export default function Demo() {
   const act = useAct()
   const { data, error, reload } = useApi<any>('/demo/outbox')
@@ -31,8 +34,15 @@ export default function Demo() {
             {!data.calls.length ? <Empty>אין צינתוקים</Empty> : (
               <div className="t-wrap" style={{ maxHeight: 600 }}>
                 <table className="t">
-                  <thead><tr><th>מתי</th><th>אל</th><th>תוכן</th></tr></thead>
-                  <tbody>{data.calls.map((c: any) => <tr key={c.id}><td className="num">{dateTime(c.at)}</td><td className="num">{c.phone}</td><td>{c.text}</td></tr>)}</tbody>
+                  <thead><tr><th>מתי</th><th>אל</th><th>תוכן</th><th>סטטוס</th></tr></thead>
+                  <tbody>{data.calls.map((c: any) => (
+                    <tr key={c.id}>
+                      <td className="num">{dateTime(c.at)}</td>
+                      <td>{c.student ? <>{c.student}<br /></> : null}<span className="num">{c.phone}</span></td>
+                      <td>{c.text}</td>
+                      <td>{CALL_STATUS[c.status] ?? c.status}{c.attempts > 1 ? ` (${c.attempts} ניסיונות)` : ""}</td>
+                    </tr>
+                  ))}</tbody>
                 </table>
               </div>
             )}

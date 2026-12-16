@@ -220,14 +220,27 @@ class EmailOutbox(Base):
 
 
 class CallLog(Base):
-    """כל שיחה שנשלחה דרך ספק השיחות (SH-06)."""
+    """כל שיחה שנשלחה דרך ספק השיחות (SH-06): למי, מתי, מה הוקרא, וסטטוס. ראו services/voice.py."""
     __tablename__ = "call_log"
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str] = mapped_column(String(30))
+    # למי: התלמידה או הבוגרת (אם השיחה נשלחה לטלפון שלא שייך לתלמידה – ריק)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id", ondelete="SET NULL"), index=True)
     text: Mapped[str] = mapped_column(Text)
+    # מזהה פנימי, למשל call-17 לצינתוק לפני מבחן השלמה
     ref: Mapped[str | None] = mapped_column(String(100))
-    status: Mapped[str] = mapped_column(String(20), default="sent")
+    # scheduled / sent / failed
+    status: Mapped[str] = mapped_column(String(20), default="scheduled")
+    # מתי השיחה אמורה לצאת
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # איזה ספק טיפל בשיחה, והמזהה שלה אצלו
+    provider: Mapped[str | None] = mapped_column(String(30))
+    provider_ref: Mapped[str | None] = mapped_column(String(100))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    student: Mapped["Student | None"] = relationship()
 
 
 class StoredFile(Base):
@@ -683,7 +696,7 @@ class Call(Base):
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
     send_date: Mapped[date] = mapped_column(Date, index=True)
     send_morning: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled / sent / cancelled
+    status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled / sent / cancelled / failed
     coordinator_notified: Mapped[bool] = mapped_column(Boolean, default=False)
     student: Mapped[Student] = relationship()
     items: Mapped[list["CallItem"]] = relationship(back_populates="call", cascade="all, delete-orphan")

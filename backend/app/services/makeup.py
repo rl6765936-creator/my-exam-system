@@ -454,7 +454,7 @@ def call_text(call: Call) -> str:
 def run_calls(db: Session) -> dict:
     """יום לפני השליחה: הודעה למרכזת. ביום השליחה: שיחה אחת לכל תלמידה (גם כשיש שני מבחנים)."""
     from .notify import place_call
-    notified = sent = 0
+    notified = sent = failed = 0
     tomorrow = today() + timedelta(days=1)
     for call in db.query(Call).filter(Call.status == "scheduled", Call.send_date == tomorrow,
                                       Call.coordinator_notified.is_(False)).all():
@@ -471,11 +471,17 @@ def run_calls(db: Session) -> dict:
         if not live:
             call.status = "cancelled"
             continue
-        place_call(db, call.student.phone, call_text(call), ref=f"call-{call.id}")
-        call.status = "sent"
-        sent += 1
+        status = place_call(db, call.student.phone, call_text(call), ref=f"call-{call.id}",
+                            student_id=call.student_id)
+        # כישלון אחרי ניסיון חוזר: failed, והמזכירות כבר קיבלו התראה (אפיון טכנולוגי §5.7)
+        if status == "failed":
+            call.status = "failed"
+            failed += 1
+        else:
+            call.status = "sent"
+            sent += 1
     db.commit()
-    return {"notified": notified, "sent": sent}
+    return {"notified": notified, "sent": sent, "failed": failed}
 
 
 def cancel_call_item(db: Session, item: CallItem, actor: User) -> None:
