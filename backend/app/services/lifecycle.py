@@ -47,9 +47,9 @@ def _future_events(db: Session, gt: GroupType, gid: int | None):
                                   Event.status.in_([EventStatus.published, EventStatus.pending, EventStatus.draft]))
 
 
-@bus.subscribe("membership_changed")
-def on_membership_changed(db: Session, student: Student, joined: list[tuple[str, int]], left: list[tuple[str, int]],
-                          actor: User | None = None, **_):
+@bus.subscribe(bus.GroupMembershipChanged)
+def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
+    student, joined, left = ev.student, ev.joined, ev.left
     added_events: list[Event] = []
     for gt, gid in joined:
         for e in _future_events(db, GroupType(gt), gid).options(selectinload(Event.participants)).all():
@@ -108,9 +108,10 @@ def calendar_snapshot(db: Session, around: list[date]) -> dict[int, set[tuple]]:
     return snap
 
 
-@bus.subscribe("calendar_changed")
-def on_calendar_changed(db: Session, dates: list[date], before: dict[int, set], added_off: list, actor=None, **_):
-    after = calendar_snapshot(db, dates)
+@bus.subscribe(bus.InstitutionCalendarChanged)
+def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None:
+    before, added_off = ev.before, ev.added_off
+    after = calendar_snapshot(db, ev.dates)
     for eid, new in after.items():
         diff = new - before.get(eid, set())
         if diff:

@@ -54,7 +54,7 @@ def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None
     record(db, "debt", debt.id, f"סטטוס חובה: {new.value}", actor=actor, old={"status": old}, new={"status": new},
            reason=reason)
     if new in (DebtStatus.closed_passed, DebtStatus.closed_manual, DebtStatus.cancelled):
-        bus.publish(db, "debt_closed", debt=debt)
+        bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
 
 
 def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None) -> None:
@@ -122,17 +122,19 @@ def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> Non
                body=reason, channels=("digest",))
 
 
-@bus.subscribe("list_approved")
-def _on_list_approved(db: Session, event: Event, actor: User | None = None, results=None, **_):
-    for r in results:
+@bus.subscribe(bus.AttendanceListApproved)
+def _on_list_approved(db: Session, ev: bus.AttendanceListApproved) -> None:
+    event, actor = ev.event, ev.actor
+    for r in ev.results:
         if r.status == AttStatus.absent:
             create_debt(db, r.student, event, DebtReason.absent, actor)
         elif r.status == AttStatus.failed:
             create_debt(db, r.student, event, DebtReason.failed, actor)
 
 
-@bus.subscribe("attendance_corrected")
-def _on_attendance_corrected(db: Session, event: Event, result, old_status: AttStatus, actor: User | None = None, **_):
+@bus.subscribe(bus.AttendanceStatusCorrected)
+def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> None:
+    event, result, old_status, actor = ev.event, ev.result, ev.old_status, ev.actor
     owes_old = old_status in (AttStatus.absent, AttStatus.failed)
     owes_new = result.status in (AttStatus.absent, AttStatus.failed)
     if owes_old and not owes_new:
@@ -387,6 +389,7 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
     else:
         bad("תוצאה לא מוכרת")
     cancel_calls_for(db, mr)
+    bus.publish(db, bus.MakeupResultEntered(request=mr, result=result, actor=actor))
     slot = mr.slot
     if slot and not slot_examinees(db, slot):
         slot.status = SlotStatus.done
@@ -489,9 +492,9 @@ def cancel_call_item(db: Session, item: CallItem, actor: User) -> None:
 
 # ---------------- בוגרות: תעודה (047) ----------------
 
-@bus.subscribe("debt_closed")
-def _on_debt_closed(db: Session, debt: Debt, **_):
-    st = debt.student
+@bus.subscribe(bus.DutyClosed)
+def _on_debt_closed(db: Session, ev: bus.DutyClosed) -> None:
+    st = ev.debt.student
     if st.status != StudentStatus.graduate or st.grad_status != GradStatus.no_cert:
         return
     still = db.query(Debt).filter(Debt.student_id == st.id, Debt.status.in_(list(OPEN_DEBT))).count()
