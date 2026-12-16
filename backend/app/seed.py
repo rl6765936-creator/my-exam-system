@@ -20,6 +20,7 @@ from .models import (
 )
 from .security import hash_password
 from .services import after_exam as ae
+from .services import app_settings
 from .services import events as ev
 from .services import makeup as mk
 from .services.groups import build_participants
@@ -56,6 +57,8 @@ def run():
     if db.query(User).count():
         print("המסד כבר מכיל נתונים – מדלגת. להרצה מחדש: python -m app.seed --reset")
         return
+    # הגדרות מערכת עם ברירות המחדל (משימה 106). reset בונה את הטבלאות בלי מיגרציות, ולכן ממלאים כאן
+    app_settings.ensure_defaults(db)
     T = today()
     sd = SchoolDays(db)
 

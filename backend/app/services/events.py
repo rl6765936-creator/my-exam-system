@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
-from ..config import settings
+from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
@@ -160,8 +160,8 @@ def route_approver(db: Session, user_id: int) -> tuple[int, int | None]:
 
 
 def request_due(event_date: date, urgent_flag: bool) -> tuple[bool, datetime]:
-    urgent = urgent_flag or (event_date - today()).days < settings.urgent_if_exam_within_days
-    hours = settings.approval_hours_urgent if urgent else settings.approval_hours_normal
+    urgent = urgent_flag or (event_date - today()).days < app_settings.get("approval.urgent_if_days_before")
+    hours = app_settings.get("approval.response_hours.urgent" if urgent else "approval.response_hours.normal")
     return urgent, now() + timedelta(hours=hours)
 
 
@@ -505,7 +505,7 @@ def _movable(e: Event) -> bool:
 
 def chain_search(db: Session, event: Event, target: date, max_swaps: int | None = None, limit: int = 3) -> list[dict]:
     """מבחן 1 עובר למקום של מבחן 2, ומבחן 2 למקום של מבחן 3 (או לתאריך פנוי). לא משנה נתונים."""
-    max_swaps = max_swaps or settings.chain_max_swaps
+    max_swaps = max_swaps or app_settings.get("chain.max_swaps", db)
     sd = SchoolDays(db)
     results: list[dict] = []
 

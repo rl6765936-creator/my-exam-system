@@ -1,4 +1,4 @@
-"""הגדרות המערכת. כל ברירת מחדל של שאלה פתוחה (⏳) מרוכזת כאן, בהגדרה אחת שקל לשנות."""
+"""הגדרות פריסה: חיבורים, מפתחות, ספקים. הגדרות עסקיות נמצאות בטבלת settings (services/app_settings.py)."""
 import os
 from dataclasses import dataclass, field
 
@@ -42,36 +42,11 @@ class Settings:
     caller_backend: str = field(default_factory=lambda: _env("CALLER_BACKEND", "dummy"))
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "1") == "1")
-    digest_hour: int = field(default_factory=lambda: int(_env("DIGEST_HOUR", "7")))
     timezone: str = "Asia/Jerusalem"
 
-    # ---- ברירות מחדל לשאלות פתוחות (⏳) ----
-    # שאלה 11: ציון מספרי או עבר/לא עבר. כרגע עבר/לא עבר, ציון נשמר ולא מוצג.
-    show_numeric_grade: bool = False
-    # שאלה 12: אורך שרשרת החלפות. ברירת מחדל 2 החלפות.
-    chain_max_swaps: int = 2
-    # שאלה 16: צינתוק דלוק כברירת מחדל.
-    call_enabled_by_default: bool = True
-    # שאלה 23: מגבלת ניסיונות. None = אין מגבלה.
-    max_attempts: int | None = None
-    # שאלה 24: תזכורת על בקשת זכאות אחרי X ימי לימודים.
-    eligibility_reminder_days: int = 3
-    # שאלה 25: חובה ותיקה אחרי X חודשים.
-    old_debt_months: int = 3
-    # 6.1.5: תזכורת למזכירות על רשימה שלא אושרה אחרי 3 ימי לימודים.
-    list_reminder_days: int = 3
-    # 7.1.5: התראה על טופס חסר כמה ימי לימודים לפני מועד.
-    missing_form_days: int = 3
-    # 8.2: זמני תגובה.
-    approval_hours_normal: int = 48
-    approval_hours_urgent: int = 12
-    urgent_if_exam_within_days: int = 3
-    # 8.1: טווח חיפוש מועדים חלופיים (ימים קדימה).
-    alternatives_search_days: int = 60
-    # שאלה 8: רשימת עילות לבקשת דחייה.
-    postpone_reasons: tuple = ("מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר")
-    # שאלה 20: תזכורת לבוגרות – תאריכים בשנה (חודש, יום). ללא סוף, עם "להפסיק לשלוח".
-    grad_reminder_dates: tuple = ((1, 15), (7, 15))
+    # ערכים לשאלות פתוחות (⏳) וערכים שעלולים להשתנות לא נמצאים כאן, אלא בטבלת settings.
+    # קוראים אותם רק דרך services/app_settings.get (משימה 106, אפיון טכנולוגי §14).
+
     # שנת הלימודים: 1 בספטמבר עד 31 באוגוסט.
     school_year_start_month: int = 9
 
