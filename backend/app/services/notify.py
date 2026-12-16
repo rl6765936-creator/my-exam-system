@@ -6,7 +6,8 @@ notify(db, to=<User|Student>, kind=..., title=..., channels=("in_app",), ...)
 - digest: נכנס ל"לידיעתך" במסך הבית, ונאסף לסיכום היומי במייל.
 - call: שיחה מוקלטת דרך ספק השיחות.
 כלל ניתוב: נמענת שהיא בוגרת מקבלת כל ערוץ (מייל ושיחה), כי היא לא מתחברת.
-איחוד: התראה עם group_key זהה לנמענת, שעוד לא נקראה, מתאחדת להודעה אחת.
+איחוד: התראה עם group_key זהה לנמענת, שעוד לא נקראה ונוצרה באותו יום, מתאחדת להודעה אחת
+(אפיון טכנולוגי §7.1.3, ממצא F11: שולחים מיד ומאחדים בחלונית עד הקריאה). שורה זהה לא נכפלת.
 """
 from __future__ import annotations
 
@@ -15,9 +16,11 @@ import logging
 import smtplib
 from email.mime.text import MIMEText
 
+from datetime import datetime, time
+
 from sqlalchemy.orm import Session
 
-from ..clock import now
+from ..clock import now, today
 from ..config import settings
 from ..models import CallLog, Channel, EmailOutbox, Notification, Role, Student, StudentStatus, User
 
@@ -109,6 +112,22 @@ def _student_user(db: Session, student: Student) -> User | None:
     return db.query(User).filter(User.student_id == student.id).first()
 
 
+def _mergeable(db: Session, group_key: str | None, user: User | None, student: Student | None) -> Notification | None:
+    """התראה קיימת שאפשר לאחד אליה: אותה נמענת, אותו group_key, לא נקראה, מהיום."""
+    if not group_key or (user is None and student is None):
+        return None
+    q = db.query(Notification).filter(
+        Notification.group_key == group_key, Notification.read.is_(False),
+        Notification.channel == Channel.in_app,
+        Notification.created_at >= datetime.combine(today(), time.min),
+    )
+    if user is not None:
+        q = q.filter(Notification.user_id == user.id)
+    elif student is not None:
+        q = q.filter(Notification.student_id == student.id)
+    return q.order_by(Notification.id.desc()).first()
+
+
 def notify(db: Session, to: User | Student | None, kind: str, title: str, body: str | None = None,
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
@@ -133,17 +152,12 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
     for ch in channels:
         if ch in ("in_app", "digest"):
             # "digest": למרכזות – נכנס ל"לידיעתך" ונאסף לסיכום היומי (אותה שאילתה כמו מסך הבית)
-            n = None
-            if group_key:
-                q = db.query(Notification).filter(
-                    Notification.group_key == group_key, Notification.read.is_(False),
-                    Notification.channel == Channel.in_app,
-                )
-                q = q.filter(Notification.user_id == user.id) if user else q.filter(Notification.student_id == student.id)
-                n = q.first()
+            n = _mergeable(db, group_key, user, student)
             if n is not None:
-                # איחוד: כמה שינויים להודעה אחת
-                n.body = ((n.body + "\n") if n.body else "") + (body or title)
+                # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
+                line = body or title
+                if line not in (n.body or "").splitlines():
+                    n.body = ((n.body + "\n") if n.body else "") + line
                 n.title = title
                 n.created_at = now()
                 n.urgent = n.urgent or urgent
