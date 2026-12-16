@@ -206,3 +206,29 @@ def test_job_runs_migration_down_and_up():
     assert "job_runs" not in inspect(engine).get_table_names()
     command.upgrade(cfg, "head")
     assert "job_runs" in inspect(engine).get_table_names()
+
+
+def test_daily_jobs_follow_digest_send_time_setting(db, monkeypatch):
+    """104 + 106: שעת המשימות היומיות מגיעה מ-digest.send_time, ושינוי שלה מתזמן מחדש את ה-Worker."""
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    from app import tasks, worker  # noqa: F401
+    from app.services import app_settings
+
+    current = {"v": "07:00"}
+    real_get = app_settings.get
+    monkeypatch.setattr(app_settings, "get",
+                        lambda key, db=None: current["v"] if key == "digest.send_time" else real_get(key, db))
+    r = jobs.registry()
+    assert r["lifecycle.daily"].daily_time == time(7, 0)
+    assert r["digest.daily"].daily_time == time(7, 5)
+
+    sched = worker.build_scheduler(BackgroundScheduler)
+    current["v"] = "06:30"
+    assert r["lifecycle.daily"].daily_time == time(6, 30)
+    assert r["digest.daily"].daily_time == time(6, 35)
+    assert "06:30" in r["lifecycle.daily"].schedule_text
+    worker.reschedule_daily(sched)
+    trig = sched.get_job("digest.daily").trigger
+    fields = {f.name: str(f) for f in trig.fields}
+    assert fields["hour"] == "6" and fields["minute"] == "35"

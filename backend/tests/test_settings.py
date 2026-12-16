@@ -247,7 +247,7 @@ def test_migration_downgrade_and_upgrade(restore):
 
     cfg = Config(os.path.join(ROOT, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(ROOT, "alembic"))
-    command.downgrade(cfg, "e4d0e309436b")
+    command.downgrade(cfg, "3d127fe69016")  # המיגרציה שלפני settings בשרשרת
     assert "settings" not in inspect(engine).get_table_names()
     command.upgrade(cfg, "head")
     assert "settings" in inspect(engine).get_table_names()
