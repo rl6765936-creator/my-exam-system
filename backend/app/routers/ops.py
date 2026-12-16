@@ -253,7 +253,7 @@ def calendar_add(body: DaysIn, user: User = Depends(SEC), db: Session = Depends(
     record(db, "calendar", 0, "הוספת ימים ללוח המוסד", actor=user,
            new={"start": body.start, "end": body.end, "type": body.type, "name": body.name})
     # אירוע פנימי "לוח המוסד השתנה"
-    bus.publish(db, "calendar_changed", dates=dates, before=before, added_off=added, actor=user)
+    bus.publish(db, bus.InstitutionCalendarChanged(dates=dates, before=before, added_off=added, actor=user))
     db.commit()
     return {"ok": True, "days": len(dates)}
 
@@ -268,7 +268,7 @@ def calendar_delete(did: int, user: User = Depends(SEC), db: Session = Depends(g
     dates = [d.date]
     db.delete(d)
     db.flush()
-    bus.publish(db, "calendar_changed", dates=dates, before=before, added_off=[], actor=user)
+    bus.publish(db, bus.InstitutionCalendarChanged(dates=dates, before=before, added_off=[], actor=user))
     db.commit()
     return {"ok": True}
 

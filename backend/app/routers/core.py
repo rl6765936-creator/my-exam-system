@@ -282,8 +282,8 @@ def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
     if old != new:
         record(db, "student", s.id, "שינוי שיוך", actor=user, old=sorted(old, key=str), new=sorted(new, key=str))
         # אירוע פנימי "השיוך השתנה"
-        bus.publish(db, "membership_changed", student=s, joined=sorted(new - old, key=str),
-                    left=sorted(old - new, key=str), actor=user)
+        bus.publish(db, bus.GroupMembershipChanged(student=s, joined=sorted(new - old, key=str),
+                                                   left=sorted(old - new, key=str), actor=user))
 
 
 @router.put("/students/{sid}")

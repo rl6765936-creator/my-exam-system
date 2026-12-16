@@ -14,6 +14,7 @@ from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
 from ..security import active_substitute, bad, is_kodesh_domain
+from . import bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
@@ -135,6 +136,7 @@ def publish(db: Session, event: Event, actor: User | None, *, notify_students: b
                    body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
                    ref_type="event", ref_id=event.id)
     notify_draft_owners(db, event)
+    bus.publish(db, bus.EventPublished(event=event, actor=actor, notify_students=notify_students))
 
 
 def notify_draft_owners(db: Session, event: Event) -> None:
@@ -419,6 +421,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     # הימים החסומים זזים עם המבחן (מחושבים מהתאריך). בדיקה חוזרת לטיוטות:
     notify_draft_owners(db, event)
     # התאמת תוצאות/בקשות דחייה ממתינות – נשארות על המבחן
+    bus.publish(db, bus.EventDateChanged(event=event, old_date=old, new_date=new_date, reason=reason, actor=actor))
 
 
 # ---------------- ביטול (084) ----------------
@@ -445,6 +448,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
                link=event_link(event), channels=("digest",))
+    bus.publish(db, bus.EventCancelled(event=event, reason=reason, actor=actor))
 
 
 # ---------------- שינוי רשימה (085) ----------------
