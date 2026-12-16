@@ -74,4 +74,13 @@ export const T = {
     status: (status: number) => `שגיאה ${status}`,
     download: 'ההורדה נכשלה',
   },
+  files: {
+    choose: 'בחירת קובץ',
+    uploading: 'מעלה…',
+    uploaded: 'הקובץ הועלה',
+    allowed: (mb: number) => `PDF, Word (DOCX), Excel (XLSX) או תמונה, עד ${mb}MB`,
+    badType: 'סוג הקובץ לא נתמך. אפשר להעלות PDF, Word (DOCX), Excel (XLSX) או תמונה',
+    tooBig: (mb: number) => `הקובץ גדול מ-${mb}MB`,
+    empty: 'הקובץ ריק',
+  },
 } as const

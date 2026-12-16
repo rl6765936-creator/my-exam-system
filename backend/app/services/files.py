@@ -1,52 +1,132 @@
-"""העלאת קבצים (משימה 009). שמירה מקומית מאחורי ממשק שאפשר להחליף לאחסון ענן."""
-import os
-import uuid
+"""העלאה והורדה של קבצים (משימה 009, אפיון טכנולוגי §8.3).
 
-from fastapi import UploadFile
+מתאם אחסון אחד (`Storage`) עם put / get / get_signed_url. כרגע יש מימוש מקומי (תיקייה על הדיסק),
+ואחסון ענן (💬 R2) יתווסף כמימוש נוסף של אותו ממשק בלי לגעת בשאר הקוד.
+הורדה רק דרך קישור חתום לזמן קצר, שנוצר אחרי בדיקת הרשאה (`security.can_download_file`).
+"""
+import hashlib
+import hmac
+import io
+import os
+import re
+import time
+import uuid
+import zipfile
+from typing import Protocol
+from urllib.parse import quote
+
+from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import StoredFile, User
-from ..security import bad
 
-ALLOWED = {
-    "application/pdf": ".pdf", "application/msword": ".doc",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-    "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
+# סוג הקובץ נקבע לפי הסיומת ונבדק מול תחילת התוכן. הסוג שהדפדפן שולח לא נשמר.
+MIME = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
 }
-ALLOWED_EXT = {".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg", ".gif"}
+KEY_RE = re.compile(r"^[0-9a-f]{32}\.[a-z]{2,5}$")
+SIGNED_PATH = "/api/files/signed/"
+
+
+def _zip_has(data: bytes, member: str) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            return member in z.namelist()
+    except zipfile.BadZipFile:
+        return False
+
+
+def content_matches(ext: str, data: bytes) -> bool:
+    """התוכן באמת מהסוג שהסיומת מצהירה עליו (חתימת הקובץ)."""
+    if ext == ".pdf":
+        return data.startswith(b"%PDF-")
+    if ext == ".docx":
+        return data.startswith(b"PK") and _zip_has(data, "word/document.xml")
+    if ext == ".xlsx":
+        return data.startswith(b"PK") and _zip_has(data, "xl/workbook.xml")
+    if ext == ".png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in (".jpg", ".jpeg"):
+        return data.startswith(b"\xff\xd8\xff")
+    if ext == ".gif":
+        return data[:6] in (b"GIF87a", b"GIF89a")
+    if ext == ".webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
+
+
+class Storage(Protocol):
+    def put(self, data: bytes, ext: str) -> str: ...
+    def get(self, key: str) -> bytes: ...
+    def get_signed_url(self, key: str, expires_in: int) -> str: ...
+
+
+def _sign(key: str, exp: int) -> str:
+    msg = f"file:{key}:{exp}".encode()
+    return hmac.new(settings.jwt_secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def verify_signature(key: str, exp: int, sig: str) -> bool:
+    """הקישור לא פג תוקף והחתימה שלו נכונה."""
+    return exp >= int(time.time()) and hmac.compare_digest(_sign(key, exp), sig)
 
 
 class LocalStorage:
+    """קבצים בתיקייה על הדיסק. הקישור החתום מוביל לנקודת קצה בשרת שבודקת את החתימה."""
+
     def __init__(self, root: str):
         self.root = root
         os.makedirs(root, exist_ok=True)
 
     def put(self, data: bytes, ext: str) -> str:
-        name = uuid.uuid4().hex + ext
-        with open(os.path.join(self.root, name), "wb") as f:
+        key = uuid.uuid4().hex + ext
+        with open(os.path.join(self.root, key), "wb") as f:
             f.write(data)
-        return name
+        return key
 
-    def get(self, path: str) -> bytes:
-        with open(os.path.join(self.root, path), "rb") as f:
+    def get(self, key: str) -> bytes:
+        with open(os.path.join(self.root, key), "rb") as f:
             return f.read()
 
+    def get_signed_url(self, key: str, expires_in: int) -> str:
+        exp = int(time.time()) + expires_in
+        return f"{SIGNED_PATH}{quote(key)}?exp={exp}&sig={_sign(key, exp)}"
 
-def storage() -> LocalStorage:
+
+def storage() -> Storage:
+    if settings.storage_backend != "local":
+        raise RuntimeError(f"STORAGE_BACKEND לא נתמך: {settings.storage_backend}")
     return LocalStorage(settings.upload_dir)
 
 
+def _reject(status: int, code: str, message: str):
+    raise HTTPException(status, {"code": code, "message_he": message, "details": None})
+
+
+def type_label() -> str:
+    return "PDF, Word (DOCX), Excel (XLSX) או תמונה"
+
+
 async def save_upload(db: Session, file: UploadFile, user: User) -> StoredFile:
-    data = await file.read()
+    """בדיקת סוג וגודל, שמירה באחסון ורישום ישות הקובץ (שם, סוג, גודל, מי העלתה, מתי)."""
     ext = os.path.splitext(file.filename or "")[1].lower()
-    if (file.content_type not in ALLOWED) and ext not in ALLOWED_EXT:
-        bad("סוג קובץ לא נתמך (PDF, Word או תמונה)")
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        bad(f"הקובץ גדול מ-{settings.max_upload_mb}MB")
-    path = storage().put(data, ext or ALLOWED.get(file.content_type, ""))
-    f = StoredFile(name=file.filename or "file", mime=file.content_type or "application/octet-stream",
-                   size=len(data), path=path, uploaded_by_id=user.id)
+    if ext not in settings.upload_extensions or ext not in MIME:
+        _reject(415, "unsupported_file_type", f"סוג הקובץ לא נתמך. אפשר להעלות {type_label()}")
+    limit = settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        _reject(413, "file_too_large", f"הקובץ גדול מ-{settings.max_upload_mb}MB")
+    if not data:
+        _reject(400, "empty_file", "הקובץ ריק")
+    if not content_matches(ext, data):
+        _reject(415, "unsupported_file_type", f"תוכן הקובץ לא תואם לסיומת {ext}. אפשר להעלות {type_label()}")
+    key = storage().put(data, ext)
+    f = StoredFile(name=os.path.basename(file.filename or "file")[:300], mime=MIME[ext],
+                   size=len(data), path=key, uploaded_by_id=user.id)
     db.add(f)
     db.flush()
     return f
@@ -54,3 +134,8 @@ async def save_upload(db: Session, file: UploadFile, user: User) -> StoredFile:
 
 def read_file(f: StoredFile) -> bytes:
     return storage().get(f.path)
+
+
+def signed_url(f: StoredFile) -> tuple[str, int]:
+    """קישור חתום לזמן קצר. לקרוא רק אחרי בדיקת הרשאה."""
+    return storage().get_signed_url(f.path, settings.signed_url_seconds), settings.signed_url_seconds

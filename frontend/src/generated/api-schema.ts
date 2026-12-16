@@ -766,7 +766,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/files/{fid}": {
+    "/api/files/signed/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -774,10 +774,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download
-         * @description הורדה רק למשתמשות מורשות (צוות). תלמידות לא מקבלות קבצים של אירועים.
+         * Download Signed
+         * @description ההורדה עצמה. בלי התחברות: החתימה היא ההרשאה, והיא תקפה רק כמה דקות.
          */
-        get: operations["download_api_files__fid__get"];
+        get: operations["download_signed_api_files_signed__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{fid}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Link
+         * @description קישור חתום לזמן קצר להורדת קובץ, אחרי בדיקת הרשאה (אפיון טכנולוגי §8.3).
+         */
+        get: operations["download_link_api_files__fid__link_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4067,7 +4087,41 @@ export interface operations {
             };
         };
     };
-    download_api_files__fid__get: {
+    download_signed_api_files_signed__key__get: {
+        parameters: {
+            query: {
+                exp: number;
+                sig: string;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    download_link_api_files__fid__link_get: {
         parameters: {
             query?: never;
             header?: never;

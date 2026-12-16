@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, del, download, post, ApiError } from '../api'
+import { api, del, download, downloadFile, post, ApiError } from '../api'
+import FileUpload from '../components/FileUpload'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
@@ -324,12 +325,6 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
   const act = useAct()
   const form = useApi<any>(EXAM_TYPES.includes(e.type) && e.full ? `/events/${e.id}/makeup-form` : null)
   const [note, setNote] = useState('')
-  const upload = async (path: string, f: File | undefined, after: () => void) => {
-    if (!f) return
-    const fd = new FormData()
-    fd.append('file', f)
-    if (await act(() => api(path, { form: fd }), 'הקובץ הועלה')) after()
-  }
   return (
     <div className="grid2" style={{ alignItems: 'start' }}>
       {e.full && (
@@ -338,18 +333,18 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
             <h3>קבצים מצורפים</h3>
             {!e.files.length && <div className="faint">אין קבצים</div>}
             {e.files.map((f: any) => (
-              <div key={f.id}><button className="btn ghost" onClick={() => act(() => download(`/files/${f.id}`, f.name))}><Icon name="file" /> {f.name}</button></div>
+              <div key={f.id}><button className="btn ghost" onClick={() => act(() => downloadFile(f.id))}><Icon name="file" /> {f.name}</button></div>
             ))}
-            {e.can_manage && <div style={{ marginTop: 10 }}><input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" onChange={(x) => upload(`/events/${e.id}/files`, x.target.files?.[0], reload)} /></div>}
+            {e.can_manage && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/files`} onUploaded={reload} /></div>}
           </div>
           {EXAM_TYPES.includes(e.type) && (
             <div className="card">
               <h3>טופס מבחן להשלמה</h3>
               <p className="faint" style={{ marginTop: 0 }}>הטופס נכנס לערכת המבחן של מועדי ההשלמה.</p>
               {form.data ? (
-                <div className="row"><button className="btn ghost" onClick={() => act(() => download(`/files/${form.data.file.id}`, form.data.file.name))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}</span></div>
+                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}</span></div>
               ) : <div className="note">עדיין לא הועלה טופס</div>}
-              {has('coordinator', 'secretary') && <div style={{ marginTop: 10 }}><input type="file" accept=".pdf,.doc,.docx" onChange={(x) => upload(`/events/${e.id}/makeup-form`, x.target.files?.[0], form.reload)} /></div>}
+              {has('coordinator', 'secretary') && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
           )}
         </div>

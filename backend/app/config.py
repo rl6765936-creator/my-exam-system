@@ -32,8 +32,15 @@ class Settings:
     jwt_hours: int = 12
     frontend_url: str = field(default_factory=lambda: _env("FRONTEND_URL", "http://localhost:5173"))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:5173"))
+    # ---- קבצים (אפיון טכנולוגי §8.3) ----
+    # local = תיקייה על הדיסק (UPLOAD_DIR). אחסון ענן (💬 R2) יתווסף כמימוש נוסף של אותו מתאם.
+    storage_backend: str = field(default_factory=lambda: _env("STORAGE_BACKEND", "local"))
     upload_dir: str = field(default_factory=lambda: _env("UPLOAD_DIR", "./uploads"))
-    max_upload_mb: int = 10
+    max_upload_mb: int = 20
+    # סיומות מותרות: PDF, DOCX, XLSX ותמונות. בלי DOC ו-XLS הישנים (החלטה 74).
+    upload_extensions: tuple = (".pdf", ".docx", ".xlsx", ".png", ".jpg", ".jpeg", ".gif", ".webp")
+    # תוקף הקישור החתום להורדה, בשניות (החלטה 75).
+    signed_url_seconds: int = 300
     # מייל: console (ברירת מחדל, רק לוג) או smtp
     email_backend: str = field(default_factory=lambda: _env("EMAIL_BACKEND", "console"))
     smtp_host: str | None = field(default_factory=lambda: _env("SMTP_HOST"))
