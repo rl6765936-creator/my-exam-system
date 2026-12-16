@@ -1,0 +1,87 @@
+# עלייה ידנית ל-production (אפיון טכנולוגי §13.2). נוהל מלא: docs/operations.md
+# 1. verify  – ה-commit נמצא ב-main וה-CI שלו עבר
+# 2. backup  – גיבוי מוצפן של המסד לפני העלייה (נשמר 30 יום)
+# 3. deploy  – אחרי אישור של סוקרת (Required reviewers ב-Environment production): פריסה והמתנה ל-/health
+# סודות (ב-Environment בשם production): RENDER_DEPLOY_HOOK_API, RENDER_DEPLOY_HOOK_WEB
+# משתנה: API_URL (למשל https://exam-api-production.onrender.com)
+name: Deploy production
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: commit לפריסה (ריק = הקצה של main)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Resolve commit and check it is on main
+        id: sha
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          sha=$(git rev-parse --verify "${INPUT_SHA:-origin/main}^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha לא נמצא בענף main"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check CI passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          ok=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --status success --json databaseId --jq length)
+          if [ "$ok" = "0" ]; then echo "::error::ה-CI לא עבר (או לא רץ) על $SHA"; exit 1; fi
+
+  backup:
+    needs: verify
+    uses: ./.github/workflows/backup.yml
+    with:
+      label: pre-deploy
+      required: true
+    secrets: inherit
+
+  deploy:
+    needs: [verify, backup]
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: ${{ vars.API_URL }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Deploy and wait for /health
+        working-directory: backend
+        env:
+          RENDER_DEPLOY_HOOK_API: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+          RENDER_DEPLOY_HOOK_WEB: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          API_URL: ${{ vars.API_URL }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          python -m app.infra.deploy --sha "$SHA" --health "$API_URL/health" \
+            --hook-env RENDER_DEPLOY_HOOK_API --hook-env RENDER_DEPLOY_HOOK_WEB
+          {
+            echo "### production עודכנה"
+            echo "- commit: $SHA"
+            echo "- הפעילה: $ACTOR"
+          } >> "$GITHUB_STEP_SUMMARY"

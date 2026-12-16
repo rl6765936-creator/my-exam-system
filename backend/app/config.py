@@ -22,10 +22,13 @@ def _env(name: str, default: str | None = None) -> str | None:
     return os.environ.get(name, default)
 
 
+DEV_JWT_SECRET = "dev-only-secret-change-me"
+
+
 @dataclass
 class Settings:
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL", "postgresql+psycopg://exam:exam@localhost:5432/exam"))
-    jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET", "dev-only-secret-change-me"))
+    jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET", DEV_JWT_SECRET))
     jwt_hours: int = 12
     frontend_url: str = field(default_factory=lambda: _env("FRONTEND_URL", "http://localhost:5173"))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:5173"))
@@ -44,6 +47,44 @@ class Settings:
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "1") == "1")
     digest_hour: int = field(default_factory=lambda: int(_env("DIGEST_HOUR", "7")))
     timezone: str = "Asia/Jerusalem"
+
+    # ---- סביבות, ניטור וגיבוי (אפיון טכנולוגי §12, §13.1) ----
+    # local (פיתוח) · staging (נתוני דמה) · production (המוסד)
+    app_env: str = field(default_factory=lambda: _env("APP_ENV", "local"))
+    # כתובת Sentry. ריקה = ניטור כבוי (כך מקומית ובבדיקות).
+    sentry_dsn: str | None = field(default_factory=lambda: _env("SENTRY_DSN") or None)
+    # גרסה = ה-commit שנפרס. Render מגדיר RENDER_GIT_COMMIT בעצמו.
+    release: str | None = field(default_factory=lambda: _env("APP_RELEASE") or _env("RENDER_GIT_COMMIT") or None)
+    # אחוז הבקשות שנשלחות למדידת ביצועים. 0 = רק שגיאות.
+    sentry_traces_sample_rate: float = 0.0
+    # §12: שמירת גיבויים 30 יום, בדיקת שחזור פעם ברבעון (3 חודשים).
+    backup_retention_days: int = 30
+    restore_check_months: int = 3
+    # אורך מינימלי ל-JWT_SECRET ב-staging וב-production
+    min_secret_length: int = 32
+
+    @property
+    def is_deployed(self) -> bool:
+        """staging או production: HTTPS בלבד, סודות חובה ממשתני סביבה."""
+        return self.app_env in ("staging", "production")
+
+    def deployment_errors(self) -> list[str]:
+        """בדיקת הגדרות לפני עלייה. בסביבה פרוסה השרת לא עולה אם יש שגיאה."""
+        errors: list[str] = []
+        if self.app_env not in ("local", "staging", "production"):
+            errors.append(f"APP_ENV לא מוכר: {self.app_env}")
+        if not self.is_deployed:
+            return errors
+        if not self.jwt_secret or self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < self.min_secret_length:
+            errors.append(f"JWT_SECRET חייב להיות מוגדר במשתני הסביבה, באורך {self.min_secret_length} תווים לפחות")
+        for name in ("frontend_url", "cors_origins"):
+            for url in str(getattr(self, name)).split(","):
+                url = url.strip()
+                if url.startswith("http://"):
+                    errors.append(f"{name.upper()} חייב להיות https: {url}")
+        if self.email_backend == "smtp" and not self.smtp_password:
+            errors.append("SMTP_PASSWORD חייב להיות מוגדר במשתני הסביבה")
+        return errors
 
     # ---- ברירות מחדל לשאלות פתוחות (⏳) ----
     # שאלה 11: ציון מספרי או עבר/לא עבר. כרגע עבר/לא עבר, ציון נשמר ולא מוצג.

@@ -65,22 +65,11 @@ git commit -m "תיאור השינוי"
 git push
 ```
 
-## העלאה ל-Render, צעד אחר צעד
+## סביבות, פריסה וגיבויים
 
-הקובץ `render.yaml` מגדיר הכול: מסד PostgreSQL, שירות לשרת ואתר סטטי ללקוח.
+שתי סביבות ב-Render, מוגדרות ב-`render.yaml`: **staging** (נתוני דמה) מתעדכנת אוטומטית אחרי כל מיזוג ל-`main` שעבר CI, ו-**production** עולה רק ידנית (Actions ← Deploy production), אחרי גיבוי ואישור סוקרת. גיבוי יומי מוצפן נשמר 30 יום, ובדיקת שחזור רצה פעם ברבעון. שגיאות נשלחות ל-Sentry.
 
-1. נכנסים ל-[dashboard.render.com](https://dashboard.render.com) ומתחברים עם GitHub.
-2. לוחצים **New** ← **Blueprint**.
-3. בוחרים את המאגר `my-exam-system` (אם הוא לא מופיע: **Configure account** ומאשרים ל-Render גישה אליו).
-4. Render קורא את `render.yaml` ומציג שלושה רכיבים: `exam-db`, `exam-api`, `exam-web`. לוחצים **Apply**.
-5. מחכים שהבנייה תסתיים (כמה דקות). השרת מריץ בעצמו את המיגרציות ואת נתוני הדמו.
-6. פותחים את הכתובת של `exam-web` (משהו כמו `https://exam-web.onrender.com`) ונכנסים עם אחת ממשתמשות הדמו.
-
-הערות:
-- המשתנים `JWT_SECRET` ו-`DATABASE_URL` נוצרים אוטומטית. אין סיסמאות בקוד.
-- אפשר לקבוע סיסמה אחרת למשתמשות הדמו במשתנה `SEED_PASSWORD` של `exam-api`, לפני הפריסה הראשונה.
-- בתוכנית החינמית השרת "נרדם" אחרי זמן בלי שימוש, והכניסה הראשונה לוקחת כחצי דקה. גם קבצים שמעלים נמחקים כשהשרת מופעל מחדש.
-- כל המשתנים מתוארים ב-`.env.example`.
+הקמה ראשונה, נוהל עלייה, חזרה לגרסה קודמת, שחזור מגיבוי וכל הסודות: **`docs/operations.md`**.
 
 ## מבנה
 
@@ -98,6 +87,7 @@ frontend/src/
   pages/               מסך לכל תהליך באפיון; pages/student למסכי התלמידה
   ui.tsx, styles.css   רכיבים ועיצוב
 docs/                  האפיון והמשימות
-render.yaml            פריסה ל-Render
+render.yaml            שתי סביבות ב-Render (staging, production)
+.github/workflows/     CI, פריסה, גיבוי ובדיקת שחזור
 DECISIONS.md           החלטות שקיבלתי בעצמי
 ```
