@@ -1,10 +1,39 @@
-"""היסטוריית שינויים משותפת (משימה 006).
+"""היסטוריית שינויים משותפת (משימה 006; עסקי §8.6, אפיון טכנולוגי §4.7, UML §13).
 
-שימוש: record(db, "event", event.id, "יצירה", actor=user, typed_by=secretary, old={...}, new={...}, reason=..., approver=...)
+פונקציית רישום אחת לכל המערכת:
+
+    record(db, "event", event.id, "שינוי תאריך", actor=coordinator, typed_by=secretary,
+           old={"date": ...}, new={"date": ...}, reason="...", approver=...)
+
+- על מה: entity_type (מתוך ENTITY_TYPES) ו-entity_id. ישות בלי מזהה (לוח המוסד, הגדרה) – 0.
+- actor – בשם מי נעשה השינוי (למשל המרכזת). typed_by – מי הקלידה בפועל (למשל המזכירה);
+  כשלא נמסר, זו actor. approver – מי אישרה. actor=None – פעולה של המערכת (משימה מתוזמנת).
+- old / new – ערך קודם וחדש. תאריכים ו-Enum מומרים לטקסט.
+- record לא עושה commit: הרשומה נכתבת באותה טרנזקציה של השינוי עצמו, ונעלמת איתו אם הוא בוטל.
+
+קריאה: entries(db, entity_type, entity_id) לפי סדר זמן, ו-can_view(db, user, ...) לבדיקת הרשאה.
 """
+from __future__ import annotations
+
 from sqlalchemy.orm import Session
 
-from ..models import History, User
+from ..models import History, Role, User
+
+# סוגי הישויות שנרשמות בהיסטוריה. סוג חדש מוסיפים כאן, וגם ב-can_view אם מרכזות צריכות לראות אותו.
+ENTITY_TYPES: dict[str, str] = {
+    "event": "אירוע",
+    "approval": "בקשת אישור",
+    "postpone": "בקשת דחייה",
+    "debt": "חובת השלמה",
+    "makeup_request": "בקשת השלמה",
+    "slot": "מועד השלמה",
+    "call": "צינתוק",
+    "student": "תלמידה",
+    "subject": "מקצוע",
+    "user": "משתמשת",
+    "calendar": "לוח המוסד",
+    "setting": "הגדרת מערכת",
+}
 
 
 def _jsonable(v):
@@ -12,7 +41,7 @@ def _jsonable(v):
         return None
     if isinstance(v, dict):
         return {k: _jsonable(x) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
+    if isinstance(v, (list, tuple, set)):
         return [_jsonable(x) for x in v]
     if hasattr(v, "isoformat"):
         return v.isoformat()
@@ -24,12 +53,78 @@ def _jsonable(v):
 def record(db: Session, entity_type: str, entity_id: int, action: str, *, actor: User | None = None,
            typed_by: User | None = None, old=None, new=None, reason: str | None = None,
            approver: User | None = None) -> History:
+    """רושמת שינוי אחד. ראו את התיעוד בראש הקובץ."""
+    if entity_type not in ENTITY_TYPES:
+        raise ValueError(f"סוג ישות לא מוכר בהיסטוריה: {entity_type!r}")
+    typed = typed_by or actor
     h = History(
-        entity_type=entity_type, entity_id=entity_id, action=action,
+        entity_type=entity_type, entity_id=entity_id, action=action[:100],
         actor_id=actor.id if actor else None,
-        typed_by_id=(typed_by or actor).id if (typed_by or actor) else None,
+        typed_by_id=typed.id if typed else None,
         approver_id=approver.id if approver else None,
         old_value=_jsonable(old), new_value=_jsonable(new), reason=reason,
     )
     db.add(h)
     return h
+
+
+def entries(db: Session, entity_type: str, entity_id: int) -> list[History]:
+    """כל הרשומות של ישות, מהישנה לחדשה. בזמן זהה – לפי סדר הרישום."""
+    return (db.query(History)
+            .filter(History.entity_type == entity_type, History.entity_id == entity_id)
+            .order_by(History.created_at, History.id).all())
+
+
+# ---------------- הרשאות קריאה ----------------
+
+def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
+    """מי רואה את ההיסטוריה של ישות.
+
+    - מזכירה ומזכירת-על: לפי ההגדרה history.secretary_view (⏳ שאלה 9). ברירת המחדל "all" – הכול.
+    - הנהלה: אירועים וחובות (מה שהיא רשאית לראות לפי תוספת ההרשאות).
+    - מרכזת: רק מה שבתחום האחריות שלה, כולל מה שהיא מטפלת בו כמחליפה (BR-20). מועדי השלמה – כולן.
+    - תלמידה: לא.
+    """
+    from ..models import ApprovalRequest, Call, Debt, Event, MakeupRequest, PostponeRequest
+    from ..security import acting_ids, can_manage_event, has_role, is_secretary
+    from . import app_settings
+    from .makeup import subject_coordinator
+
+    if is_secretary(user):
+        return app_settings.get("history.secretary_view", db) == "all"
+    if has_role(user, Role.management) and entity_type in ("event", "debt"):
+        return True
+    if not has_role(user, Role.coordinator):
+        return False
+
+    mine = acting_ids(db, user)
+
+    def debt_is_mine(debt: Debt | None) -> bool:
+        if debt is None:
+            return False
+        coord = subject_coordinator(db, debt)
+        return coord is not None and coord.id in mine
+
+    if entity_type == "event":
+        e = db.get(Event, entity_id)
+        return e is not None and can_manage_event(db, user, e)
+    if entity_type == "approval":
+        r = db.get(ApprovalRequest, entity_id)
+        if r is None:
+            return False
+        return (r.requester_id in mine or any(d.approver_id in mine for d in r.decisions)
+                or can_manage_event(db, user, r.event))
+    if entity_type == "postpone":
+        r = db.get(PostponeRequest, entity_id)
+        return r is not None and can_manage_event(db, user, r.event)
+    if entity_type == "debt":
+        return debt_is_mine(db.get(Debt, entity_id))
+    if entity_type == "makeup_request":
+        mr = db.get(MakeupRequest, entity_id)
+        return mr is not None and debt_is_mine(mr.debt)
+    if entity_type == "call":
+        c = db.get(Call, entity_id)
+        return c is not None and any(debt_is_mine(it.request.debt) for it in c.items)
+    if entity_type == "slot":
+        return True  # מועדי השלמה משותפים לכל המרכזות (עסקי §7.1.1)
+    return False

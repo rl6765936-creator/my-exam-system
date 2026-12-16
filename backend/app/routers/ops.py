@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..clock import now
-from ..config import settings
+from ..services import app_settings
 from ..db import get_db
 from ..models import (
     AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
@@ -22,11 +22,12 @@ from ..services import after_exam as ae
 from ..services import bus
 from ..services import home as hm
 from ..services import importer
-from ..services.digest import info_items, run_digest
+from ..services.digest import info_items
 from ..services.files import read_file
 from ..services.groups import participant_ids
 from ..services.history import record
-from ..services.lifecycle import calendar_snapshot, run_daily
+from ..services.jobs import run_job
+from ..services.lifecycle import calendar_snapshot
 from ..services.util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL
 
 router = APIRouter()
@@ -253,7 +254,7 @@ def calendar_add(body: DaysIn, user: User = Depends(SEC), db: Session = Depends(
     record(db, "calendar", 0, "הוספת ימים ללוח המוסד", actor=user,
            new={"start": body.start, "end": body.end, "type": body.type, "name": body.name})
     # אירוע פנימי "לוח המוסד השתנה"
-    bus.publish(db, "calendar_changed", dates=dates, before=before, added_off=added, actor=user)
+    bus.publish(db, bus.InstitutionCalendarChanged(dates=dates, before=before, added_off=added, actor=user))
     db.commit()
     return {"ok": True, "days": len(dates)}
 
@@ -268,7 +269,7 @@ def calendar_delete(did: int, user: User = Depends(SEC), db: Session = Depends(g
     dates = [d.date]
     db.delete(d)
     db.flush()
-    bus.publish(db, "calendar_changed", dates=dates, before=before, added_off=[], actor=user)
+    bus.publish(db, bus.InstitutionCalendarChanged(dates=dates, before=before, added_off=[], actor=user))
     db.commit()
     return {"ok": True}
 
@@ -315,7 +316,8 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
               user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
               db: Session = Depends(get_db)):
     subj = _report_subjects(db, user)
-    limit = now() - timedelta(days=30 * settings.old_debt_months)
+    months = app_settings.get("makeups.old_duty_months", db)
+    limit = now() - timedelta(days=30 * months)
     q = db.query(Debt).filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]), Debt.created_at < limit)
     rows = []
     for d in q.order_by(Debt.created_at).all():
@@ -332,7 +334,7 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
         data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "עילה", "תאריך", "סטטוס"],
                                       [[r["student"], r["home_class"], r["subject"], r["reason"], r["date"], r["status"]] for r in rows])
         return _xlsx(data, "old-debts.xlsx")
-    return {"months": settings.old_debt_months, "rows": rows}
+    return {"months": months, "rows": rows}
 
 
 # ---------------- מסכי בית ----------------
@@ -384,9 +386,14 @@ def download(fid: int, user: User = Depends(require_roles(*STAFF)), db: Session 
 # ---------------- כלי דמו: הרצת המשימות היומיות ותיבת דואר ----------------
 
 @router.post("/demo/run-daily")
-def demo_run_daily(user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
-    res = run_daily(db)
-    res["digest"] = run_digest(db)
+def demo_run_daily(user: User = Depends(require_roles(*WORKERS))):
+    """הרצה ידנית של המשימות היומיות והסיכום, דרך תשתית משימות הרקע (כל ריצה נרשמת ב-job_runs)."""
+    daily = run_job("lifecycle.daily", trigger="manual")
+    digest = run_job("digest.daily", trigger="manual")
+    if daily.status != "ok" or digest.status != "ok":
+        raise HTTPException(500, "הרצת המשימות נכשלה. הפרטים נשמרו ביומן הריצות")
+    res = dict(daily.result)
+    res["digest"] = digest.result["sent"]
     return res
 
 

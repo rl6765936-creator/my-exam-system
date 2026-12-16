@@ -1,22 +1,27 @@
 """התחברות והרשאות (משימות 003, 004, ואפיון ההרשאות).
 
-איך מגינים על נקודת קצה חדשה:
+איך מגינים על נקודת קצה חדשה (פירוט ב-CLAUDE.md):
     @router.get("/x")
     def x(user: User = Depends(require_roles(Role.secretary))): ...
-מזכירת-על נחשבת גם מזכירה. לסינון לפי תחום אחריות: acting_ids / my_subject_ids / can_manage_event.
+מזכירת-על נחשבת גם מזכירה.
+תחום אחריות: רשימה מסוננת ב-scope_filter (מחוץ לתחום = לא מופיע), ופעולה על פריט בודד
+מחוץ לתחום מחזירה 403 (can_manage_event / in_scope + forbid).
 """
 from datetime import timedelta
 
 import bcrypt
 import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, false, func, or_
+from sqlalchemy.orm import Query, Session
 
 from .clock import today, utcnow
 from .config import settings
 from .db import get_db
-from .models import Availability, Event, EventType, GroupType, Perm, Role, StudentStatus, Subject, User
+from .models import Availability, Event, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -25,15 +30,52 @@ class GraduateLocked(Exception):
     pass
 
 
+_hasher = PasswordHasher()
+
+
 def hash_password(pw: str) -> str:
-    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(rounds=8)).decode()
+    """גיבוב Argon2 (אפיון טכנולוגי §3.3)."""
+    return _hasher.hash(pw)
+
+
+def is_legacy_hash(hashed: str) -> bool:
+    """גיבוב bcrypt מאב הטיפוס. מתעדכן ל-Argon2 בהתחברות המוצלחת הבאה (החלטה 34)."""
+    return hashed.startswith("$2")
 
 
 def verify_password(pw: str, hashed: str) -> bool:
+    if is_legacy_hash(hashed):
+        try:
+            return bcrypt.checkpw(pw.encode(), hashed.encode())
+        except ValueError:
+            return False
     try:
-        return bcrypt.checkpw(pw.encode(), hashed.encode())
-    except ValueError:
+        return _hasher.verify(hashed, pw)
+    except (VerificationError, InvalidHashError):
         return False
+
+
+def needs_rehash(hashed: str) -> bool:
+    return is_legacy_hash(hashed) or _hasher.check_needs_rehash(hashed)
+
+
+def find_login_user(db: Session, identifier: str) -> User | None:
+    """מי מנסה להתחבר (אפיון טכנולוגי §3.1): תלמידה לפי ת"ז, צוות לפי מייל.
+    שם משתמשת נשאר כדרך כניסה נוספת למשתמשות הדמו של אב הטיפוס (החלטה 35)."""
+    ident = (identifier or "").strip()
+    if not ident:
+        return None
+    if ident.isdigit():
+        nid = ident.zfill(9)
+        rows = (db.query(User).join(Student, User.student_id == Student.id)
+                .filter(Student.national_id.in_([ident, nid])).all())
+        rows = [u for u in rows if u.has(Role.student)]
+    elif "@" in ident:
+        rows = [u for u in db.query(User).filter(func.lower(User.email) == ident.lower()).all()
+                if not u.has(Role.student)]
+    else:
+        rows = db.query(User).filter(User.username == ident).all()
+    return rows[0] if len(rows) == 1 else None
 
 
 def create_token(user: User) -> str:
@@ -133,6 +175,52 @@ def my_specialization_ids(db: Session, user: User) -> set[int]:
         if s.specialization_id:
             out.add(s.specialization_id)
     return out
+
+
+# ---------- סינון לפי תחום אחריות (משימה 004, אפיון טכנולוגי 3.2) ----------
+
+def sees_whole_institution(user: User) -> bool:
+    """מזכירות והנהלה רואות את כל המוסד."""
+    return is_secretary(user) or has_role(user, Role.management)
+
+
+def _scope_condition(db: Session, user: User, subject_col, owner_col):
+    """None = בלי הגבלה. אחרת תנאי SQL: המקצוע שלה, ואם אין לשורה מקצוע – האירוע שלה (או של מי שהיא מחליפה)."""
+    if sees_whole_institution(user):
+        return None
+    if not has_role(user, Role.coordinator) or (subject_col is None and owner_col is None):
+        return false()
+    conds = []
+    if subject_col is not None:
+        conds.append(subject_col.in_(my_subject_ids(db, user)))
+    if owner_col is not None:
+        mine = owner_col.in_(acting_ids(db, user))
+        conds.append(and_(subject_col.is_(None), mine) if subject_col is not None else mine)
+    return or_(*conds)
+
+
+def scope_filter(db: Session, user: User, query: Query, *, subject_col=None, owner_col=None) -> Query:
+    """מסננת שאילתה לפי תחומי האחריות של המשתמשת המחוברת.
+
+    מזכירה והנהלה: הכול. מרכזת: שורות של המקצועות שלה (subject_col), ושורות בלי מקצוע של אירועים
+    שלה (owner_col). כל תפקיד אחר: רשימה ריקה (לתלמידה יש נקודות קצה משלה תחת /api/student).
+    """
+    cond = _scope_condition(db, user, subject_col, owner_col)
+    return query if cond is None else query.filter(cond)
+
+
+def in_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
+    """אותו כלל כמו scope_filter, לפריט בודד (צפייה)."""
+    return sees_whole_institution(user) or in_coordinator_scope(db, user, subject_id, owner_id)
+
+
+def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
+    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות והנהלה."""
+    if not has_role(user, Role.coordinator):
+        return False
+    if subject_id is not None:
+        return subject_id in my_subject_ids(db, user)
+    return owner_id is not None and owner_id in acting_ids(db, user)
 
 
 # ---------- אירועים ----------

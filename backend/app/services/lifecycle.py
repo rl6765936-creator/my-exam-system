@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..config import settings
+from . import app_settings
 from ..models import (
     EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventStatus, EventType, GradReminder,
     GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
@@ -47,9 +48,9 @@ def _future_events(db: Session, gt: GroupType, gid: int | None):
                                   Event.status.in_([EventStatus.published, EventStatus.pending, EventStatus.draft]))
 
 
-@bus.subscribe("membership_changed")
-def on_membership_changed(db: Session, student: Student, joined: list[tuple[str, int]], left: list[tuple[str, int]],
-                          actor: User | None = None, **_):
+@bus.subscribe(bus.GroupMembershipChanged)
+def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
+    student, joined, left = ev.student, ev.joined, ev.left
     added_events: list[Event] = []
     for gt, gid in joined:
         for e in _future_events(db, GroupType(gt), gid).options(selectinload(Event.participants)).all():
@@ -108,9 +109,10 @@ def calendar_snapshot(db: Session, around: list[date]) -> dict[int, set[tuple]]:
     return snap
 
 
-@bus.subscribe("calendar_changed")
-def on_calendar_changed(db: Session, dates: list[date], before: dict[int, set], added_off: list, actor=None, **_):
-    after = calendar_snapshot(db, dates)
+@bus.subscribe(bus.InstitutionCalendarChanged)
+def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None:
+    before, added_off = ev.before, ev.added_off
+    after = calendar_snapshot(db, ev.dates)
     for eid, new in after.items():
         diff = new - before.get(eid, set())
         if diff:
@@ -272,8 +274,8 @@ def remaining_debts(db: Session, student_id: int) -> int:
 def next_reminder_date(d: date) -> date:
     cands = []
     for y in (d.year, d.year + 1):
-        for m, dd in settings.grad_reminder_dates:
-            cands.append(date(y, m, dd))
+        for day, month in app_settings.get("graduates.reminder_dates"):
+            cands.append(date(y, month, day))
     return min(c for c in cands if c >= d)
 
 
@@ -319,7 +321,7 @@ def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
     out = []
     for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_([SlotStatus.published, SlotStatus.changed]),
                                             MakeupSlot.date >= today()).all():
-        if sd.between(today(), slot.date) > settings.missing_form_days:
+        if sd.between(today(), slot.date) > app_settings.get("makeups.missing_form_school_days", db):
             continue
         by_event: dict[int, int] = {}
         for mr in slot_examinees(db, slot, (MRStatus.assigned, MRStatus.pending_assignment)):
@@ -349,7 +351,7 @@ def run_daily(db: Session) -> dict:
     sd = SchoolDays(db)
     from ..models import Notification
     for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_eligibility).all():
-        if sd.between(mr.created_at.date(), today()) >= settings.eligibility_reminder_days:
+        if sd.between(mr.created_at.date(), today()) >= app_settings.get("makeups.eligibility_reminder_days", db):
             key = f"elig-remind-{mr.id}"
             if not db.query(Notification).filter_by(group_key=key).first():
                 coord = subject_coordinator(db, mr.debt)

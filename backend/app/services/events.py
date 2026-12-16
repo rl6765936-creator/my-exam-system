@@ -9,11 +9,12 @@ from datetime import date, datetime, timedelta
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
-from ..config import settings
+from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
 from ..security import active_substitute, bad, is_kodesh_domain
+from . import bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
@@ -135,6 +136,7 @@ def publish(db: Session, event: Event, actor: User | None, *, notify_students: b
                    body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
                    ref_type="event", ref_id=event.id)
     notify_draft_owners(db, event)
+    bus.publish(db, bus.EventPublished(event=event, actor=actor, notify_students=notify_students))
 
 
 def notify_draft_owners(db: Session, event: Event) -> None:
@@ -160,8 +162,8 @@ def route_approver(db: Session, user_id: int) -> tuple[int, int | None]:
 
 
 def request_due(event_date: date, urgent_flag: bool) -> tuple[bool, datetime]:
-    urgent = urgent_flag or (event_date - today()).days < settings.urgent_if_exam_within_days
-    hours = settings.approval_hours_urgent if urgent else settings.approval_hours_normal
+    urgent = urgent_flag or (event_date - today()).days < app_settings.get("approval.urgent_if_days_before")
+    hours = app_settings.get("approval.response_hours.urgent" if urgent else "approval.response_hours.normal")
     return urgent, now() + timedelta(hours=hours)
 
 
@@ -419,6 +421,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     # הימים החסומים זזים עם המבחן (מחושבים מהתאריך). בדיקה חוזרת לטיוטות:
     notify_draft_owners(db, event)
     # התאמת תוצאות/בקשות דחייה ממתינות – נשארות על המבחן
+    bus.publish(db, bus.EventDateChanged(event=event, old_date=old, new_date=new_date, reason=reason, actor=actor))
 
 
 # ---------------- ביטול (084) ----------------
@@ -445,6 +448,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
                link=event_link(event), channels=("digest",))
+    bus.publish(db, bus.EventCancelled(event=event, reason=reason, actor=actor))
 
 
 # ---------------- שינוי רשימה (085) ----------------
@@ -505,7 +509,7 @@ def _movable(e: Event) -> bool:
 
 def chain_search(db: Session, event: Event, target: date, max_swaps: int | None = None, limit: int = 3) -> list[dict]:
     """מבחן 1 עובר למקום של מבחן 2, ומבחן 2 למקום של מבחן 3 (או לתאריך פנוי). לא משנה נתונים."""
-    max_swaps = max_swaps or settings.chain_max_swaps
+    max_swaps = max_swaps or app_settings.get("chain.max_swaps", db)
     sd = SchoolDays(db)
     results: list[dict] = []
 

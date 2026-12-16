@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from ..clock import today
-from ..config import settings
+from . import app_settings
 from ..models import (
     AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, ExceptionRequest, GradStatus,
     MakeupRequest, MakeupSlot, MRStatus, SlotStatus, Student, StudentStatus, User,
@@ -54,7 +54,7 @@ def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None
     record(db, "debt", debt.id, f"סטטוס חובה: {new.value}", actor=actor, old={"status": old}, new={"status": new},
            reason=reason)
     if new in (DebtStatus.closed_passed, DebtStatus.closed_manual, DebtStatus.cancelled):
-        bus.publish(db, "debt_closed", debt=debt)
+        bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
 
 
 def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None) -> None:
@@ -122,17 +122,19 @@ def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> Non
                body=reason, channels=("digest",))
 
 
-@bus.subscribe("list_approved")
-def _on_list_approved(db: Session, event: Event, actor: User | None = None, results=None, **_):
-    for r in results:
+@bus.subscribe(bus.AttendanceListApproved)
+def _on_list_approved(db: Session, ev: bus.AttendanceListApproved) -> None:
+    event, actor = ev.event, ev.actor
+    for r in ev.results:
         if r.status == AttStatus.absent:
             create_debt(db, r.student, event, DebtReason.absent, actor)
         elif r.status == AttStatus.failed:
             create_debt(db, r.student, event, DebtReason.failed, actor)
 
 
-@bus.subscribe("attendance_corrected")
-def _on_attendance_corrected(db: Session, event: Event, result, old_status: AttStatus, actor: User | None = None, **_):
+@bus.subscribe(bus.AttendanceStatusCorrected)
+def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> None:
+    event, result, old_status, actor = ev.event, ev.result, ev.old_status, ev.actor
     owes_old = old_status in (AttStatus.absent, AttStatus.failed)
     owes_new = result.status in (AttStatus.absent, AttStatus.failed)
     if owes_old and not owes_new:
@@ -165,7 +167,8 @@ def open_requests(db: Session, debts: list[Debt], actor: User) -> list[MakeupReq
             bad("החובה כבר סגורה")
         if active_request(debt):
             bad(f"יש כבר בקשה פעילה ל{debt.event.title}")
-        if settings.max_attempts and len(debt.requests) >= settings.max_attempts:
+        max_attempts = app_settings.get("makeups.max_attempts", db)
+        if max_attempts and len(debt.requests) >= max_attempts:
             bad("הגעת למספר הניסיונות המרבי")
         mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id,
                            status=MRStatus.pending_eligibility, call_pref=default_call_pref())
@@ -249,7 +252,8 @@ def pick_slot(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User) -> 
     set_mr_status(db, mr, MRStatus.pending_assignment, actor)
     others = makeups_on_day(db, mr.debt.student_id, slot.date, exclude_mr=mr.id)
     exception = None
-    if len(others) >= 2:
+    # עד makeups.max_per_day מבחני השלמה ביום; מבחן נוסף דורש אישור חריגה (עסקי §7.1.4)
+    if len(others) >= app_settings.get("makeups.max_per_day", db):
         coord = subject_coordinator(db, mr.debt)
         exception = ExceptionRequest(request_id=mr.id, approver_id=coord.id if coord else None)
         db.add(exception)
@@ -387,6 +391,7 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
     else:
         bad("תוצאה לא מוכרת")
     cancel_calls_for(db, mr)
+    bus.publish(db, bus.MakeupResultEntered(request=mr, result=result, actor=actor))
     slot = mr.slot
     if slot and not slot_examinees(db, slot):
         slot.status = SlotStatus.done
@@ -394,8 +399,14 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
 
 # ---------------- צינתוק (041–043) ----------------
 
+# ערכי voice.default_timing (אפיון טכנולוגי §4.6) מול CallPref
+_TIMING = {"2_days": CallPref.two_days, "1_day": CallPref.one_day, "morning": CallPref.morning}
+
+
 def default_call_pref() -> CallPref:
-    return CallPref.one_day if settings.call_enabled_by_default else CallPref.none
+    if not app_settings.get("voice.enabled_by_default"):
+        return CallPref.none
+    return _TIMING.get(app_settings.get("voice.default_timing"), CallPref.one_day)
 
 
 def call_send_date(slot_date: date, pref: CallPref) -> tuple[date, bool]:
@@ -495,9 +506,9 @@ def cancel_call_item(db: Session, item: CallItem, actor: User) -> None:
 
 # ---------------- בוגרות: תעודה (047) ----------------
 
-@bus.subscribe("debt_closed")
-def _on_debt_closed(db: Session, debt: Debt, **_):
-    st = debt.student
+@bus.subscribe(bus.DutyClosed)
+def _on_debt_closed(db: Session, ev: bus.DutyClosed) -> None:
+    st = ev.debt.student
     if st.status != StudentStatus.graduate or st.grad_status != GradStatus.no_cert:
         return
     still = db.query(Debt).filter(Debt.student_id == st.id, Debt.status.in_(list(OPEN_DEBT))).count()

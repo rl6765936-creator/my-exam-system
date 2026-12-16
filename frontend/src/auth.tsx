@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { api, getToken, post, setToken, setUnauthorizedHandler } from './api'
 
 export type Me = {
@@ -30,17 +31,29 @@ type Ctx = {
   has: (...roles: string[]) => boolean
 }
 
-const AuthCtx = createContext<Ctx>(null as unknown as Ctx)
+export type Role = 'student' | 'coordinator' | 'secretary' | 'super_secretary' | 'management'
+
+/** האם למשתמשת יש אחד מהתפקידים. מזכירת-על נחשבת גם מזכירה (כמו ב-security.py בשרת). */
+export function hasRole(me: Pick<Me, 'roles'> | null, ...roles: string[]): boolean {
+  if (!me) return false
+  const rs = new Set(me.roles)
+  if (rs.has('super_secretary')) rs.add('secretary')
+  return roles.some((r) => rs.has(r))
+}
+
+export const AuthCtx = createContext<Ctx>(null as unknown as Ctx)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(!!getToken())
   const [firstInYear, setFirst] = useState(false)
 
+  const qc = useQueryClient()
   const logout = useCallback(() => {
     setToken(null)
     setMe(null)
-  }, [])
+    qc.clear() // מחשבים משותפים: נתונים של משתמשת אחת לא נשארים במטמון לבאה אחריה
+  }, [qc])
 
   const refresh = useCallback(async () => {
     if (!getToken()) return
@@ -60,17 +73,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (username: string, password: string) => {
     const r = await post<{ token: string; user: Me; first_in_year: boolean }>('/auth/login', { username, password })
+    qc.clear()
     setToken(r.token)
     setFirst(r.first_in_year)
     setMe(r.user)
   }
 
-  const has = (...roles: string[]) => {
-    if (!me) return false
-    const rs = new Set(me.roles)
-    if (rs.has('super_secretary')) rs.add('secretary')
-    return roles.some((r) => rs.has(r))
-  }
+  const has = (...roles: string[]) => hasRole(me, ...roles)
 
   return <AuthCtx.Provider value={{ me, loading, firstInYear, login, logout, refresh, has }}>{children}</AuthCtx.Provider>
 }

@@ -1,0 +1,266 @@
+"""בדיקות להגדרות המערכת (משימה 106; אפיון טכנולוגי §14 ו-§4.7)."""
+import importlib.util
+import os
+from datetime import timedelta
+
+import pytest
+
+from app.clock import now, today
+from app.models import CallPref, History, Setting
+from app.services import app_settings
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# הטבלה בפרק 14 של האפיון הטכנולוגי, כלשונה: מפתח ← ברירת מחדל
+SPEC_14 = {
+    "approval.response_hours.normal": 48,
+    "approval.response_hours.urgent": 12,
+    "approval.urgent_if_days_before": 3,
+    "alternatives.count": 3,
+    "alternatives.window_school_days": 20,
+    "chain.max_swaps": 2,
+    "attendance.list_reminder_school_days": 3,
+    "absences.enabled": False,
+    "summons.enabled": False,
+    "makeups.max_per_day": 2,
+    "makeups.eligibility_reminder_days": 5,
+    "makeups.old_duty_months": 3,
+    "makeups.max_attempts": None,  # "ללא"
+    "voice.enabled_by_default": True,
+    "voice.default_timing": "1_day",
+    "results.store_score": False,
+    "postponement.secretary_review": False,
+    "digest.send_time": "07:00",
+    "graduates.reminder_dates": [[1, 9], [1, 3]],  # 1.9 ו-1.3 (יום.חודש)
+    "payments.enabled": False,
+}
+
+
+@pytest.fixture()
+def restore(db):
+    """אחרי בדיקה שמשנה הגדרות – מחזירים את כל הערכים לברירת המחדל."""
+    yield
+    db.rollback()
+    for k, d in app_settings.REGISTRY.items():
+        row = db.get(Setting, k)
+        row.value, row.updated_by_id, row.updated_at = d.default, None, None
+    db.commit()
+    app_settings.invalidate()
+
+
+# ---------- כל המפתחות מפרק 14 קיימים עם ברירת המחדל ----------
+
+def test_every_key_from_chapter_14_is_registered_with_spec_default():
+    for key, default in SPEC_14.items():
+        assert key in app_settings.REGISTRY, key
+        assert app_settings.REGISTRY[key].default == default, key
+
+
+def test_every_key_exists_in_the_table(db):
+    rows = {r.key: r.value for r in db.query(Setting).all()}
+    assert set(app_settings.REGISTRY) <= set(rows)
+    for key, default in SPEC_14.items():
+        assert rows[key] == default, key
+
+
+# מיגרציות שמכניסות הגדרות: קובץ ← שם המילון בתוכו
+SETTINGS_MIGRATIONS = {
+    "5b8e2f41a106_settings_table.py": "DEFAULTS",
+    "9d4c7a20b006_audit_log.py": "NEW_SETTINGS",
+}
+
+
+def test_migration_defaults_match_registry():
+    """המיגרציות והרישום בקוד חייבים להתחיל מאותם ערכים."""
+    from_migrations = {}
+    for name, var in SETTINGS_MIGRATIONS.items():
+        spec = importlib.util.spec_from_file_location(name[:-3], os.path.join(ROOT, "alembic", "versions", name))
+        mig = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mig)
+        from_migrations.update(getattr(mig, var))
+    assert from_migrations == {k: d.default for k, d in app_settings.REGISTRY.items()}
+
+
+# ---------- שירות קריאה אחד ----------
+
+def test_get_returns_value_and_rejects_unknown_key():
+    assert app_settings.get("makeups.max_per_day") == 2
+    assert app_settings.get("makeups.max_attempts") is None
+    with pytest.raises(KeyError):
+        app_settings.get("no.such.key")
+
+
+def test_missing_row_falls_back_to_default(db, restore):
+    db.delete(db.get(Setting, "chain.max_swaps"))
+    db.commit()
+    app_settings.invalidate()
+    assert app_settings.get("chain.max_swaps") == 2
+    app_settings.ensure_defaults(db)
+    db.commit()
+    assert db.get(Setting, "chain.max_swaps").value == 2
+
+
+def test_cache_is_refreshed_after_change(db, as_, client, restore):
+    assert app_settings.get("chain.max_swaps") == 2
+    # שינוי ישיר בטבלה (לא דרך השירות) נראה רק אחרי ניקוי המטמון או פקיעתו
+    db.get(Setting, "chain.max_swaps").value = 3
+    db.commit()
+    assert app_settings.get("chain.max_swaps") == 2
+    app_settings.invalidate()
+    assert app_settings.get("chain.max_swaps") == 3
+    # שינוי דרך השירות נראה מיד
+    r = client.put("/api/settings/chain.max_swaps", json={"value": 1}, headers=as_("rivka"))
+    assert r.status_code == 200
+    assert app_settings.get("chain.max_swaps") == 1
+
+
+# ---------- מסך ניהול ל-admin בלבד, והשינוי נרשם בהיסטוריה ----------
+
+@pytest.mark.parametrize("username,code", [
+    ("talmida", 403),  # תלמידה
+    ("miriam", 403),  # מרכזת
+    ("bracha", 403),  # אחראית קודש
+    ("sara", 403),  # מזכירה
+    ("hanhala", 403),  # הנהלה
+    ("rivka", 200),  # מזכירת-על = admin
+])
+def test_permissions_per_role(client, as_, username, code, restore):
+    h = as_(username)
+    assert client.get("/api/settings", headers=h).status_code == code
+    r = client.put("/api/settings/chain.max_swaps", json={"value": 3}, headers=h)
+    assert r.status_code == code
+    if code == 403:
+        assert app_settings.get("chain.max_swaps") == 2
+
+
+def test_listing_has_everything_the_screen_needs(client, as_):
+    r = client.get("/api/settings", headers=as_("rivka"))
+    items = {x["key"]: x for x in r.json()}
+    assert set(items) == set(app_settings.REGISTRY)
+    x = items["voice.default_timing"]
+    assert x["value"] == "1_day" and x["kind"] == "choice" and x["label"] and x["group"] and x["source"]
+    assert {c["value"] for c in x["choices"]} == {"2_days", "1_day", "morning"}
+
+
+def test_update_is_saved_and_recorded_in_history(client, as_, db, restore):
+    before = db.query(History).filter_by(entity_type="setting").count()
+    r = client.put("/api/settings/makeups.eligibility_reminder_days", json={"value": 7}, headers=as_("rivka"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["value"] == 7 and body["updated_by"] and body["updated_at"]
+    db.expire_all()
+    assert db.get(Setting, "makeups.eligibility_reminder_days").value == 7
+    h = db.query(History).filter_by(entity_type="setting").order_by(History.id.desc()).first()
+    assert db.query(History).filter_by(entity_type="setting").count() == before + 1
+    assert h.old_value == {"key": "makeups.eligibility_reminder_days", "value": 5}
+    assert h.new_value == {"key": "makeups.eligibility_reminder_days", "value": 7}
+    assert h.actor.username == "rivka"
+    # שמירה של אותו ערך לא יוצרת שורת היסטוריה נוספת
+    client.put("/api/settings/makeups.eligibility_reminder_days", json={"value": 7}, headers=as_("rivka"))
+    assert db.query(History).filter_by(entity_type="setting").count() == before + 1
+
+
+def test_unknown_key_is_404(client, as_):
+    assert client.put("/api/settings/no.such.key", json={"value": 1}, headers=as_("rivka")).status_code == 404
+
+
+@pytest.mark.parametrize("key,value", [
+    ("chain.max_swaps", "שתיים"),
+    ("chain.max_swaps", 0),  # מתחת למינימום
+    ("chain.max_swaps", 99),  # מעל למקסימום
+    ("chain.max_swaps", None),  # חובה
+    ("chain.max_swaps", True),
+    ("absences.enabled", "כן"),
+    ("digest.send_time", "7"),
+    ("digest.send_time", "25:00"),
+    ("voice.default_timing", "none"),  # "בלי תזכורת" נקבע ב-voice.enabled_by_default
+    ("postponement.reasons", []),
+    ("postponement.reasons", ["מחלה", "מחלה"]),
+    ("graduates.reminder_dates", [[31, 2]]),
+    ("graduates.reminder_dates", [[1, 13]]),
+])
+def test_invalid_values_are_rejected_in_hebrew(client, as_, key, value, restore):
+    r = client.put(f"/api/settings/{key}", json={"value": value}, headers=as_("rivka"))
+    assert r.status_code == 422
+    assert any("֐" <= ch <= "׿" for ch in r.json()["detail"])  # הודעה בעברית
+    assert app_settings.get(key) == app_settings.REGISTRY[key].default
+
+
+def test_nullable_number_accepts_empty(client, as_, restore):
+    h = as_("rivka")
+    assert client.put("/api/settings/makeups.max_attempts", json={"value": 4}, headers=h).json()["value"] == 4
+    assert client.put("/api/settings/makeups.max_attempts", json={"value": None}, headers=h).json()["value"] is None
+
+
+# ---------- ההגדרות משפיעות על המערכת ----------
+
+def test_approval_due_follows_settings(db, as_, client, restore):
+    from app.services.events import request_due
+
+    far = today() + timedelta(days=30)
+    urgent, due = request_due(far, False)
+    assert not urgent and abs((due - now()) - timedelta(hours=48)) < timedelta(minutes=1)
+    urgent, due = request_due(today() + timedelta(days=1), False)  # פחות מ-3 ימים ← דחופה
+    assert urgent and abs((due - now()) - timedelta(hours=12)) < timedelta(minutes=1)
+    client.put("/api/settings/approval.response_hours.normal", json={"value": 24}, headers=as_("rivka"))
+    _, due = request_due(far, False)
+    assert abs((due - now()) - timedelta(hours=24)) < timedelta(minutes=1)
+
+
+def test_default_call_pref_follows_voice_settings(client, as_, restore):
+    from app.services.makeup import default_call_pref
+
+    h = as_("rivka")
+    assert default_call_pref() == CallPref.one_day
+    client.put("/api/settings/voice.default_timing", json={"value": "morning"}, headers=h)
+    assert default_call_pref() == CallPref.morning
+    client.put("/api/settings/voice.enabled_by_default", json={"value": False}, headers=h)
+    assert default_call_pref() == CallPref.none
+
+
+def test_postpone_reasons_reach_the_client(client, as_, restore):
+    h = as_("rivka")
+    client.put("/api/settings/postponement.reasons", json={"value": ["מחלה", "אבל"]}, headers=h)
+    assert client.get("/api/me", headers=as_("talmida")).json()["postpone_reasons"] == ["מחלה", "אבל"]
+
+
+def test_graduate_reminder_dates_are_day_month():
+    from datetime import date
+
+    from app.services.lifecycle import next_reminder_date
+
+    # ברירת המחדל: 1.9 ו-1.3
+    assert next_reminder_date(date(2027, 1, 10)) == date(2027, 3, 1)
+    assert next_reminder_date(date(2027, 3, 2)) == date(2027, 9, 1)
+    assert next_reminder_date(date(2027, 9, 1)) == date(2027, 9, 1)
+
+
+def test_on_change_listener_runs(client, as_, restore):
+    seen = []
+    app_settings.on_change("digest.send_time", seen.append)
+    try:
+        client.put("/api/settings/digest.send_time", json={"value": "06:30"}, headers=as_("rivka"))
+    finally:
+        app_settings._listeners["digest.send_time"].remove(seen.append)
+    assert seen == ["06:30"]
+
+
+# ---------- מיגרציה קדימה ואחורה ----------
+
+def test_migration_downgrade_and_upgrade(restore):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect, text
+
+    from app.db import engine
+
+    cfg = Config(os.path.join(ROOT, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(ROOT, "alembic"))
+    command.downgrade(cfg, "3d127fe69016")  # המיגרציה שלפני settings בשרשרת
+    assert "settings" not in inspect(engine).get_table_names()
+    command.upgrade(cfg, "head")
+    assert "settings" in inspect(engine).get_table_names()
+    with engine.connect() as c:
+        keys = {k for (k,) in c.execute(text("SELECT key FROM settings"))}
+    assert keys == set(app_settings.REGISTRY)
+    app_settings.invalidate()

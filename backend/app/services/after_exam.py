@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
-from ..config import settings
+from . import app_settings
 from ..models import (
     AttendanceResult, AttStatus, Debt, DebtReason, DebtStatus, Event, EventStatus, ListStatus, MakeupRequest,
     MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
@@ -74,7 +74,7 @@ def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus
                actor=actor, old={"student_id": student_id, "status": old}, new={"student_id": student_id, "status": status})
     if event.list_status == ListStatus.approved and old != status:
         # תיקון אחרי האישור – עדכון לזוג 3 (ביטול או יצירת חובה)
-        bus.publish(db, "attendance_corrected", event=event, result=r, old_status=old, actor=actor)
+        bus.publish(db, bus.AttendanceStatusCorrected(event=event, result=r, old_status=old, actor=actor))
     return r
 
 
@@ -104,7 +104,7 @@ def approve_list(db: Session, event: Event, actor: User) -> dict:
     counts = list_counts(db, event)
     record(db, "event", event.id, "אישור רשימת נעדרות ולא-עברו", actor=actor,
            new={"absent": counts["absent"], "failed": counts["failed"]})
-    bus.publish(db, "list_approved", event=event, actor=actor, results=res)
+    bus.publish(db, bus.AttendanceListApproved(event=event, results=res, actor=actor))
     return counts
 
 
@@ -247,9 +247,9 @@ def remind_pending_lists(db: Session) -> int:
     n = 0
     for e in db.query(Event).filter(Event.list_status == ListStatus.pending,
                                     Event.list_secretary_reminded.is_(False)).all():
-        if e.list_pending_since and sd.between(e.list_pending_since, today()) >= settings.list_reminder_days:
+        if e.list_pending_since and sd.between(e.list_pending_since, today()) >= app_settings.get("attendance.list_reminder_school_days", db):
             for s in secretaries(db):
-                notify(db, s, "list_not_approved", f"רשימה לא אושרה {settings.list_reminder_days} ימי לימודים: {e.title}",
+                notify(db, s, "list_not_approved", f"רשימה לא אושרה {app_settings.get("attendance.list_reminder_school_days", db)} ימי לימודים: {e.title}",
                        body=f"מרכזת: {e.owner.full_name}", link=f"/events/{e.id}?tab=attendance")
             e.list_secretary_reminded = True
             n += 1
@@ -289,7 +289,7 @@ def submit_postpone(db: Session, event: Event, student: Student, reason: str, re
         if st["deadline_passed"]:
             bad("אפשר להגיש בקשת דחייה עד יום לפני המבחן")
         bad("אי אפשר להגיש בקשת דחייה למבחן הזה")
-    if reason not in settings.postpone_reasons:
+    if reason not in app_settings.get("postponement.reasons", db):
         bad("יש לבחור עילה מהרשימה")
     by_secretary = actor.student_id != student.id
     r = PostponeRequest(student_id=student.id, event_id=event.id, reason=reason, reason_text=reason_text,
@@ -340,6 +340,7 @@ def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool,
         create_debt(db, r.student, r.event, DebtReason.postponed, actor)
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} אושרה",
                body="אפשר לבחור מועד השלמה", link="/me/makeups", action_label="לבחירת מועד")
+        bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
     else:
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
                body=f"נימוק: {note}", link=student_event_link(r.event))

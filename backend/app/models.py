@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import enum
 from datetime import date, datetime, time
+from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, Text, Time, UniqueConstraint,
+    JSON, Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -163,22 +164,40 @@ class Availability(Base):
 # ---------------- משותף: היסטוריה, התראות, קבצים, ייבוא ----------------
 
 class History(Base):
-    __tablename__ = "history"
+    """היסטוריית שינויים משותפת (משימה 006; עסקי §8.6, אפיון טכנולוגי §4.7 – הטבלה audit_log).
+
+    כותבים רק דרך services/history.record, באותה טרנזקציה של השינוי (UML §13).
+    שמות התכונות בפייתון נשארו כמו באב הטיפוס; שמות העמודות לפי האפיון.
+    """
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_entity_entity_id", "entity", "entity_id"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    entity_type: Mapped[str] = mapped_column(String(50), index=True)
-    entity_id: Mapped[int] = mapped_column(Integer, index=True)
+    # על מה: סוג הישות (services/history.ENTITY_TYPES) ומזהה
+    entity_type: Mapped[str] = mapped_column("entity", String(50))
+    entity_id: Mapped[int] = mapped_column(Integer)
     action: Mapped[str] = mapped_column(String(100))
-    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # בשם מי
-    typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מי הקלידה
-    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    old_value: Mapped[dict | None] = mapped_column(JSON)
-    new_value: Mapped[dict | None] = mapped_column(JSON)
+    actor_id: Mapped[int | None] = mapped_column("actor_user_id", ForeignKey("users.id"))  # בשם מי
+    typed_by_id: Mapped[int | None] = mapped_column("typed_by_user_id", ForeignKey("users.id"))  # מי הקלידה
+    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מאשרת
+    old_value: Mapped[dict | None] = mapped_column("old", JSON)
+    new_value: Mapped[dict | None] = mapped_column("new", JSON)
     reason: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column("at", DateTime, default=now)
 
     actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
     typed_by: Mapped[User | None] = relationship(foreign_keys=[typed_by_id])
     approver: Mapped[User | None] = relationship(foreign_keys=[approver_id])
+
+
+class Setting(Base):
+    """הגדרת מערכת (אפיון טכנולוגי §4.7 ו-§14). המפתחות וברירות המחדל: services/app_settings.REGISTRY."""
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[object | None] = mapped_column(JSON(none_as_null=False))
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    updated_by: Mapped[User | None] = relationship()
 
 
 class Channel(str, enum.Enum):
@@ -241,6 +260,23 @@ class CallLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
     student: Mapped["Student | None"] = relationship()
+
+
+class JobRun(Base):
+    """ריצה של משימת רקע: מתוזמנת, ידנית או מהתור (אפיון טכנולוגי §6). כל ריצה נרשמת עם התוצאה."""
+    __tablename__ = "job_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), index=True)
+    trigger: Mapped[str] = mapped_column(String(20))  # schedule / catch_up / manual / queue
+    # מפתח אידמפוטנטיות: משימה יומית רצה בהצלחה פעם אחת ליום (name:YYYY-MM-DD)
+    run_key: Mapped[str | None] = mapped_column(String(120), index=True)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), index=True)  # queued / running / ok / failed / skipped
+    result: Mapped[Any] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class StoredFile(Base):

@@ -1,0 +1,78 @@
+# בדיקת שחזור רבעונית (אפיון טכנולוגי §12): מורידה את הגיבוי היומי האחרון, משחזרת למסד ריק
+# ובודקת שהוא שמיש (כל הטבלאות, גרסת מיגרציה עדכנית, יש משתמשות). נוהל: docs/operations.md
+name: DB restore check
+on:
+  schedule:
+    - cron: "0 3 1 1,4,7,10 *"   # פעם ברבעון
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    environment: production-backup
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_USER: exam
+          POSTGRES_PASSWORD: exam
+          POSTGRES_DB: restore_check
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Check configuration
+        id: cfg
+        env:
+          ENABLED: ${{ vars.BACKUP_ENABLED }}
+        run: |
+          if [ "$ENABLED" != "true" ]; then
+            echo "::notice::הגיבוי עוד לא הופעל (BACKUP_ENABLED), אין מה לשחזר"
+            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.run == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        if: steps.cfg.outputs.run == 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+          pip install -r backend/requirements.txt
+      - name: Download latest backup
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow backup.yml --status success \
+            --limit 20 --json databaseId,event --jq '[.[] | select(.event=="schedule" or .event=="workflow_dispatch")][0].databaseId')
+          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then echo "::error::לא נמצא גיבוי מוצלח"; exit 1; fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir dl
+          echo "BACKUP_RUN=$run_id" >> "$GITHUB_ENV"
+      - name: Decrypt, restore and verify
+        if: steps.cfg.outputs.run == 'true'
+        working-directory: backend
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          TARGET: postgresql://exam:exam@localhost:5432/restore_check
+        run: |
+          enc=$(ls ../dl/*/*.dump.gpg | sort | tail -1)
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --decrypt --output /tmp/restore.dump "$enc"
+          python -m app.infra.backup restore --url "$TARGET" --file /tmp/restore.dump
+          result=$(python -m app.infra.backup verify --url "$TARGET")
+          echo "$result"
+          {
+            echo "### בדיקת שחזור עברה"
+            echo "- תאריך: $(date -u +%F)"
+            echo "- גיבוי: $(basename "$enc") (ריצה $BACKUP_RUN)"
+            echo "- תוצאה: $result"
+          } >> "$GITHUB_STEP_SUMMARY"

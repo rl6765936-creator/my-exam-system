@@ -4,10 +4,71 @@
 - איך בונים: `docs/tech-spec.md` (האפיון הטכנולוגי: ארכיטקטורה, מודל נתונים, מנועים, API, משימות רקע, הגדרות). החלטות ✅ שם מחייבות; המלצות 💬 עוד לא אושרו, ועד שיאושרו לא מחליפים ספרייה שכבר קיימת במאגר.
 - ניתוח ותרשימים: `docs/uml/uml-analysis.md` (התרשימים ב-`docs/uml/media/`, המקור ב-`uml-analysis.docx`). מכונות המצבים בפרק 10 שם והכללים בפרק 12 מחייבים; ממצאי פרק 14 (F1–F14) הם המלצות עד שהצוות מחליט.
 - כל החלטה עצמאית נרשמת ב-`DECISIONS.md` (מספר, נושא, החלטה, סיבה, מיקום בקוד).
-- ברירות מחדל לשאלות פתוחות נמצאות רק ב-`backend/app/config.py`.
+- ערכים לשאלות פתוחות (⏳) וכל ערך עסקי שעלול להשתנות נמצאים בטבלת `settings` (אפיון טכנולוגי §14), ולא בקוד. קוראים אותם רק דרך שירות אחד: `services/app_settings.get("<מפתח>")`. מפתח חדש מוסיפים ל-`REGISTRY` שם (מפתח, סוג, ברירת מחדל, תיאור ומקור באפיון) ובמיגרציה שמכניסה את השורה. מזכירת-על משנה ערכים במסך "הגדרות מערכת" (`/admin/settings`). `backend/app/config.py` מיועד רק להגדרות פריסה (חיבורים, מפתחות, ספקים).
 - כל חישוב ימים נעשה בימי לימודים דרך `services/school_calendar.SchoolDays`.
-- כל שינוי משמעותי נרשם בהיסטוריה (`services/history.record`), וכל הודעה עוברת דרך `services/notify.notify`.
+- כל שינוי משמעותי נרשם בהיסטוריה דרך פונקציה אחת: `services/history.record(db, "<סוג>", <מזהה>, "<פעולה>", actor=<בשם מי>, typed_by=<מי הקלידה>, old=..., new=..., reason=..., approver=...)`. בלי commit בתוכה – הרשומה נכתבת באותה טרנזקציה של השינוי. סוג ישות חדש מוסיפים ל-`ENTITY_TYPES` (ול-`can_view` אם מרכזות צריכות לראות אותו). קריאה: `GET /api/history/{סוג}/{מזהה}`, עם בדיקת הרשאה לפי סוג הישות. הטבלה: `audit_log`.
+- כל הודעה עוברת דרך `services/notify.notify`.
+- קשר בין מודולים עובר דרך אירועי מערכת (`services/bus.py`, אפיון טכנולוגי §2.3): מודול לא כותב לטבלאות של מודול אחר. שליחה: `bus.publish(db, bus.AttendanceListApproved(event=e, results=res, actor=user))`. האזנה: `@bus.subscribe(bus.AttendanceListApproved)` על פונקציה `(db, ev)`. כל האירועים מוגדרים כמחלקות עם שדות קבועים ב-`bus.py` (`bus.ALL_EVENTS`). המאזינים רצים מיד, באותה טרנזקציה, ומאזין שנכשל מבטל את כל הפעולה. לכן לא תופסים שגיאות סביב `publish`, ולא עושים `commit` בתוך מאזין.
+- התראות: `notify(db, to, kind, title, body=None, link=None, channels=("in_app",), urgent=False, group_key=None, ref_type=None, ref_id=None, needs_action=False, action_label=None)`. `to` היא `User` או `Student` (התראה לתלמידה מגיעה לפעמון של חשבון התלמידה; בוגרת מקבלת אוטומטית אזור אישי, מייל ושיחה). ערוצים: `in_app` (פעמון ומונה), `digest` (לידיעתך + סיכום יומי), `email`, `call`. `link` הוא הנתיב בלקוח שהפעמון פותח. `group_key` מאחד: התראה שלא נקראה, לאותה נמענת, עם אותו מפתח, מאותו יום, מתעדכנת במקום שורה חדשה, ושורת תוכן זהה לא נכפלת (למשל `event-change-<id>` לשינויים באירוע). לכמה נמענות: `notify_many`. לא כותבות ישירות לטבלת `notifications`.
 - הרשאות נבדקות בשרת (`security.py`), לא רק בלקוח.
+  - **הגנה על נקודת קצה חדשה:** תמיד `user: User = Depends(require_roles(Role.X, ...))` (או `STAFF` / `WORKERS`). תפקיד לא מתאים מקבל 403, ובלי התחברות 401. מזכירת-על נחשבת גם מזכירה.
+  - **תחום אחריות:** רשימות מסננים בשאילתה עם `scope_filter(db, user, query, subject_col=..., owner_col=...)` – מה שמחוץ לתחום פשוט לא מופיע (גם כשמבקשות במפורש מקצוע אחר: רשימה ריקה). פעולה או צפייה בפריט בודד מחוץ לתחום: 403, עם `in_scope` (צפייה) או `in_coordinator_scope` (פעולה של מרכזת המקצוע בלבד) ואז `forbid(...)`. לאירועים: `can_manage_event`.
+  - **בדיקות:** כל נקודת קצה חדשה נכנסת למטריצה ב-`backend/tests/test_permissions.py` (מי מקבלת 200 ומי 403).
+  - **בלקוח:** מסך שלם נרשם ב-`ROUTE_ROLES` ועוטפים ב-`<RequireRole pattern="...">` (`frontend/src/access.tsx`); כפתור או תפריט מסתירים עם `has(...)`. זה רק הסתרה, ההגנה היא בשרת.
+- לקוח: מסך חדש נרשם ב-`ROUTE_ROLES` (`frontend/src/access.tsx`) ונעטף ב-`RequireRole`; טקסטים חדשים ב-`frontend/src/texts.ts`; שגיאות בשרת בפורמט `{code, message_he, details}` (`app/errors.py`). אחרי שינוי ב-API: `cd frontend && npm run gen:api`.
 - טקסט למשתמשות בעברית, בלשון נקבה.
 - עיצוב: פינות חדות, מסגרות דיו 2px, צל קשה מוסט. הצבעים והגופנים ב-`frontend/src/styles.css`.
 - בדיקות: `cd backend && pytest` (מסד `exam_test`). בנייה: `cd frontend && npm run build`.
+
+## מבנה תיקיות
+
+- `backend/app/` – השרת: `main.py` (נקודת כניסה ו-`/health`), `config.py` (הגדרות), `db.py`, `models.py` (כל הישויות), `security.py` (התחברות והרשאות), `services/` (לוגיקה עסקית, קובץ לכל נושא), `routers/` (נקודות קצה תחת `/api`), `seed.py` (נתוני דמו).
+- `backend/alembic/versions/` – מיגרציות. `backend/tests/` – בדיקות pytest, קובץ `test_<נושא>.py` לכל נושא.
+- `frontend/src/` – הלקוח: `pages/` (מסך לכל תהליך, `pages/student/` למסכי תלמידה), `components/` (רכיבים משותפים), `api.ts` (תקשורת עם השרת), `ui.tsx` ו-`styles.css`.
+- מבנה המודולים של האפיון הטכנולוגי (§2.4) עוד לא אומץ. ראו `DECISIONS.md`, החלטה 27.
+
+## שמות
+
+- Python: קבצים ופונקציות ב-`snake_case`, מחלקות ב-`PascalCase`. טבלאות ברבים ב-`snake_case`.
+- TypeScript: רכיבים וקבצי מסכים ב-`PascalCase.tsx`, שאר הקבצים ב-`camelCase.ts`. בדיקה ליד הקובץ: `X.test.tsx`.
+- ענף לכל משימה: `task/<מספר>-<שם-קצר>`. PR עם `Closes #<issue>`.
+
+## בדיקות, לינט וטיפוסים (כמו ב-CI)
+
+```bash
+docker compose up -d                 # PostgreSQL עם המסדים exam ו-exam_test
+cd backend
+pip install -r requirements-dev.txt
+ruff check . && mypy                 # לינט וטיפוסים (הגדרות ב-pyproject.toml)
+pytest -q                            # מסד אחר: TEST_DATABASE_URL=postgresql+psycopg://...
+cd ../frontend
+npm ci
+npm run lint && npm run typecheck && npm test && npm run build
+```
+
+כל כלל עסקי מקבל לפחות בדיקה אחת, וכל נקודת קצה חדשה נבדקת לכל תפקיד (מי מורשית ומי מקבלת 403).
+
+## הוספת מיגרציה
+
+1. משנים את המודל ב-`backend/app/models.py`.
+2. `cd backend && alembic revision --autogenerate -m "תיאור קצר באנגלית"`.
+3. בודקות את הקובץ שנוצר ב-`alembic/versions/` (במיוחד `downgrade`), ומתקנות ידנית אם צריך.
+4. `alembic upgrade head && alembic check && alembic downgrade -1 && alembic upgrade head` – המיגרציה עוברת קדימה ואחורה ותואמת למודלים.
+5. ראש מיגרציות אחד בלבד. אם שתי משימות הוסיפו מיגרציה במקביל: `alembic merge heads`.
+## משימות רקע ומשימות מתוזמנות (אפיון טכנולוגי §6)
+
+- הן רצות בתהליך Worker נפרד מאותו קוד: `cd backend && python -m app.worker` (ב-Docker Compose: השירות `worker` ב-`docker-compose.override.yml`). המתזמן: APScheduler (החלטה 54).
+- התשתית: `services/jobs.py`. המשימות עצמן: `app/tasks.py`. כל ריצה נרשמת בטבלה `job_runs` (סטטוס, תוצאה, שגיאה, זמנים).
+- **משימה מתוזמנת חדשה:** ב-`app/tasks.py`, בלי מספר בקוד: שעה עסקית מטבלת `settings` (פונקציה שמחזירה `time`, נקראת מחדש בכל תזמון), ותדירות טכנית מ-`config.py`. שינוי של `digest.send_time` במסך ההגדרות מתזמן מחדש את המשימות היומיות בלי הפעלה מחדש (`worker.watch_settings`):
+
+  ```python
+  @job("makeups.missing_forms", daily_at=daily_jobs_time)   # או every_minutes=settings.xxx
+  def missing_forms(db):
+      ...                      # בלי db.commit() חובה – התשתית עושה commit בסוף, ו-rollback בכישלון
+      return {"notified": n}  # התוצאה נשמרת ב-job_runs (JSON)
+  ```
+
+- **משימה לפי דרישה (תור):** `@job("imports.process")` בלי תזמון, עם פרמטרים: `def process(db, import_id): ...`. מוסיפים לתור מתוך פעולה: `jobs.enqueue(db, "imports.process", import_id=imp.id)` – נכנסת לתור רק אם הפעולה עשתה commit, וה-Worker מריץ אותה תוך כמה שניות.
+- **אידמפוטנטיות:** משימה חייבת להיות בטוחה להרצה חוזרת (למשל לבדוק `group_key` לפני הודעה). בנוסף, משימה יומית מתוזמנת רצה בהצלחה פעם אחת ביום, שתי ריצות של אותה משימה לא רצות במקביל, וכשה-Worker עולה הוא משלים משימה יומית שהשעה שלה עברה היום (`catch_up`).
+- **הרצה ידנית:** `python -m app.worker list` · `python -m app.worker run digest.daily --at 2026-12-16T07:00` (שעון מזויף) · `python -m app.worker queue`.
+- **בבדיקות:** `jobs.run_job("name", at=datetime(...))` מריץ עם שעון מזויף ומחזיר את רשומת הריצה (`status`, `result`, `error`); `jobs.run_queued()` מריץ את התור. כדי לא להריץ משימות אמיתיות על נתוני הדמו: `monkeypatch.setattr(jobs, "_registry", {})` ורישום משימת בדיקה. דוגמאות: `tests/test_jobs.py`.

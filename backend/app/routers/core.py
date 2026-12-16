@@ -1,5 +1,6 @@
 """התחברות, "מי אני", התראות, נתוני בסיס, ניהול משתמשות (משימות 003, 005, 007, אפיון הרשאות)."""
 from datetime import timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
+from ..services import app_settings
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -15,7 +17,8 @@ from ..models import (
 )
 from ..security import (
     STAFF, bad, create_token, get_current_user, has_role, hash_password,
-    is_secretary, login_block_reason, my_specialization_ids, my_subject_ids, require_roles, verify_password,
+    find_login_user, is_secretary, login_block_reason, needs_rehash, my_specialization_ids, my_subject_ids,
+    require_roles, verify_password,
     allowed_groups,
 )
 from ..serializers import student_out, user_out
@@ -24,6 +27,7 @@ from ..services.groups import group_name, group_students
 from ..services.history import record
 from ..services.lifecycle import membership_impact
 from ..services.notify import notify, users_with
+from ..services.util import normalize_national_id, valid_national_id
 
 router = APIRouter()
 
@@ -31,15 +35,17 @@ router = APIRouter()
 # ---------------- התחברות ----------------
 
 class LoginIn(BaseModel):
-    username: str
+    username: str  # ת"ז לתלמידה, מייל לצוות (או שם משתמשת של אב הטיפוס)
     password: str
 
 
 @router.post("/auth/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
-    u = db.query(User).filter(User.username == body.username.strip()).first()
+    u = find_login_user(db, body.username)
     if u is None or not verify_password(body.password, u.password_hash):
-        raise HTTPException(401, "שם משתמשת או סיסמה שגויים")
+        raise HTTPException(401, "פרטי הכניסה או הסיסמה שגויים")
+    if needs_rehash(u.password_hash):
+        u.password_hash = hash_password(body.password)
     reason = login_block_reason(u)
     if reason == "graduate":
         raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {settings.secretary_phone}")
@@ -75,7 +81,7 @@ def me_payload(db: Session, u: User) -> dict:
     if u.student:
         d["student"] = student_out(u.student)
     d["secretary_phone"] = settings.secretary_phone
-    d["postpone_reasons"] = list(settings.postpone_reasons)
+    d["postpone_reasons"] = list(app_settings.get("postponement.reasons", db))
     return d
 
 
@@ -149,19 +155,26 @@ def _notif_out(n: Notification) -> dict:
             "urgent": n.urgent, "created_at": n.created_at.isoformat(), "action_label": n.action_label}
 
 
+# הנתיבים תחת /me הם השמות מהאפיון הטכנולוגי (§7.2, §10). הנתיבים הישנים נשארים ללקוח הקיים.
 @router.get("/notifications")
-def my_notifications(archive: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.get("/me/notifications")
+def my_notifications(archive: bool = False, unread: bool = False, user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """ההתראות שלי (רק של המשתמשת המחוברת) ומספר שלא נקראו."""
     q = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app)
-    if archive:
+    if unread:
+        q = q.filter(Notification.read.is_(False))
+    elif archive:
         q = q.filter(Notification.read.is_(True), Notification.created_at >= now() - timedelta(days=30))
     items = q.order_by(Notification.created_at.desc()).limit(200).all()
-    unread = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app,
-                                           Notification.read.is_(False)).count()
-    return {"items": [_notif_out(n) for n in items], "unread": unread,
+    unread_count = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app,
+                                                 Notification.read.is_(False)).count()
+    return {"items": [_notif_out(n) for n in items], "unread": unread_count,
             "since": user.updates_read_at.isoformat() if user.updates_read_at else None}
 
 
 @router.post("/notifications/{nid}/read")
+@router.post("/me/notifications/{nid}/read")
 def read_one(nid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     n = db.get(Notification, nid)
     if n is None or n.user_id != user.id:
@@ -172,6 +185,7 @@ def read_one(nid: int, user: User = Depends(get_current_user), db: Session = Dep
 
 
 @router.post("/notifications/read-all")
+@router.post("/me/notifications/read-all")
 def read_all(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     db.query(Notification).filter(Notification.user_id == user.id, Notification.read.is_(False)).update({"read": True})
     user.updates_read_at = now()
@@ -246,9 +260,10 @@ def student_impact(body: StudentIn, student_id: int | None = None,
 
 @router.post("/students")
 def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
-    if db.query(Student).filter(Student.national_id == body.national_id.strip()).first():
+    nid = _checked_national_id(body.national_id)
+    if db.query(Student).filter(Student.national_id == nid).first():
         bad("כבר קיימת תלמידה עם ת\"ז זו")
-    s = Student(first_name=body.first_name, last_name=body.last_name, national_id=body.national_id.strip(),
+    s = Student(first_name=body.first_name, last_name=body.last_name, national_id=nid,
                 phone=body.phone, email=body.email, home_class_id=body.home_class_id,
                 graduation_year=body.graduation_year)
     db.add(s)
@@ -257,6 +272,13 @@ def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secr
     _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
     db.commit()
     return student_out(s)
+
+
+def _checked_national_id(raw: str) -> str:
+    """ת"ז נבדקת לפי ספרת ביקורת ונשמרת כ-9 ספרות."""
+    if not valid_national_id(raw):
+        bad("מספר תעודת הזהות אינו תקין. בדקי את הספרות ונסי שוב")
+    return normalize_national_id(raw)
 
 
 def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
@@ -270,8 +292,8 @@ def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
     if old != new:
         record(db, "student", s.id, "שינוי שיוך", actor=user, old=sorted(old, key=str), new=sorted(new, key=str))
         # אירוע פנימי "השיוך השתנה"
-        bus.publish(db, "membership_changed", student=s, joined=sorted(new - old, key=str),
-                    left=sorted(old - new, key=str), actor=user)
+        bus.publish(db, bus.GroupMembershipChanged(student=s, joined=sorted(new - old, key=str),
+                                                   left=sorted(old - new, key=str), actor=user))
 
 
 @router.put("/students/{sid}")
@@ -285,10 +307,11 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
         setattr(s, f, getattr(body, f))
     if body.stop_reminders is not None:
         s.stop_reminders = body.stop_reminders
-    if body.national_id.strip() != s.national_id:
-        if db.query(Student).filter(Student.national_id == body.national_id.strip()).first():
+    nid = _checked_national_id(body.national_id)
+    if nid != s.national_id:
+        if db.query(Student).filter(Student.national_id == nid).first():
             bad("כבר קיימת תלמידה עם ת\"ז זו")
-        s.national_id = body.national_id.strip()
+        s.national_id = nid
     record(db, "student", s.id, "עריכת פרטים", actor=user, old={k: old[k] for k in ("phone", "email")},
            new={"phone": s.phone, "email": s.email})
     _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
@@ -299,6 +322,31 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
 # ---------------- ניהול משתמשות ורשימת מקצועות (מזכירת-על) ----------------
 
 SUPER = require_roles(Role.super_secretary)
+
+
+# ---------------- הגדרות מערכת (משימה 106; אפיון טכנולוגי §14) ----------------
+# תפקיד admin = מזכירת-על (DECISIONS.md, החלטה 73)
+
+class SettingIn(BaseModel):
+    value: Any = None
+
+
+@router.get("/settings")
+def settings_list(user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    return app_settings.listing(db)
+
+
+@router.put("/settings/{key}")
+def settings_update(key: str, body: SettingIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    if key not in app_settings.REGISTRY:
+        raise HTTPException(404, "הגדרה לא מוכרת")
+    try:
+        app_settings.set_value(db, key, body.value, actor=user)
+    except app_settings.SettingError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return next(x for x in app_settings.listing(db) if x["key"] == key)
 
 
 @router.get("/admin/users")

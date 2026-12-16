@@ -1,67 +1,194 @@
-# Render Blueprint: חיבור המאגר ב-Render (New → Blueprint) יוצר את שלושת הרכיבים.
-databases:
-  - name: exam-db
-    plan: free
-    databaseName: exam
-    user: exam
+# Render Blueprint: שתי סביבות (אפיון טכנולוגי §13.1). הסבר מלא והקמה ראשונה: docs/operations.md
+#
+# staging    – נתוני דמה, מתעדכנת אוטומטית אחרי כל מיזוג ל-main שעבר CI (.github/workflows/deploy-staging.yml)
+# production – נתונים אמיתיים, עולה רק ידנית (.github/workflows/deploy-production.yml)
+#
+# בשתי הסביבות autoDeployTrigger: off – הפריסה מופעלת רק מ-GitHub Actions, עם ה-commit המדויק שעבר CI.
+# סודות לא נכתבים כאן: generateValue (נוצר ב-Render) או sync: false (ממלאים בלוח הבקרה של Render).
+# Worker נפרד (python -m app.worker, משימה #106) קיים בקוד, אבל עוד לא מוגדר כאן כשירות. עד אז המתזמן רץ בתוך השרת
+# (ENABLE_SCHEDULER=1). כשיתווסף שירות Worker – להעביר ל-"0" בשירות ה-API. ראו DECISIONS.md, החלטה 54.
 
-services:
-  # שרת: FastAPI
-  - type: web
-    name: exam-api
-    runtime: python
-    plan: free
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    # מיגרציות → נתוני דמו (רק אם המסד ריק) → הפעלת השרת
-    startCommand: alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.13.1
-      - key: DATABASE_URL
-        fromDatabase:
-          name: exam-db
-          property: connectionString
-      - key: JWT_SECRET
-        generateValue: true
-      - key: SEED_PASSWORD
-        sync: false
-      - key: CORS_ORIGINS
-        fromService:
-          type: web
-          name: exam-web
-          property: host
-      - key: FRONTEND_URL
-        fromService:
-          type: web
-          name: exam-web
-          property: host
-      - key: EMAIL_BACKEND
-        value: console
-      - key: SECRETARY_PHONE
-        value: 03-0000000
-      - key: ENABLE_SCHEDULER
-        value: "1"
-      - key: UPLOAD_DIR
-        value: ./uploads
+projects:
+  - name: exam-system
+    environments:
+      # ========================= staging =========================
+      - name: staging
+        databases:
+          - name: exam-db-staging
+            plan: 0.1c-256mb
+            region: frankfurt
+            postgresMajorVersion: "16"
+            databaseName: exam
+            user: exam
 
-  # לקוח: React + Vite כאתר סטטי
-  - type: web
-    name: exam-web
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: NODE_VERSION
-        value: "22"
-      - key: VITE_API_URL
-        fromService:
-          type: web
-          name: exam-api
-          property: host
+        services:
+          - type: web
+            name: exam-api-staging
+            runtime: python
+            plan: free
+            region: frankfurt
+            rootDir: backend
+            autoDeployTrigger: "off"
+            buildCommand: pip install -r requirements.txt
+            # מיגרציות → נתוני דמה (רק אם המסד ריק) → השרת
+            startCommand: alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+            healthCheckPath: /health
+            envVars:
+              - key: APP_ENV
+                value: staging
+              - key: PYTHON_VERSION
+                value: 3.13.1
+              - key: DATABASE_URL
+                fromDatabase:
+                  name: exam-db-staging
+                  property: connectionString
+              - key: JWT_SECRET
+                generateValue: true
+              - key: SEED_PASSWORD
+                sync: false
+              - key: SENTRY_DSN
+                sync: false
+              - key: CORS_ORIGINS
+                fromService:
+                  type: web
+                  name: exam-web-staging
+                  property: host
+              - key: FRONTEND_URL
+                fromService:
+                  type: web
+                  name: exam-web-staging
+                  property: host
+              - key: EMAIL_BACKEND
+                value: console
+              - key: SECRETARY_PHONE
+                value: 03-0000000
+              - key: ENABLE_SCHEDULER
+                value: "1"
+              - key: UPLOAD_DIR
+                value: ./uploads
+
+          - type: web
+            name: exam-web-staging
+            runtime: static
+            rootDir: frontend
+            autoDeployTrigger: "off"
+            buildCommand: npm ci && VITE_RELEASE=$RENDER_GIT_COMMIT npm run build
+            staticPublishPath: dist
+            headers:
+              - path: /*
+                name: Strict-Transport-Security
+                value: max-age=31536000; includeSubDomains
+              - path: /*
+                name: X-Content-Type-Options
+                value: nosniff
+              - path: /*
+                name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+            routes:
+              - type: rewrite
+                source: /*
+                destination: /index.html
+            envVars:
+              - key: NODE_VERSION
+                value: "22"
+              - key: VITE_APP_ENV
+                value: staging
+              - key: VITE_SENTRY_DSN
+                sync: false
+              - key: VITE_API_URL
+                fromService:
+                  type: web
+                  name: exam-api-staging
+                  property: host
+
+      # ======================= production ========================
+      - name: production
+        permissions:
+          protection: enabled
+        databases:
+          - name: exam-db-production
+            plan: 0.1c-256mb
+            region: frankfurt
+            postgresMajorVersion: "16"
+            databaseName: exam
+            user: exam
+
+        services:
+          - type: web
+            name: exam-api-production
+            runtime: python
+            plan: starter
+            region: frankfurt
+            rootDir: backend
+            autoDeployTrigger: "off"
+            buildCommand: pip install -r requirements.txt
+            # מיגרציות לפני החלפת הגרסה. אם נכשלות – הגרסה הקודמת ממשיכה לרוץ. בלי נתוני דמה!
+            preDeployCommand: alembic upgrade head
+            startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+            healthCheckPath: /health
+            envVars:
+              - key: APP_ENV
+                value: production
+              - key: PYTHON_VERSION
+                value: 3.13.1
+              - key: DATABASE_URL
+                fromDatabase:
+                  name: exam-db-production
+                  property: connectionString
+              - key: JWT_SECRET
+                generateValue: true
+              - key: SENTRY_DSN
+                sync: false
+              - key: CORS_ORIGINS
+                fromService:
+                  type: web
+                  name: exam-web-production
+                  property: host
+              - key: FRONTEND_URL
+                fromService:
+                  type: web
+                  name: exam-web-production
+                  property: host
+              # עד שייבחר ספק מייל (שאלה טכנית 2) – console. אחרי הבחירה: smtp + סודות SMTP_*
+              - key: EMAIL_BACKEND
+                value: console
+              - key: SECRETARY_PHONE
+                sync: false
+              - key: ENABLE_SCHEDULER
+                value: "1"
+              - key: UPLOAD_DIR
+                value: ./uploads
+
+          - type: web
+            name: exam-web-production
+            runtime: static
+            rootDir: frontend
+            autoDeployTrigger: "off"
+            buildCommand: npm ci && VITE_RELEASE=$RENDER_GIT_COMMIT npm run build
+            staticPublishPath: dist
+            headers:
+              - path: /*
+                name: Strict-Transport-Security
+                value: max-age=31536000; includeSubDomains
+              - path: /*
+                name: X-Content-Type-Options
+                value: nosniff
+              - path: /*
+                name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+            routes:
+              - type: rewrite
+                source: /*
+                destination: /index.html
+            envVars:
+              - key: NODE_VERSION
+                value: "22"
+              - key: VITE_APP_ENV
+                value: production
+              - key: VITE_SENTRY_DSN
+                sync: false
+              - key: VITE_API_URL
+                fromService:
+                  type: web
+                  name: exam-api-production
+                  property: host

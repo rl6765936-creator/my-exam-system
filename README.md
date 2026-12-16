@@ -12,32 +12,92 @@
 
 ## הרצה מקומית
 
-צריך: Python 3.12 ומעלה, Node 20 ומעלה, ו-PostgreSQL.
+צריך: Docker (או PostgreSQL מקומי), Python 3.12 ומעלה, ו-Node 20 ומעלה.
 
 ```bash
-# 1. מסד נתונים (פעם אחת)
-createuser -s exam && psql -c "ALTER USER exam PASSWORD 'exam'" && createdb -O exam exam
+# 1. מסד נתונים: PostgreSQL עם המסדים exam ו-exam_test (משתמשת exam, סיסמה exam)
+docker compose up -d
 
 # 2. שרת
 cd backend
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env            # אפשר להשאיר כמו שהוא
 alembic upgrade head
 python -m app.seed              # נתוני דמו (רק אם המסד ריק). --reset בונה הכול מחדש
-uvicorn app.main:app --reload   # http://localhost:8000
+uvicorn app.main:app --reload   # http://localhost:8000  ·  בדיקה: http://localhost:8000/health
+python -m app.worker            # בחלון נוסף: משימות רקע ומתוזמנות (Worker)
 
 # 3. לקוח (בחלון נוסף)
 cd frontend
-npm install
-npm run dev                     # http://localhost:5173
+npm ci
+npm run dev                     # http://localhost:5173  (בדף הכניסה מוצג אם השרת פעיל)
 ```
 
-בדיקות: `cd backend && pytest` (צריך מסד נפרד בשם `exam_test`: `createdb -O exam exam_test`).
+בלי Docker: `createuser -s exam && psql -c "ALTER USER exam PASSWORD 'exam'" && createdb -O exam exam && createdb -O exam exam_test`.
+
+## בדיקות, לינט ו-CI
+
+```bash
+cd backend && ruff check . && mypy && pytest -q
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
+```
+
+`pytest` משתמש במסד `exam_test` (אפשר לשנות עם `TEST_DATABASE_URL`) ובונה אותו מחדש בכל ריצה. GitHub Actions (`.github/workflows/ci.yml`) מריץ את כל אלה בכל PR, וגם בודק שהמיגרציות עולות, תואמות למודלים ויורדות חזרה. הקונבנציות, ואיך מוסיפים מיגרציה: `CLAUDE.md`.
+
+## נתוני הדמו (seed)
+
+הסקריפט `backend/app/seed.py` ממלא מסד ריק בנתוני בסיס שכל המשימות משתמשות בהם בפיתוח ובבדיקות:
+4 כיתות אם, 5 התמחויות, 13 מקצועות (משויכים להתמחות או לכיתות האם), ו-40 תלמידות (אחת מהן בוגרת). כל תלמידה משויכת לכיתת אם אחת ולהתמחות אחת או שתיים, ולכל אחת ת"ז תקינה לפי ספרת ביקורת. בנוסף נוצרות משתמשות הדמו, ואירועים ובקשות סביב התאריך של היום.
+
+```bash
+cd backend
+python -m app.seed          # ממלא רק אם המסד ריק
+python -m app.seed --reset  # מוחק הכול ובונה מחדש
+```
+
+הבדיקות (`pytest`) מריצות `seed.reset()` ו-`seed.run()` בתחילת הריצה על המסד שב-`TEST_DATABASE_URL` (ברירת מחדל `exam_test`).
+
+בדיקות הלקוח: `cd frontend && npm test` (vitest).
+
+### טיפוסים מה-API (OpenAPI)
+
+הלקוח משתמש בטיפוסי TypeScript שנוצרים מה-OpenAPI של השרת. אחרי כל שינוי בנקודת קצה או במודל קלט/פלט:
+
+```bash
+cd frontend
+npm run gen:api     # מייצא את backend ל-openapi.json, ומייצר ממנו src/generated/api-schema.ts
+```
+
+לא צריך שרת רץ או מסד. צריך את סביבת ה-Python של `backend` פעילה (הפקודה מריצה `python -m app.openapi_export`). את שני הקבצים שנוצרו מכניסים ל-commit. אם שכחת, הבדיקה `test_frontend_openapi_is_in_sync` בשרת תיכשל.
+
+שגיאות מהשרת מגיעות תמיד בפורמט `{code, message_he, details}`, והלקוח מציג את `message_he` (ראו `backend/app/errors.py` ו-`frontend/src/api.ts`).
+
+### PDF ואקסל: תלויות מערכת
+
+הפקת PDF (`backend/app/services/pdf.py`) וייצוא לאקסל (`backend/app/services/excel.py`) עובדים עם ספריות Python בלבד: reportlab, python-bidi ו-pypdf ל-PDF, ו-openpyxl לאקסל. כולן מותקנות ב-`pip install -r requirements.txt`, ו**אין צורך בחבילות מערכת** (לא ב-Linux, לא ב-Windows/Mac ולא ב-Docker או ב-Render).
+
+- הגופן העברי (DejaVu Sans) נמצא בקוד, ב-`backend/app/assets/DejaVuSans.ttf`, ומוטמע בכל PDF. אין צורך להתקין גופנים במחשב או בשרת.
+- ב-Docker: אפשר להשתמש בתמונה הרגילה `python:3.13-slim` בלי `apt-get` נוסף.
+- WeasyPrint היא רק המלצה באפיון הטכנולוגי (💬) ולא נבחרה (ראו `DECISIONS.md`, החלטה 59). אם תאושר בעתיד, היא תצטרך חבילות מערכת (Pango ו-HarfBuzz; בדביאן/אובונטו: `apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core`), ואז יש להוסיף אותן כאן וב-Dockerfile.
 
 ## משתמשות הדמו
 
 הסיסמה של כולן: `demo1234` (או מה שהוגדר ב-`SEED_PASSWORD`). במסך הכניסה יש כפתורים שנכנסים בלחיצה.
+
+**איך מתחברות:** תלמידה עם מספר תעודת הזהות שלה, וצוות עם כתובת המייל: `<שם המשתמשת>@example.org` (למשל `miriam@example.org`). הת"ז של כל תלמידה מופיעה במסך "תלמידות" של המזכירות. במשתמשות הדמו אפשר להקליד גם את שם המשתמשת שבטבלה (החלטה 35). בוגרת לא מתחברת בשום דרך. הסיסמאות נשמרות בגיבוב Argon2.
+
+משתמשת לכל תפקיד:
+
+| תפקיד | משתמשות |
+|---|---|
+| מרכזת (`coordinator`) | `miriam`, `chana`, `dvora`, ו-`esther` (גם מזכירה) |
+| מרכזת עם היקף "כיתות אם ומוסד" (`coordinator` + `kodesh`) | `bracha`, `pessi` |
+| מזכירה (`secretary`) | `sara` |
+| מזכירת-על, ניהול משתמשות (`super_secretary`) | `rivka`, `leah` |
+| הנהלה, צפייה בלבד (`management`) | `hanhala` |
+| תלמידה (`student`) | `talmida`, `student2` … `student40` |
+| בוגרת (לא מתחברת) | `student39` |
 
 | שם משתמשת | מי | מה כדאי לנסות |
 |---|---|---|
@@ -65,22 +125,11 @@ git commit -m "תיאור השינוי"
 git push
 ```
 
-## העלאה ל-Render, צעד אחר צעד
+## סביבות, פריסה וגיבויים
 
-הקובץ `render.yaml` מגדיר הכול: מסד PostgreSQL, שירות לשרת ואתר סטטי ללקוח.
+שתי סביבות ב-Render, מוגדרות ב-`render.yaml`: **staging** (נתוני דמה) מתעדכנת אוטומטית אחרי כל מיזוג ל-`main` שעבר CI, ו-**production** עולה רק ידנית (Actions ← Deploy production), אחרי גיבוי ואישור סוקרת. גיבוי יומי מוצפן נשמר 30 יום, ובדיקת שחזור רצה פעם ברבעון. שגיאות נשלחות ל-Sentry.
 
-1. נכנסים ל-[dashboard.render.com](https://dashboard.render.com) ומתחברים עם GitHub.
-2. לוחצים **New** ← **Blueprint**.
-3. בוחרים את המאגר `my-exam-system` (אם הוא לא מופיע: **Configure account** ומאשרים ל-Render גישה אליו).
-4. Render קורא את `render.yaml` ומציג שלושה רכיבים: `exam-db`, `exam-api`, `exam-web`. לוחצים **Apply**.
-5. מחכים שהבנייה תסתיים (כמה דקות). השרת מריץ בעצמו את המיגרציות ואת נתוני הדמו.
-6. פותחים את הכתובת של `exam-web` (משהו כמו `https://exam-web.onrender.com`) ונכנסים עם אחת ממשתמשות הדמו.
-
-הערות:
-- המשתנים `JWT_SECRET` ו-`DATABASE_URL` נוצרים אוטומטית. אין סיסמאות בקוד.
-- אפשר לקבוע סיסמה אחרת למשתמשות הדמו במשתנה `SEED_PASSWORD` של `exam-api`, לפני הפריסה הראשונה.
-- בתוכנית החינמית השרת "נרדם" אחרי זמן בלי שימוש, והכניסה הראשונה לוקחת כחצי דקה. גם קבצים שמעלים נמחקים כשהשרת מופעל מחדש.
-- כל המשתנים מתוארים ב-`.env.example`.
+הקמה ראשונה, נוהל עלייה, חזרה לגרסה קודמת, שחזור מגיבוי וכל הסודות: **`docs/operations.md`**.
 
 ## ספק שיחות (צינתוק)
 
@@ -109,15 +158,19 @@ backend/
   app/
     models.py          כל הישויות
     security.py        התחברות והרשאות לפי תפקיד ותחום אחריות
-    services/          הלוגיקה: clash (מנוע התנגשויות), events, makeup, after_exam, lifecycle, home, digest, notify, importer, kit
+    services/          הלוגיקה: clash (מנוע התנגשויות), events, makeup, after_exam, lifecycle, home, digest, notify, importer, kit, pdf, excel
     routers/           ה-API (‎/api/...)
     seed.py            נתוני דמו
   alembic/             מיגרציות
   tests/               pytest
+  pyproject.toml       הגדרות ruff ו-mypy
 frontend/src/
   pages/               מסך לכל תהליך באפיון; pages/student למסכי התלמידה
+  components/          רכיבים משותפים (ובדיקות vitest לידם)
   ui.tsx, styles.css   רכיבים ועיצוב
 docs/                  האפיון והמשימות
-render.yaml            פריסה ל-Render
+render.yaml            שתי סביבות ב-Render (staging, production)
+docker-compose.yml     PostgreSQL לפיתוח מקומי
+.github/workflows/     CI, פריסה, גיבוי ובדיקת שחזור
 DECISIONS.md           החלטות שקיבלתי בעצמי
 ```

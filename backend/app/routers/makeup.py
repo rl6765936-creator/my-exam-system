@@ -15,7 +15,8 @@ from ..models import (
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, acting_ids, bad, forbid, has_role, is_secretary, my_subject_ids, require_roles,
+    STAFF, acting_ids, bad, forbid, has_role, in_coordinator_scope, is_secretary, my_subject_ids,
+    require_roles, scope_filter,
 )
 from ..services import makeup as mk
 from ..services.files import save_upload
@@ -58,23 +59,17 @@ def debt_out(d: Debt, with_requests=True) -> dict:
     return out
 
 
-def _debt_scope(db: Session, user: User, d: Debt) -> bool:
-    if is_secretary(user) or has_role(user, Role.management):
-        return True
-    return (d.subject_id in my_subject_ids(db, user)) or (not d.subject_id and d.event.owner_id in acting_ids(db, user))
-
-
 # ---------------- חובות ----------------
 
 @router.get("/debts")
 def list_debts(status: str = "open", subject_id: int | None = None, home_class_id: int | None = None,
                user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    q = db.query(Debt)
+    q = scope_filter(db, user, db.query(Debt).join(Debt.event), subject_col=Debt.subject_id, owner_col=Event.owner_id)
     if status == "open":
         q = q.filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]))
     if subject_id:
         q = q.filter(Debt.subject_id == subject_id)
-    rows = [d for d in q.order_by(Debt.created_at.desc()).all() if _debt_scope(db, user, d)]
+    rows = q.order_by(Debt.created_at.desc()).all()
     if home_class_id:
         rows = [d for d in rows if d.student.home_class_id == home_class_id]
     return [debt_out(d) for d in rows]
@@ -89,7 +84,7 @@ def close_debt(did: int, body: ReasonIn, user: User = Depends(COORD), db: Sessio
     d = db.get(Debt, did)
     if d is None:
         raise HTTPException(404, "לא נמצא")
-    if d.subject_id not in my_subject_ids(db, user) and not (not d.subject_id and d.event.owner_id in acting_ids(db, user)):
+    if not in_coordinator_scope(db, user, d.subject_id, d.event.owner_id):
         forbid("רק מרכזת המקצוע יכולה לסגור חובה")
     mk.close_manually(db, d, user, body.reason)
     db.commit()
@@ -126,10 +121,9 @@ class EligIn(BaseModel):
 
 @router.post("/eligibility/decide")
 def eligibility_decide(body: EligIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    subj = my_subject_ids(db, user)
     mrs = db.query(MakeupRequest).filter(MakeupRequest.id.in_(body.ids)).all()
     for mr in mrs:
-        if mr.debt.subject_id not in subj and not (not mr.debt.subject_id and mr.debt.event.owner_id in acting_ids(db, user)):
+        if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
             forbid("הבקשה אינה במקצוע שלך")
     if not body.approve and len(mrs) != 1:
         bad("דחייה – אחת-אחת")
