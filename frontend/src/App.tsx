@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { post, put } from './api'
-import { useAuth } from './auth'
+import { RequireRole, STAFF, useAuth } from './auth'
 import { hebDate, long, todayIso } from './dates'
 import { useApi } from './hooks'
 import { Icon, ToastProvider } from './ui'
@@ -43,38 +43,38 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Landing />} />
             {/* תלמידה */}
-            <Route path="/me" element={<StudentHome />} />
-            <Route path="/me/makeups" element={<StudentMakeups />} />
-            <Route path="/me/missing" element={<StudentMissing />} />
-            <Route path="/me/requests" element={<StudentRequests />} />
-            <Route path="/me/results" element={<StudentResults />} />
+            <Route path="/me" element={<RequireRole roles={['student']}><StudentHome /></RequireRole>} />
+            <Route path="/me/makeups" element={<RequireRole roles={['student']}><StudentMakeups /></RequireRole>} />
+            <Route path="/me/missing" element={<RequireRole roles={['student']}><StudentMissing /></RequireRole>} />
+            <Route path="/me/requests" element={<RequireRole roles={['student']}><StudentRequests /></RequireRole>} />
+            <Route path="/me/results" element={<RequireRole roles={['student']}><StudentResults /></RequireRole>} />
             {/* צוות */}
-            <Route path="/home" element={<CoordinatorHome />} />
-            <Route path="/board" element={<Board />} />
-            <Route path="/events/new" element={<EventForm />} />
-            <Route path="/events/:id" element={<EventPage />} />
-            <Route path="/events/:id/edit" element={<EventForm />} />
-            <Route path="/coordinator/events" element={<MyEvents />} />
-            <Route path="/coordinator/debts" element={<Debts mine />} />
-            <Route path="/coordinator/calls" element={<Calls />} />
-            <Route path="/coordinator/missing" element={<MissingReport />} />
-            <Route path="/postpone" element={<Postpones />} />
-            <Route path="/secretary/today" element={<SecretaryToday />} />
-            <Route path="/secretary/assignments" element={<Assignments />} />
-            <Route path="/secretary/slots" element={<Slots />} />
-            <Route path="/slots/:id" element={<SlotPage />} />
-            <Route path="/secretary/queue" element={<ImportQueue />} />
-            <Route path="/secretary/imports" element={<Imports />} />
-            <Route path="/secretary/graduates" element={<Graduates />} />
-            <Route path="/secretary/calls" element={<Calls />} />
-            <Route path="/secretary/calendar" element={<InstitutionCalendar />} />
-            <Route path="/secretary/students" element={<Students />} />
-            <Route path="/debts" element={<Debts />} />
-            <Route path="/reports/missing" element={<MissingReport />} />
-            <Route path="/reports/old-debts" element={<OldDebts />} />
-            <Route path="/admin" element={<Admin />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/demo" element={<Demo />} />
+            <Route path="/home" element={<RequireRole roles={['coordinator']}><CoordinatorHome /></RequireRole>} />
+            <Route path="/board" element={<RequireRole roles={STAFF}><Board /></RequireRole>} />
+            <Route path="/events/new" element={<RequireRole roles={['coordinator', 'secretary']}><EventForm /></RequireRole>} />
+            <Route path="/events/:id" element={<RequireRole roles={STAFF}><EventPage /></RequireRole>} />
+            <Route path="/events/:id/edit" element={<RequireRole roles={['coordinator', 'secretary']}><EventForm /></RequireRole>} />
+            <Route path="/coordinator/events" element={<RequireRole roles={['coordinator']}><MyEvents /></RequireRole>} />
+            <Route path="/coordinator/debts" element={<RequireRole roles={['coordinator']}><Debts mine /></RequireRole>} />
+            <Route path="/coordinator/calls" element={<RequireRole roles={['coordinator']}><Calls /></RequireRole>} />
+            <Route path="/coordinator/missing" element={<RequireRole roles={['coordinator']}><MissingReport /></RequireRole>} />
+            <Route path="/postpone" element={<RequireRole roles={['coordinator', 'secretary']}><Postpones /></RequireRole>} />
+            <Route path="/secretary/today" element={<RequireRole roles={['secretary']}><SecretaryToday /></RequireRole>} />
+            <Route path="/secretary/assignments" element={<RequireRole roles={['secretary']}><Assignments /></RequireRole>} />
+            <Route path="/secretary/slots" element={<RequireRole roles={['secretary']}><Slots /></RequireRole>} />
+            <Route path="/slots/:id" element={<RequireRole roles={STAFF}><SlotPage /></RequireRole>} />
+            <Route path="/secretary/queue" element={<RequireRole roles={['secretary']}><ImportQueue /></RequireRole>} />
+            <Route path="/secretary/imports" element={<RequireRole roles={['secretary']}><Imports /></RequireRole>} />
+            <Route path="/secretary/graduates" element={<RequireRole roles={['secretary']}><Graduates /></RequireRole>} />
+            <Route path="/secretary/calls" element={<RequireRole roles={['secretary']}><Calls /></RequireRole>} />
+            <Route path="/secretary/calendar" element={<RequireRole roles={['secretary']}><InstitutionCalendar /></RequireRole>} />
+            <Route path="/secretary/students" element={<RequireRole roles={['secretary']}><Students /></RequireRole>} />
+            <Route path="/debts" element={<RequireRole roles={['secretary', 'management']}><Debts /></RequireRole>} />
+            <Route path="/reports/missing" element={<RequireRole roles={['secretary', 'management']}><MissingReport /></RequireRole>} />
+            <Route path="/reports/old-debts" element={<RequireRole roles={['secretary', 'management']}><OldDebts /></RequireRole>} />
+            <Route path="/admin" element={<RequireRole roles={['super_secretary']}><Admin /></RequireRole>} />
+            <Route path="/settings" element={<RequireRole roles={['coordinator', 'secretary', 'management']}><Settings /></RequireRole>} />
+            <Route path="/demo" element={<RequireRole roles={STAFF}><Demo /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Shell>
@@ -89,7 +89,8 @@ function Landing() {
   if (has('student')) return <Navigate to="/me" replace />
   if (has('coordinator')) return <Navigate to={me.settings?.landing === 'board' ? '/board' : '/home'} replace />
   if (has('secretary')) return <Navigate to="/secretary/today" replace />
-  return <Navigate to="/board" replace />
+  if (has(...STAFF)) return <Navigate to="/board" replace />
+  return <div className="empty">אין לך מסכים במערכת. אפשר לפנות למזכירות.</div>
 }
 
 function Shell({ children }: { children: ReactNode }) {

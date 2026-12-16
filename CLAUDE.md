@@ -8,6 +8,10 @@
 - כל חישוב ימים נעשה בימי לימודים דרך `services/school_calendar.SchoolDays`.
 - כל שינוי משמעותי נרשם בהיסטוריה (`services/history.record`), וכל הודעה עוברת דרך `services/notify.notify`.
 - הרשאות נבדקות בשרת (`security.py`), לא רק בלקוח.
+  - **הגנה על נקודת קצה חדשה:** תמיד `user: User = Depends(require_roles(Role.X, ...))` (או `STAFF` / `WORKERS`). תפקיד לא מתאים מקבל 403, ובלי התחברות 401. מזכירת-על נחשבת גם מזכירה.
+  - **תחום אחריות:** רשימות מסננים בשאילתה עם `scope_filter(db, user, query, subject_col=..., owner_col=...)` – מה שמחוץ לתחום פשוט לא מופיע (גם כשמבקשות במפורש מקצוע אחר: רשימה ריקה). פעולה או צפייה בפריט בודד מחוץ לתחום: 403, עם `in_scope` (צפייה) או `in_coordinator_scope` (פעולה של מרכזת המקצוע בלבד) ואז `forbid(...)`. לאירועים: `can_manage_event`.
+  - **בדיקות:** כל נקודת קצה חדשה נכנסת למטריצה ב-`backend/tests/test_permissions.py` (מי מקבלת 200 ומי 403).
+  - **בלקוח:** מסך שלם עוטפים ב-`<RequireRole roles={[...]}>` (`frontend/src/auth.tsx`); כפתור או תפריט מסתירים עם `has(...)`. זה רק הסתרה, ההגנה היא בשרת.
 - טקסט למשתמשות בעברית, בלשון נקבה.
 - עיצוב: פינות חדות, מסגרות דיו 2px, צל קשה מוסט. הצבעים והגופנים ב-`frontend/src/styles.css`.
 - בדיקות: `cd backend && pytest` (מסד `exam_test`). בנייה: `cd frontend && npm run build`.
