@@ -16,6 +16,8 @@ ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 # נקודת קצה -> מי מורשית (כל השאר מקבלות 403)
 MATRIX = [
     ("/api/me/events", {STUDENT}),
+    ("/api/me/events?start=2026-09-01&end=2026-09-07", {STUDENT}),  # הלוח שלי בטווח (S1)
+    # GET /api/me/events/{id} (S1, חלונית פרטים) צריכה אירוע של התלמידה; נבדקת לכל תפקיד ב-test_student_calendar.py
     ("/api/me/makeups", {STUDENT}),
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
     (BOARD, {COORD, KODESH, SEC, SUPER, MGMT}),
