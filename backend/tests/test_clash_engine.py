@@ -4,6 +4,7 @@
 
 כל בדיקה עובדת בטרנזקציה שמתבטלת בסוף, עם תלמידות, קבוצות ואירועים משלה, כך שנתוני הדמו לא משפיעים.
 """
+import os
 import time as _time
 from datetime import date, time, timedelta
 from itertools import count
@@ -471,7 +472,8 @@ def test_performance_under_200ms(tx, sun):
         found = clash.check(tx, p, sd=sd)
         best = min(best, _time.perf_counter() - t0)
     assert found and clash.has_clash(found)
-    assert best < 0.2, f"{best * 1000:.0f}ms"
+    limit_ms = float(os.getenv("CLASH_PERF_MS", "200"))  # היעד 200 מ"ש; במכונת CI עמוסה אפשר להגדיל (החלטה 237)
+    assert best * 1000 < limit_ms, f"{best * 1000:.0f}ms"
 
 
 # ---------------- מיגרציה קדימה ואחורה (טכנולוגי §15.3) ----------------
