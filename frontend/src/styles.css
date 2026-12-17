@@ -132,6 +132,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field > span { font-size: 15px; font-weight: 600; }
 .field small { color: var(--ink-3); font-size: 14px; }
+.field .req { color: var(--brick); }
+.field small.err, .err { color: var(--brick); font-weight: 600; font-size: 14px; }
+.field.has-error input, .field.has-error select { border-color: var(--brick); }
 input[type=text], input[type=password], input[type=date], input[type=time], input[type=number], input[type=search], select, textarea {
   border: 2px solid var(--ink); background: #fbfbf6; padding: 7px 10px; font-size: 17px; border-radius: 0; min-width: 0;
 }

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now
 from ..models import Setting, User
+from .util import EVENT_TYPE_LABEL
 
 CACHE_SECONDS = 60
 
@@ -34,7 +35,7 @@ CACHE_SECONDS = 60
 class SettingDef:
     key: str
     default: Any
-    kind: str  # int / bool / time / choice / str_list / day_month_list
+    kind: str  # int / bool / time / choice / choice_list / str_list / day_month_list
     label: str  # תיאור בעברית, למסך הניהול
     source: str  # מקור באפיון
     group: str  # כותרת במסך
@@ -94,6 +95,10 @@ _DEFS: list[SettingDef] = [
     SettingDef("digest.send_time", "07:00", "time", "שעת הסיכום היומי במייל", "💬", "התראות ובוגרות"),
     SettingDef("graduates.reminder_dates", [[1, 9], [1, 3]], "day_month_list",
                "תאריכי התזכורת החצי-שנתית לבוגרות (יום.חודש)", "💬; ⏳ שאלה 20", "התראות ובוגרות"),
+    # ---- אירועים ----
+    SettingDef("events.non_school_day_types", [], "choice_list",
+               "סוגי אירוע שמותר לקבוע ביום שאינו יום לימודים (ריק = אף סוג)", "טכנולוגי §5.1; ⏳ החלטה 182",
+               "אירועים", choices=tuple(EVENT_TYPE_LABEL.items())),
     # ---- אבטחה ----
     SettingDef("auth.student_idle_logout_minutes", 30, "int",
                "ניתוק תלמידה אחרי חוסר פעילות (דקות; 0 = בלי ניתוק)", "טכנולוגי §3.3 💬", "אבטחה",
@@ -191,6 +196,13 @@ def validate(key: str, value: Any) -> Any:
         if value not in allowed:
             raise SettingError("ערך לא מהרשימה")
         return value
+    if d.kind == "choice_list":  # בחירה מרובה מתוך הרשימה. רשימה ריקה מותרת
+        allowed = [c for c, _ in d.choices]
+        if not isinstance(value, list) or not all(isinstance(x, str) and x in allowed for x in value):
+            raise SettingError("ערך לא מהרשימה")
+        if len(set(value)) != len(value):
+            raise SettingError("יש ערך שמופיע פעמיים")
+        return [c for c in allowed if c in value]
     if d.kind == "str_list":
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise SettingError("צריכה להיות רשימה של טקסטים")

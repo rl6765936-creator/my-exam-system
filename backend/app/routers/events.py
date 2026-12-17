@@ -45,9 +45,9 @@ class EventIn(BaseModel):
     teacher_name: str | None = None
     description: str | None = None
     internal_notes: str | None = None
-    fixed: bool | None = False
-    blocked_before: int | None = 0
-    blocked_after: int | None = 0
+    fixed: bool | None = None  # חובה (חוץ ממבחן חיצוני, שהוא קבוע אוטומטית). נבדק ב-normalize_fields
+    blocked_before: int | None = None  # חובה במבחן
+    blocked_after: int | None = None  # ברירת מחדל 0
     postponable: bool = False
     max_postpone_days: int | None = None
     allow_advance: bool = False
@@ -118,6 +118,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
     _validate_scope(db, owner, body)
+    svc.check_school_day(db, body.type, body.date)
     if existing is None:
         e = Event(owner_id=owner.id, typed_by_id=(typed_by or owner).id, status=EventStatus.draft)
         db.add(e)
