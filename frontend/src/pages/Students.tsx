@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
+import { maskNationalId } from '../nationalId'
+import { T } from '../texts'
 
 export default function Students() {
   const [q, setQ] = useState('')
@@ -9,6 +11,14 @@ export default function Students() {
   const base = useApi<any>('/basedata')
   const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}${hc ? `&home_class_id=${hc}` : ''}`)
   const [edit, setEdit] = useState<any>(null)
+  const [temp, setTemp] = useState<{ name: string; password: string; login: string } | null>(null)
+  const act = useAct()
+  // איפוס סיסמה לתלמידה (משימה 107): הסיסמה הזמנית מוצגת פעם אחת בלבד
+  const resetPassword = async (s: any) => {
+    if (!window.confirm(T.auth.resetStudentConfirm(s.full_name))) return
+    const r = await act(() => post<{ temp_password: string; login: string }>(`/students/${s.id}/reset-password`))
+    if (r) setTemp({ name: s.full_name, password: r.temp_password, login: r.login })
+  }
   return (
     <div>
       <PageHead title="תלמידות ושיוכים" sub="שינוי כיתת אם או התמחות מעדכן אוטומטית את האירועים העתידיים של התלמידה">
@@ -25,14 +35,27 @@ export default function Students() {
             <thead><tr><th>שם</th><th>ת"ז</th><th>כיתת אם</th><th>התמחויות</th><th>טלפון</th><th>מצב</th><th /></tr></thead>
             <tbody>{data.map((s) => (
               <tr key={s.id}>
-                <td><b>{s.full_name}</b></td><td className="num">{s.national_id}</td><td>{s.home_class}</td>
+                <td><b>{s.full_name}</b></td><td className="num">{maskNationalId(s.national_id)}</td><td>{s.home_class}</td>
                 <td>{s.specializations.map((x: any) => x.name).join(', ')}</td><td className="num">{s.phone}</td>
                 <td>{s.status === 'graduate' ? <span className="tag mark">בוגרת</span> : ''}</td>
-                <td><button className="btn sm" onClick={() => setEdit(s)}>עריכה</button></td>
+                <td className="row">
+                  <button className="btn sm" onClick={() => setEdit(s)}>עריכה</button>
+                  {s.status !== 'graduate' && <button className="btn sm" onClick={() => resetPassword(s)}>{T.auth.resetStudent}</button>}
+                </td>
               </tr>
             ))}</tbody>
           </table>
         </div>
+      )}
+      {temp && (
+        <Modal title={T.auth.resetStudentTitle(temp.name)} onClose={() => setTemp(null)}>
+          <div className="stack">
+            <div className="note">{T.auth.resetStudentNote}</div>
+            <div>{T.auth.loginWith}: <b className="num">{temp.login}</b></div>
+            <div style={{ fontSize: 28, letterSpacing: 3 }} className="num" dir="ltr"><b>{temp.password}</b></div>
+            <button className="btn primary" onClick={() => setTemp(null)}>{T.imports.close}</button>
+          </div>
+        </Modal>
       )}
       {edit && base.data && <StudentForm s={edit} base={base.data} onClose={() => { setEdit(null); reload() }} />}
     </div>

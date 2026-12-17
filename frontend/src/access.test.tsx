@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import appSource from './App.tsx?raw'
-import { canAccess, Landing, landingPath, RequireRole, ROUTE_ROLES } from './access'
+import { canAccess, Landing, landingPath, PUBLIC_ROUTES, RequireRole, ROUTE_ROLES } from './access'
 import { AuthCtx, type Me } from './auth'
 import { T } from './texts'
 import { ToastProvider } from './ui'
@@ -23,7 +23,7 @@ const USERS: Record<string, Me> = {
 
 /** אותו מבנה כמו ב-App.tsx, עם מסך מדומה לכל כתובת. */
 function renderAt(me: Me, path: string) {
-  const ctx = { me, loading: false, firstInYear: false, login: async () => {}, logout: () => {}, refresh: async () => {}, has: () => false }
+  const ctx = { me, loading: false, firstInYear: false, login: async () => {}, logout: () => {}, refresh: async () => {}, replaceMe: () => {}, has: () => false }
   return render(
     <AuthCtx.Provider value={ctx}>
       <ToastProvider>
@@ -112,12 +112,20 @@ describe('ניתוב לפי תפקיד', () => {
     }
   })
 
+  it('מסכים בלי התחברות (שכחתי סיסמה, איפוס) רק לפני הכניסה, ולא בתוך המעטפת', () => {
+    const before = appSource.slice(appSource.indexOf('{!me ? ('), appSource.indexOf('<Shell>'))
+    for (const p of PUBLIC_ROUTES) {
+      expect(before).toContain(`<Route path="${p}"`)
+      expect(ROUTE_ROLES[p]).toBeUndefined()
+    }
+  })
+
   it('כתובת שלא מופיעה בטבלה חסומה לכולן', () => {
     for (const me of Object.values(USERS)) expect(canAccess(me, '/no-such-page')).toBe(false)
   })
 
   it('כל מסך ב-App.tsx עטוף בשמירה על תפקיד, ומופיע בטבלת ההרשאות', () => {
-    const paths = [...appSource.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== '/' && p !== '*')
+    const paths = [...appSource.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== '/' && p !== '*' && !PUBLIC_ROUTES.includes(p))
     expect(paths.length).toBeGreaterThan(20)
     for (const p of paths) {
       expect(ROUTE_ROLES[p], p).toBeTruthy()

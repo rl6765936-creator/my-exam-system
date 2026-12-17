@@ -6,7 +6,7 @@ from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint,
+    JSON, Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -120,6 +120,10 @@ class User(Base):
     updates_read_at: Mapped[datetime | None] = mapped_column(DateTime)  # "קראתי הכול"
     last_digest_at: Mapped[datetime | None] = mapped_column(DateTime)
     first_login_year: Mapped[int | None] = mapped_column(Integer)  # כניסה ראשונה בשנה
+    # אבטחת התחברות (משימה 107, אפיון טכנולוגי §3.3)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime)
 
     student: Mapped[Student | None] = relationship(foreign_keys=[student_id])
     subjects: Mapped[list[Subject]] = relationship(foreign_keys="Subject.coordinator_id", viewonly=True)
@@ -131,6 +135,17 @@ class User(Base):
 
     def has_perm(self, perm) -> bool:
         return (perm.value if hasattr(perm, "value") else perm) in (self.perms or [])
+
+
+class PasswordResetToken(Base):
+    """קישור לאיפוס סיסמה של צוות (משימה 107). נשמר רק הגיבוב (SHA-256) של הקישור, לשימוש אחד ועם תוקף."""
+    __tablename__ = "password_reset_tokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class CoordinatorSpecialization(Base):

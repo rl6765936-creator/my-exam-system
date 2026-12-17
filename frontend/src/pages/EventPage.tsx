@@ -8,6 +8,7 @@ import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
+import { maskNationalId } from '../nationalId'
 
 type Tab = 'details' | 'students' | 'attendance' | 'files' | 'history'
 
@@ -175,7 +176,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
               <tr key={p.student_id} style={p.excluded ? { opacity: 0.5 } : undefined}>
                 {canChange && <td>{!p.excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
-                <td className="num">{p.national_id}</td>
+                <td className="num">{maskNationalId(p.national_id)}</td>
                 <td>{p.home_class}</td>
                 <td>{p.excluded ? <span className="tag">הוחרגה</span> : p.pending_add ? <span className="tag mark">ממתינה לאישור הוספה</span> : p.how === 'manual' ? <span className="tag">נוספה ידנית</span> : ''}</td>
                 {has('secretary') && e.postponable && (
@@ -276,7 +277,7 @@ function Attendance({ e }: { e: any }) {
             {data.rows.map((r: any) => (
               <tr key={r.student_id}>
                 <td>{r.name}</td>
-                <td className="num">{r.national_id}</td>
+                <td className="num">{maskNationalId(r.national_id)}</td>
                 <td><span className={'tag ' + (['absent', 'failed'].includes(r.status) ? 'bad' : r.status === 'passed' ? 'ok' : '')}>{r.status_label}</span></td>
                 <td className="faint">{{ import: 'ייבוא', manual: 'ידני', postpone: 'בקשת דחייה' }[r.source as string] || r.source || ''}</td>
                 <td>
