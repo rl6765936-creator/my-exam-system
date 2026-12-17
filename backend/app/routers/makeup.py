@@ -331,7 +331,7 @@ async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depen
     e = db.get(Event, eid)
     if not is_secretary(user) and e.subject_id not in my_subject_ids(db, user) and e.owner_id not in acting_ids(db, user):
         forbid("רק מרכזת המקצוע או מזכירה")
-    f = await save_upload(db, file, user)
+    f = await save_upload(db, file, user, (".pdf", ".docx"), "PDF או Word (DOCX)")
     form = db.query(MakeupForm).filter_by(event_id=eid).first()
     if form:
         form.file_id, form.uploaded_by_id, form.created_at = f.id, user.id, now()

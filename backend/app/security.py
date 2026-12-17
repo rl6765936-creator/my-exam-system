@@ -254,6 +254,23 @@ def full_event_view(db: Session, user: User, event: Event) -> bool:
     return can_manage_event(db, user, event)
 
 
+def can_download_file(db: Session, user: User, f) -> bool:
+    """הורדת קובץ (משימה 009). תלמידות לא מקבלות קבצים (אפיון עסקי: חלונית פרטי אירוע).
+
+    מזכירות והנהלה: הכול. מי שהעלתה: את הקובץ שלה. קובץ מצורף לאירוע: מי שיש לה צפייה מלאה באירוע.
+    טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו.
+    """
+    from .models import EventFile, MakeupForm
+    if not has_role(user, *STAFF):
+        return False
+    if sees_whole_institution(user) or f.uploaded_by_id == user.id:
+        return True
+    if db.query(MakeupForm.id).filter(MakeupForm.file_id == f.id).first():
+        return True
+    events = db.query(Event).join(EventFile, EventFile.event_id == Event.id).filter(EventFile.file_id == f.id).all()
+    return any(full_event_view(db, user, e) for e in events)
+
+
 def allowed_groups(db: Session, user: User, event_type: EventType | None = None) -> set[tuple[str, int | None]]:
     """הקבוצות שהמשתמשת רשאית ליצור להן אירוע."""
     from .models import HomeClass

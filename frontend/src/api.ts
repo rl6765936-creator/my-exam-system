@@ -87,3 +87,14 @@ export async function download(path: string, filename: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
+
+/** הורדת קובץ שהועלה: השרת בודק הרשאה ומחזיר קישור חתום לזמן קצר, והדפדפן מוריד ממנו (אפיון טכנולוגי §8.3). */
+export async function downloadFile(fileId: number) {
+  const link = await api<{ url: string; name: string }>(`/files/${fileId}/url`)
+  const a = document.createElement('a')
+  a.href = link.url.startsWith('http') ? link.url : `${API}${link.url}`
+  a.download = link.name
+  a.rel = 'noopener'
+  a.click()
+  return link
+}

@@ -32,8 +32,15 @@ class Settings:
     jwt_hours: int = 12
     frontend_url: str = field(default_factory=lambda: _env("FRONTEND_URL", "http://localhost:5173"))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:5173"))
+    # ---- קבצים (אפיון טכנולוגי §8.3) ----
+    # local = תיקייה על הדיסק (UPLOAD_DIR). אחסון ענן (💬 R2) יתווסף כמימוש נוסף של אותו מתאם.
+    storage_backend: str = field(default_factory=lambda: _env("STORAGE_BACKEND", "local"))
     upload_dir: str = field(default_factory=lambda: _env("UPLOAD_DIR", "./uploads"))
-    max_upload_mb: int = 10
+    max_upload_mb: int = 20
+    # סיומות מותרות: PDF, DOCX, XLSX ותמונות. בלי DOC ו-XLS הישנים (החלטה 84).
+    upload_extensions: tuple = (".pdf", ".docx", ".xlsx", ".png", ".jpg", ".jpeg", ".gif", ".webp")
+    # תוקף הקישור החתום להורדה, בשניות (החלטה 85).
+    signed_url_seconds: int = 300
     # מייל: console (ברירת מחדל, רק לוג) או smtp
     email_backend: str = field(default_factory=lambda: _env("EMAIL_BACKEND", "console"))
     smtp_host: str | None = field(default_factory=lambda: _env("SMTP_HOST"))
@@ -41,6 +48,12 @@ class Settings:
     smtp_user: str | None = field(default_factory=lambda: _env("SMTP_USER"))
     smtp_password: str | None = field(default_factory=lambda: _env("SMTP_PASSWORD"))
     smtp_from: str = field(default_factory=lambda: _env("SMTP_FROM", "exams@example.org"))
+    # SMTP_SSL=1: חיבור מוצפן מההתחלה (בדרך כלל פורט 465). אחרת STARTTLS (פורט 587), אלא אם SMTP_STARTTLS=0
+    smtp_ssl: bool = field(default_factory=lambda: _env("SMTP_SSL", "0") == "1")
+    smtp_starttls: bool = field(default_factory=lambda: _env("SMTP_STARTTLS", "1") == "1")
+    smtp_timeout: int = 20
+    # שם השולחת שמוצג בתיבת הדואר, כש-SMTP_FROM הוא כתובת בלבד
+    email_from_name: str = "מערכת ניהול מבחנים"
     # ספק שיחות: dummy (ברירת מחדל)
     caller_backend: str = field(default_factory=lambda: _env("CALLER_BACKEND", "dummy"))
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
@@ -92,6 +105,10 @@ class Settings:
                 url = url.strip()
                 if url.startswith("http://"):
                     errors.append(f"{name.upper()} חייב להיות https: {url}")
+        if self.email_backend not in ("console", "smtp"):
+            errors.append(f"EMAIL_BACKEND לא מוכר: {self.email_backend} (console או smtp)")
+        if self.email_backend == "smtp" and not self.smtp_host:
+            errors.append("SMTP_HOST חייב להיות מוגדר במשתני הסביבה")
         if self.email_backend == "smtp" and not self.smtp_password:
             errors.append("SMTP_PASSWORD חייב להיות מוגדר במשתני הסביבה")
         return errors
