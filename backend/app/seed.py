@@ -14,7 +14,7 @@ from sqlalchemy import text
 from .clock import today
 from .db import Base, SessionLocal, engine
 from .models import (
-    AttStatus, DayType, Debt, Event, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow, ImportStatus,
+    AttStatus, DayType, Debt, Event, EventSource, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow, ImportStatus,
     InstitutionDay, MakeupSlot, MRStatus, Perm, Role, Specialization, Student, StudentStatus,
     Subject, User, GradStatus, QuizRecord,
 )
@@ -218,7 +218,7 @@ def run():
                         S["חינוך מיוחד"].id, sday(14), duration_minutes=90, blocked_before=1, allow_advance=True)
     up["cs_far"] = mkevent(chana, EventType.internal_exam, "תכנות – מבחן מחצית", sub["תכנות"], SP, S["מחשבים"].id, sday(18))
     up["imported"] = mkevent(dvora, EventType.internal_exam, "התפתחות הילד", sub["התפתחות הילד"], SP, S["גננות"].id, sday(11),
-                             source="import", typed_by=sara)
+                             source=EventSource.import_, typed_by=sara)
     # אירוע שהמזכירה יצרה בשם מרכזת
     up["onbehalf"] = mkevent(esther, EventType.submission, "הגשת עבודה – ספרות", sub["ספרות אנגלית"], SP,
                              S["הוראת אנגלית"].id, sday(6), typed_by=sara)
@@ -234,7 +234,7 @@ def run():
 
     # ---------- בקשת אישור: חנה רוצה מבחן ביום של המבחן של מרים ----------
     clash_ev = mkevent(chana, EventType.internal_exam, "עיצוב גרפי – מבחן עיוני", sub["עיצוב גרפי"], SP, S["מחשבים"].id,
-                       up["exam_ms"].date, status=EventStatus.pending, teacher_name="הגב' אורן")
+                       up["exam_ms"].date, status=EventStatus.pending_approval, teacher_name="הגב' אורן")
     findings = ev.check_event(db, clash_ev)
     ev.create_request(db, event=clash_ev, kind=ev.RequestKind.create, findings=findings, requester=chana, reason=None,
                       urgent_flag=False)

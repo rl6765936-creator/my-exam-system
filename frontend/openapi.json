@@ -2869,6 +2869,7 @@
     },
     "/api/events/{eid}": {
       "delete": {
+        "description": "מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס.",
         "operationId": "delete_before_publish_api_events__eid__delete",
         "parameters": [
           {

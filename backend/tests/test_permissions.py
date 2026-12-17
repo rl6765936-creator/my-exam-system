@@ -19,6 +19,7 @@ MATRIX = [
     ("/api/me/makeups", {STUDENT}),
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
     (BOARD, {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/events?scope=mine", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),

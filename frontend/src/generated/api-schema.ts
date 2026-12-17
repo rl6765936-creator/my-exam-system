@@ -503,7 +503,10 @@ export interface paths {
          */
         put: operations["edit_before_publish_api_events__eid__put"];
         post?: never;
-        /** Delete Before Publish */
+        /**
+         * Delete Before Publish
+         * @description מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס.
+         */
         delete: operations["delete_before_publish_api_events__eid__delete"];
         options?: never;
         head?: never;

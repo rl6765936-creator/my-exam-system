@@ -63,6 +63,18 @@ export const T = {
     settings: 'הגדרות',
     demo: 'כלי דמו',
   },
+  events: {
+    myTitle: 'האירועים שלי',
+    mySub: 'כל האירועים שבאחריותך, כולל טיוטות ורשימות נוכחות',
+    empty: 'אין אירועים',
+    filters: { all: 'הכול', pendingList: 'רשימות ממתינות', noAttendance: 'עברו בלי נוכחות', missingForm: 'בלי טופס השלמה' },
+    cols: { event: 'אירוע', type: 'סוג', date: 'תאריך', group: 'קבוצה', students: 'תלמידות', status: 'מצב', list: 'רשימה' },
+    listPending: 'ממתינה',
+    listApproved: 'אושרה',
+    savedDraft: 'נשמר כמועד לא סופי',
+    savedPending: 'נשלחה בקשת אישור. האירוע ממתין',
+    savedPublished: 'האירוע פורסם',
+  },
   home: {
     urgentCount: (n: number) => (n === 1 ? 'דחופה אחת' : `${n} דחופות`),
   },

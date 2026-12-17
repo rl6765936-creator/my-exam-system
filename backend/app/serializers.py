@@ -36,7 +36,7 @@ def event_out(db: Session, viewer: User, e: Event) -> dict:
         "status": e.status.value, "status_label": EVENT_STATUS_LABEL[e.status.value],
         "owner": {"id": e.owner.id, "name": e.owner.full_name, "phone": e.owner.phone},
         "full": full, "can_manage": can_manage_event(db, viewer, e), "moved": e.moved,
-        "source": e.source,
+        "source": e.source.value,
     }
     if full:
         d.update({

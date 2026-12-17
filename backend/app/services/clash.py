@@ -22,7 +22,7 @@ from ..models import (
 from .groups import group_name, participant_ids
 from .school_calendar import SchoolDays
 
-ACTIVE = (EventStatus.published, EventStatus.pending)
+ACTIVE = (EventStatus.published, EventStatus.pending_approval)
 WINDOW = 45
 
 
