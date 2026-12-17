@@ -121,7 +121,7 @@ def check(db: Session, *, date: date, student_ids: set[int], event_type: EventTy
         rows = (db.query(MakeupRequest, Debt, MakeupSlot)
                 .join(Debt, Debt.id == MakeupRequest.debt_id)
                 .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
-                .filter(MakeupRequest.status.in_([MRStatus.assigned, MRStatus.pending_assignment]),
+                .filter(MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_placement]),
                         MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled,
                         Debt.student_id.in_(student_ids)).all())
         by_slot: dict[int, list[int]] = {}
@@ -158,7 +158,7 @@ def load_by_day(db: Session, start: date, end: date, student_ids: set[int],
             .join(MakeupRequest, MakeupRequest.slot_id == MakeupSlot.id)
             .join(Debt, Debt.id == MakeupRequest.debt_id)
             .filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled,
-                    MakeupRequest.status.in_([MRStatus.assigned, MRStatus.pending_assignment]),
+                    MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_placement]),
                     Debt.student_id.in_(student_ids)).all())
     for d, _sid in rows:
         scores[d] = scores.get(d, 0) + 1

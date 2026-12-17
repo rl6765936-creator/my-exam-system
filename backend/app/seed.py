@@ -252,7 +252,7 @@ def run():
     ae.submit_postpone(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one())
 
     # ---------- מועדי השלמה ----------
-    slot_past = MakeupSlot(date=sday(-2), time=time(14, 0), created_by_id=sara.id, status=mk.SlotStatus.held)
+    slot_past = MakeupSlot(date=sday(-2), time=time(14, 0), created_by_id=sara.id)
     slot_past.subjects = [sub["תכנות"], sub["תנ\"ך"]]
     slot1 = MakeupSlot(date=sday(6), time=time(14, 30), created_by_id=sara.id)
     slot1.subjects = [sub["דידקטיקה בחינוך המיוחד"], sub["תכנות"], sub["תנ\"ך"]]
@@ -260,6 +260,7 @@ def run():
     slot2.subjects = [sub["דידקטיקה בחינוך המיוחד"], sub["תכנות"], sub["לקויות למידה"], sub["תנ\"ך"]]
     db.add_all([slot_past, slot1, slot2])
     db.flush()
+    mk.set_session_status(db, slot_past, mk.SlotStatus.held, None)  # המועד עבר – ממתין לתוצאות
 
     debts = db.query(Debt).order_by(Debt.id).all()
     # חלק מהחובות: בקשות בשלבים שונים
@@ -277,8 +278,8 @@ def run():
         r = mk.open_requests(db, [d], sara)[0]
         mk.decide_eligibility(db, [r], chana, True, None)
         r.slot_id = slot_past.id
-        mk.set_mr_status(db, r, MRStatus.pending_assignment, sara)
-        mk.set_mr_status(db, r, MRStatus.assigned, sara)
+        mk.set_mr_status(db, r, MRStatus.awaiting_placement, sara)
+        mk.set_mr_status(db, r, MRStatus.placed, sara)
     # ממתינה לאישור שיבוץ אצל המזכירות
     for d in cs_debts[3:5] + kd_debts[:1]:
         r = mk.open_requests(db, [d], sara)[0]

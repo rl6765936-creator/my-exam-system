@@ -14,20 +14,20 @@ ATT_LABEL = {
     "not_entered": "טרם הוזן", "present": "נכחה", "absent": "נעדרה", "passed": "עברה", "failed": "לא עברה",
     "postponed": "נדחה באישור",
 }
-DEBT_REASON_LABEL = {"absent": "נעדרה", "failed": "לא עברה", "postponed": "דחייה מאושרת"}
-DEBT_REASON_STUDENT = {"absent": "נעדרת", "failed": "לא עברת", "postponed": "דחייה מאושרת"}
+DEBT_REASON_LABEL = {"absent": "נעדרה", "failed": "לא עברה", "postponement_approved": "דחייה מאושרת"}
+DEBT_REASON_STUDENT = {"absent": "נעדרת", "failed": "לא עברת", "postponement_approved": "דחייה מאושרת"}
 DEBT_STATUS_LABEL = {
     "open": "פתוחה", "in_progress": "בתהליך", "closed_passed": "נסגרה – עברה", "closed_manual": "נסגרה ידנית",
     "cancelled": "בוטלה",
 }
 MR_STATUS_LABEL = {
-    "pending_eligibility": "ממתינה לזכאות", "rejected": "נדחתה", "eligible": "זכאות אושרה",
-    "pending_assignment": "ממתינה לאישור שיבוץ", "assigned": "שובצה", "passed": "עברה", "failed": "לא עברה",
+    "awaiting_eligibility": "ממתינה לזכאות", "eligibility_rejected": "נדחתה", "awaiting_session_choice": "זכאות אושרה",
+    "awaiting_exception": "ממתינה לאישור חריגה", "awaiting_placement": "ממתינה לאישור שיבוץ", "placed": "שובצה", "passed": "עברה", "failed": "לא עברה",
     "no_show": "לא הגיעה", "cancelled": "בוטלה",
 }
 SLOT_STATUS_LABEL = {
     "published": "פורסם", "changed": "שונה", "cancelled": "בוטל", "held": "התקיים – ממתין לתוצאות",
-    "done": "הושלם",
+    "completed": "הושלם",
 }
 REQ_STATUS_LABEL = {
     "pending": "ממתינה", "approved": "אושרה", "rejected": "נדחתה", "cancelled": "בוטלה", "expired": "בוטלה – עבר הזמן",
@@ -35,7 +35,7 @@ REQ_STATUS_LABEL = {
 REQ_KIND_LABEL = {"create": "יצירה", "date": "שינוי תאריך", "cancel": "ביטול", "list": "שינוי רשימה", "chain": "שרשרת החלפות"}
 POSTPONE_STATUS_LABEL = {"pending": "ממתינה", "approved": "אושרה", "rejected": "נדחתה", "cancelled": "בוטלה"}
 GRAD_STATUS_LABEL = {"no_cert": "בוגרת – ללא תעודה", "waiting_cert": "ממתינה לתעודה", "got_cert": "קיבלה תעודה"}
-CALL_PREF_LABEL = {"two_days": "יומיים לפני", "one_day": "יום לפני", "morning": "בבוקר המבחן", "none": "בלי תזכורת"}
+CALL_PREF_LABEL = {"2_days": "יומיים לפני", "1_day": "יום לפני", "morning": "בבוקר המבחן", "none": "בלי תזכורת"}
 
 
 def fmt_date(d: date | None) -> str:

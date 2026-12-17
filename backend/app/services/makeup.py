@@ -4,66 +4,73 @@
 """
 from __future__ import annotations
 
+import uuid
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from ..clock import today
+from ..clock import now, today
 from . import app_settings
 from ..models import (
     AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, ExceptionRequest, GradStatus,
-    MakeupRequest, MakeupSlot, MRStatus, SlotStatus, Student, StudentStatus, User,
+    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotStatus, Student, StudentStatus, User,
 )
+from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad
 from . import bus
 from .history import record
 from .notify import notify, secretaries
-from .util import fmt_date, fmt_time
+from .util import DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date, fmt_time
 
 
-class InvalidTransition(Exception):
-    pass
-
-
-DEBT_FLOW = {
-    DebtStatus.open: {DebtStatus.in_progress, DebtStatus.closed_manual, DebtStatus.cancelled},
-    DebtStatus.in_progress: {DebtStatus.open, DebtStatus.closed_passed, DebtStatus.closed_manual, DebtStatus.cancelled},
-    DebtStatus.closed_passed: {DebtStatus.cancelled},
-    DebtStatus.closed_manual: set(),
-    DebtStatus.cancelled: set(),
-}
-MR_FLOW = {
-    MRStatus.pending_eligibility: {MRStatus.rejected, MRStatus.eligible, MRStatus.cancelled},
-    MRStatus.eligible: {MRStatus.pending_assignment, MRStatus.assigned, MRStatus.cancelled},
-    MRStatus.pending_assignment: {MRStatus.assigned, MRStatus.eligible, MRStatus.cancelled},
-    MRStatus.assigned: {MRStatus.passed, MRStatus.failed, MRStatus.no_show, MRStatus.eligible, MRStatus.cancelled},
-    MRStatus.rejected: set(), MRStatus.passed: set(), MRStatus.failed: set(), MRStatus.no_show: set(),
-    MRStatus.cancelled: set(),
-}
-ACTIVE_MR = {MRStatus.pending_eligibility, MRStatus.eligible, MRStatus.pending_assignment, MRStatus.assigned}
-OPEN_DEBT = {DebtStatus.open, DebtStatus.in_progress}
+# מכונות המצבים עצמן (טבלאות המעברים ו-@validates) נמצאות ב-models: DUTY_TRANSITIONS, REQUEST_TRANSITIONS,
+# SESSION_TRANSITIONS. כאן – פונקציה אחת לכל ישות שמבצעת מעבר ורושמת אותו בהיסטוריה, באותה טרנזקציה.
+# מעבר אסור זורק InvalidMakeupTransition לפני שמשהו נכתב (409 ב-API).
+CLOSED_DEBT = frozenset({DebtStatus.closed_passed, DebtStatus.closed_manual, DebtStatus.cancelled})
 
 
 def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None, reason: str | None = None) -> None:
-    if new not in DEBT_FLOW[debt.status]:
-        raise InvalidTransition(f"debt {debt.status.value} -> {new.value}")
+    """המעבר היחיד של חובת השלמה (UML §10.4). סגירה וביטול שומרים מי סגרה ולמה."""
     old = debt.status
-    debt.status = new
-    if reason:
-        debt.close_reason = reason
-    record(db, "debt", debt.id, f"סטטוס חובה: {new.value}", actor=actor, old={"status": old}, new={"status": new},
-           reason=reason)
-    if new in (DebtStatus.closed_passed, DebtStatus.closed_manual, DebtStatus.cancelled):
+    debt.status = new  # @validates בודק את המעבר
+    if new in CLOSED_DEBT:
+        debt.closed_by_id = actor.id if actor else None
+        if reason:
+            debt.close_reason = reason
+    record(db, "debt", debt.id, f"סטטוס חובה: {DEBT_STATUS_LABEL[new.value]}", actor=actor, old={"status": old},
+           new={"status": new}, reason=reason)
+    db.flush()
+    if new in CLOSED_DEBT:
         bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
 
 
 def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None) -> None:
-    if new not in MR_FLOW[mr.status]:
-        raise InvalidTransition(f"request {mr.status.value} -> {new.value}")
+    """המעבר היחיד של בקשת השלמה (UML §10.5)."""
     old = mr.status
-    mr.status = new
-    record(db, "makeup_request", mr.id, f"סטטוס בקשה: {new.value}", actor=actor, old={"status": old},
-           new={"status": new}, reason=reason)
+    mr.status = new  # @validates בודק את המעבר
+    record(db, "makeup_request", mr.id, f"סטטוס בקשה: {MR_STATUS_LABEL[new.value]}", actor=actor,
+           old={"status": old}, new={"status": new}, reason=reason)
+    db.flush()  # autoflush כבוי: שאילתות אחרי המעבר (למשל ספירת מבחנים ביום) רואות את המצב החדש
+
+
+def set_session_status(db: Session, slot: MakeupSlot, new: SlotStatus, actor: User | None,
+                       reason: str | None = None) -> None:
+    """המעבר היחיד של מועד השלמה (עסקי §10). "שונה" שוב על מועד שכבר שונה אינו מעבר ולא נרשם."""
+    old = slot.status
+    slot.status = new  # @validates בודק את המעבר
+    if reason:
+        slot.reason = reason
+    if old != new:
+        record(db, "slot", slot.id, f"סטטוס מועד: {SLOT_STATUS_LABEL[new.value]}", actor=actor,
+               old={"status": old}, new={"status": new}, reason=reason)
+    db.flush()
+
+
+def shown_status(mr: MakeupRequest) -> MRStatus:
+    """מה להציג ברשימת מועד: מי שלא הגיעה וחזרה לבחירת מועד מוצגת "לא הגיעה"."""
+    if mr.status == MRStatus.awaiting_session_choice and mr.result == MRResult.no_show:
+        return MRStatus.no_show
+    return mr.status
 
 
 def active_request(debt: Debt) -> MakeupRequest | None:
@@ -82,8 +89,9 @@ def subject_coordinator(db: Session, debt: Debt) -> User | None:
 # ---------------- יצירה וביטול אוטומטיים (023, 024, 100) ----------------
 
 def create_debt(db: Session, student: Student, event: Event, reason: DebtReason, actor: User | None) -> Debt | None:
+    # חובה אחת לא מבוטלת לכל תלמידה ומבחן (§4.6). גם חובה שנסגרה חוסמת חובה כפולה.
     exists = db.query(Debt).filter(Debt.student_id == student.id, Debt.event_id == event.id,
-                                   Debt.status.in_(list(OPEN_DEBT))).first()
+                                   Debt.status != DebtStatus.cancelled).first()
     if exists:
         return None
     debt = Debt(student_id=student.id, event_id=event.id, reason=reason, subject_id=event.subject_id,
@@ -92,14 +100,16 @@ def create_debt(db: Session, student: Student, event: Event, reason: DebtReason,
                 teacher_name=event.teacher_name, status=DebtStatus.open)
     db.add(debt)
     db.flush()
-    record(db, "debt", debt.id, f"נוצרה חובה ({reason.value})", actor=actor)
-    if reason == DebtReason.postponed:
-        # דחייה מאושרת: אפשר לבחור מועד מיד, בלי אישור זכאות
+    record(db, "debt", debt.id, f"נוצרה חובה ({DEBT_REASON_LABEL[reason.value]})", actor=actor,
+           new={"status": debt.status, "reason": reason})
+    if reason == DebtReason.postponement_approved:
+        # דחייה מאושרת: אפשר לבחור מועד מיד, בלי אישור זכאות (§5.6)
         mr = MakeupRequest(debt_id=debt.id, attempt_no=1, opened_by_id=actor.id if actor else None,
-                           status=MRStatus.eligible, call_pref=default_call_pref())
+                           status=MRStatus.awaiting_session_choice, call_pref=default_call_pref())
         db.add(mr)
-        debt.status = DebtStatus.in_progress
         db.flush()
+        record(db, "makeup_request", mr.id, "נפתחה בקשה (דחייה מאושרת)", actor=actor, new={"status": mr.status})
+        set_debt_status(db, debt, DebtStatus.in_progress, actor)
         notify(db, student, "debt_new", f"נפתחה לך השלמה ב{event.title} (דחייה מאושרת)",
                body="אפשר לבחור מועד השלמה עכשיו", link="/me/makeups", action_label="לבחירת מועד")
     else:
@@ -161,7 +171,9 @@ def close_manually(db: Session, debt: Debt, actor: User, reason: str) -> None:
 # ---------------- בקשות (029, 030, 031) ----------------
 
 def open_requests(db: Session, debts: list[Debt], actor: User) -> list[MakeupRequest]:
+    """בקשה נפרדת (ניסיון חדש) לכל חובה. batch_id מקשר את הבקשות שנשלחו יחד (§4.6, עסקי §7.2.1 #4)."""
     out = []
+    batch = str(uuid.uuid4())
     for debt in debts:
         if debt.status not in OPEN_DEBT:
             bad("החובה כבר סגורה")
@@ -171,13 +183,13 @@ def open_requests(db: Session, debts: list[Debt], actor: User) -> list[MakeupReq
         if max_attempts and len(debt.requests) >= max_attempts:
             bad("הגעת למספר הניסיונות המרבי")
         mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id,
-                           status=MRStatus.pending_eligibility, call_pref=default_call_pref())
+                           batch_id=batch, status=MRStatus.awaiting_eligibility, call_pref=default_call_pref())
         db.add(mr)
         db.flush()
         debt.requests.append(mr)
         if debt.status == DebtStatus.open:
             set_debt_status(db, debt, DebtStatus.in_progress, actor)
-        record(db, "makeup_request", mr.id, "נפתחה בקשה", actor=actor)
+        record(db, "makeup_request", mr.id, "נפתחה בקשה", actor=actor, new={"status": mr.status})
         coord = subject_coordinator(db, debt)
         if coord:
             notify(db, coord, "eligibility_new", f"בקשת זכאות להשלמה: {debt.student.full_name}", body=debt.event.title,
@@ -190,16 +202,17 @@ def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, appro
     if not approve and not (note or "").strip():
         bad("דחייה מחייבת נימוק")
     for mr in mrs:
-        if mr.status != MRStatus.pending_eligibility:
+        if mr.status != MRStatus.awaiting_eligibility:
             bad("הבקשה כבר טופלה")
         mr.eligibility_by_id = actor.id
+        mr.eligibility_at = now()
         mr.eligibility_note = note
         if approve:
-            set_mr_status(db, mr, MRStatus.eligible, actor)
+            set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor)
             notify(db, mr.debt.student, "eligibility", f"הזכאות להשלמה ב{mr.debt.event.title} אושרה",
                    body="אפשר לבחור מועד", link="/me/makeups", action_label="לבחירת מועד")
         else:
-            set_mr_status(db, mr, MRStatus.rejected, actor, note)
+            set_mr_status(db, mr, MRStatus.eligibility_rejected, actor, note)
             if mr.debt.status == DebtStatus.in_progress:
                 set_debt_status(db, mr.debt, DebtStatus.open, actor)
             # הנימוק נשמר במערכת אבל לא מוצג לתלמידה
@@ -224,18 +237,21 @@ def makeups_on_day(db: Session, student_id: int, d: date, exclude_mr: int | None
     rows = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
             .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
             .filter(Debt.student_id == student_id, MakeupSlot.date == d,
-                    MakeupRequest.status.in_([MRStatus.assigned, MRStatus.pending_assignment])).all())
+                    MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_placement])).all())
     return [r for r in rows if r.id != exclude_mr]
 
 
-def slot_examinees(db: Session, slot: MakeupSlot, statuses=(MRStatus.assigned,)) -> list[MakeupRequest]:
+def slot_examinees(db: Session, slot: MakeupSlot, statuses=(MRStatus.placed,)) -> list[MakeupRequest]:
     return db.query(MakeupRequest).filter(MakeupRequest.slot_id == slot.id, MakeupRequest.status.in_(list(statuses))).all()
 
 
 def release_slot_assignments(db: Session, slot: MakeupSlot, actor: User, reason: str) -> None:
-    for mr in slot_examinees(db, slot, (MRStatus.assigned, MRStatus.pending_assignment)):
+    for mr in slot_examinees(db, slot, (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.awaiting_exception)):
+        ex = pending_exception(db, mr)
+        if ex and ex.status == "pending":
+            ex.status = "cancelled"
         cancel_calls_for(db, mr)
-        set_mr_status(db, mr, MRStatus.eligible, actor, reason)
+        set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, reason)
         mr.slot_id = None
         notify(db, mr.debt.student, "slot_cancelled", f"מועד ההשלמה ב{mr.debt.event.title} בוטל",
                body=f"{reason}. אפשר לבחור מועד אחר", link="/me/makeups", action_label="לבחירת מועד")
@@ -244,16 +260,17 @@ def release_slot_assignments(db: Session, slot: MakeupSlot, actor: User, reason:
 # ---------------- בחירת מועד ושיבוץ (032–035) ----------------
 
 def pick_slot(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User) -> dict:
-    if mr.status != MRStatus.eligible:
+    if mr.status != MRStatus.awaiting_session_choice:
         bad("אפשר לבחור מועד רק אחרי אישור הזכאות")
     if not slot_matches(slot, mr.debt) or slot.status not in (SlotStatus.published, SlotStatus.changed):
         bad("המועד לא כולל את המבחן הזה")
-    mr.slot_id = slot.id
-    set_mr_status(db, mr, MRStatus.pending_assignment, actor)
     others = makeups_on_day(db, mr.debt.student_id, slot.date, exclude_mr=mr.id)
     exception = None
-    # עד makeups.max_per_day מבחני השלמה ביום; מבחן נוסף דורש אישור חריגה (עסקי §7.1.4)
-    if len(others) >= app_settings.get("makeups.max_per_day", db):
+    # עד makeups.max_per_day מבחני השלמה ביום; מבחן נוסף דורש אישור חריגה (עסקי §7.1.4, BR-16)
+    needs_exception = len(others) >= app_settings.get("makeups.max_per_day", db)
+    mr.slot_id = slot.id
+    set_mr_status(db, mr, MRStatus.awaiting_exception if needs_exception else MRStatus.awaiting_placement, actor)
+    if needs_exception:
         coord = subject_coordinator(db, mr.debt)
         exception = ExceptionRequest(request_id=mr.id, approver_id=coord.id if coord else None)
         db.add(exception)
@@ -285,6 +302,7 @@ def decide_exception(db: Session, ex: ExceptionRequest, actor: User, approve: bo
     record(db, "makeup_request", mr.id, "חריגה " + ("אושרה" if approve else "נדחתה"), actor=actor, reason=reason,
            approver=actor)
     if approve:
+        set_mr_status(db, mr, MRStatus.awaiting_placement, actor, reason)
         slot = mr.slot
         for o in makeups_on_day(db, mr.debt.student_id, slot.date, exclude_mr=mr.id):
             c = subject_coordinator(db, o.debt)
@@ -292,20 +310,18 @@ def decide_exception(db: Session, ex: ExceptionRequest, actor: User, approve: bo
                 notify(db, c, "exception_info", f"אושרה חריגה: {mr.debt.student.full_name} – שלושה מבחני השלמה ב-{fmt_date(slot.date)}",
                        channels=("digest",))
     else:
-        set_mr_status(db, mr, MRStatus.eligible, actor, reason)
+        set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, reason)
         mr.slot_id = None
         notify(db, mr.debt.student, "exception", f"לא אושר מבחן שלישי באותו יום ({mr.debt.event.title})",
                body="אפשר לבחור מועד אחר", link="/me/makeups", action_label="לבחירת מועד")
 
 
 def approve_assignment(db: Session, mr: MakeupRequest, actor: User) -> None:
-    if mr.status != MRStatus.pending_assignment:
+    if mr.status != MRStatus.awaiting_placement:
         bad("השיבוץ לא ממתין לאישור")
-    ex = pending_exception(db, mr)
-    if ex and ex.status != "approved":
-        bad("השיבוץ דורש קודם אישור חריגה של המרכזת")
-    mr.assignment_approved_by_id = actor.id
-    set_mr_status(db, mr, MRStatus.assigned, actor)
+    mr.placement_approved_by_id = actor.id
+    mr.placement_approved_at = now()
+    set_mr_status(db, mr, MRStatus.placed, actor)
     slot = mr.slot
     notify(db, mr.debt.student, "assigned", f"שובצת להשלמה: {mr.debt.event.title}",
            body=f"{fmt_date(slot.date)} בשעה {fmt_time(slot.time)}", link="/me/makeups")
@@ -313,12 +329,12 @@ def approve_assignment(db: Session, mr: MakeupRequest, actor: User) -> None:
 
 
 def assignment_is_clean(db: Session, mr: MakeupRequest) -> bool:
-    return pending_exception(db, mr) is None
+    return mr.status == MRStatus.awaiting_placement and pending_exception(db, mr) is None
 
 
 def request_slot_change(db: Session, mr: MakeupRequest, kind: str, reason: str, actor: User):
     from ..models import SlotChangeRequest
-    if mr.status != MRStatus.assigned:
+    if mr.status != MRStatus.placed:
         bad("אפשר לבקש שינוי רק לשיבוץ קיים")
     if not (reason or "").strip():
         bad("סיבה היא שדה חובה")
@@ -344,7 +360,7 @@ def decide_slot_change(db: Session, r, actor: User, approve: bool) -> None:
     if approve:
         cancel_calls_for(db, mr)
         if r.kind == "change":
-            set_mr_status(db, mr, MRStatus.eligible, actor, r.reason)
+            set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, r.reason)
             mr.slot_id = None
             notify(db, mr.debt.student, "slot_change", "בקשת השינוי אושרה", body="אפשר לבחור מועד חדש",
                    link="/me/makeups", action_label="לבחירת מועד")
@@ -363,10 +379,13 @@ def decide_slot_change(db: Session, r, actor: User, approve: bool) -> None:
 def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason: str | None = None,
                grade: float | None = None) -> None:
     """פונקציה אחת להזנה ידנית ולייבוא: passed / failed / no_show."""
-    if mr.status != MRStatus.assigned:
+    if mr.status != MRStatus.placed:
         bad("אפשר להזין תוצאה רק לנבחנת משובצת")
     debt = mr.debt
+    slot = mr.slot
     mr.grade = grade
+    if result in (r.value for r in MRResult):
+        mr.result = MRResult(result)
     if result == "passed":
         set_mr_status(db, mr, MRStatus.passed, actor)
         set_debt_status(db, debt, DebtStatus.closed_passed, actor)
@@ -379,34 +398,28 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
     elif result == "no_show":
         if not (reason or "").strip():
             bad("יש לציין סיבה לאי-הגעה")
-        mr.result_note = reason
+        mr.no_show_reason = reason
         set_mr_status(db, mr, MRStatus.no_show, actor, reason)
-        # הזכאות בתוקף: ניסיון חדש שממשיך ישר לבחירת מועד
-        nmr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id,
-                            status=MRStatus.eligible, call_pref=mr.call_pref, eligibility_note="זכאות בתוקף מהניסיון הקודם")
-        db.add(nmr)
-        db.flush()
+        # הזכאות בתוקף: אותה בקשה חוזרת לבחירת מועד (§5.6, BR-17). התוצאה והסיבה נשמרות בבקשה ובהיסטוריה
+        # session_id נשאר על המועד שהוחמץ עד שתבחר מועד חדש, כדי שיופיע בתוצאות המועד (החלטה 176)
+        set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "לא הגיעה – הזכאות בתוקף")
         notify(db, debt.student, "result", f"לא הגעת להשלמה ב{debt.event.title}",
                body="הזכאות שלך בתוקף. אפשר לבחור מועד חדש", link="/me/makeups", action_label="לבחירת מועד")
     else:
         bad("תוצאה לא מוכרת")
     cancel_calls_for(db, mr)
     bus.publish(db, bus.MakeupResultEntered(request=mr, result=result, actor=actor))
-    slot = mr.slot
     if slot and not slot_examinees(db, slot):
-        slot.status = SlotStatus.done
+        set_session_status(db, slot, SlotStatus.completed, actor)
 
 
 # ---------------- צינתוק (041–043) ----------------
 
-# ערכי voice.default_timing (אפיון טכנולוגי §4.6) מול CallPref
-_TIMING = {"2_days": CallPref.two_days, "1_day": CallPref.one_day, "morning": CallPref.morning}
-
-
 def default_call_pref() -> CallPref:
     if not app_settings.get("voice.enabled_by_default"):
         return CallPref.none
-    return _TIMING.get(app_settings.get("voice.default_timing"), CallPref.one_day)
+    timing = app_settings.get("voice.default_timing")  # אותם ערכים כמו voice_timing (§4.6)
+    return CallPref(timing) if timing in {p.value for p in CallPref} - {"none"} else CallPref.one_day
 
 
 def call_send_date(slot_date: date, pref: CallPref) -> tuple[date, bool]:
@@ -418,7 +431,7 @@ def call_send_date(slot_date: date, pref: CallPref) -> tuple[date, bool]:
 
 
 def schedule_call(db: Session, mr: MakeupRequest) -> None:
-    if mr.status != MRStatus.assigned or not mr.slot:
+    if mr.status != MRStatus.placed or not mr.slot:
         return
     pref = mr.call_pref
     student = mr.debt.student

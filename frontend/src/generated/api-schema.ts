@@ -2242,9 +2242,10 @@ export interface components {
         };
         /**
          * CallPref
+         * @description voice_timing (§4.6): מתי יוצא הצינתוק.
          * @enum {string}
          */
-        CallPref: "two_days" | "one_day" | "morning" | "none";
+        CallPref: "2_days" | "1_day" | "morning" | "none";
         /** CallPrefIn */
         CallPrefIn: {
             pref: components["schemas"]["CallPref"];
