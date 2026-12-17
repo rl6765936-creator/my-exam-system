@@ -19,6 +19,8 @@ export type Me = {
   student?: any
   secretary_phone: string
   postpone_reasons: string[]
+  /** ניתוק אחרי חוסר פעילות, בדקות. רק לתלמידה (החלטה 92). */
+  idle_logout_minutes?: number | null
 }
 
 type Ctx = {

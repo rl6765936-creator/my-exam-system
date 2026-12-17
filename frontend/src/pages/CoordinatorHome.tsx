@@ -4,14 +4,18 @@ import { api, del, post } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, dayName, dueLabel, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct } from '../ui'
 
 type Action = {
   type: string; id: number; title: string; subtitle?: string; urgent: boolean; due_at?: string; link?: string
   actions: string[]; data: any; for_name?: string; created_at: string; tag?: string
 }
+/** קבוצת בקשות ממתינות מסוג אחד (ספק אחד בשרת), עם מונה. הקבוצות מגיעות מהשרת כשהדחופות ראשונות. */
+export type ActionGroup = { type: string; label: string; order: number; count: number; urgent_count: number; items: Action[] }
 type Home = {
   actions: Action[]
+  groups: ActionGroup[]
   info: { id: number; kind: string; title: string; body?: string; link?: string; created_at: string }[]
   info_since: string | null
   sent: { id: number; event_id: number; title: string; kind: string; target: string; urgent: boolean; due_at: string; approvers: { name: string; phone?: string; status: string; substitute?: string }[] }[]
@@ -24,6 +28,10 @@ type Day = {
   events: { id: number; title: string; type: string; time: string; status: string; group: string; color?: string; students: number; moved: boolean }[]
   makeup_slots: { id: number; time: string; count: number }[]
 }
+
+/** דחופה: מסומנת כדחופה בשרת, או שהמועד שלה בתוך 24 שעות. */
+export const isUrgent = (it: Pick<Action, 'urgent' | 'due_at'>) =>
+  it.urgent || (!!it.due_at && new Date(it.due_at).getTime() - Date.now() < 24 * 3600000)
 
 const TYPE_LABEL: Record<string, string> = {
   approval: 'אישור התנגשות', postpone: 'בקשת דחייה', list: 'רשימת נוכחות', eligibility: 'זכאות להשלמה',
@@ -73,7 +81,7 @@ export default function CoordinatorHome() {
         {data.unavailable ? (
           <Empty>את מסומנת כלא זמינה. כל הבקשות מגיעות כרגע למחליפה.</Empty>
         ) : (
-          <ActionList items={data.actions} sort={s.sort || 'urgency'} reload={reload} />
+          <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
         )}
       </Z>
 
@@ -104,29 +112,49 @@ export default function CoordinatorHome() {
   )
 }
 
-function ActionList({ items, sort, reload }: { items: Action[]; sort: string; reload: () => void }) {
+/** אזור 1: הבקשות הממתינות מקובצות לפי סוג. "לפי דחיפות" – הקבוצה עם הפריט הדחוף ביותר ראשונה; "לפי סוג" – סדר קבוע. */
+export function ActionList({ groups, sort, reload }: { groups: ActionGroup[]; sort: string; reload: () => void }) {
   const [filter, setFilter] = useState<string | null>(null)
   const [all, setAll] = useState(false)
-  const types = useMemo(() => Array.from(new Set(items.map((i) => i.type))), [items])
-  let list = filter ? items.filter((i) => i.type === filter) : items
-  if (sort === 'type') list = [...list].sort((a, b) => a.type.localeCompare(b.type))
-  if (!items.length) return <Empty>אין כרגע משימות שמחכות לך</Empty>
+  const ordered = useMemo(() => (sort === 'type' ? [...groups].sort((a, b) => a.order - b.order) : groups), [groups, sort])
+  const total = groups.reduce((n, g) => n + g.count, 0)
+  if (!total) return <Empty>אין כרגע משימות שמחכות לך</Empty>
+  const shownGroups = filter ? ordered.filter((g) => g.type === filter) : ordered
+  const shownTotal = shownGroups.reduce((n, g) => n + g.count, 0)
+  // כל הדחופות מכל הקבוצות מוצגות תמיד; מגבלת ה-10 חלה רק על השאר, לפי סדר הקבוצות. הסדר בתוך קבוצה – כפי שהגיע מהשרת.
+  let left = all ? Infinity : 10
+  const visible = shownGroups.map((g) => g.items.filter((it) => isUrgent(it) || left-- > 0))
+  const shownCount = visible.reduce((n, items) => n + items.length, 0)
   return (
     <>
-      {types.length > 1 && (
+      {groups.length > 1 && (
         <div className="row wrap" style={{ marginBottom: 6 }}>
           <span className="faint">סינון:</span>
           <button className={'btn sm' + (!filter ? ' mark' : '')} onClick={() => setFilter(null)}>הכול</button>
-          {types.map((t) => (
-            <button key={t} className={'btn sm' + (filter === t ? ' mark' : '')} onClick={() => setFilter(t)}>
-              <Icon name={TYPE_ICON[t]} /> {TYPE_LABEL[t]} <span className="num">({items.filter((i) => i.type === t).length})</span>
+          {ordered.map((g) => (
+            <button key={g.type} className={'btn sm' + (filter === g.type ? ' mark' : '')} onClick={() => setFilter(g.type)}>
+              <Icon name={TYPE_ICON[g.type] || 'list'} /> {TYPE_LABEL[g.type] || g.label} <span className="num">({g.count})</span>
             </button>
           ))}
         </div>
       )}
-      {(all ? list : list.slice(0, 10)).map((it) => <ActionItem key={it.type + it.id} it={it} reload={reload} />)}
-      {!all && list.length > 10 && (
-        <button className="btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>הצג הכול ({list.length})</button>
+      {shownGroups.map((g, i) => {
+        const items = visible[i]
+        if (!items.length) return null
+        return (
+          <div key={g.type} className="action-group" data-type={g.type}>
+            <h3 className="row" style={{ fontSize: 17, margin: '12px 0 4px' }}>
+              <Icon name={TYPE_ICON[g.type] || 'list'} />
+              <span>{TYPE_LABEL[g.type] || g.label}</span>
+              <span className="tag ink num">{g.count}</span>
+              {g.urgent_count > 0 && <span className="tag hot">{T.home.urgentCount(g.urgent_count)}</span>}
+            </h3>
+            {items.map((it) => <ActionItem key={it.type + it.id} it={it} reload={reload} />)}
+          </div>
+        )
+      })}
+      {!all && shownCount < shownTotal && (
+        <button className="btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>הצג הכול ({shownTotal})</button>
       )}
     </>
   )
@@ -138,7 +166,7 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
   const [rejecting, setRejecting] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const due = dueLabel(it.due_at)
-  const urgent = it.urgent || (it.due_at && new Date(it.due_at).getTime() - Date.now() < 24 * 3600000)
+  const urgent = isUrgent(it)
 
   const run = async (f: () => Promise<any>, ok: string) => {
     try {

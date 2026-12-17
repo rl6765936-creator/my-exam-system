@@ -94,6 +94,10 @@ _DEFS: list[SettingDef] = [
     SettingDef("digest.send_time", "07:00", "time", "שעת הסיכום היומי במייל", "💬", "התראות ובוגרות"),
     SettingDef("graduates.reminder_dates", [[1, 9], [1, 3]], "day_month_list",
                "תאריכי התזכורת החצי-שנתית לבוגרות (יום.חודש)", "💬; ⏳ שאלה 20", "התראות ובוגרות"),
+    # ---- אבטחה ----
+    SettingDef("auth.student_idle_logout_minutes", 30, "int",
+               "ניתוק תלמידה אחרי חוסר פעילות (דקות; 0 = בלי ניתוק)", "טכנולוגי §3.3 💬", "אבטחה",
+               minimum=0, maximum=480),
 ]
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}

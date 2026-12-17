@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, del, download, post, ApiError } from '../api'
+import { api, del, download, downloadFile, post, ApiError } from '../api'
+import FileUpload from '../components/FileUpload'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
 
@@ -293,27 +295,48 @@ function Attendance({ e }: { e: any }) {
   )
 }
 
+type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string } }
+
+function PreviewGroup({ title, rows, tone, note }: { title: string; rows: PreviewRow[]; tone: string; note?: string }) {
+  const X = T.imports
+  return (
+    <details className="stack-sm" open={rows.length > 0 && tone !== 'ok'}>
+      <summary><span className={`tag ${tone}`}>{title}: <b className="num">{rows.length}</b></span>{note && <span className="faint"> {note}</span>}</summary>
+      {!rows.length ? <div className="faint">{X.none}</div> : (
+        <div className="t-wrap" style={{ maxHeight: 260 }}>
+          <table className="t">
+            <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? X.student : X.reason}</th></tr></thead>
+            <tbody>{rows.map((x) => (
+              <tr key={x.line}><td className="num">{x.line}</td><td>{Object.values(x.row).join(' | ')}</td>
+                <td>{tone === 'ok' ? (x.data?.student ?? '') : x.reason}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  )
+}
+
+/** תצוגה מקדימה גנרית לכל סוג ייבוא (משימה 010): תקינות, לא זוהו, כפולות (ושגיאות). */
 export function ImportPreview({ p, onDone }: { p: any; onDone: (result?: any) => void }) {
   const act = useAct()
+  const X = T.imports
+  const canCommit = p.can_commit !== false
   return (
     <div className="card stack">
-      <h3>{p.title}: תצוגה מקדימה</h3>
-      {p.already_imported && <div className="note bad">הקובץ הזה כבר יובא ב-{dateTime(p.already_imported_at)}. ייבוא חוזר עלול לשכפל נתונים.</div>}
-      <div className="row wrap">
-        <span className="tag ok">תקינות: <b className="num">{p.ok.length}</b></span>
-        <span className="tag mark">לא מזוהות (יעברו לתור): <b className="num">{p.unknown.length}</b></span>
-        <span className="tag">כפולות: <b className="num">{p.duplicates.length}</b></span>
-        <span className="tag bad">שגיאות: <b className="num">{p.errors.length}</b></span>
-      </div>
-      {[...p.unknown, ...p.errors, ...p.duplicates].slice(0, 12).map((x: any) => (
-        <div key={x.line} className="faint">שורה {x.line}: {x.reason} · {Object.values(x.row).join(' | ')}</div>
-      ))}
+      <h3>{X.title(p.title)}</h3>
+      {p.already_imported && <div className="note bad">{X.already(dateTime(p.already_imported_at))}</div>}
+      {!canCommit && <div className="note">{X.previewOnly}</div>}
+      <PreviewGroup title={X.ok} rows={p.ok} tone="ok" />
+      <PreviewGroup title={X.unknown} rows={p.unknown} tone="mark" note={canCommit ? X.unknownNote : undefined} />
+      <PreviewGroup title={X.duplicates} rows={p.duplicates} tone="" />
+      {p.errors.length > 0 && <PreviewGroup title={X.errors} rows={p.errors} tone="bad" />}
       <div className="row">
-        <button className="btn primary" disabled={!p.ok.length && !p.unknown.length} onClick={async () => {
-          const r = await act(() => post(`/imports/${p.import_id}/commit`), 'נשמר')
+        {canCommit && <button className="btn primary" disabled={!p.ok.length && !p.unknown.length} onClick={async () => {
+          const r = await act(() => post(`/imports/${p.import_id}/commit`), X.saved)
           if (r) onDone(r)
-        }}>שמירה</button>
-        <button className="btn ghost" onClick={onDone}>ביטול</button>
+        }}>{X.save}</button>}
+        <button className="btn ghost" onClick={() => onDone()}>{canCommit ? X.cancel : X.close}</button>
       </div>
     </div>
   )
@@ -324,12 +347,6 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
   const act = useAct()
   const form = useApi<any>(EXAM_TYPES.includes(e.type) && e.full ? `/events/${e.id}/makeup-form` : null)
   const [note, setNote] = useState('')
-  const upload = async (path: string, f: File | undefined, after: () => void) => {
-    if (!f) return
-    const fd = new FormData()
-    fd.append('file', f)
-    if (await act(() => api(path, { form: fd }), 'הקובץ הועלה')) after()
-  }
   return (
     <div className="grid2" style={{ alignItems: 'start' }}>
       {e.full && (
@@ -338,18 +355,18 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
             <h3>קבצים מצורפים</h3>
             {!e.files.length && <div className="faint">אין קבצים</div>}
             {e.files.map((f: any) => (
-              <div key={f.id}><button className="btn ghost" onClick={() => act(() => download(`/files/${f.id}`, f.name))}><Icon name="file" /> {f.name}</button></div>
+              <div key={f.id}><button className="btn ghost" onClick={() => act(() => downloadFile(f.id))}><Icon name="file" /> {f.name}</button></div>
             ))}
-            {e.can_manage && <div style={{ marginTop: 10 }}><input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" onChange={(x) => upload(`/events/${e.id}/files`, x.target.files?.[0], reload)} /></div>}
+            {e.can_manage && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/files`} onUploaded={reload} /></div>}
           </div>
           {EXAM_TYPES.includes(e.type) && (
             <div className="card">
               <h3>טופס מבחן להשלמה</h3>
               <p className="faint" style={{ marginTop: 0 }}>הטופס נכנס לערכת המבחן של מועדי ההשלמה.</p>
               {form.data ? (
-                <div className="row"><button className="btn ghost" onClick={() => act(() => download(`/files/${form.data.file.id}`, form.data.file.name))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}</span></div>
+                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}</span></div>
               ) : <div className="note">עדיין לא הועלה טופס</div>}
-              {has('coordinator', 'secretary') && <div style={{ marginTop: 10 }}><input type="file" accept=".pdf,.doc,.docx" onChange={(x) => upload(`/events/${e.id}/makeup-form`, x.target.files?.[0], form.reload)} /></div>}
+              {has('coordinator', 'secretary') && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
           )}
         </div>

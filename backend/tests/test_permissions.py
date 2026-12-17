@@ -25,7 +25,14 @@ MATRIX = [
     ("/api/assignments", {SEC, SUPER}),
     ("/api/graduates", {SEC, SUPER}),
     ("/api/import-rows", {SEC, SUPER}),
+    ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
+    ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
+    # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
     ("/api/admin/users", {SUPER}),
+    # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
+    ("/api/home/coordinator", {COORD, KODESH}),
+    ("/api/home/secretary", {SEC, SUPER}),
+    ("/api/home/count", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/calendar", set(ALL)),  # 014: כולן קוראות; עריכה רק מזכירות – tests/test_calendar_api.py
     ("/api/school-days?from=2026-12-01&to=2026-12-31", set(ALL)),
 ]

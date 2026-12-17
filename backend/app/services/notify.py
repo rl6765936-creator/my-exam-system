@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import smtplib
-from email.mime.text import MIMEText
+from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 
 from datetime import datetime, time
 
@@ -27,13 +29,26 @@ from ..models import Channel, EmailOutbox, Notification, Role, Student, StudentS
 log = logging.getLogger("notify")
 
 
-# ---------------- מייל ----------------
+# ---------------- מייל (SH-02, אפיון טכנולוגי §8.1) ----------------
+# ממשק אחד: EmailProvider.send(to, subject, html, text). הספק נבחר ב-EMAIL_BACKEND:
+# console (ברירת מחדל: רק כותב ללוג, לא יוצא שום מייל) או smtp (לפי משתני הסביבה SMTP_*).
+# ספק ייעודי (❓ Brevo או SendGrid, שאלה טכנית 2) יתווסף כמחלקה נוספת ב-PROVIDERS.
+
+def _email_url(link: str | None) -> str:
+    base = settings.frontend_url.rstrip("/")
+    if not link:
+        return base + "/"
+    if link.startswith(("http://", "https://")):
+        return link
+    return base + (link if link.startswith("/") else "/" + link)
+
 
 def render_email(title: str, body: str | None, link: str | None) -> str:
-    url = (settings.frontend_url.rstrip("/") + link) if link else settings.frontend_url
-    body_html = "<br>".join(html.escape(body or "").splitlines())
+    """תבנית HTML בסיסית: עברית, מימין לשמאל, כותרת, גוף (שורה לכל שורה) וקישור למערכת."""
+    url = _email_url(link)
+    body_html = "<br>".join(html.escape(line) for line in (body or "").splitlines())
     return (
-        '<div dir="rtl" style="font-family:Arial,sans-serif;font-size:16px;text-align:right">'
+        '<div dir="rtl" lang="he" style="font-family:Arial,sans-serif;font-size:16px;text-align:right">'
         f"<h2 style=\"margin:0 0 12px\">{html.escape(title)}</h2>"
         f"<p>{body_html}</p>"
         f'<p><a href="{html.escape(url)}">כניסה למערכת</a></p>'
@@ -41,39 +56,84 @@ def render_email(title: str, body: str | None, link: str | None) -> str:
     )
 
 
-class EmailBackend:
-    def send(self, to: str, subject: str, html_body: str) -> None:  # pragma: no cover - ממשק
+def render_email_text(title: str, body: str | None, link: str | None) -> str:
+    """גרסת הטקסט של אותו מייל, לתוכנות דואר שלא מציגות HTML."""
+    parts = [title]
+    if body:
+        parts += ["", body]
+    parts += ["", f"כניסה למערכת: {_email_url(link)}", "", settings.email_from_name]
+    return "\n".join(parts)
+
+
+def _html_to_text(html_body: str) -> str:
+    """גיבוי לקוראות ששולחות רק HTML: מורידות תגיות ומשאירות שורות."""
+    s = re.sub(r"(?i)<br\s*/?>|</(p|h\d|div|li)>", "\n", html_body)
+    s = re.sub(r"<[^>]+>", "", s)
+    lines = [ln.strip() for ln in html.unescape(s).splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+class EmailProvider:
+    """ממשק לספק מייל. בכישלון זורק חריגה; send_email תופסת ורושמת failed."""
+    name = "base"
+
+    def send(self, to: str, subject: str, html: str, text: str) -> None:  # pragma: no cover - ממשק
         raise NotImplementedError
 
 
-class ConsoleEmail(EmailBackend):
-    def send(self, to, subject, html_body):
-        log.info("EMAIL to=%s subject=%s", to, subject)
+class ConsoleEmail(EmailProvider):
+    """לפיתוח ולבדיקות: רק כותב ללוג. שום מייל לא יוצא החוצה."""
+    name = "console"
+
+    def send(self, to, subject, html, text):
+        log.info("EMAIL (console, not sent) to=%s subject=%s\n%s", to, subject, text)
 
 
-class SmtpEmail(EmailBackend):
-    def send(self, to, subject, html_body):
-        msg = MIMEText(html_body, "html", "utf-8")
+class SmtpEmail(EmailProvider):
+    name = "smtp"
+
+    def build_message(self, to: str, subject: str, html: str, text: str) -> EmailMessage:
+        msg = EmailMessage()
         msg["Subject"] = subject
-        msg["From"] = settings.smtp_from
+        name, addr = parseaddr(settings.smtp_from)
+        msg["From"] = formataddr((name or settings.email_from_name, addr))
         msg["To"] = to
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as s:
-            s.starttls()
+        msg.set_content(text)
+        msg.add_alternative(html, subtype="html")
+        return msg
+
+    def send(self, to, subject, html, text):
+        msg = self.build_message(to, subject, html, text)
+        if settings.smtp_ssl:
+            conn = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout)
+        else:
+            conn = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout)
+        with conn as s:
+            if not settings.smtp_ssl and settings.smtp_starttls:
+                s.starttls()
             if settings.smtp_user:
                 s.login(settings.smtp_user, settings.smtp_password or "")
             s.send_message(msg)
 
 
-def email_backend() -> EmailBackend:
-    return SmtpEmail() if settings.email_backend == "smtp" else ConsoleEmail()
+PROVIDERS: dict[str, type[EmailProvider]] = {"console": ConsoleEmail, "smtp": SmtpEmail}
 
 
-def send_email(db: Session, to: str | None, subject: str, html_body: str) -> None:
+def email_provider() -> EmailProvider:
+    cls = PROVIDERS.get(settings.email_backend)
+    if cls is None:
+        log.warning("unknown EMAIL_BACKEND=%r, using console", settings.email_backend)
+        cls = ConsoleEmail
+    return cls()
+
+
+def send_email(db: Session, to: str | None, subject: str, html_body: str, text: str | None = None) -> None:
+    """שולחת דרך הספק הפעיל ורושמת בתיבת הדמו (email_outbox) עם סטטוס sent/failed."""
     if not to:
         return
     status = "sent"
     try:
-        email_backend().send(to, subject, html_body)
+        email_provider().send(to, subject, html_body, text if text is not None else _html_to_text(html_body))
     except Exception as exc:  # לא מפילים פעולה בגלל מייל
         log.warning("email failed: %s", exc)
         status = "failed"
@@ -155,7 +215,7 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             first = first or n
         elif ch == "email":
             addr = (student.email if student and student.status == StudentStatus.graduate else None) or (user.email if user else None)
-            send_email(db, addr, title, render_email(title, body, link))
+            send_email(db, addr, title, render_email(title, body, link), render_email_text(title, body, link))
         elif ch == "call":
             phone = student.phone if student else (user.phone if user else None)
             place_call(db, phone, f"{title}. {body or ''}", ref=kind,
