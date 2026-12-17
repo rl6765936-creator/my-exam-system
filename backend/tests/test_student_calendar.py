@@ -261,7 +261,7 @@ def test_api_range_is_limited_to_current_school_year(client, as_, committed):
     assert all("2026-09-01" <= i["date"] <= "2027-08-31" for i in whole["items"])
 
 
-def test_api_empty_week_returns_empty_list(client, as_):
+def test_api_reversed_range_returns_empty_list(client, as_):
     with frozen(NOW):
         r = client.get("/api/me/events?start=2027-08-01&end=2026-09-01", headers=as_(STUDENT))
     assert r.status_code == 200 and r.json()["items"] == []

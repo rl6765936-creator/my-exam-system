@@ -37,9 +37,9 @@ def tab_key(group_type: GroupType | str, group_id: int | None) -> str | None:
 
 def _group_fields(db: Session, e: Event) -> dict:
     gt = e.group_type
-    return {"group": group_name(db, gt, e.group_id), "group_type": gt.value, "group_id": e.group_id,
-            "tab": tab_key(gt, e.group_id),
-            "specialization": group_name(db, gt, e.group_id) if gt == GroupType.specialization else None}
+    name = group_name(db, gt, e.group_id)
+    return {"group": name, "group_type": gt.value, "group_id": e.group_id, "tab": tab_key(gt, e.group_id),
+            "specialization": name if gt == GroupType.specialization else None}
 
 
 def event_view(db: Session, e: Event, p: EventParticipant | None) -> dict:
