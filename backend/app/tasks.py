@@ -49,7 +49,6 @@ def digest_daily(db):
     return run_digest(db)
 
 
-
 @job("imports.process")
 def imports_process(db, import_id: int):
     """פענוח קובץ ייבוא גדול ברקע (אפיון טכנולוגי §6, §9). אידמפוטנטית: ייבוא שכבר פוענח מדולג."""
