@@ -7,7 +7,7 @@ import_rows: מעכשיו כל שורה בקובץ, לא רק התור. content 
 והטיפול הידני נשמר ב-resolution (assigned / rejected). שורה בתור = unmatched, בייבוא committed, בלי resolution.
 
 Revision ID: c3f8a1d27011
-Revises: b7e1c0d5a012
+Revises: c7e1a017b4d2
 Create Date: 2026-12-17 18:00:00
 
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'c3f8a1d27011'
-down_revision: Union[str, Sequence[str], None] = 'b7e1c0d5a012'
+down_revision: Union[str, Sequence[str], None] = 'c7e1a017b4d2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

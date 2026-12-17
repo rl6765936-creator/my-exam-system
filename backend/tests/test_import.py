@@ -522,7 +522,7 @@ def test_migration_keeps_queue_rows(db):
     root = os.path.dirname(os.path.dirname(__file__))
     cfg = Config(os.path.join(root, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(root, "alembic"))
-    command.downgrade(cfg, "b7e1c0d5a012")
+    command.downgrade(cfg, "c7e1a017b4d2")  # המיגרציה שלפני 011
     cols = {c["name"] for c in inspect(engine).get_columns("import_rows")}
     assert {"content", "reason", "handled_by_id"} <= cols and "row_no" not in cols
     with engine.connect() as c:
