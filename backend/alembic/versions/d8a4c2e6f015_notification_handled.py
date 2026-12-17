@@ -19,12 +19,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.add_column('notifications', sa.Column('handled_at', sa.DateTime(), nullable=True))
-    op.add_column('notifications', sa.Column('handled_by_id', sa.Integer(), nullable=True))
-    op.create_foreign_key('fk_notifications_handled_by_id_users', 'notifications', 'users',
-                          ['handled_by_id'], ['id'], ondelete='SET NULL')
+    # שם המפתח הזר – ברירת המחדל של PostgreSQL (notifications_handled_by_id_fkey), כמו ב-create_all
+    op.add_column('notifications', sa.Column(
+        'handled_by_id', sa.Integer(), sa.ForeignKey('users.id', ondelete='SET NULL'), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_constraint('fk_notifications_handled_by_id_users', 'notifications', type_='foreignkey')
     op.drop_column('notifications', 'handled_by_id')
     op.drop_column('notifications', 'handled_at')

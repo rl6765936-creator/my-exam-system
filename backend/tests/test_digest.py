@@ -11,9 +11,9 @@ import pytest
 
 from app import seed
 from app.clock import frozen
-from app.models import DigestRun, Notification, User
+from app.models import Availability, DayType, DigestRun, Notification, User
 from app.security import hash_password
-from app.services import digest, jobs
+from app.services import digest, jobs, school_calendar
 from app.services import home as hm
 from app.services import notify as notify_mod
 from app.services.notify import EmailProvider, notify
@@ -363,6 +363,59 @@ def test_inactive_coordinator_gets_no_digest(db, rec, make_user, pending):
     db.commit()
     _run(DAY1)
     assert rec.to(u.email) == []
+
+
+# ---------- רק בימי לימודים (החלטת בעלת המאגר, PR #139) ----------
+
+@pytest.fixture
+def off_day(db):
+    """יום בלוח המוסד (חג או חופשה) דרך שירות הלוח המשותף, ומחיקה בסוף."""
+    made = []
+
+    def _off(d, type_):
+        school_calendar.set_period(db, d, d, type_, "יום בדיקה 015", None)
+        db.commit()
+        made.append(d)
+    yield _off
+    for d in made:
+        school_calendar.remove_period(db, d, d, None)
+    db.commit()
+
+
+def test_no_digest_on_saturday_items_wait_for_next_school_day(db, rec, make_user, pending):
+    u = make_user()
+    pending[u.id] = [_action(1, "בקשה ממתינה")]
+    _digest_note(db, u, "עדכון לשבת", at=DAY1 - timedelta(days=2))
+    sat = DAY1 - timedelta(days=1)  # DAY1 הוא תמיד יום ראשון
+    assert sat.weekday() == 5
+    r = _run(sat)
+    assert r.result["sent"] == 0 and r.result.get("skipped") == "not_school_day"
+    assert rec.to(u.email) == []
+    _run(DAY1)
+    text = rec.to(u.email)[0]["text"]
+    assert "בקשה ממתינה" in text and "עדכון לשבת" in text
+
+
+@pytest.mark.parametrize("kind", [DayType.holiday, DayType.vacation])
+def test_no_digest_on_institution_day_off(db, rec, make_user, off_day, kind):
+    u = make_user()
+    _digest_note(db, u, "עדכון ביום חופש")
+    off_day(DAY1.date(), kind)
+    r = _run(DAY1)
+    assert r.result["sent"] == 0 and rec.to(u.email) == []
+    assert db.query(DigestRun).filter_by(user_id=u.id).count() == 0
+    _run(DAY2)
+    assert "עדכון ביום חופש" in rec.to(u.email)[0]["text"]
+
+
+def test_coordinator_personal_unavailability_does_not_stop_digest(db, rec, make_user):
+    """"לא זמינה" אישית לא עוצרת את הסיכום שלה (החלטת בעלת המאגר)."""
+    u, sub = make_user(), make_user()
+    db.add(Availability(user_id=u.id, unavailable_until=DAY2.date(), substitute_id=sub.id))
+    db.commit()
+    _digest_note(db, u, "עדכון בזמן היעדרות")
+    _run(DAY1)
+    assert "עדכון בזמן היעדרות" in rec.to(u.email)[0]["text"]
 
 
 # ---------- תזמון: שעה מההגדרה ----------

@@ -63,8 +63,11 @@ def test_full_makeup_flow(client, as_, db):
 def test_digest_runs_over_demo_coordinators(db):
     res = digest.run_digest(db)
     db.commit()
-    # לכל היותר מייל אחד לכל מרכזת ביום (משימה 015), גם ביום בלי פריטים
-    assert 0 < res["sent"] <= len(digest.users_with(db, "coordinator"))
+    # לכל היותר מייל אחד לכל מרכזת ביום (משימה 015), גם ביום בלי פריטים; ביום שאינו יום לימודים – כלום
+    if res.get("skipped") == "not_school_day":
+        assert res["sent"] == 0
+    else:
+        assert 0 < res["sent"] <= len(digest.users_with(db, "coordinator"))
     assert res["items"] >= 0
 
 

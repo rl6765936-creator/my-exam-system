@@ -22,6 +22,7 @@ from ..clock import now, today
 from ..models import Channel, Delivery, DigestRun, Notification, User
 from ..security import has_role
 from .notify import render_email, render_email_text, send_email, users_with
+from .school_calendar import SchoolDays
 
 
 @dataclass
@@ -122,7 +123,13 @@ def send_digest(db: Session, user: User) -> DigestRun | None:
 
 
 def run_digest(db: Session) -> dict:
-    """המשימה digest.daily: סיכום לכל מרכזת. בלי commit – תשתית המשימות עושה commit בסוף."""
+    """המשימה digest.daily: סיכום לכל מרכזת. בלי commit – תשתית המשימות עושה commit בסוף.
+
+    נשלח רק ביום לימודים (החלטה 145): בשבת ובכל יום בלוח המוסד (חג או חופשה) לא נשלח כלום,
+    והפריטים מחכים לסיכום הבא. "לא זמינה" אישית של מרכזת לא עוצרת את הסיכום שלה.
+    """
+    if not SchoolDays(db).is_school_day(today()):
+        return {"sent": 0, "items": 0, "skipped": "not_school_day"}
     sent = items = 0
     for u in users_with(db, "coordinator"):
         run = send_digest(db, u)
