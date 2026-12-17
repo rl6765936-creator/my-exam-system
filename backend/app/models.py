@@ -223,6 +223,12 @@ class Channel(str, enum.Enum):
     call = "call"
 
 
+class Delivery(str, enum.Enum):
+    """מתי ההתראה נמסרת במייל (אפיון טכנולוגי §4.7, §7.1): מיד, או בסיכום היומי של המרכזת."""
+    immediate = "immediate"
+    digest = "digest"
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -239,9 +245,25 @@ class Notification(Base):
     ref_type: Mapped[str | None] = mapped_column(String(50))
     ref_id: Mapped[int | None] = mapped_column(Integer)
     needs_action: Mapped[bool] = mapped_column(Boolean, default=False)
+    delivery: Mapped[Delivery] = mapped_column(E(Delivery), default=Delivery.immediate,
+                                               server_default=Delivery.immediate.value)
     digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # "טופל" – נפרד מ"נקראה": התראה שדורשת טיפול חוזרת בסיכום היומי עד שמסמנים אותה (החלטה 144)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    handled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action_label: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class DigestRun(Base):
+    """סיכום יומי שנשלח למרכזת (אפיון טכנולוגי §4.7). שורה אחת לכל מרכזת ביום, רק כשנשלח מייל."""
+    __tablename__ = "digest_runs"
+    __table_args__ = (UniqueConstraint("user_id", "run_date", name="uq_digest_runs_user_date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    run_date: Mapped[date] = mapped_column(Date)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class EmailOutbox(Base):

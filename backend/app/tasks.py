@@ -44,8 +44,10 @@ def calendar_recompute(db):
 
 @job("digest.daily", daily_at=digest_time)
 def digest_daily(db):
-    """סיכום יומי במייל לכל מרכזת. פעם אחת ביום (מפתח הריצה היומי)."""
-    return {"sent": run_digest(db)}
+    """סיכום יומי במייל לכל מרכזת, דחוף ראשון (services/digest.py). פעם אחת ביום (מפתח הריצה היומי),
+    ובנוסף digest_runs מונע מייל שני לאותה מרכזת באותו יום."""
+    return run_digest(db)
+
 
 
 @job("imports.process")
