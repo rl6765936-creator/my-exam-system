@@ -40,11 +40,14 @@ export function BoardChip({ it, onOpen, full, showSpec }: { it: BoardItem; onOpe
 
 /** פס "7 הימים הקרובים": כל המסגרות, מהיום ועד שישה ימים קדימה, גם בשבוע הבא (עסקי §5.2.2). */
 export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; today: string; onOpen: (it: BoardItem) => void }) {
+  const days = nextSevenDays(today)
+  const empty = days.every((d) => !onDay(items, d).length)
   return (
     <section aria-labelledby="upcoming-title">
       <h2 id="upcoming-title" style={{ marginBottom: 10 }}>{B.upcomingTitle}</h2>
+      {empty && <p className="faint">{B.upcomingEmpty}</p>}
       <div className="strip" data-testid="upcoming">
-        {nextSevenDays(today).map((d) => (
+        {days.map((d) => (
           <div key={d} className={'sd' + (d === today ? ' today' : '') + (isSat(d) ? ' sat' : '')} data-date={d}>
             <h4><span>{d === today ? B.today : dayName(d)}</span><span className="num faint">{short(d)}</span></h4>
             <div className="stack-sm" style={{ marginTop: 6 }}>

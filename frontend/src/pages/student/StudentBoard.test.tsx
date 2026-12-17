@@ -169,6 +169,16 @@ describe('פס 7 הימים הקרובים (092)', () => {
     fireEvent.click(screen.getByText('מבחן בתנ"ך'))
     expect(onOpen).toHaveBeenCalledWith(ITEMS[0])
   })
+
+  it('שבוע בלי פריטים: הודעה "אין אירועים בשבוע הקרוב"', () => {
+    render(<UpcomingStrip items={[]} today={TODAY} onOpen={vi.fn()} />)
+    expect(screen.getByText('אין אירועים בשבוע הקרוב')).toBeTruthy()
+  })
+
+  it('כשיש פריטים אין הודעת שבוע ריק', () => {
+    render(<UpcomingStrip items={ITEMS} today={TODAY} onOpen={vi.fn()} />)
+    expect(screen.queryByText('אין אירועים בשבוע הקרוב')).toBeNull()
+  })
 })
 
 describe('חלונית פרטי אירוע (093)', () => {
