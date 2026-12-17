@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, del, download, downloadFile, post, ApiError } from '../api'
 import FileUpload from '../components/FileUpload'
 import { ImportPreview } from '../components/ImportPreview'
+import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
@@ -10,6 +11,7 @@ import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
 import { maskNationalId } from '../nationalId'
+import { T } from '../texts'
 
 type Tab = 'details' | 'students' | 'attendance' | 'files' | 'history'
 
@@ -153,7 +155,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
   const [pp, setPp] = useState<number | null>(null)
   const [ppReason, setPpReason] = useState('')
   const canChange = e.can_manage && e.status === 'published'
-  const active = e.participants.filter((p: any) => !p.excluded)
+  const active = e.participants.filter((p: any) => !p.manually_excluded)
   const send = async (add: number[], rem: number[], reason: string) => {
     const r = await act(() => post(`/events/${e.id}/participants`, { add, remove: rem, reason }))
     if (r) { setRemove([]); setAdding(false); reload() }
@@ -174,14 +176,14 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
           <thead><tr>{canChange && <th />}<th>שם</th><th>ת"ז</th><th>כיתת אם</th><th>מצב</th>{has('secretary') && e.postponable && <th />}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
-              <tr key={p.student_id} style={p.excluded ? { opacity: 0.5 } : undefined}>
-                {canChange && <td>{!p.excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
+              <tr key={p.student_id} style={p.manually_excluded ? { opacity: 0.5 } : undefined}>
+                {canChange && <td>{!p.manually_excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
                 <td className="num">{maskNationalId(p.national_id)}</td>
                 <td>{p.home_class}</td>
-                <td>{p.excluded ? <span className="tag">הוחרגה</span> : p.pending_add ? <span className="tag mark">ממתינה לאישור הוספה</span> : p.how === 'manual' ? <span className="tag">נוספה ידנית</span> : ''}</td>
+                <td>{p.manually_excluded ? <span className="tag">{T.participants.excluded}</span> : p.pending_add ? <span className="tag mark">{T.participants.pendingAdd}</span> : p.origin === 'manual' ? <span className="tag">{T.participants.manual}</span> : ''}</td>
                 {has('secretary') && e.postponable && (
-                  <td>{!p.excluded && <button className="btn sm ghost" onClick={() => setPp(p.student_id)}>בקשת דחייה בשמה</button>}</td>
+                  <td>{!p.manually_excluded && <button className="btn sm ghost" onClick={() => setPp(p.student_id)}>בקשת דחייה בשמה</button>}</td>
                 )}
               </tr>
             ))}
@@ -213,16 +215,18 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
 function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSend: (ids: number[], reason: string) => void }) {
   const [q, setQ] = useState('')
   const [sel, setSel] = useState<number[]>([])
-  const { data } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}&status=active`)
-  const inList = new Set(e.participants.filter((p: any) => !p.excluded).map((p: any) => p.student_id))
+  // רק תלמידות מהקבוצות שבאחריות המרכזת האחראית (018)
+  const { data } = useApi<Candidate[]>(`/events/${e.id}/candidates`)
+  const inList = new Set(e.participants.filter((p: any) => !p.manually_excluded).map((p: any) => p.student_id))
+  const shown = (data || []).filter((s) => !inList.has(s.student_id) && (!q.trim() || s.name.includes(q.trim()) || s.national_id.includes(q.trim())))
   return (
-    <Modal title="הוספת תלמידות לאירוע" onClose={onClose}>
+    <Modal title={T.participants.addModalTitle} onClose={onClose}>
       <div className="stack">
-        <input type="search" placeholder="חיפוש לפי שם או ת״ז" value={q} onChange={(x) => setQ(x.target.value)} />
+        <input type="search" placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
         <div style={{ maxHeight: 260, overflow: 'auto', columns: 2 }}>
-          {data?.filter((s) => !inList.has(s.id)).map((s) => (
-            <label key={s.id} className="check" style={{ display: 'flex' }}>
-              <input type="checkbox" checked={sel.includes(s.id)} onChange={(x) => setSel(x.target.checked ? [...sel, s.id] : sel.filter((i) => i !== s.id))} /> {s.full_name}
+          {shown.map((s) => (
+            <label key={s.student_id} className="check" style={{ display: 'flex' }}>
+              <input type="checkbox" checked={sel.includes(s.student_id)} onChange={(x) => setSel(x.target.checked ? [...sel, s.student_id] : sel.filter((i) => i !== s.student_id))} /> {s.name} <span className="faint">({s.groups.join(', ')})</span>
             </label>
           ))}
         </div>
