@@ -15,7 +15,7 @@ from ..models import (
     StudentSpecialization, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_manage_event, forbid, has_role, is_secretary,
+    STAFF, WORKERS, acting_ids, bad, can_download_file, can_manage_event, forbid, has_role, is_secretary,
     my_subject_ids, require_roles,
 )
 from ..services import after_exam as ae
@@ -23,7 +23,7 @@ from ..services import bus
 from ..services import home as hm
 from ..services import importer
 from ..services.digest import info_items
-from ..services.files import read_file
+from ..services import files
 from ..services.groups import participant_ids
 from ..services.history import record
 from ..services.jobs import run_job
@@ -372,15 +372,34 @@ def secretary_home(user: User = Depends(SEC), db: Session = Depends(get_db)):
 
 # ---------------- קבצים ----------------
 
-@router.get("/files/{fid}")
-def download(fid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    """הורדה רק למשתמשות מורשות (צוות). תלמידות לא מקבלות קבצים של אירועים."""
+@router.get("/files/{fid}/link")
+def download_link(fid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """קישור חתום לזמן קצר להורדת קובץ, אחרי בדיקת הרשאה (אפיון טכנולוגי §8.3)."""
     f = db.get(StoredFile, fid)
     if f is None:
-        raise HTTPException(404, "לא נמצא")
+        raise HTTPException(404, "הקובץ לא נמצא")
+    if not can_download_file(db, user, f):
+        forbid()
+    url, seconds = files.signed_url(f)
+    return {"url": url, "name": f.name, "mime": f.mime, "size": f.size, "expires_in": seconds}
+
+
+@router.get("/files/signed/{key}")
+def download_signed(key: str, exp: int, sig: str, db: Session = Depends(get_db)):
+    """ההורדה עצמה. בלי התחברות: החתימה היא ההרשאה, והיא תקפה רק כמה דקות."""
+    if not files.KEY_RE.match(key) or not files.verify_signature(key, exp, sig):
+        raise HTTPException(403, {"code": "link_expired", "message_he": "הקישור להורדה לא תקף או שפג תוקפו. אפשר לבקש אותו שוב", "details": None})
+    f = db.query(StoredFile).filter(StoredFile.path == key).first()
+    if f is None:
+        raise HTTPException(404, "הקובץ לא נמצא")
+    try:
+        data = files.read_file(f)
+    except OSError:
+        raise HTTPException(404, "הקובץ לא נמצא באחסון")
     from urllib.parse import quote
-    return Response(read_file(f), media_type=f.mime,
-                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.name)}"})
+    return Response(data, media_type=f.mime, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.name)}",
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 # ---------------- כלי דמו: הרצת המשימות היומיות ותיבת דואר ----------------
