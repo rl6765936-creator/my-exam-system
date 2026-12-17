@@ -73,6 +73,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 
 export const post = <T = any>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body })
 export const put = <T = any>(path: string, body: unknown = {}) => api<T>(path, { method: 'PUT', body })
+export const patch = <T = any>(path: string, body: unknown = {}) => api<T>(path, { method: 'PATCH', body })
 export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' })
 
 /** הורדת קובץ (Excel / PDF) עם הטוקן. */

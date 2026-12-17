@@ -77,7 +77,7 @@ class QuizTemplate(Template):
 ```
 
 - **הרשאות:** מוסיפים את ה-`kind` ל-`IMPORT_ROLES` ב-`routers/ops.py` (מי מורשית לייבא), ובודקות 403 לכל תפקיד.
-- **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב. `POST /api/imports/{id}/commit` שומר. תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
+- **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב (רק הקובץ, `imports` ושורה ב-`import_rows` לכל שורה בקובץ). קובץ גדול מ-`import_background_kb` מפוענח ברקע (`imports.process`, התשובה `processing=true`, ואז `GET /api/imports/{id}`). `POST /api/imports/{id}/commit` שומר את התקינות בטרנזקציה אחת (בלי `commit` בתוך `save`), ו"לא זוהו" עוברות לתור. קובץ שכבר נקלט: 409 (החלטה 130). התור: `GET /api/imports/queue`, טיפול: `PATCH /api/import-rows/{id}` עם `target_id` או `reject` (החלטה 132). תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
 - **בלקוח:** מוסיפים את הסוג ל-`KINDS` ב-`pages/Imports.tsx`. התצוגה המקדימה הגנרית היא `ImportPreview`.
 - **בדיקות:** קובצי אקסל קטנים ב-`backend/tests/fixtures/` (נוצרים מחדש עם `python tests/fixtures/make_fixtures.py`), והבדיקות ב-`tests/test_import.py`.
 ## ספק חדש ל"בקשות ממתינות" (מסך הבית של המרכזת)

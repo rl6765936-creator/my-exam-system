@@ -1,0 +1,110 @@
+import { useEffect, useState } from 'react'
+import { api, post } from '../api'
+import { dateTime } from '../dates'
+import { T } from '../texts'
+import { useAct } from '../ui'
+
+type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string; name?: string } }
+
+export type ImportView = {
+  import_id: number
+  title: string
+  status: 'preview' | 'committed' | 'cancelled'
+  processing?: boolean
+  error?: string | null
+  can_commit: boolean
+  ok: PreviewRow[]
+  unknown: PreviewRow[]
+  duplicates: PreviewRow[]
+  errors: PreviewRow[]
+  already_imported: boolean
+  already_imported_at?: string | null
+}
+
+/** כל כמה זמן בודקים אם פענוח ברקע הסתיים (מילישניות) */
+export const POLL_MS = 2000
+
+function PreviewGroup({ title, rows, tone, note }: { title: string; rows: PreviewRow[]; tone: string; note?: string }) {
+  const X = T.imports
+  return (
+    <details className="stack-sm" open={rows.length > 0 && tone !== 'ok'}>
+      <summary><span className={`tag ${tone}`}>{title}: <b className="num">{rows.length}</b></span>{note && <span className="faint"> {note}</span>}</summary>
+      {!rows.length ? <div className="faint">{X.none}</div> : (
+        <div className="t-wrap" style={{ maxHeight: 260 }}>
+          <table className="t">
+            <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? X.student : X.reason}</th></tr></thead>
+            <tbody>{rows.map((x) => (
+              <tr key={x.line}><td className="num">{x.line}</td><td>{Object.values(x.row).join(' | ')}</td>
+                <td>{tone === 'ok' ? (x.data?.student ?? x.data?.name ?? '') : x.reason}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  )
+}
+
+/**
+ * תצוגה מקדימה גנרית לכל סוג ייבוא (משימות 010, 011): תקינות, לא זוהו, כפולות ושגיאות.
+ * קובץ גדול מפוענח ברקע: הרכיב בודק מחדש עד שהתצוגה מוכנה. קובץ שכבר נקלט: אזהרה, ואין כפתור שמירה.
+ */
+export function ImportPreview({ p, onDone }: { p: ImportView; onDone: (result?: any) => void }) {
+  const act = useAct()
+  const X = T.imports
+  const [cur, setCur] = useState<ImportView>(p)
+  useEffect(() => setCur(p), [p])
+  useEffect(() => {
+    if (!cur.processing) return
+    const t = setInterval(async () => {
+      try {
+        setCur(await api<ImportView>(`/imports/${cur.import_id}`))
+      } catch { /* ננסה שוב בבדיקה הבאה */ }
+    }, POLL_MS)
+    return () => clearInterval(t)
+  }, [cur.processing, cur.import_id])
+
+  const cancel = async () => {
+    if (cur.status === 'preview' && !cur.processing) await post(`/imports/${cur.import_id}/cancel`).catch(() => {})
+    onDone()
+  }
+
+  if (cur.processing) {
+    return (
+      <div className="card stack">
+        <h3>{X.title(cur.title)}</h3>
+        <div className="note" role="status">{X.processing}</div>
+      </div>
+    )
+  }
+  if (cur.error) {
+    return (
+      <div className="card stack">
+        <h3>{X.title(cur.title)}</h3>
+        <div className="note bad" role="alert">{cur.error}</div>
+        <div className="row"><button className="btn ghost" onClick={() => onDone()}>{X.close}</button></div>
+      </div>
+    )
+  }
+  const canCommit = cur.can_commit
+  const previewOnly = !canCommit && !cur.already_imported
+  return (
+    <div className="card stack">
+      <h3>{X.title(cur.title)}</h3>
+      {cur.already_imported && (
+        <div className="note bad" role="alert">{X.already(cur.already_imported_at ? dateTime(cur.already_imported_at) : '')}</div>
+      )}
+      {previewOnly && <div className="note">{X.previewOnly}</div>}
+      <PreviewGroup title={X.ok} rows={cur.ok} tone="ok" />
+      <PreviewGroup title={X.unknown} rows={cur.unknown} tone="mark" note={canCommit ? X.unknownNote : undefined} />
+      <PreviewGroup title={X.duplicates} rows={cur.duplicates} tone="" />
+      {cur.errors.length > 0 && <PreviewGroup title={X.errors} rows={cur.errors} tone="bad" />}
+      <div className="row">
+        {canCommit && <button className="btn primary" disabled={!cur.ok.length && !cur.unknown.length} onClick={async () => {
+          const r = await act(() => post(`/imports/${cur.import_id}/commit`), X.saved)
+          if (r) onDone(r)
+        }}>{X.save}</button>}
+        <button className="btn ghost" onClick={cancel}>{canCommit ? X.cancel : X.close}</button>
+      </div>
+    </div>
+  )
+}
