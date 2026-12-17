@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, post, put } from '../api'
 import { useAuth } from '../auth'
 import { addDays, dayName, iso, long, MONTHS, parse, short, todayIso, WD_SHORT } from '../dates'
+import { savedEventMessage } from '../eventStatus'
 import { useApi } from '../hooks'
 import { EV_TYPES, EXAM_TYPES, Field, Icon, Loading, PageHead, useAct, useToast } from '../ui'
 
@@ -112,7 +113,7 @@ export default function EventForm() {
     setBusy(false)
     if (!r) return
     if (r.saved) {
-      toast(r.status === 'draft' ? 'נשמר כמועד לא סופי' : r.status === 'pending' ? 'נשלחה בקשת אישור. האירוע ממתין' : 'האירוע פורסם')
+      toast(savedEventMessage(r.status))
       nav(`/events/${r.event?.id ?? id}`)
     } else setAnalysis(r)
   }

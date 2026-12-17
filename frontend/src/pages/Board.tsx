@@ -141,7 +141,7 @@ export function EvChip({ e, onClick, compact }: { e: BEvent; onClick: () => void
     <button className={'ev ' + e.status} style={{ ['--c' as any]: EV_TYPES[e.type]?.color }} onClick={onClick}
       title={`${e.title} · ${e.group} · ${e.owner?.name}`}>
       <div className="ev-t">
-        <Icon name={e.status === 'pending' ? 'clock' : typeIcon(e.type)} />
+        <Icon name={e.status === 'pending_approval' ? 'clock' : typeIcon(e.type)} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: compact ? 'nowrap' : undefined }}>{e.title}</span>
         {e.moved && <Icon name="moved" />}
       </div>

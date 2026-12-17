@@ -39,7 +39,7 @@ def test_clash_needs_approval_then_approved(client, as_, db):
     assert out["has_clash"] and out["alternatives"]
     r = client.post("/api/events", headers=as_("chana"), json={**body, "send_request": True})
     out = r.json()
-    assert out["status"] == "pending"
+    assert out["status"] == "pending_approval"
     req = db.get(ApprovalRequest, out["request_id"])
     r = client.post(f"/api/approvals/{req.id}/decide", headers=as_("miriam"), json={"decision": "approved"})
     assert r.status_code == 200, r.text
