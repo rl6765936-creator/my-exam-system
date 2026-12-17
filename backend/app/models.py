@@ -687,18 +687,26 @@ class AttendanceResult(Base):
 
 
 class QuizRecord(Base):
-    """בוחן או נוכחות בצפייה (פריט, תאריך, מקצוע, תלמידה, נכחה / חסרה)."""
+    """בוחן או נוכחות בצפייה (פריט, תאריך, מקצוע, תלמידה, נכחה / חסרה). אפיון טכנולוגי §4.5, משימה 052.
+
+    רשומה אחת לכל (סוג, תלמידה, מקצוע, פריט, תאריך): אותה שורה מקובץ אחר מזוהה ככפולה (החלטה 191).
+    """
     __tablename__ = "quiz_records"
+    __table_args__ = (
+        UniqueConstraint("kind", "student_id", "subject_id", "item_name", "date", name="uq_quiz_records_fact"),
+        CheckConstraint("kind IN ('quiz', 'viewing')", name="ck_quiz_records_kind"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # quiz / viewing
-    item: Mapped[str] = mapped_column(String(200))
+    item_name: Mapped[str] = mapped_column(String(200))
     date: Mapped[date] = mapped_column(Date)
-    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
-    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
     present: Mapped[bool] = mapped_column(Boolean)
-    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"))
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"), index=True)
     student: Mapped[Student] = relationship()
     subject: Mapped[Subject | None] = relationship()
+    import_job: Mapped["ImportJob | None"] = relationship()
 
 
 # ---------------- נושא 3: השלמות ובוגרות ----------------

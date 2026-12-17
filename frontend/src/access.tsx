@@ -29,6 +29,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/debts': STAFF,
   '/reports/missing': STAFF,
   '/reports/old-debts': STAFF,
+  '/quiz-records': STAFF, // בחנים וצפייה (052): צפייה לכל הצוות, ייבוא למרכזות ולמזכירות
   '/settings': STAFF,
   '/demo': STAFF,
   // יצירה ועריכה של אירועים

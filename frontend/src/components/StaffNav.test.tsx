@@ -65,4 +65,12 @@ describe('תפריט הצוות לפי תפקיד', () => {
       cleanup()
     }
   })
+
+  it('"בחנים וצפייה" (052) מופיע פעם אחת לכל תפקיד בצוות, גם למי שמחזיקה כמה תפקידים', () => {
+    for (const roles of [['coordinator'], ['secretary'], ['management'], ['coordinator', 'secretary'], ['secretary', 'management']]) {
+      const { hrefs } = links(user(roles))
+      expect(hrefs.filter((h) => h === '/quiz-records')).toHaveLength(1)
+      cleanup()
+    }
+  })
 })

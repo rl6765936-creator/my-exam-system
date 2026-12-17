@@ -1772,7 +1772,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Quiz Records */
+        /**
+         * Quiz Records
+         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+         *     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.
+         */
         get: operations["quiz_records_api_quiz_records_get"];
         put?: never;
         post?: never;
@@ -6175,6 +6179,13 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: string | null;
+                subject_id?: number | null;
+                student_id?: number | null;
+                q?: string | null;
+                start?: string | null;
+                end?: string | null;
+                present?: boolean | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
