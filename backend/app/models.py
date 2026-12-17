@@ -482,6 +482,7 @@ class Event(Base):
     __table_args__ = (  # הסטטוס והמקור הם enum גם במסד (טכנולוגי §4: "סטטוסים: enum")
         CheckConstraint(_in_values("status", EventStatus), name="ck_events_status"),
         CheckConstraint(_in_values("source", EventSource), name="ck_events_source"),
+        Index("ix_events_date_status", "date", "status"),  # מנוע ההתנגשויות (טכנולוגי §5.2)
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     type: Mapped[EventType] = mapped_column(E(EventType))
