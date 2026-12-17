@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { post, put } from './api'
 import { Landing, RequireRole } from './access'
@@ -7,6 +7,8 @@ import { hebDate, long, todayIso } from './dates'
 import { useApi } from './hooks'
 import { T } from './texts'
 import { Icon, ToastProvider } from './ui'
+import { useIdleLogout } from './idle'
+import { STUDENT_NAV } from './studentNav'
 import Login from './pages/Login'
 import CoordinatorHome from './pages/CoordinatorHome'
 import SecretaryToday from './pages/SecretaryToday'
@@ -90,6 +92,7 @@ export default function App() {
 function Shell({ children }: { children: ReactNode }) {
   const { me, has, logout } = useAuth()
   const isStudent = has('student')
+  useIdleLogout(me?.idle_logout_minutes, logout)
   const count = useApi<{ count: number }>(has('coordinator') ? '/home/count' : null, { every: 120000 })
   const loc = useLocation()
   useEffect(() => {
@@ -114,11 +117,7 @@ function Shell({ children }: { children: ReactNode }) {
         <nav className="nav">
           {isStudent ? (
             <>
-              {L('/me', T.nav.student.home)}
-              {L('/me/makeups', T.nav.student.makeups)}
-              {L('/me/missing', T.nav.student.missing)}
-              {L('/me/requests', T.nav.student.requests)}
-              {L('/me/results', T.nav.student.results)}
+              {STUDENT_NAV.map((n) => <Fragment key={n.to}>{L(n.to, n.label)}</Fragment>)}
             </>
           ) : (
             <>
