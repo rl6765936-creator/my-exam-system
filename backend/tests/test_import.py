@@ -36,7 +36,7 @@ def test_quiz_import_preview_commit_and_duplicate_warning(client, as_, db):
 
 def test_attendance_template_downloads(client, as_, db):
     e = db.query(Event).filter(Event.type == EventType.internal_exam, Event.owner.has(username="miriam")).first()
-    r = client.get(f"/api/events/{e.id}/attendance/template.xlsx", headers=as_("miriam"))
+    r = client.get(f"/api/events/{e.id}/results/template.xlsx", headers=as_("miriam"))
     assert r.status_code == 200
     assert r.content[:2] == b"PK"
 

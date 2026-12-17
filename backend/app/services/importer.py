@@ -3,6 +3,9 @@
 תבנית = מחלקה שיורשת מ-Template ונרשמת ב-@register:
     kind, title, columns (כותרות צפויות), key(row) לזיהוי כפולות (ברירת מחדל: ת"ז מנורמלת),
     classify(db, row, ctx) -> ("ok", data) | ("unknown", reason) | ("error", reason)
+        data["warning"] (לא חובה): שורה תקינה שמוצגת בתצוגה המקדימה בקבוצת "אזהרות" (למשל "נדחה באישור"
+        בנוכחות, ממצא F3). save מקבלת גם אותה ומחליטה מה לעשות בה.
+    save מקבלת לכל שורה גם "_row_id" (המזהה ב-import_rows), כדי לקשר את הנתון העסקי לשורה שממנה נקלט.
     save(db, items, ctx, user) -> שומרת את השורות התקינות (can_commit = False לתבנית לתצוגה בלבד)
     resolve(db, row, target_id, ctx, user) -> שיוך ידני מהתור. ברירת המחדל: מחליפה את הת"ז בשורה בת"ז
         של התלמידה שנבחרה, מסווגת מחדש ושומרת דרך save.
@@ -80,7 +83,7 @@ class Template:
         status, data = self.classify(db, data_row, ctx)
         if status != "ok":
             bad(f"אי אפשר לשייך את השורה: {data}")
-        self.save(db, [data], ctx, user)
+        self.save(db, [{**data, "_row_id": row.id}], ctx, user)
         return data
 
     def sample(self, db: Session, ctx: dict) -> list[list]:
@@ -251,10 +254,14 @@ def view(db: Session, job: ImportJob) -> dict:
     """התצוגה המקדימה: ארבע הקבוצות, המונים והאזהרה על קובץ שכבר נקלט."""
     t = template(job.kind)
     groups: dict[str, list[dict[str, Any]]] = {VALID: [], UNMATCHED: [], DUPLICATE: [], ERROR: []}
+    warnings: list[dict[str, Any]] = []
     for r in db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no, ImportRow.id):
         item: dict[str, Any] = {"id": r.id, "line": r.row_no, "row": r.raw}
         if r.status == VALID:
             item["data"] = r.parsed
+            if isinstance(r.parsed, dict) and r.parsed.get("warning"):
+                warnings.append({**item, "reason": r.parsed["warning"]})
+                continue
         else:
             item["reason"] = r.error
         groups[r.status].append(item)
@@ -264,7 +271,7 @@ def view(db: Session, job: ImportJob) -> dict:
             "status": job.status.value, "processing": processing, "error": job.error, "counts": job.counts,
             "can_commit": t.can_commit and prev is None and job.status == ImportStatus.preview and not processing,
             "ok": groups[VALID], "unknown": groups[UNMATCHED], "duplicates": groups[DUPLICATE],
-            "errors": groups[ERROR], "already_imported": prev is not None,
+            "errors": groups[ERROR], "warnings": warnings, "already_imported": prev is not None,
             "already_imported_at": prev.committed_at.isoformat() if prev and prev.committed_at else None}
 
 
@@ -286,7 +293,8 @@ def commit(db: Session, import_id: int, user: User) -> dict:
     if already_committed(db, job) is not None:
         raise HTTPException(409, {"code": "import_already_committed", "message_he": ALREADY_COMMITTED, "details": None})
     rows = db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no).all()
-    saved = t.save(db, [r.parsed for r in rows if r.status == VALID and r.parsed is not None], job.context or {}, user)
+    saved = t.save(db, [{**r.parsed, "_row_id": r.id} for r in rows if r.status == VALID and r.parsed is not None],
+                   job.context or {}, user)
     queued = sum(1 for r in rows if r.status == UNMATCHED)
     job.status = ImportStatus.committed
     job.committed_at = now()

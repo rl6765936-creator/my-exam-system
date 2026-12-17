@@ -118,9 +118,9 @@ def test_coordinator_attendance_of_foreign_event_is_403(client, as_, db):
     chana = _user(db, "chana")
     e = db.query(Event).filter(Event.owner_id == chana.id, Event.subject_id.isnot(None)).first()
     assert e is not None
-    assert client.get(f"/api/events/{e.id}/attendance", headers=as_(COORD)).status_code == 403
-    assert client.get(f"/api/events/{e.id}/attendance", headers=as_("chana")).status_code == 200
-    assert client.get(f"/api/events/{e.id}/attendance", headers=as_(SEC)).status_code == 200
+    assert client.get(f"/api/events/{e.id}/results", headers=as_(COORD)).status_code == 403
+    assert client.get(f"/api/events/{e.id}/results", headers=as_("chana")).status_code == 200
+    assert client.get(f"/api/events/{e.id}/results", headers=as_(SEC)).status_code == 200
 
 
 def test_substitute_sees_scope_of_the_coordinator_she_replaces(client, as_, db):

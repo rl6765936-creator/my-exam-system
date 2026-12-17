@@ -335,10 +335,9 @@ def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
 
 
 def run_daily(db: Session) -> dict:
-    from .after_exam import remind_pending_lists
     from .events import expire_and_remind
     from .makeup import run_calls
-    res = {"approvals": expire_and_remind(db), "lists": remind_pending_lists(db), "calls": run_calls(db)}
+    res = {"approvals": expire_and_remind(db), "calls": run_calls(db)}
     # מועד שעבר – התקיים, ממתין לתוצאות
     for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_([SlotStatus.published, SlotStatus.changed]),
                                             MakeupSlot.date < today()).all():
