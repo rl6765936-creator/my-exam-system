@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
 from ..security import active_substitute, bad, is_kodesh_domain
 from . import bus
@@ -61,6 +61,13 @@ def normalize_fields(data: dict) -> dict:
 
 
 # ---------------- עזרים ----------------
+
+def creation_snapshot(e: Event) -> dict:
+    """מה נרשם בהיסטוריה ביצירת אירוע (עסקי §5.1.1 סעיף 9, §9.2): השדות הבסיסיים, הבעלות והמקור."""
+    return {"type": e.type, "title": e.title, "subject_id": e.subject_id, "group_type": e.group_type,
+            "group_id": e.group_id, "date": e.date, "time": e.time, "owner_id": e.owner_id,
+            "typed_by_id": e.typed_by_id, "source": e.source}
+
 
 def event_link(e: Event) -> str:
     return f"/events/{e.id}"
@@ -130,7 +137,7 @@ def publish(db: Session, event: Event, actor: User | None, *, notify_students: b
     event.status = EventStatus.published
     record(db, "event", event.id, "פרסום", actor=actor, old={"status": old}, new={"status": event.status},
            approver=approver)
-    if notify_students and event.source != "import" and event.type in NOTIFY_ON_PUBLISH:
+    if notify_students and event.source != EventSource.import_ and event.type in NOTIFY_ON_PUBLISH:
         for s in students_of(db, participant_ids(event)):
             notify(db, s, "event_new", f"{EVENT_TYPE_LABEL[event.type.value]} חדש: {event.title}",
                    body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),

@@ -7,6 +7,7 @@ from .services.digest import run_digest
 from .services.events import expire_and_remind
 from .services.jobs import job
 from .services.lifecycle import run_daily
+from .services.school_calendar import rebuild_school_days
 
 
 def daily_jobs_time() -> time:
@@ -32,6 +33,12 @@ def lifecycle_daily(db):
     """המשימות היומיות של אב הטיפוס: רשימות שלא אושרו, טופס חסר, תזכורות זכאות, צינתוקים, בוגרות.
     יפוצלו למשימות של §6 (attendance.unapproved_lists, makeups.missing_forms וכו') במשימות של כל נושא."""
     return run_daily(db)
+
+
+@job("calendar.recompute", daily_at=daily_jobs_time)
+def calendar_recompute(db):
+    """בניה מחדש של school_days (§6), כדי שחלון ימי הלימודים יזוז עם השנה. שינוי בלוח בונה מחדש מיד."""
+    return {"school_days": rebuild_school_days(db)}
 
 
 @job("digest.daily", daily_at=digest_time)

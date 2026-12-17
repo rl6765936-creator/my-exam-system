@@ -1,24 +1,40 @@
+// "האירועים שלי" (משימה 017): כל האירועים שהמרכזת מנהלת. הסינון לפי תחום האחריות נעשה בשרת.
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { long } from '../dates'
+import { eventStatusTag } from '../eventStatus'
 import { useApi } from '../hooks'
-import { Empty, Loading, PageHead, Seg, TypeTag } from '../ui'
+import { T } from '../texts'
+import { Empty, Icon, Loading, PageHead, Seg, TypeTag } from '../ui'
 
-const FILTERS: [string, string][] = [['', 'הכול'], ['pending_list', 'רשימות ממתינות'], ['no_attendance', 'עברו בלי נוכחות'], ['missing_form', 'בלי טופס השלמה']]
+const t = T.events
+const FILTERS: [string, string][] = [
+  ['', t.filters.all], ['pending_list', t.filters.pendingList], ['no_attendance', t.filters.noAttendance],
+  ['missing_form', t.filters.missingForm],
+]
+
+type EventRow = {
+  id: number; title: string; type: string; date: string; time: string; group: string
+  students_count: number; status: string; status_label: string; list_status?: string
+}
 
 export default function MyEvents() {
   const [sp, setSp] = useSearchParams()
   const nav = useNavigate()
   const filter = sp.get('filter') || ''
-  const { data, error } = useApi<any[]>(`/events?scope=mine${filter ? `&filter=${filter}` : ''}`)
+  const { data, error } = useApi<EventRow[]>(`/events?scope=mine${filter ? `&filter=${filter}` : ''}`)
   return (
     <div>
-      <PageHead title="האירועים שלי" sub="כל האירועים שבאחריותך, כולל טיוטות ורשימות נוכחות">
+      <PageHead title={t.myTitle} sub={t.mySub}>
         <Seg value={filter} onChange={(v) => setSp(v ? { filter: v } : {})} options={FILTERS} />
+        <button className="btn primary" onClick={() => nav('/events/new')}><Icon name="plus" /> {T.app.newEvent}</button>
       </PageHead>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>אין אירועים</Empty> : (
+      {!data ? <Loading error={error} /> : !data.length ? <Empty>{t.empty}</Empty> : (
         <div className="t-wrap">
           <table className="t">
-            <thead><tr><th>אירוע</th><th>סוג</th><th>תאריך</th><th>קבוצה</th><th>תלמידות</th><th>מצב</th><th>רשימה</th></tr></thead>
+            <thead><tr>
+              <th>{t.cols.event}</th><th>{t.cols.type}</th><th>{t.cols.date}</th><th>{t.cols.group}</th>
+              <th>{t.cols.students}</th><th>{t.cols.status}</th><th>{t.cols.list}</th>
+            </tr></thead>
             <tbody>{data.map((e) => (
               <tr key={e.id} onClick={() => nav(`/events/${e.id}`)} style={{ cursor: 'pointer' }}>
                 <td><b>{e.title}</b></td>
@@ -26,8 +42,9 @@ export default function MyEvents() {
                 <td>{long(e.date)} <span className="num faint">{e.time}</span></td>
                 <td>{e.group}</td>
                 <td className="num">{e.students_count}</td>
-                <td><span className={'tag ' + (e.status === 'published' ? 'ok' : e.status === 'pending' ? 'mark' : e.status === 'draft' ? 'dashed' : 'bad')}>{e.status_label}</span></td>
-                <td>{{ none: '', pending: <span className="tag mark">ממתינה</span>, approved: <span className="tag ok">אושרה</span> }[e.list_status as string]}</td>
+                <td><span className={eventStatusTag(e.status)}>{e.status_label}</span></td>
+                <td>{e.list_status === 'pending' ? <span className="tag mark">{t.listPending}</span>
+                  : e.list_status === 'approved' ? <span className="tag ok">{t.listApproved}</span> : null}</td>
               </tr>
             ))}</tbody>
           </table>

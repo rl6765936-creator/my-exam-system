@@ -11,7 +11,7 @@ from ..services import app_settings
 from ..db import get_db
 from ..models import (
     AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
-    InstitutionDay, DayType, PostponeRequest, QuizRecord, Role, StoredFile, Student,
+    PostponeRequest, QuizRecord, Role, StoredFile, Student,
     StudentSpecialization, User,
 )
 from ..security import (
@@ -19,15 +19,12 @@ from ..security import (
     my_subject_ids, require_roles,
 )
 from ..services import after_exam as ae
-from ..services import bus
 from ..services import home as hm
 from ..services import importer
 from ..services.digest import info_items
 from ..services import files
 from ..services.groups import participant_ids
-from ..services.history import record
 from ..services.jobs import run_job
-from ..services.lifecycle import calendar_snapshot
 from ..services.util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL
 
 router = APIRouter()
@@ -223,57 +220,7 @@ def quiz_records(kind: str | None = None, user: User = Depends(require_roles(*ST
     return out
 
 
-# ---------------- לוח המוסד (014, 079) ----------------
-
-@router.get("/calendar")
-def calendar_list(user: User = Depends(require_roles(*STAFF, Role.student)), db: Session = Depends(get_db)):
-    return [{"id": d.id, "date": d.date.isoformat(), "type": d.type.value, "name": d.name}
-            for d in db.query(InstitutionDay).order_by(InstitutionDay.date).all()]
-
-
-class DaysIn(BaseModel):
-    start: date
-    end: date
-    type: DayType
-    name: str
-
-
-@router.post("/calendar")
-def calendar_add(body: DaysIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    if body.end < body.start:
-        bad("טווח תאריכים לא תקין")
-    dates = [body.start + timedelta(days=i) for i in range((body.end - body.start).days + 1)]
-    before = calendar_snapshot(db, dates)
-    added = []
-    for d in dates:
-        ex = db.query(InstitutionDay).filter_by(date=d).first()
-        if ex:
-            ex.type, ex.name = body.type, body.name
-        else:
-            db.add(InstitutionDay(date=d, type=body.type, name=body.name))
-        added.append((d, body.name))
-    db.flush()
-    record(db, "calendar", 0, "הוספת ימים ללוח המוסד", actor=user,
-           new={"start": body.start, "end": body.end, "type": body.type, "name": body.name})
-    # אירוע פנימי "לוח המוסד השתנה"
-    bus.publish(db, bus.InstitutionCalendarChanged(dates=dates, before=before, added_off=added, actor=user))
-    db.commit()
-    return {"ok": True, "days": len(dates)}
-
-
-@router.delete("/calendar/{did}")
-def calendar_delete(did: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    d = db.get(InstitutionDay, did)
-    if d is None:
-        raise HTTPException(404, "לא נמצא")
-    before = calendar_snapshot(db, [d.date])
-    record(db, "calendar", 0, "הסרת יום מלוח המוסד", actor=user, old={"date": d.date, "name": d.name})
-    dates = [d.date]
-    db.delete(d)
-    db.flush()
-    bus.publish(db, bus.InstitutionCalendarChanged(dates=dates, before=before, added_off=[], actor=user))
-    db.commit()
-    return {"ok": True}
+# לוח המוסד (014, 079): routers/calendar.py
 
 
 # ---------------- דוחות (049, 054) ----------------
