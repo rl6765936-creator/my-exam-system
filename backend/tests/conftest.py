@@ -4,6 +4,8 @@ import os
 os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://exam:exam@localhost:5432/exam_test")
 os.environ["ENABLE_SCHEDULER"] = "0"
+# בבדיקות אף פעם לא נשלח מייל אמיתי, גם אם בסביבה מוגדר EMAIL_BACKEND=smtp
+os.environ["EMAIL_BACKEND"] = "console"
 os.environ.setdefault("JWT_SECRET", "test-secret-key-that-is-long-enough-1234")
 
 import pytest  # noqa: E402
