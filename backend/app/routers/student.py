@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, DebtStatus, Event, EventParticipant, EventStatus, InstitutionDay, MakeupRequest,
+    CallPref, Debt, DebtStatus, Event, EventParticipant, EventSource, EventStatus, InstitutionDay, MakeupRequest,
     MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role, SlotChangeRequest, SlotStatus, Student, User,
 )
 from ..security import bad, forbid, require_roles
@@ -41,7 +41,7 @@ def _student_view(db: Session, e: Event, p: EventParticipant | None, student: St
     d = {"id": e.id, "kind": "event", "type": e.type.value, "type_label": EVENT_TYPE_LABEL[e.type.value],
          "title": e.title, "date": e.date.isoformat(), "time": fmt_time(e.time),
          "group": group_name(db, e.group_type, e.group_id), "group_type": e.group_type.value, "group_id": e.group_id,
-         "is_new": p is not None and p.seen_at is None and e.source != "import", "moved": e.moved}
+         "is_new": p is not None and p.seen_at is None and e.source != EventSource.import_, "moved": e.moved}
     if e.duration_minutes:
         d["duration_minutes"] = e.duration_minutes
     if e.teacher_name:

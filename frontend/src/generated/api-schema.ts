@@ -313,12 +313,39 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Calendar List */
+        /**
+         * Calendar List
+         * @description החגים והחופשות בלוח, יום לכל שורה (תקופה = כמה שורות רצופות עם אותו שם וסוג).
+         */
         get: operations["calendar_list_api_calendar_get"];
         put?: never;
-        /** Calendar Add */
+        /**
+         * Calendar Add
+         * @description הוספת חג או חופשה בטווח תאריכים. יום שכבר בלוח מקבל את השם והסוג החדשים.
+         */
         post: operations["calendar_add_api_calendar_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Calendar Edit
+         * @description עריכת תקופה: [old_start, old_end] יוצאת מהלוח ו-[start, end] נכנסת, בשינוי אחד.
+         */
+        put: operations["calendar_edit_api_calendar_period_put"];
+        post?: never;
+        /** Calendar Remove Period */
+        delete: operations["calendar_remove_period_api_calendar_period_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -533,7 +560,10 @@ export interface paths {
          */
         put: operations["edit_before_publish_api_events__eid__put"];
         post?: never;
-        /** Delete Before Publish */
+        /**
+         * Delete Before Publish
+         * @description מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס.
+         */
         delete: operations["delete_before_publish_api_events__eid__delete"];
         options?: never;
         head?: never;
@@ -1683,6 +1713,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/school-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * School Days
+         * @description ימי הלימודים בטווח [from, to] עם המספר הסידורי (ordinal) שלהם (אפיון טכנולוגי §5.1).
+         */
+        get: operations["school_days_api_school_days_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -2151,22 +2201,6 @@ export interface components {
          * @enum {string}
          */
         DayType: "holiday" | "vacation";
-        /** DaysIn */
-        DaysIn: {
-            /**
-             * End
-             * Format: date
-             */
-            end: string;
-            /** Name */
-            name: string;
-            /**
-             * Start
-             * Format: date
-             */
-            start: string;
-            type: components["schemas"]["DayType"];
-        };
         /** DebtIdsIn */
         DebtIdsIn: {
             /** Debt Ids */
@@ -2384,6 +2418,42 @@ export interface components {
         OpenIn: {
             /** Debt Ids */
             debt_ids: number[];
+        };
+        /** PeriodEditIn */
+        PeriodEditIn: {
+            /** End */
+            end?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Old End
+             * Format: date
+             */
+            old_end: string;
+            /**
+             * Old Start
+             * Format: date
+             */
+            old_start: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            type: components["schemas"]["DayType"];
+        };
+        /** PeriodIn */
+        PeriodIn: {
+            /** End */
+            end?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            type: components["schemas"]["DayType"];
         };
         /** PickIn */
         PickIn: {
@@ -3190,7 +3260,10 @@ export interface operations {
     };
     calendar_list_api_calendar_get: {
         parameters: {
-            query?: never;
+            query?: {
+                start?: string | null;
+                end?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3226,9 +3299,74 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DaysIn"];
+                "application/json": components["schemas"]["PeriodIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    calendar_edit_api_calendar_period_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeriodEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    calendar_remove_period_api_calendar_period_delete: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5842,6 +5980,38 @@ export interface operations {
                 subject_id?: number | null;
                 home_class_id?: number | null;
                 export?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    school_days_api_school_days_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
             };
             header?: never;
             path?: never;

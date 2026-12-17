@@ -254,35 +254,6 @@
         "title": "DayType",
         "type": "string"
       },
-      "DaysIn": {
-        "properties": {
-          "end": {
-            "format": "date",
-            "title": "End",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "start": {
-            "format": "date",
-            "title": "Start",
-            "type": "string"
-          },
-          "type": {
-            "$ref": "#/components/schemas/DayType"
-          }
-        },
-        "required": [
-          "start",
-          "end",
-          "type",
-          "name"
-        ],
-        "title": "DaysIn",
-        "type": "object"
-      },
       "DebtIdsIn": {
         "properties": {
           "debt_ids": {
@@ -850,6 +821,88 @@
           "debt_ids"
         ],
         "title": "OpenIn",
+        "type": "object"
+      },
+      "PeriodEditIn": {
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "old_end": {
+            "format": "date",
+            "title": "Old End",
+            "type": "string"
+          },
+          "old_start": {
+            "format": "date",
+            "title": "Old Start",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/DayType"
+          }
+        },
+        "required": [
+          "start",
+          "type",
+          "name",
+          "old_start",
+          "old_end"
+        ],
+        "title": "PeriodEditIn",
+        "type": "object"
+      },
+      "PeriodIn": {
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/DayType"
+          }
+        },
+        "required": [
+          "start",
+          "type",
+          "name"
+        ],
+        "title": "PeriodIn",
         "type": "object"
       },
       "PickIn": {
@@ -2248,7 +2301,44 @@
     },
     "/api/calendar": {
       "get": {
+        "description": "החגים והחופשות בלוח, יום לכל שורה (תקופה = כמה שורות רצופות עם אותו שם וסוג).",
         "operationId": "calendar_list_api_calendar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2277,12 +2367,13 @@
         "summary": "Calendar List"
       },
       "post": {
+        "description": "הוספת חג או חופשה בטווח תאריכים. יום שכבר בלוח מקבל את השם והסוג החדשים.",
         "operationId": "calendar_add_api_calendar_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DaysIn"
+                "$ref": "#/components/schemas/PeriodIn"
               }
             }
           },
@@ -2314,6 +2405,99 @@
           }
         ],
         "summary": "Calendar Add"
+      }
+    },
+    "/api/calendar/period": {
+      "delete": {
+        "operationId": "calendar_remove_period_api_calendar_period_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Calendar Remove Period"
+      },
+      "put": {
+        "description": "עריכת תקופה: [old_start, old_end] יוצאת מהלוח ו-[start, end] נכנסת, בשינוי אחד.",
+        "operationId": "calendar_edit_api_calendar_period_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Calendar Edit"
       }
     },
     "/api/calendar/{did}": {
@@ -2847,6 +3031,7 @@
     },
     "/api/events/{eid}": {
       "delete": {
+        "description": "מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס.",
         "operationId": "delete_before_publish_api_events__eid__delete",
         "parameters": [
           {
@@ -5980,6 +6165,60 @@
           }
         ],
         "summary": "Old Debts"
+      }
+    },
+    "/api/school-days": {
+      "get": {
+        "description": "ימי הלימודים בטווח [from, to] עם המספר הסידורי (ordinal) שלהם (אפיון טכנולוגי §5.1).",
+        "operationId": "school_days_api_school_days_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "School Days"
       }
     },
     "/api/settings": {

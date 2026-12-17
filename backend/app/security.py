@@ -255,6 +255,21 @@ def can_manage_event(db: Session, user: User, event: Event) -> bool:
     return False
 
 
+def manageable_events(db: Session, user: User, query: Query) -> Query:
+    """אותו כלל כמו can_manage_event, כתנאי SQL לרשימות ("האירועים שלי"): האירועים שלה (ושל מי שהיא
+    מחליפה), אירועי כיתות אם וכל המוסד לברכה ולפסי, אירועים במקצועות שלה, ולמזכירה – מה שנוצר בשם מרכזת."""
+    conds = [Event.owner_id.in_(acting_ids(db, user))]
+    if has_role(user, Role.coordinator):
+        if is_kodesh(user):
+            conds.append(Event.group_type.in_([GroupType.home_class, GroupType.institution]))
+        subjects = my_subject_ids(db, user)
+        if subjects:
+            conds.append(Event.subject_id.in_(subjects))
+    if is_secretary(user):
+        conds.append(and_(Event.typed_by_id.isnot(None), Event.typed_by_id != Event.owner_id))
+    return query.filter(or_(*conds))
+
+
 def full_event_view(db: Session, user: User, event: Event) -> bool:
     """צפייה מלאה (כולל הערות פנימיות, קבצים ושמות). אחרת – רק פרטי תכנון."""
     if is_secretary(user) or has_role(user, Role.management):

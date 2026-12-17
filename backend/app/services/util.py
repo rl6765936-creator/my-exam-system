@@ -7,7 +7,7 @@ EVENT_TYPE_LABEL = {
     "trip": "טיול", "activity": "פעילות",
 }
 EVENT_STATUS_LABEL = {
-    "draft": "טיוטה (מועד לא סופי)", "pending": "ממתין לאישור", "published": "מפורסם", "rejected": "נדחה",
+    "draft": "טיוטה (מועד לא סופי)", "pending_approval": "ממתין לאישור", "published": "מפורסם", "rejected": "נדחה",
     "expired": "בוטל – עבר הזמן", "cancelled": "בוטל",
 }
 ATT_LABEL = {
