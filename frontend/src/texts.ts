@@ -63,6 +63,13 @@ export const T = {
     settings: 'הגדרות',
     demo: 'כלי דמו',
   },
+  home: {
+    urgentCount: (n: number) => (n === 1 ? 'דחופה אחת' : `${n} דחופות`),
+  },
+  student: {
+    debtsTitle: 'החובות שלי',
+    debtsEmpty: 'כאן יופיעו החובות שלך',
+  },
   access: {
     forbidden: 'אין לך הרשאה למסך הזה. הועברת למסך הבית שלך',
     noArea: 'לא הוגדר לך תפקיד במערכת. אפשר לפנות למזכירות',
@@ -85,6 +92,12 @@ export const T = {
     onlyTypes: (ext: string[]) => `אפשר להעלות כאן רק ${ext.join(', ')}`,
   },
   imports: {
+    kinds: {
+      students: {
+        label: 'רשימת תלמידות',
+        description: 'בדיקת רשימת תלמידות לפי ת"ז: מי קיימת במערכת, מי לא זוהתה ומי מופיעה פעמיים. לא נשמר כלום',
+      },
+    },
     pick: 'בחירת קובץ ותצוגה מקדימה',
     hint: (mb: number) => `קובץ Excel (xlsx) לפי התבנית, עד ${mb}MB. שום דבר לא נשמר לפני שמאשרות`,
     previewReady: 'התצוגה המקדימה מוכנה',

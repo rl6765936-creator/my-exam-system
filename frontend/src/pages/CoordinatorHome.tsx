@@ -4,6 +4,7 @@ import { api, del, post } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, dayName, dueLabel, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct } from '../ui'
 
 type Action = {
@@ -27,6 +28,10 @@ type Day = {
   events: { id: number; title: string; type: string; time: string; status: string; group: string; color?: string; students: number; moved: boolean }[]
   makeup_slots: { id: number; time: string; count: number }[]
 }
+
+/** דחופה: מסומנת כדחופה בשרת, או שהמועד שלה בתוך 24 שעות. */
+export const isUrgent = (it: Pick<Action, 'urgent' | 'due_at'>) =>
+  it.urgent || (!!it.due_at && new Date(it.due_at).getTime() - Date.now() < 24 * 3600000)
 
 const TYPE_LABEL: Record<string, string> = {
   approval: 'אישור התנגשות', postpone: 'בקשת דחייה', list: 'רשימת נוכחות', eligibility: 'זכאות להשלמה',
@@ -116,7 +121,10 @@ export function ActionList({ groups, sort, reload }: { groups: ActionGroup[]; so
   if (!total) return <Empty>אין כרגע משימות שמחכות לך</Empty>
   const shownGroups = filter ? ordered.filter((g) => g.type === filter) : ordered
   const shownTotal = shownGroups.reduce((n, g) => n + g.count, 0)
+  // כל הדחופות מכל הקבוצות מוצגות תמיד; מגבלת ה-10 חלה רק על השאר, לפי סדר הקבוצות. הסדר בתוך קבוצה – כפי שהגיע מהשרת.
   let left = all ? Infinity : 10
+  const visible = shownGroups.map((g) => g.items.filter((it) => isUrgent(it) || left-- > 0))
+  const shownCount = visible.reduce((n, items) => n + items.length, 0)
   return (
     <>
       {groups.length > 1 && (
@@ -130,23 +138,22 @@ export function ActionList({ groups, sort, reload }: { groups: ActionGroup[]; so
           ))}
         </div>
       )}
-      {shownGroups.map((g) => {
-        if (left <= 0) return null
-        const items = g.items.slice(0, left)
-        left -= items.length
+      {shownGroups.map((g, i) => {
+        const items = visible[i]
+        if (!items.length) return null
         return (
           <div key={g.type} className="action-group" data-type={g.type}>
             <h3 className="row" style={{ fontSize: 17, margin: '12px 0 4px' }}>
               <Icon name={TYPE_ICON[g.type] || 'list'} />
               <span>{TYPE_LABEL[g.type] || g.label}</span>
               <span className="tag ink num">{g.count}</span>
-              {g.urgent_count > 0 && <span className="tag hot">{g.urgent_count === 1 ? 'דחופה אחת' : `${g.urgent_count} דחופות`}</span>}
+              {g.urgent_count > 0 && <span className="tag hot">{T.home.urgentCount(g.urgent_count)}</span>}
             </h3>
             {items.map((it) => <ActionItem key={it.type + it.id} it={it} reload={reload} />)}
           </div>
         )
       })}
-      {!all && shownTotal > 10 && (
+      {!all && shownCount < shownTotal && (
         <button className="btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>הצג הכול ({shownTotal})</button>
       )}
     </>
@@ -159,7 +166,7 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
   const [rejecting, setRejecting] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const due = dueLabel(it.due_at)
-  const urgent = it.urgent || (it.due_at && new Date(it.due_at).getTime() - Date.now() < 24 * 3600000)
+  const urgent = isUrgent(it)
 
   const run = async (f: () => Promise<any>, ok: string) => {
     try {

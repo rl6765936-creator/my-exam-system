@@ -171,6 +171,8 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
     t = importer.TEMPLATES.get(kind)
     if t is None:
         raise HTTPException(404, "לא נמצא")
+    if kind in IMPORT_ROLES and not has_role(user, *IMPORT_ROLES[kind]):
+        forbid()  # תבנית רק למי שמורשית לייבא את הסוג
     cols = list(t.columns)
     if kind == "board":
         cols += ["מורה", "ימים חסומים לפני"]
@@ -374,7 +376,7 @@ def secretary_home(user: User = Depends(SEC), db: Session = Depends(get_db)):
 
 # ---------------- קבצים ----------------
 
-@router.get("/files/{fid}/link")
+@router.get("/files/{fid}/url")
 def download_link(fid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     """קישור חתום לזמן קצר להורדת קובץ, אחרי בדיקת הרשאה (אפיון טכנולוגי §8.3)."""
     f = db.get(StoredFile, fid)

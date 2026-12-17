@@ -3747,10 +3747,10 @@
         "summary": "Download Signed"
       }
     },
-    "/api/files/{fid}/link": {
+    "/api/files/{fid}/url": {
       "get": {
         "description": "קישור חתום לזמן קצר להורדת קובץ, אחרי בדיקת הרשאה (אפיון טכנולוגי §8.3).",
-        "operationId": "download_link_api_files__fid__link_get",
+        "operationId": "download_link_api_files__fid__url_get",
         "parameters": [
           {
             "in": "path",

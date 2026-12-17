@@ -12,7 +12,7 @@ const KINDS: [string, string, string][] = [
   ['board', 'לוח המבחנים', 'ייבוא הלוח שנבנה ב-Google Sheets. כל שורה נבדקת מול הלוח, והתנגשויות נשלחות למרכזות'],
   ['quiz', 'בחנים', 'נוכחות בבחנים. שורה עם ת"ז לא מוכרת עוברת לתור הטיפול'],
   ['viewing', 'צפייה בשיעורים', 'נוכחות בצפייה בשיעורים לדוגמה'],
-  ['students', 'רשימת תלמידות', 'בדיקת רשימת תלמידות לפי ת"ז: מי קיימת במערכת, מי לא זוהתה ומי מופיעה פעמיים. לא נשמר כלום'],
+  ['students', T.imports.kinds.students.label, T.imports.kinds.students.description],
 ]
 
 export function Imports() {

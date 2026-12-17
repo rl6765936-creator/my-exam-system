@@ -61,7 +61,7 @@ def render_email_text(title: str, body: str | None, link: str | None) -> str:
     parts = [title]
     if body:
         parts += ["", body]
-    parts += ["", f"כניסה למערכת: {_email_url(link)}", "", "מערכת ניהול מבחנים"]
+    parts += ["", f"כניסה למערכת: {_email_url(link)}", "", settings.email_from_name]
     return "\n".join(parts)
 
 
@@ -125,11 +125,6 @@ def email_provider() -> EmailProvider:
         log.warning("unknown EMAIL_BACKEND=%r, using console", settings.email_backend)
         cls = ConsoleEmail
     return cls()
-
-
-# שמות קודמים, לקוראות קיימות
-EmailBackend = EmailProvider
-email_backend = email_provider
 
 
 def send_email(db: Session, to: str | None, subject: str, html_body: str, text: str | None = None) -> None:

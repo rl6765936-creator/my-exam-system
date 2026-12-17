@@ -786,7 +786,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/files/{fid}/link": {
+    "/api/files/{fid}/url": {
         parameters: {
             query?: never;
             header?: never;
@@ -797,7 +797,7 @@ export interface paths {
          * Download Link
          * @description קישור חתום לזמן קצר להורדת קובץ, אחרי בדיקת הרשאה (אפיון טכנולוגי §8.3).
          */
-        get: operations["download_link_api_files__fid__link_get"];
+        get: operations["download_link_api_files__fid__url_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4163,7 +4163,7 @@ export interface operations {
             };
         };
     };
-    download_link_api_files__fid__link_get: {
+    download_link_api_files__fid__url_get: {
         parameters: {
             query?: never;
             header?: never;

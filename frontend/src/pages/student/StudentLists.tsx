@@ -1,12 +1,13 @@
 import { short } from '../../dates'
 import { useApi } from '../../hooks'
+import { T } from '../../texts'
 import { Empty, Loading, PageHead } from '../../ui'
 
 export function StudentMissing() {
   const { data, error } = useApi<any[]>('/me/missing')
   return (
     <div>
-      <PageHead title="החוסרים שלי" sub="מבחנים, בחנים וצפייה בשיעורים שעוד לא השלמת השנה" />
+      <PageHead title={T.nav.student.missing} sub="מבחנים, בחנים וצפייה בשיעורים שעוד לא השלמת השנה" />
       {!data ? <Loading error={error} /> : !data.length ? <Empty>לא חסר לך כלום</Empty> : (
         <div className="t-wrap"><table className="t">
           <thead><tr><th>סוג</th><th>פריט</th><th>מקצוע</th><th>תאריך</th><th /></tr></thead>

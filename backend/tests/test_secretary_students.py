@@ -166,6 +166,18 @@ def test_write_endpoints_only_for_secretaries(client, as_, db, who):
         assert r.status_code == expected, f"{who} {method} {url}: {r.status_code} {r.text[:200]}"
 
 
+def test_super_secretary_adds_and_edits(client, as_, db, cleanup):
+    """מזכירת-על יורשת את ההוספה והעריכה של המזכירה."""
+    h = as_(SUPER)
+    r = client.post("/api/students", headers=h, json=_body())
+    assert r.status_code == 200, r.text
+    sid = r.json()["id"]
+    cleanup.append(sid)
+    r = client.put(f"/api/students/{sid}", headers=h, json=_body(first_name="שירה", national_id=r.json()["national_id"]))
+    assert r.status_code == 200, r.text
+    assert r.json()["first_name"] == "שירה"
+
+
 def test_write_endpoints_require_login(client, db):
     sid = db.query(Student.id).first()[0]
     assert client.post("/api/students", json=_body()).status_code == 401

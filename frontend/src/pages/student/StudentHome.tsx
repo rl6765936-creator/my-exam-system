@@ -4,6 +4,7 @@ import { api, post } from '../../api'
 import { useAuth } from '../../auth'
 import { addDays, dayName, hebDate, iso, long, MONTHS, monthStart, parse, short, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../../dates'
 import { useApi } from '../../hooks'
+import { T } from '../../texts'
 import { Empty, EV_TYPES, Field, Icon, Loading, Modal, Seg, typeIcon, useAct } from '../../ui'
 
 type Item = { id: number | string; kind: string; type: string; type_label: string; title: string; date: string; time?: string; group?: string; group_type?: string; group_id?: number; is_new?: boolean; moved?: boolean; duration_minutes?: number; teacher_name?: string }
@@ -103,8 +104,8 @@ export default function StudentHome() {
       </section>
       {/* אזור החובות: התוכן נבנה במשימה 028 (#29) */}
       <section className="stack-sm" aria-labelledby="my-debts">
-        <h2 id="my-debts">החובות שלי</h2>
-        <Empty>כאן יופיעו החובות שלך</Empty>
+        <h2 id="my-debts">{T.student.debtsTitle}</h2>
+        <Empty>{T.student.debtsEmpty}</Empty>
       </section>
       {openId && <EventModal id={Number(openId)} onClose={() => setSp({})} />}
     </div>

@@ -113,9 +113,18 @@ def test_empty_file_is_rejected(client, as_, coord_event):
     assert r.status_code == 400 and r.json()["code"] == "empty_file"
 
 
-@pytest.mark.parametrize("who,expected", [(STUDENT, 403), (MGMT, 403), (KODESH, 403), (COORD, 200)])
+# מזכירות: 403, כי הן מנהלות רק אירוע שנוצר בשם מרכזת (can_manage_event), וזה אירוע שהמרכזת יצרה בעצמה
+@pytest.mark.parametrize("who,expected", [(STUDENT, 403), (MGMT, 403), (KODESH, 403), (COORD, 200), (SEC, 403), (SUPER, 403)])
 def test_upload_permissions(client, as_, coord_event, who, expected):
     assert _upload(client, as_(who), coord_event.id, "a.pdf", PDF).status_code == expected
+
+
+def test_makeup_form_accepts_only_pdf_and_docx(client, as_, db):
+    """טופס השלמה: PDF או Word בלבד, גם בשרת ולא רק ברכיב ההעלאה."""
+    exam = db.query(Event).filter(Event.type.in_(EXAM_TYPES)).order_by(Event.id).first()
+    r = _upload(client, as_(SEC), exam.id, "טופס.png", PNG, path="makeup-form")
+    assert r.status_code == 415 and r.json()["code"] == "unsupported_file_type"
+    assert _upload(client, as_(SEC), exam.id, "טופס.pdf", PDF, path="makeup-form").status_code == 200
 
 
 def test_upload_without_token_is_401(client, coord_event):
@@ -125,7 +134,7 @@ def test_upload_without_token_is_401(client, coord_event):
 # ---------------- הורדה בקישור חתום ----------------
 
 def _link(client, headers, fid):
-    return client.get(f"/api/files/{fid}/link", headers=headers)
+    return client.get(f"/api/files/{fid}/url", headers=headers)
 
 
 def test_download_through_signed_link(client, as_, coord_event):
@@ -164,7 +173,7 @@ def test_link_for_missing_file_is_404(client, as_):
 
 
 def test_link_without_token_is_401(client):
-    assert client.get("/api/files/1/link").status_code == 401
+    assert client.get("/api/files/1/url").status_code == 401
 
 
 # מי מקבלת קישור לקובץ שמצורף לאירוע של המרכזת (כל השאר 403)

@@ -62,6 +62,22 @@ describe('בקשות ממתינות', () => {
     expect(container.querySelectorAll('.item').length).toBe(12)
   })
 
+  it('דחופות מכל הקבוצות מוצגות תמיד, והמגבלה חלה רק על השאר', () => {
+    const groups: ActionGroup[] = [
+      { type: 'sample', label: 'בקשת דוגמה', order: 8, count: 16, urgent_count: 1,
+        items: [item('sample', 100, true), ...Array.from({ length: 15 }, (_, i) => item('sample', i + 1))] },
+      { type: 'approval', label: 'אישור התנגשות', order: 0, count: 3, urgent_count: 3,
+        items: [item('approval', 1, true), item('approval', 2, true), item('approval', 3, true)] },
+    ]
+    const { container } = renderList(groups)
+    const ids = (type: string) => Array.from(container.querySelectorAll(`.action-group[data-type="${type}"] .item-title`)).map((e) => e.textContent)
+    expect(ids('approval')).toEqual(['approval-1', 'approval-2', 'approval-3'])
+    // הדחופה של הקבוצה הראשונה ועוד 10 רגילות, בסדר שהגיע מהשרת
+    expect(ids('sample')).toEqual(['sample-100', ...Array.from({ length: 10 }, (_, i) => `sample-${i + 1}`)])
+    fireEvent.click(screen.getByRole('button', { name: 'הצג הכול (19)' }))
+    expect(container.querySelectorAll('.item').length).toBe(19)
+  })
+
   it('בלי בקשות – הודעה ריקה', () => {
     renderList([])
     expect(screen.getByText('אין כרגע משימות שמחכות לך')).toBeTruthy()
