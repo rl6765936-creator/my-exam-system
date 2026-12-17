@@ -25,7 +25,7 @@ from .services import events as ev
 from .services import makeup as mk
 from .services.groups import build_participants
 from .services.history import record
-from .services.school_calendar import SchoolDays
+from .services.school_calendar import SchoolDays, rebuild_school_days
 from .services.util import with_check_digit
 
 PASSWORD = os.environ.get("SEED_PASSWORD", "demo1234")
@@ -82,6 +82,7 @@ def run():
                 db.add(InstitutionDay(date=cur, type=t, name=name))
             cur += timedelta(days=1)
     db.flush()
+    rebuild_school_days(db)
     sd = SchoolDays(db)
 
     # ---------- כיתות, התמחויות, מקצועות ----------
