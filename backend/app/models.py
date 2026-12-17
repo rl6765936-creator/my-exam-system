@@ -953,7 +953,7 @@ class SlotEvent(Base):
     __tablename__ = "makeup_session_exams"
     slot_id: Mapped[int] = mapped_column("session_id", ForeignKey("makeup_sessions.id", ondelete="CASCADE"),
                                          primary_key=True)
-    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id"),
+    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id", ondelete="CASCADE"),
                                           primary_key=True)
 
 
