@@ -496,7 +496,7 @@ def test_migration_events_date_status_index_both_ways(db):
 
     assert indexes().get("ix_events_date_status") == ["date", "status"]
     try:
-        command.downgrade(cfg, "d2a8f022c1e5")
+        command.downgrade(cfg, "a52e0c9b4d11")  # המיגרציה שלפני E2
         assert "ix_events_date_status" not in indexes()
     finally:
         command.upgrade(cfg, "head")
