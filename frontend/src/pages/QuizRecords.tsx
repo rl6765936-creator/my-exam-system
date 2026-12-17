@@ -1,0 +1,131 @@
+import { useState } from 'react'
+import { download } from '../api'
+import { useAuth } from '../auth'
+import { short } from '../dates'
+import { useApi } from '../hooks'
+import { maskNationalId } from '../nationalId'
+import { T } from '../texts'
+import { Empty, Field, Loading, PageHead, Tabs, useAct } from '../ui'
+import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
+import { ImportPreview, type ImportView } from '../components/ImportPreview'
+
+type Kind = 'quiz' | 'viewing'
+
+export type QuizRecordRow = {
+  id: number
+  kind: Kind
+  kind_label: string
+  item: string
+  date: string
+  subject_id: number | null
+  subject: string | null
+  student_id: number
+  student: string
+  national_id: string
+  present: boolean
+  import_id: number | null
+  filename: string | null
+}
+
+type ImportResult = { saved: number; queued: number; duplicates: number; errors: number }
+
+/**
+ * בחנים ונוכחות בצפייה (משימה 052, אפיון עסקי §6.1.6): הרשומות שנקלטו מאקסל, עם סינון.
+ * מרכזות ומזכירות גם מייבאות מכאן (רכיב הייבוא המשותף). מרכזת רואה ומייבאת רק את המקצועות שלה – בשרת.
+ */
+export function QuizRecords() {
+  const { has } = useAuth()
+  const act = useAct()
+  const Q = T.quizzes
+  const [kind, setKind] = useState<Kind>('quiz')
+  const [subject, setSubject] = useState('')
+  const [presence, setPresence] = useState('')
+  const [text, setText] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [preview, setPreview] = useState<ImportView | null>(null)
+  const [result, setResult] = useState<ImportResult | null>(null)
+  const base = useApi<{ subjects: { id: number; name: string }[] }>('/basedata')
+  const q = new URLSearchParams({ kind })
+  if (subject) q.set('subject_id', subject)
+  if (presence) q.set('present', presence)
+  if (text.trim()) q.set('q', text.trim())
+  if (start) q.set('start', start)
+  if (end) q.set('end', end)
+  const records = useApi<{ total: number; items: QuizRecordRow[] }>(`/quiz-records?${q}`)
+  const canImport = has('coordinator', 'secretary')
+
+  return (
+    <div className="stack">
+      <PageHead title={Q.title} sub={has('secretary', 'management') ? Q.subAll : Q.subMine} />
+      <Tabs value={kind} tabs={[['quiz', Q.kinds.quiz], ['viewing', Q.kinds.viewing]]}
+        onChange={(k) => { setKind(k); setPreview(null); setResult(null) }} />
+
+      {canImport && (
+        <div className="card stack-sm">
+          <h3>{Q.importTitle(Q.kinds[kind])}</h3>
+          <div className="muted">{Q.importHint}</div>
+          <div className="row wrap">
+            <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, `תבנית-${kind}.xlsx`))}>{Q.template}</button>
+            <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={['.xlsx']}
+              label={T.imports.pick} hint={T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
+              onUploaded={(p) => { setResult(null); setPreview(p as ImportView) }} />
+          </div>
+        </div>
+      )}
+      {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setResult(r ?? null); records.reload() }} />}
+      {result && (
+        <div className="card row wrap">
+          <span className="tag ok">{Q.result.saved}: <b className="num">{result.saved}</b></span>
+          <span className="tag mark">{Q.result.queued}: <b className="num">{result.queued}</b></span>
+          <span className="tag">{Q.result.duplicates}: <b className="num">{result.duplicates}</b></span>
+          <span className="tag bad">{Q.result.errors}: <b className="num">{result.errors}</b></span>
+        </div>
+      )}
+
+      <div className="row wrap">
+        <Field label={Q.filters.search}><input type="search" value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <Field label={Q.filters.subject}>
+          <select value={subject} onChange={(e) => setSubject(e.target.value)}>
+            <option value="">{Q.filters.allSubjects}</option>
+            {base.data?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </Field>
+        <Field label={Q.filters.presence}>
+          <select value={presence} onChange={(e) => setPresence(e.target.value)}>
+            <option value="">{Q.filters.all}</option>
+            <option value="true">{Q.present}</option>
+            <option value="false">{Q.absent}</option>
+          </select>
+        </Field>
+        <Field label={Q.filters.from}><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label={Q.filters.to}><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+      </div>
+
+      {!records.data ? <Loading error={records.error} /> : !records.data.items.length ? <Empty>{Q.empty}</Empty> : (
+        <>
+          <div className="faint">{Q.total(records.data.items.length, records.data.total)}</div>
+          <div className="t-wrap">
+            <table className="t">
+              <thead><tr>
+                <th>{Q.cols.student}</th><th>{Q.cols.nid}</th><th>{Q.cols.item}</th><th>{Q.cols.subject}</th>
+                <th>{Q.cols.date}</th><th>{Q.cols.presence}</th><th>{Q.cols.file}</th>
+              </tr></thead>
+              <tbody>{records.data.items.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.student}</td>
+                  <td className="num faint">{maskNationalId(r.national_id)}</td>
+                  <td>{r.item}</td>
+                  <td>{r.subject}</td>
+                  <td className="num">{short(r.date)}</td>
+                  <td>{r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
+                  <td className="faint">{r.filename ?? Q.manual}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

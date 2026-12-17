@@ -319,9 +319,9 @@ def run():
                      raw={"ת\"ז": "999999999", "פריט": "בוחן 3", "תאריך": sday(-8).isoformat(),
                           "מקצוע": "תכנות", "נכחה": "לא"}))
     for j, st in enumerate([s for s in students if S["מחשבים"] in s.specializations][:6]):
-        db.add(QuizRecord(kind="quiz", item="בוחן 3", date=sday(-8), subject_id=sub["תכנות"].id, student_id=st.id,
+        db.add(QuizRecord(kind="quiz", item_name="בוחן 3", date=sday(-8), subject_id=sub["תכנות"].id, student_id=st.id,
                           present=j % 3 != 0, import_id=job.id))
-        db.add(QuizRecord(kind="viewing", item="צפייה בשיעור לדוגמה", date=sday(-7), subject_id=sub["לקויות למידה"].id,
+        db.add(QuizRecord(kind="viewing", item_name="צפייה בשיעור לדוגמה", date=sday(-7), subject_id=sub["לקויות למידה"].id,
                           student_id=st.id, present=j % 2 == 0))
 
     db.commit()

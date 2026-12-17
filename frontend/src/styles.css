@@ -287,6 +287,14 @@ table.t tr:hover td { background: #fbfbf3; }
 .debt-card .body { padding: 14px 16px; }
 .icon { width: 1.1em; height: 1.1em; vertical-align: -0.15em; flex-shrink: 0; }
 
+/* הלוח של התלמידה (S1 #149) */
+.slot-chip.soft { font: inherit; font-size: 13px; text-align: start; border: 1.5px dashed var(--ink-3); color: var(--ink-3); background: transparent; }
+.chip-btn { align-self: flex-start; cursor: pointer; font: inherit; }
+.tag.small-tag { margin-right: 4px; font-size: 12px; }
+.tag.spec-tag { margin-right: 4px; font-size: 12px; background: var(--sheet-2); border-style: dashed; }
+.strip .sd.sat, .month .md.sat { background: #d4d8cd; }
+.day.out { opacity: .35; }
+
 @media print {
   .side, .topbar, .no-print, .btn { display: none !important; }
   .shell { display: block; }

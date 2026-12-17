@@ -26,6 +26,7 @@ import Assignments from './pages/Assignments'
 import Calls from './pages/Calls'
 import Graduates from './pages/Graduates'
 import { ImportQueue, Imports } from './pages/Imports'
+import { QuizRecords } from './pages/QuizRecords'
 import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
 import Admin from './pages/Admin'
@@ -80,6 +81,7 @@ export default function App() {
             <Route path="/slots/:id" element={<RequireRole pattern="/slots/:id"><SlotPage /></RequireRole>} />
             <Route path="/secretary/queue" element={<RequireRole pattern="/secretary/queue"><ImportQueue /></RequireRole>} />
             <Route path="/secretary/imports" element={<RequireRole pattern="/secretary/imports"><Imports /></RequireRole>} />
+            <Route path="/quiz-records" element={<RequireRole pattern="/quiz-records"><QuizRecords /></RequireRole>} />
             <Route path="/secretary/graduates" element={<RequireRole pattern="/secretary/graduates"><Graduates /></RequireRole>} />
             <Route path="/secretary/calls" element={<RequireRole pattern="/secretary/calls"><Calls /></RequireRole>} />
             <Route path="/secretary/calendar" element={<RequireRole pattern="/secretary/calendar"><InstitutionCalendar /></RequireRole>} />
