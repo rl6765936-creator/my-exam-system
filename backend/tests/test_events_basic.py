@@ -280,7 +280,6 @@ def test_database_rejects_unknown_status(db):
 # ---------------- הרשאות לכל תפקיד (טכנולוגי §15.3) ----------------
 
 def test_create_permissions_per_role(client, as_, db):
-    import pytest  # noqa: F401
     body = _exam(db, *MIRIAM_EXAM, _future_day(db, 151), draft=True)
     expected = {
         "miriam": 200,  # מרכזת, לקבוצה שלה
