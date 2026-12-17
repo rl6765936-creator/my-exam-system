@@ -70,9 +70,6 @@ class Settings:
     job_queue_poll_seconds: int = 5  # כל כמה שניות ה-Worker בודק את תור המשימות
     job_misfire_grace_minutes: int = 60  # ריצה שהתאחרה (Worker עמוס או עלה באיחור) עדיין רצה בטווח הזה
     timezone: str = "Asia/Jerusalem"
-    # 💬 אפיון טכנולוגי §3.3 (מחשבים משותפים בחדרי המחשבים): תלמידה שלא פעלה 30 דקות מנותקת בלקוח.
-    # 0 = בלי ניתוק. חל רק על תלמידות (החלטה 92).
-    student_idle_logout_minutes: int = field(default_factory=lambda: int(_env("STUDENT_IDLE_LOGOUT_MINUTES", "30")))
 
     # ---- סביבות, ניטור וגיבוי (אפיון טכנולוגי §12, §13.1) ----
     # local (פיתוח) · staging (נתוני דמה) · production (המוסד)

@@ -1,5 +1,5 @@
 // ניתוק אחרי חוסר פעילות (אפיון טכנולוגי §3.3, החלטה 92): תלמידות נכנסות ממחשבים משותפים.
-// משך הזמן מגיע מהשרת (idle_logout_minutes ב-/me, ברירת המחדל ב-backend/app/config.py).
+// משך הזמן מגיע מהשרת (idle_logout_minutes ב-/me, ההגדרה auth.student_idle_logout_minutes בטבלת settings).
 import { useEffect } from 'react'
 
 const ACTIVITY = ['mousedown', 'mousemove', 'keydown', 'wheel', 'touchstart'] as const
