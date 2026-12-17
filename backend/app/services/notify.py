@@ -127,17 +127,29 @@ def email_provider() -> EmailProvider:
     return cls()
 
 
-def send_email(db: Session, to: str | None, subject: str, html_body: str, text: str | None = None) -> None:
-    """שולחת דרך הספק הפעיל ורושמת בתיבת הדמו (email_outbox) עם סטטוס sent/failed."""
+SENSITIVE_PLACEHOLDER = "<p>[התוכן הוסר: המייל כולל קישור אישי]</p>"
+
+
+def send_email(db: Session, to: str | None, subject: str, html_body: str, text: str | None = None,
+               sensitive: bool = False) -> None:
+    """שולחת דרך הספק הפעיל ורושמת בתיבת הדמו (email_outbox) עם סטטוס sent/failed.
+
+    sensitive=True (למשל קישור לאיפוס סיסמה, החלטה 153): התוכן לא נשמר בתיבת הדמו,
+    וספק ה-console רושם ללוג רק נמענת ונושא.
+    """
     if not to:
         return
     status = "sent"
+    provider = email_provider()
     try:
-        email_provider().send(to, subject, html_body, text if text is not None else _html_to_text(html_body))
+        if sensitive and isinstance(provider, ConsoleEmail):
+            log.info("EMAIL (console, not sent, content hidden) to=%s subject=%s", to, subject)
+        else:
+            provider.send(to, subject, html_body, text if text is not None else _html_to_text(html_body))
     except Exception as exc:  # לא מפילים פעולה בגלל מייל
-        log.warning("email failed: %s", exc)
+        log.warning("email failed: %s", type(exc).__name__ if sensitive else exc)
         status = "failed"
-    db.add(EmailOutbox(to=to, subject=subject, html=html_body, status=status))
+    db.add(EmailOutbox(to=to, subject=subject, html=SENSITIVE_PLACEHOLDER if sensitive else html_body, status=status))
 
 
 # ---------------- ספק שיחות (צינתוק) ----------------

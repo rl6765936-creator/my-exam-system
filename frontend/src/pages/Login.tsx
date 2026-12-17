@@ -1,5 +1,8 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ApiError, errorText } from '../api'
 import { useAuth } from '../auth'
+import { T } from '../texts'
 import HealthStatus from '../components/HealthStatus'
 import { Field, Icon } from '../ui'
 
@@ -21,16 +24,20 @@ export default function Login() {
   const [u, setU] = useState('')
   const [p, setP] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const submit = async (e?: React.FormEvent, user = u, pass = p) => {
     e?.preventDefault()
     setBusy(true)
     setErr(null)
+    setLocked(false)
     try {
       await login(user, pass)
-    } catch (x: any) {
-      setErr(x.message)
+    } catch (x) {
+      // נעילה אחרי ניסיונות כושלים (משימה 107): ההודעה מהשרת, עם כותרת משלה
+      setLocked(x instanceof ApiError && x.code === 'account_locked')
+      setErr(errorText(x))
     } finally {
       setBusy(false)
     }
@@ -71,10 +78,16 @@ export default function Login() {
               <input type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" />
             </Field>
             {err && (
-              <div className="note bad row top"><Icon name="lock" /> <span>{err}</span></div>
+              <div className="note bad row top" role="alert">
+                <Icon name="lock" /> <span>{locked && <b>{T.auth.locked}. </b>}{err}</span>
+              </div>
             )}
             <button className="btn primary big" disabled={busy || !u || !p}>כניסה</button>
           </form>
+          <div className="row spread">
+            <Link to="/forgot-password">{T.auth.forgot}</Link>
+            <span className="faint">{T.auth.studentForgot}</span>
+          </div>
           <div>
             <div className="faint" style={{ marginBottom: 6 }}>משתמשות דמו (סיסמה: demo1234) – לחיצה נכנסת מיד:</div>
             <div className="demo-users">

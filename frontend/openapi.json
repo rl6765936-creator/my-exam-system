@@ -180,6 +180,24 @@
         "title": "ChangeIn",
         "type": "object"
       },
+      "ChangePasswordIn": {
+        "properties": {
+          "current_password": {
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "ChangePasswordIn",
+        "type": "object"
+      },
       "CommentIn": {
         "properties": {
           "text": {
@@ -611,6 +629,17 @@
         "title": "EventType",
         "type": "string"
       },
+      "ForgotPasswordIn": {
+        "properties": {
+          "email": {
+            "default": "",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "title": "ForgotPasswordIn",
+        "type": "object"
+      },
       "GroupType": {
         "enum": [
           "home_class",
@@ -979,6 +1008,24 @@
           "slot_id"
         ],
         "title": "RegisterIn",
+        "type": "object"
+      },
+      "ResetPasswordIn": {
+        "properties": {
+          "new_password": {
+            "title": "New Password",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "title": "ResetPasswordIn",
         "type": "object"
       },
       "ResolveIn": {
@@ -1932,6 +1979,48 @@
         "summary": "Approve Assignments"
       }
     },
+    "/api/auth/change-password": {
+      "post": {
+        "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).",
+        "operationId": "change_password_api_auth_change_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Password"
+      }
+    },
     "/api/auth/login": {
       "post": {
         "operationId": "login_api_auth_login_post",
@@ -1966,6 +2055,79 @@
           }
         },
         "summary": "Login"
+      }
+    },
+    "/api/auth/reset": {
+      "post": {
+        "operationId": "reset_password_api_auth_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "summary": "Reset Password"
+      }
+    },
+    "/api/auth/reset-request": {
+      "post": {
+        "description": "שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).",
+        "operationId": "forgot_password_api_auth_reset_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "summary": "Forgot Password"
       }
     },
     "/api/basedata": {
@@ -7167,6 +7329,49 @@
           }
         ],
         "summary": "Open On Behalf"
+      }
+    },
+    "/api/students/{sid}/reset-password": {
+      "post": {
+        "description": "איפוס סיסמה לתלמידה בידי המזכירות (משימה 107; לתלמידות אין בהכרח מייל).\n\nנוצרת סיסמה זמנית אקראית, שמוצגת פעם אחת למזכירה ולא נשמרת. בכניסה הבאה התלמידה חייבת להחליף אותה.\nהאיפוס גם משחרר נעילה. לתלמידה בלי חשבון – נפתח חשבון.",
+        "operationId": "reset_student_password_api_students__sid__reset_password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Student Password"
       }
     },
     "/health": {

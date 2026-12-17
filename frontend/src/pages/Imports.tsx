@@ -7,6 +7,7 @@ import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
 import { T } from '../texts'
 import { ImportPreview } from '../components/ImportPreview'
+import { maskNationalId } from '../nationalId'
 
 const KINDS: [string, string, string][] = [
   ['board', 'לוח המבחנים', 'ייבוא הלוח שנבנה ב-Google Sheets. כל שורה נבדקת מול הלוח, והתנגשויות נשלחות למרכזות'],
@@ -151,7 +152,7 @@ export function PickStudent({ onClose, onPick }: { onClose: () => void; onPick: 
         <div style={{ maxHeight: 320, overflow: 'auto' }}>
           {data?.slice(0, 40).map((s) => (
             <button key={s.id} className="btn ghost" style={{ display: 'flex', width: '100%' }} onClick={() => onPick(s.id)}>
-              {s.full_name} <span className="faint num">{s.national_id}</span> <span className="faint">{s.home_class}</span>
+              {s.full_name} <span className="faint num">{maskNationalId(s.national_id)}</span> <span className="faint">{s.home_class}</span>
             </button>
           ))}
         </div>

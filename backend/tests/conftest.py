@@ -23,6 +23,14 @@ def seeded():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _auth_limits():
+    """הגבלת הקצב והנעילות בזיכרון (משימה 107) מתחילות מאפס בכל בדיקה."""
+    from app.services import auth_security
+    auth_security.reset_state()
+    yield
+
+
 @pytest.fixture()
 def db():
     s = SessionLocal()
