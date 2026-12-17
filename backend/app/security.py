@@ -288,7 +288,7 @@ def can_download_file(db: Session, user: User, f) -> bool:
         return False
     if sees_whole_institution(user) or f.uploaded_by_id == user.id:
         return True
-    if db.query(MakeupForm.id).filter(MakeupForm.file_id == f.id).first():
+    if db.query(MakeupForm.event_id).filter(MakeupForm.file_id == f.id).first():
         return True
     events = db.query(Event).join(EventFile, EventFile.event_id == Event.id).filter(EventFile.file_id == f.id).all()
     return any(full_event_view(db, user, e) for e in events)
