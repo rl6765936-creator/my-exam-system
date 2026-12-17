@@ -308,11 +308,13 @@ def run():
 
     # ---------- שורת ייבוא לטיפול ----------
     job = ImportJob(kind="quiz", filename="בחנים-תכנות.xlsx", file_hash="seed", user_id=chana.id,
-                    status=ImportStatus.saved, counts={"saved": 6, "queued": 1})
+                    status=ImportStatus.committed, committed_at=datetime.now() - timedelta(days=8),
+                    counts={"total": 7, "valid": 6, "unmatched": 1, "duplicate": 0, "error": 0, "saved": 6, "queued": 1})
     db.add(job)
     db.flush()
-    db.add(ImportRow(import_id=job.id, content={"ת\"ז": "999999999", "פריט": "בוחן 3", "תאריך": sday(-8).isoformat(),
-                                                "מקצוע": "תכנות", "נכחה": "לא"}, reason="ת\"ז לא קיימת במערכת"))
+    db.add(ImportRow(import_id=job.id, row_no=8, status="unmatched", error="ת\"ז לא קיימת במערכת",
+                     raw={"ת\"ז": "999999999", "פריט": "בוחן 3", "תאריך": sday(-8).isoformat(),
+                          "מקצוע": "תכנות", "נכחה": "לא"}))
     for j, st in enumerate([s for s in students if S["מחשבים"] in s.specializations][:6]):
         db.add(QuizRecord(kind="quiz", item="בוחן 3", date=sday(-8), subject_id=sub["תכנות"].id, student_id=st.id,
                           present=j % 3 != 0, import_id=job.id))

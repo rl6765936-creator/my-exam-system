@@ -1033,24 +1033,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/import-rows": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Queue */
-        get: operations["queue_api_import_rows_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/import-rows/{rid}/resolve": {
+    "/api/import-rows/{rid}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1059,12 +1042,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resolve */
-        post: operations["resolve_api_import_rows__rid__resolve_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Import Row Resolve
+         * @description טיפול ידני בשורה מהתור: שיוך (השורה נשמרת) או דחייה.
+         */
+        patch: operations["import_row_resolve_api_import_rows__rid__patch"];
         trace?: never;
     };
     "/api/imports": {
@@ -1093,8 +1079,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import Preview */
+        /**
+         * Import Preview
+         * @description העלאה: הקובץ נשמר ונרשם ייבוא. קובץ קטן מפוענח מיד; גדול – ברקע (processing=true, GET /imports/{id}).
+         */
         post: operations["import_preview_api_imports_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Queue
+         * @description תור "שורות לטיפול" של המזכירות (אפיון טכנולוגי §10, §9 שלב 7).
+         */
+        get: operations["import_queue_api_imports_queue_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1112,6 +1121,43 @@ export interface paths {
         get: operations["import_template_api_imports_templates__kind__xlsx_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Get
+         * @description תצוגה מקדימה של ייבוא (גם אחרי פענוח ברקע): מי שהעלתה, ומזכירות.
+         */
+        get: operations["import_get_api_imports__iid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{iid}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Cancel */
+        post: operations["import_cancel_api_imports__iid__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4593,36 +4639,7 @@ export interface operations {
             };
         };
     };
-    queue_api_import_rows_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    resolve_api_import_rows__rid__resolve_post: {
+    import_row_resolve_api_import_rows__rid__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -4719,12 +4736,103 @@ export interface operations {
             };
         };
     };
+    import_queue_api_imports_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     import_template_api_imports_templates__kind__xlsx_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    import_get_api_imports__iid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    import_cancel_api_imports__iid__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: number;
             };
             cookie?: never;
         };

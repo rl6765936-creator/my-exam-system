@@ -41,6 +41,8 @@ class Settings:
     upload_extensions: tuple = (".pdf", ".docx", ".xlsx", ".png", ".jpg", ".jpeg", ".gif", ".webp")
     # תוקף הקישור החתום להורדה, בשניות (החלטה 85).
     signed_url_seconds: int = 300
+    # ייבוא אקסל: קובץ גדול מזה (KB) מפוענח כמשימת רקע imports.process (אפיון טכנולוגי §6, §9; החלטה 133)
+    import_background_kb: int = 300
     # מייל: console (ברירת מחדל, רק לוג) או smtp
     email_backend: str = field(default_factory=lambda: _env("EMAIL_BACKEND", "console"))
     smtp_host: str | None = field(default_factory=lambda: _env("SMTP_HOST"))

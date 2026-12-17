@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 import { dateTime, long, short } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
-import { ImportPreview } from './EventPage'
+import { ImportPreview } from '../components/ImportPreview'
 import { api } from '../api'
 
 export function Slots() {

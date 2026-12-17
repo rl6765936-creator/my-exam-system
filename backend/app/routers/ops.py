@@ -148,6 +148,7 @@ IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.
 @router.post("/imports/preview")
 async def import_preview(kind: str = Form(...), context: str = Form("{}"), file: UploadFile = File(...),
                          user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """העלאה: הקובץ נשמר ונרשם ייבוא. קובץ קטן מפוענח מיד; גדול – ברקע (processing=true, GET /imports/{id})."""
     import json
     if kind not in IMPORT_ROLES or not has_role(user, *IMPORT_ROLES[kind]):
         forbid("אין הרשאה לייבוא מהסוג הזה")
@@ -155,15 +156,33 @@ async def import_preview(kind: str = Form(...), context: str = Form("{}"), file:
     if kind == "attendance":
         _event_for_results(db, user, int(ctx["event_id"]))
     _, content = await files.read_checked_upload(file, (".xlsx",), "קובץ Excel (xlsx)")
-    return importer.preview(db, kind, content, file.filename or "file.xlsx", user, ctx)
+    job = importer.create(db, kind, content, file.filename or "file.xlsx", user, ctx)
+    db.commit()
+    return importer.view(db, job)
+
+
+def _own_import(db: Session, iid: int, user: User) -> ImportJob:
+    """פעולה על ייבוא (שמירה, ביטול): רק מי שהעלתה אותו."""
+    job = db.get(ImportJob, iid)
+    if job is None or job.user_id != user.id:
+        forbid()
+    assert job is not None
+    return job
 
 
 @router.post("/imports/{iid}/commit")
 def import_commit(iid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
-    job = db.get(ImportJob, iid)
-    if job is None or job.user_id != user.id:
-        forbid()
-    return importer.commit(db, iid, user)
+    _own_import(db, iid, user)
+    out = importer.commit(db, iid, user)
+    db.commit()  # טרנזקציה אחת: השורות התקינות, התור, ההיסטוריה וההתראות (אפיון טכנולוגי §9)
+    return out
+
+
+@router.post("/imports/{iid}/cancel")
+def import_cancel(iid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    importer.cancel(db, _own_import(db, iid, user))
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/imports/templates/{kind}.xlsx")
@@ -182,26 +201,44 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
 @router.get("/imports")
 def import_list(user: User = Depends(SEC), db: Session = Depends(get_db)):
     return [{"id": j.id, "kind": j.kind, "title": importer.TEMPLATES[j.kind].title, "filename": j.filename,
-             "user": j.user.full_name, "at": j.created_at.isoformat(), "status": j.status.value, "counts": j.counts}
+             "user": j.user.full_name, "user_id": j.user_id, "at": j.created_at.isoformat(),
+             "status": j.status.value, "counts": j.counts,
+             "committed_at": j.committed_at.isoformat() if j.committed_at else None, "error": j.error}
             for j in db.query(ImportJob).order_by(ImportJob.id.desc()).limit(100).all()]
 
 
-@router.get("/import-rows")
-def queue(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [{"id": r.id, "kind": r.import_job.kind, "title": importer.TEMPLATES[r.import_job.kind].title,
-             "content": r.content, "reason": r.reason, "filename": r.import_job.filename,
-             "at": r.created_at.isoformat()}
-            for r in db.query(ImportRow).filter(ImportRow.status == "pending").order_by(ImportRow.id).all()]
+@router.get("/imports/queue")
+def import_queue(user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """תור "שורות לטיפול" של המזכירות (אפיון טכנולוגי §10, §9 שלב 7)."""
+    return [{"id": r.id, "import_id": r.import_id, "row_no": r.row_no, "kind": r.import_job.kind,
+             "title": importer.TEMPLATES[r.import_job.kind].title, "raw": r.raw, "error": r.error,
+             "filename": r.import_job.filename, "uploaded_by": r.import_job.user.full_name,
+             "at": (r.import_job.committed_at or r.created_at).isoformat()}
+            for r in importer.queue_query(db).order_by(ImportRow.id).all()]
+
+
+@router.get("/imports/{iid}")
+def import_get(iid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """תצוגה מקדימה של ייבוא (גם אחרי פענוח ברקע): מי שהעלתה, ומזכירות."""
+    job = db.get(ImportJob, iid)
+    if job is None:
+        raise HTTPException(404, "לא נמצא")
+    if job.user_id != user.id and not is_secretary(user):
+        forbid()
+    return importer.view(db, job)
 
 
 class ResolveIn(BaseModel):
-    target_id: int | None = None
+    target_id: int | None = None  # תלמידה (בלוח: מרכזת)
     reject: bool = False
 
 
-@router.post("/import-rows/{rid}/resolve")
-def resolve(rid: int, body: ResolveIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+@router.patch("/import-rows/{rid}")
+def import_row_resolve(rid: int, body: ResolveIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """טיפול ידני בשורה מהתור: שיוך (השורה נשמרת) או דחייה."""
     r = db.get(ImportRow, rid)
+    if r is None:
+        raise HTTPException(404, "לא נמצא")
     importer.resolve_row(db, r, body.target_id, user, body.reject)
     db.commit()
     return {"ok": True}

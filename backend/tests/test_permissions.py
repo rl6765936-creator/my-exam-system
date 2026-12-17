@@ -24,7 +24,7 @@ MATRIX = [
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
     ("/api/assignments", {SEC, SUPER}),
     ("/api/graduates", {SEC, SUPER}),
-    ("/api/import-rows", {SEC, SUPER}),
+    ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים

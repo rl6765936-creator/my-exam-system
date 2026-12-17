@@ -135,8 +135,13 @@ async def save_upload(db: Session, file: UploadFile, user: User, extensions: tup
     """בדיקת סוג וגודל, שמירה באחסון ורישום ישות הקובץ (שם, סוג, גודל, מי העלתה, מתי).
     extensions – לצמצם את הסוגים המותרים לישות מסוימת (למשל טופס השלמה)."""
     ext, data = await read_checked_upload(file, extensions, label)
+    return store_bytes(db, data, ext, file.filename or "file", user)
+
+
+def store_bytes(db: Session, data: bytes, ext: str, filename: str, user: User) -> StoredFile:
+    """שמירת תוכן שכבר נבדק (read_checked_upload) באחסון, ורישום ישות הקובץ. משמש גם את הייבוא (011)."""
     key = storage().put(data, ext)
-    f = StoredFile(name=os.path.basename(file.filename or "file")[:300], mime=MIME[ext],
+    f = StoredFile(name=os.path.basename(filename)[:300], mime=MIME[ext],
                    size=len(data), path=key, uploaded_by_id=user.id)
     db.add(f)
     db.flush()

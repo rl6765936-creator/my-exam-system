@@ -292,37 +292,47 @@ class StoredFile(Base):
 
 
 class ImportStatus(str, enum.Enum):
-    preview = "preview"
-    saved = "saved"
+    preview = "preview"  # הועלה (ופוענח, אם counts מלא); עוד לא נשמר
+    committed = "committed"  # נשמר
+    cancelled = "cancelled"  # בוטל, או שהפענוח ברקע נכשל (error)
 
 
 class ImportJob(Base):
+    """ישות ייבוא (אפיון טכנולוגי §4.7): קובץ, סוג, מי, מתי ומונים."""
     __tablename__ = "imports"
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(50))
     filename: Mapped[str] = mapped_column(String(300))
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("files.id"))
     file_hash: Mapped[str] = mapped_column(String(64), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     context: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[ImportStatus] = mapped_column(E(ImportStatus), default=ImportStatus.preview)
-    counts: Mapped[dict | None] = mapped_column(JSON)
-    preview: Mapped[dict | None] = mapped_column(JSON)
+    counts: Mapped[dict | None] = mapped_column(JSON)  # None = עוד לא פוענח (משימת רקע)
+    error: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime)
     user: Mapped[User] = relationship()
+    file: Mapped[StoredFile | None] = relationship()
 
 
 class ImportRow(Base):
-    """שורה לטיפול ידני אצל המזכירות."""
+    """שורה מהקובץ (אפיון טכנולוגי §4.7, §9). שורה "unmatched" בייבוא שנשמר, בלי resolution, היא בתור המזכירות."""
     __tablename__ = "import_rows"
     id: Mapped[int] = mapped_column(primary_key=True)
-    import_id: Mapped[int] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"))
-    content: Mapped[dict] = mapped_column(JSON)
-    reason: Mapped[str] = mapped_column(String(300))
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / resolved / rejected
-    handled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    import_id: Mapped[int] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"), index=True)
+    row_no: Mapped[int | None] = mapped_column(Integer)  # מספר השורה באקסל
+    raw: Mapped[dict] = mapped_column(JSON)
+    parsed: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20))  # valid / unmatched / duplicate / error
+    error: Mapped[str | None] = mapped_column(String(300))
+    resolution: Mapped[str | None] = mapped_column(String(20))  # assigned / rejected (טיפול ידני)
+    resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
     student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     import_job: Mapped[ImportJob] = relationship()
+    resolved_by: Mapped[User | None] = relationship()
 
 
 # ---------------- לוח המוסד ----------------
