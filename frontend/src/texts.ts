@@ -240,7 +240,7 @@ export const T = {
     filters: { search: 'חיפוש (פריט או תלמידה)', subject: 'מקצוע', allSubjects: 'כל המקצועות', presence: 'נוכחות', all: 'הכול', from: 'מתאריך', to: 'עד תאריך' },
     present: 'נכחה',
     absent: 'חסרה',
-    manual: 'שיוך ידני',
+    manual: 'לא ידוע',
     empty: 'אין רשומות',
     total: (shown: number, total: number) => (shown < total ? `מוצגות ${shown} מתוך ${total} רשומות` : `${total} רשומות`),
     cols: { student: 'תלמידה', nid: 'ת״ז', item: 'פריט', subject: 'מקצוע', date: 'תאריך', presence: 'נוכחות', file: 'קובץ' },
