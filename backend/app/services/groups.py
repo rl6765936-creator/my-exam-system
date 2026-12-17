@@ -2,7 +2,8 @@
 from sqlalchemy.orm import Session
 
 from ..models import (
-    Event, EventParticipant, GroupType, HomeClass, Specialization, Student, StudentSpecialization, StudentStatus,
+    Event, EventParticipant, EventType, GroupType, HomeClass, ParticipantOrigin, Specialization, Student,
+    StudentSpecialization, StudentStatus, User,
 )
 
 
@@ -37,7 +38,8 @@ def group_name(db: Session, group_type: GroupType | str, group_id: int | None) -
 
 
 def participant_ids(event: Event) -> set[int]:
-    return {p.student_id for p in event.participants if not p.excluded and not p.pending_add}
+    """המשתתפות שהמנוע עובד איתן: בלי מי שהוצאה ידנית ובלי הוספה שממתינה לאישור (טכנולוגי §4.3)."""
+    return {p.student_id for p in event.participants if not p.manually_excluded and not p.pending_add}
 
 
 def build_participants(db: Session, event: Event, exclude_ids: set[int] | None = None,
@@ -48,13 +50,30 @@ def build_participants(db: Session, event: Event, exclude_ids: set[int] | None =
     for s in group_students(db, event.group_type, event.group_id):
         if s.id in existing:
             continue
-        p = EventParticipant(student_id=s.id, how="group", excluded=s.id in exclude_ids)
+        p = EventParticipant(student_id=s.id, origin=ParticipantOrigin.group, manually_excluded=s.id in exclude_ids)
         event.participants.append(p)
         existing[s.id] = p
     for sid in extra_ids or set():
         if sid in existing:
-            existing[sid].excluded = False
+            existing[sid].manually_excluded = False
         else:
-            p = EventParticipant(student_id=sid, how="manual")
+            p = EventParticipant(student_id=sid, origin=ParticipantOrigin.manual)
             event.participants.append(p)
             existing[sid] = p
+
+
+def addable_students(db: Session, owner: User, event_type: EventType | None = None) -> list[tuple[Student, list[str]]]:
+    """עסקי §5.1.4.1: מי אפשר להוסיף לאירוע של owner – תלמידות הקבוצות שבאחריותה (בלי "כל המוסד"),
+    כל אחת עם שמות הקבוצות שלה מתוכן. ממוין לפי שם."""
+    from ..security import allowed_groups
+    found: dict[int, tuple[Student, list[str]]] = {}
+    groups = sorted(g for g in allowed_groups(db, owner, event_type) if g[0] != GroupType.institution.value)
+    for gt, gid in groups:
+        name = group_name(db, gt, gid)
+        for s in group_students(db, GroupType(gt), gid):
+            found.setdefault(s.id, (s, []))[1].append(name)
+    return sorted(found.values(), key=lambda x: (x[0].last_name, x[0].first_name))
+
+
+def addable_ids(db: Session, owner: User, event_type: EventType | None = None) -> set[int]:
+    return {s.id for s, _ in addable_students(db, owner, event_type)}

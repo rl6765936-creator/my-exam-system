@@ -656,6 +656,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/{eid}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Event Candidates
+         * @description 018: מי אפשר להוסיף לאירוע קיים – לפי המרכזת האחראית. רק מי שמנהלת את האירוע.
+         */
+        get: operations["event_candidates_api_events__eid__candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/{eid}/chain": {
         parameters: {
             query?: never;
@@ -1685,6 +1705,26 @@ export interface paths {
         put?: never;
         /** Read One */
         post: operations["read_one_api_notifications__nid__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/participant-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Participant Candidates
+         * @description 018: מי אפשר להוסיף לאירוע חדש – תלמידות הקבוצות שבאחריות המרכזת (או המרכזת שהמזכירה פועלת בשמה).
+         */
+        get: operations["participant_candidates_api_participant_candidates_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4122,6 +4162,37 @@ export interface operations {
             };
         };
     };
+    event_candidates_api_events__eid__candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     send_chain_api_events__eid__chain_post: {
         parameters: {
             query?: never;
@@ -5979,6 +6050,38 @@ export interface operations {
             path: {
                 nid: number;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    participant_candidates_api_participant_candidates_get: {
+        parameters: {
+            query: {
+                event_type: components["schemas"]["EventType"];
+                on_behalf_of?: number | null;
+            };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
