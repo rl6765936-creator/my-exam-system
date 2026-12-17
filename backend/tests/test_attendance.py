@@ -251,3 +251,69 @@ def test_import_and_template_permissions(client, as_, db, who, expected):
                     "context": json.dumps({"event_id": eid})},
                     files={"file": ("r.xlsx", xlsx([(a.national_id, f"g-{who}-{eid}", "נכחה", "")]))})
     assert r.status_code == expected
+
+
+# ================= 020: מסך נוכחות ותוצאות ותיקון ידני =================
+
+def test_screen_lists_every_participant_and_filters_not_entered(client, as_, db):
+    eid = make_exam(db)
+    a, b, *rest = students_of(db, eid)
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה"),
+                                        (b.national_id, b.full_name, "נעדרה", "")])
+    v = results(client, as_(COORD), eid)
+    assert {r["student_id"] for r in v["rows"]} == {s.id for s in students_of(db, eid)}
+    assert v["counts"]["passed"] == 1 and v["counts"]["absent"] == 1 and v["counts"]["not_entered"] == len(rest)
+    only = results(client, as_(COORD), eid, status="not_entered")
+    assert {r["student_id"] for r in only["rows"]} == {s.id for s in rest}
+    assert only["counts"] == v["counts"]  # המונים תמיד של כל הרשימה
+
+
+def test_manual_correction_is_saved_and_recorded_in_history(client, as_, db):
+    eid = make_exam(db)
+    a = students_of(db, eid)[0]
+    row = by_student(results(client, as_(SEC), eid))[a.id]
+    r = client.patch(f"/api/results/{row['id']}", headers=as_(COORD), json={"status": "failed", "reason": "טעות הקלדה"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "failed" and r.json()["source"] == "manual"
+    v = results(client, as_(SEC), eid)
+    assert by_student(v)[a.id]["status"] == "failed" and v["list_status"] == "pending"
+    hist = client.get(f"/api/history/event/{eid}", headers=as_(COORD)).json()
+    items = hist["items"] if isinstance(hist, dict) else hist
+    h = [x for x in items if x["action"] == "תיקון נוכחות/תוצאה"]
+    assert len(h) == 1 and h[0]["reason"] == "טעות הקלדה"
+    assert h[0]["old"]["status"] == "טרם הוזן" and h[0]["new"]["status"] == "לא עברה"
+
+
+def test_secretary_can_correct_too(client, as_, db):
+    eid = make_exam(db)
+    a = students_of(db, eid)[0]
+    rid = by_student(results(client, as_(SEC), eid))[a.id]["id"]
+    assert client.patch(f"/api/results/{rid}", headers=as_(SEC), json={"status": "absent"}).status_code == 200
+
+
+def test_manual_correction_cannot_set_or_override_postponed(client, as_, db):
+    eid = make_exam(db)
+    a, b, *_ = students_of(db, eid)
+    from app.services.attendance import mark_postponed
+    mark_postponed(db, db.get(Event, eid), a.id, _user(db, COORD))
+    db.commit()
+    rows = by_student(results(client, as_(SEC), eid))
+    r = client.patch(f"/api/results/{rows[a.id]['id']}", headers=as_(COORD), json={"status": "absent"})
+    assert r.status_code == 400
+    r = client.patch(f"/api/results/{rows[b.id]['id']}", headers=as_(COORD), json={"status": "postponed"})
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("who,expected", [(COORD, 200), (SEC, 200), (SUPER, 200), (OTHER, 403), (KODESH, 403),
+                                          (MGMT, 403), (STUDENT, 403)])
+def test_screen_and_correction_permissions(client, as_, db, who, expected):
+    """מרכזת רואה רק מבחנים שלה; מזכירות – הכול; הנהלה ותלמידה – לא."""
+    eid = make_exam(db)
+    rid = by_student(results(client, as_(SEC), eid))[students_of(db, eid)[0].id]["id"]
+    assert client.get(f"/api/events/{eid}/results", headers=as_(who)).status_code == expected
+    r = client.patch(f"/api/results/{rid}", headers=as_(who), json={"status": "present"})
+    assert r.status_code == expected
+
+
+def test_missing_result_is_404(client, as_):
+    assert client.patch("/api/results/999999999", headers=as_(SEC), json={"status": "present"}).status_code == 404
