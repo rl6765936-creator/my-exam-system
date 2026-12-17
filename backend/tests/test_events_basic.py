@@ -249,7 +249,7 @@ def test_migration_renames_pending_both_ways_and_keeps_rows(db):
         c.commit()
     assert before.get("pending_approval")  # בנתוני הדמו יש אירוע שממתין לאישור
     try:
-        command.downgrade(cfg, "9d4c7a20b006")
+        command.downgrade(cfg, "b7e1c0d5a012")
         with engine.connect() as c:
             down = counts(c)
             assert down.get("pending") == before["pending_approval"] and "pending_approval" not in down

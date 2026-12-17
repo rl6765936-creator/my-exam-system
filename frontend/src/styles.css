@@ -36,7 +36,7 @@ body {
   font-family: var(--body);
   font-size: 18px;
   line-height: 1.5;
-  min-width: 1180px;
+  min-width: 1280px; /* אפיון טכנולוגי §11.3: מחשב בלבד */
 }
 h1, h2, h3, h4 { font-family: var(--head); font-weight: 400; margin: 0; letter-spacing: 0; }
 h1 { font-size: 34px; line-height: 1.15; }
@@ -125,6 +125,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.sm { font-size: 15px; padding: 2px 10px; }
 .btn.big { font-size: 20px; padding: 10px 22px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.btn.disabled { opacity: .45; cursor: not-allowed; transform: none; pointer-events: none; }
+.file-upload { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 
 /* ---------- טפסים ---------- */
 .field { display: flex; flex-direction: column; gap: 4px; }

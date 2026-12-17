@@ -8,7 +8,7 @@
 אחורה: הכול חוזר, כולל "pending" בשורות ובהיסטוריה.
 
 Revision ID: c7e1a017b4d2
-Revises: 9d4c7a20b006
+Revises: b7e1c0d5a012
 Create Date: 2026-12-17 10:00:00
 
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'c7e1a017b4d2'
-down_revision: Union[str, Sequence[str], None] = '9d4c7a20b006'
+down_revision: Union[str, Sequence[str], None] = 'b7e1c0d5a012'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
