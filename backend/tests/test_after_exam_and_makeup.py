@@ -60,9 +60,12 @@ def test_full_makeup_flow(client, as_, db):
     assert talmida and slot
 
 
-def test_digest_sends_to_every_coordinator(db):
-    n = digest.run_digest(db)
-    assert n >= 4
+def test_digest_runs_over_demo_coordinators(db):
+    res = digest.run_digest(db)
+    db.commit()
+    # מייל רק למרכזת שיש לה משהו בסיכום (משימה 015), ולכל היותר אחד לכל מרכזת
+    assert 0 <= res["sent"] <= len(digest.users_with(db, "coordinator"))
+    assert res["items"] >= res["sent"]
 
 
 def test_student_sees_only_her_events(client, as_, db):

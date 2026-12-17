@@ -3,7 +3,8 @@
 notify(db, to=<User|Student>, kind=..., title=..., channels=("in_app",), ...)
 - in_app: אזור אישי (פעמון ומונה).
 - email: מייל מיידי (דרך ממשק המייל: console או SMTP).
-- digest: נכנס ל"לידיעתך" במסך הבית, ונאסף לסיכום היומי במייל.
+- digest: אותה התראה באזור האישי, בלי מייל מיד. היא מסומנת delivery=digest ונאספת לסיכום היומי
+  של המרכזת (services/digest.py). in_app + digest = שורה אחת.
 - call: שיחה מוקלטת דרך ספק השיחות.
 כלל ניתוב: נמענת שהיא בוגרת מקבלת כל ערוץ (מייל ושיחה), כי היא לא מתחברת.
 איחוד: התראה עם group_key זהה לנמענת, שעוד לא נקראה ונוצרה באותו יום, מתאחדת להודעה אחת
@@ -24,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
-from ..models import Channel, EmailOutbox, Notification, Role, Student, StudentStatus, User
+from ..models import Channel, Delivery, EmailOutbox, Notification, Role, Student, StudentStatus, User
 
 log = logging.getLogger("notify")
 
@@ -127,10 +128,11 @@ def email_provider() -> EmailProvider:
     return cls()
 
 
-def send_email(db: Session, to: str | None, subject: str, html_body: str, text: str | None = None) -> None:
-    """שולחת דרך הספק הפעיל ורושמת בתיבת הדמו (email_outbox) עם סטטוס sent/failed."""
+def send_email(db: Session, to: str | None, subject: str, html_body: str, text: str | None = None) -> str | None:
+    """שולחת דרך הספק הפעיל ורושמת בתיבת הדמו (email_outbox) עם סטטוס sent/failed.
+    מחזירה את הסטטוס, או None כשאין כתובת."""
     if not to:
-        return
+        return None
     status = "sent"
     try:
         email_provider().send(to, subject, html_body, text if text is not None else _html_to_text(html_body))
@@ -138,6 +140,7 @@ def send_email(db: Session, to: str | None, subject: str, html_body: str, text: 
         log.warning("email failed: %s", exc)
         status = "failed"
     db.add(EmailOutbox(to=to, subject=subject, html=html_body, status=status))
+    return status
 
 
 # ---------------- ספק שיחות (צינתוק) ----------------
@@ -192,9 +195,14 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
                 channels = ("in_app", "email", "call")
 
     first: Notification | None = None
+    delivery = Delivery.digest if "digest" in channels else Delivery.immediate
+    in_app_done = False
     for ch in channels:
         if ch in ("in_app", "digest"):
-            # "digest": למרכזות – נכנס ל"לידיעתך" ונאסף לסיכום היומי (אותה שאילתה כמו מסך הבית)
+            # "digest": למרכזות – נשמר כהתראה באזור האישי ונאסף לסיכום היומי, בלי לשלוח עכשיו
+            if in_app_done:
+                continue
+            in_app_done = True
             n = _mergeable(db, group_key, user, student)
             if n is not None:
                 # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
@@ -204,12 +212,16 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
                 n.title = title
                 n.created_at = now()
                 n.urgent = n.urgent or urgent
+                if delivery == Delivery.digest:
+                    # שורה חדשה בהתראה שכבר נשלחה בסיכום: תגיע בסיכום הבא
+                    n.delivery = Delivery.digest
+                    n.digest_sent_at = None
             else:
                 n = Notification(
                     user_id=user.id if user else None, student_id=student.id if student else None,
                     kind=kind, title=title, body=body, link=link, channel=Channel.in_app, urgent=urgent,
                     group_key=group_key, ref_type=ref_type, ref_id=ref_id, needs_action=needs_action,
-                    action_label=action_label,
+                    action_label=action_label, delivery=delivery,
                 )
                 db.add(n)
             first = first or n
