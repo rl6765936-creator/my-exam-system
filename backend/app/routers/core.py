@@ -264,11 +264,11 @@ def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secr
     if db.query(Student).filter(Student.national_id == nid).first():
         bad("כבר קיימת תלמידה עם ת\"ז זו")
     s = Student(first_name=body.first_name, last_name=body.last_name, national_id=nid,
-                phone=body.phone, email=body.email, home_class_id=body.home_class_id,
-                graduation_year=body.graduation_year)
+                phone=body.phone, email=body.email, graduation_year=body.graduation_year)
     db.add(s)
     db.flush()
     record(db, "student", s.id, "הוספת תלמידה", actor=user)
+    # כיתת האם נקבעת רק כאן, כדי שתיחשב הצטרפות ותפרסם GroupMembershipChanged (החלטה 83)
     _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
     db.commit()
     return student_out(s)
