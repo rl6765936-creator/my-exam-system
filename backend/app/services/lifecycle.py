@@ -13,7 +13,7 @@ from ..config import settings
 from . import app_settings
 from ..models import (
     EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventSource, ParticipantOrigin, EventStatus, EventType, GradReminder,
-    GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
+    GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupSlot, MRStatus, SlotStatus,
     Specialization, Student, StudentStatus, Subject, User,
 )
 from ..security import bad
@@ -22,7 +22,7 @@ from . import clash as engine
 from .events import check_event
 from .history import record
 from .importer import Template, register
-from .makeup import OPEN_DEBT, slot_examinees, subject_coordinator
+from .makeup import OPEN_DEBT, slot_examinees
 from .notify import notify, secretaries, users_with
 from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, fmt_date
@@ -354,17 +354,7 @@ def run_daily(db: Session) -> dict:
         notify(db, coord, "missing_form", f"חסר טופס השלמה: {e.title}",
                body=f"מועד ההשלמה {fmt_date(slot.date)}, {cnt} נבחנות", link=f"/events/{e.id}?tab=makeup",
                group_key=f"missing-form-{e.id}-{slot.id}")
-    # תזכורת על בקשת זכאות שממתינה
-    sd = SchoolDays(db)
-    from ..models import Notification
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
-        if sd.between(mr.created_at.date(), today()) >= app_settings.get("makeups.eligibility_reminder_days", db):
-            key = f"elig-remind-{mr.id}"
-            if not db.query(Notification).filter_by(group_key=key).first():
-                coord = subject_coordinator(db, mr.debt)
-                if coord:
-                    notify(db, coord, "eligibility_reminder", f"תזכורת: בקשת זכאות ממתינה – {mr.debt.student.full_name}",
-                           body=mr.debt.event.title, channels=("digest",), group_key=key)
+    # תזכורת על בקשת זכאות שממתינה: משימה נפרדת makeups.eligibility_reminders (tasks.py, M3)
     # בוגרות
     prepare_grad_reminders(db)
     for rem in db.query(GradReminder).filter(GradReminder.status == "prepared", GradReminder.date <= today()).all():
