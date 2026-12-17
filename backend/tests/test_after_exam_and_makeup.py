@@ -1,8 +1,12 @@
+from datetime import datetime, time, timedelta
+
+from app.clock import frozen, today
 from app.models import (AttStatus, Debt, DebtStatus, Event, MakeupRequest, MakeupSlot, MRStatus, PostponeRequest,
                         User)
 from app.services import after_exam as ae
 from app.services import digest
 from app.services import makeup as mk
+from app.services.school_calendar import SchoolDays
 
 
 def test_approved_list_created_debts(db):
@@ -61,13 +65,13 @@ def test_full_makeup_flow(client, as_, db):
 
 
 def test_digest_runs_over_demo_coordinators(db):
-    res = digest.run_digest(db)
+    # שעון מזויף ביום לימודים קבוע, כדי שהבדיקה לא תלויה ביום ההרצה (שבת או חג) ולא תתנגש בסיכום אמיתי מאותו יום
+    day = SchoolDays(db).next_school_day(today() + timedelta(days=45))
+    with frozen(datetime.combine(day, time(7, 5))):
+        res = digest.run_digest(db)
     db.commit()
-    # לכל היותר מייל אחד לכל מרכזת ביום (משימה 015), גם ביום בלי פריטים; ביום שאינו יום לימודים – כלום
-    if res.get("skipped") == "not_school_day":
-        assert res["sent"] == 0
-    else:
-        assert 0 < res["sent"] <= len(digest.users_with(db, "coordinator"))
+    # מייל אחד לכל מרכזת ביום (משימה 015), גם ביום בלי פריטים (החלטה 142)
+    assert 0 < res["sent"] <= len(digest.users_with(db, "coordinator"))
     assert res["items"] >= 0
 
 

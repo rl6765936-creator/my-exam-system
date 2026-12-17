@@ -11,6 +11,7 @@ import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
 import { maskNationalId } from '../nationalId'
+import { T } from '../texts'
 
 type Tab = 'details' | 'students' | 'attendance' | 'files' | 'history'
 
@@ -219,9 +220,9 @@ function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSe
   const inList = new Set(e.participants.filter((p: any) => !p.manually_excluded).map((p: any) => p.student_id))
   const shown = (data || []).filter((s) => !inList.has(s.student_id) && (!q.trim() || s.name.includes(q.trim()) || s.national_id.includes(q.trim())))
   return (
-    <Modal title="הוספת תלמידות לאירוע" onClose={onClose}>
+    <Modal title={T.participants.addModalTitle} onClose={onClose}>
       <div className="stack">
-        <input type="search" placeholder="חיפוש לפי שם או ת״ז" value={q} onChange={(x) => setQ(x.target.value)} />
+        <input type="search" placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
         <div style={{ maxHeight: 260, overflow: 'auto', columns: 2 }}>
           {shown.map((s) => (
             <label key={s.student_id} className="check" style={{ display: 'flex' }}>
