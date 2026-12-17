@@ -355,7 +355,7 @@ function MiniBoard({ days }: { days: Day[] }) {
               {d.events.map((e) => (
                 <button key={e.id} className={'ev ' + e.status} style={{ ['--c' as any]: e.color || EV_TYPES[e.type]?.color }} onClick={() => nav(`/events/${e.id}`)}>
                   <div className="ev-t">
-                    <Icon name={e.status === 'pending' ? 'clock' : typeIcon(e.type)} />
+                    <Icon name={e.status === 'pending_approval' ? 'clock' : typeIcon(e.type)} />
                     <span>{e.title}</span>
                   </div>
                   <div className="ev-s">{e.time} · {e.group} · <span className="num">{e.students}</span></div>

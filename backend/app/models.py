@@ -6,9 +6,9 @@ from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint,
+    JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from .clock import now
 from .db import Base
@@ -362,11 +362,50 @@ class GroupType(str, enum.Enum):
 
 class EventStatus(str, enum.Enum):
     draft = "draft"  # טיוטה (מועד לא סופי)
-    pending = "pending"  # ממתין לאישור
+    pending_approval = "pending_approval"  # ממתין לאישור
     published = "published"  # מפורסם
     rejected = "rejected"  # נדחה
     expired = "expired"  # בוטל – עבר הזמן
     cancelled = "cancelled"  # בוטל
+
+
+# מכונת המצבים של אירוע (UML §10.1). כל מעבר שלא מופיע כאן אסור, והבדיקה רצה בכל השמה ל-Event.status,
+# כך שאי אפשר לעקוף אותה. None = יצירה. השמה של אותו סטטוס אינה מעבר ותמיד מותרת.
+# מעבר לתרשים (החלטה 122): ממתין ← טיוטה (המבקשת ביטלה את בקשת היצירה), ונדחה / עבר הזמן ← טיוטה,
+# ממתין או מפורסם (עריכה ושליחה מחדש של אירוע שמעולם לא פורסם).
+EVENT_TRANSITIONS: dict[EventStatus | None, frozenset[EventStatus]] = {
+    None: frozenset({EventStatus.draft, EventStatus.pending_approval, EventStatus.published}),
+    EventStatus.draft: frozenset({EventStatus.pending_approval, EventStatus.published}),
+    EventStatus.pending_approval: frozenset({EventStatus.published, EventStatus.rejected, EventStatus.expired,
+                                             EventStatus.draft}),
+    EventStatus.rejected: frozenset({EventStatus.draft, EventStatus.pending_approval, EventStatus.published}),
+    EventStatus.expired: frozenset({EventStatus.draft, EventStatus.pending_approval, EventStatus.published}),
+    EventStatus.published: frozenset({EventStatus.cancelled}),
+    EventStatus.cancelled: frozenset(),
+}
+# מחיקה רק לפני פרסום (טכנולוגי §4): אירוע שמעולם לא פורסם. אחרי פרסום – רק ביטול (שינוי סטטוס).
+EVENT_DELETABLE = frozenset({EventStatus.draft, EventStatus.pending_approval, EventStatus.rejected,
+                             EventStatus.expired})
+
+
+def can_transition(old: EventStatus | str | None, new: EventStatus | str) -> bool:
+    old_s = EventStatus(old) if old is not None else None
+    new_s = EventStatus(new)
+    return new_s == old_s or new_s in EVENT_TRANSITIONS[old_s]
+
+
+class InvalidEventTransition(ValueError):
+    """מעבר סטטוס שאינו במכונת המצבים. מוחזר ללקוח כ-409 (errors.py)."""
+
+    def __init__(self, old: EventStatus | None, new: EventStatus):
+        self.old, self.new = old, new
+        super().__init__(f"invalid event status transition: {old} -> {new}")
+
+
+
+class EventSource(str, enum.Enum):
+    manual = "manual"  # ידני
+    import_ = "import"  # ייבוא
 
 
 class ListStatus(str, enum.Enum):
@@ -375,8 +414,16 @@ class ListStatus(str, enum.Enum):
     approved = "approved"  # אושרה והועברה לזוג 3
 
 
+def _in_values(column: str, enum_cls) -> str:
+    return f"{column} IN ({', '.join(repr(m.value) for m in enum_cls)})"
+
+
 class Event(Base):
     __tablename__ = "events"
+    __table_args__ = (  # הסטטוס והמקור הם enum גם במסד (טכנולוגי §4: "סטטוסים: enum")
+        CheckConstraint(_in_values("status", EventStatus), name="ck_events_status"),
+        CheckConstraint(_in_values("source", EventSource), name="ck_events_source"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     type: Mapped[EventType] = mapped_column(E(EventType))
     title: Mapped[str] = mapped_column(String(200))  # שם או מקצוע
@@ -399,7 +446,7 @@ class Event(Base):
     status: Mapped[EventStatus] = mapped_column(E(EventStatus), default=EventStatus.published)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual / import
+    source: Mapped[EventSource] = mapped_column(E(EventSource), default=EventSource.manual)
     moved: Mapped[bool] = mapped_column(Boolean, default=False)  # הוזז
     needs_attention: Mapped[str | None] = mapped_column(String(300))  # נפל על חג וכו'
     list_status: Mapped[ListStatus] = mapped_column(E(ListStatus), default=ListStatus.none)
@@ -414,6 +461,14 @@ class Event(Base):
     subject: Mapped[Subject | None] = relationship()
     participants: Mapped[list["EventParticipant"]] = relationship(back_populates="event", cascade="all, delete-orphan")
     files: Mapped[list[StoredFile]] = relationship(secondary="event_files")
+
+    @validates("status")
+    def _check_status(self, _key: str, new: EventStatus | str) -> EventStatus:
+        new_s = EventStatus(new)
+        old = self.status
+        if not can_transition(old, new_s):
+            raise InvalidEventTransition(EventStatus(old) if old is not None else None, new_s)
+        return new_s
 
 
 class EventFile(Base):
