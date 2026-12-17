@@ -39,7 +39,7 @@ def mr_out(mr: MakeupRequest) -> dict:
     return {"id": mr.id, "attempt": mr.attempt_no, "status": mr.status.value, "status_label": MR_STATUS_LABEL[mr.status.value],
             "slot": {"id": mr.slot.id, "date": mr.slot.date.isoformat(), "time": fmt_time(mr.slot.time)} if mr.slot else None,
             "opened_by": mr.opened_by.full_name if mr.opened_by else None, "created_at": mr.created_at.isoformat(),
-            "eligibility_note": mr.eligibility_note, "result_note": mr.result_note,
+            "eligibility_note": mr.eligibility_note, "result_note": mr.no_show_reason,
             "call_pref": mr.call_pref.value}
 
 
@@ -156,15 +156,16 @@ def slot_out(db: Session, s: MakeupSlot, full=False) -> dict:
          "status_label": SLOT_STATUS_LABEL[s.status.value], "reason": s.reason,
          "subjects": [{"id": x.id, "name": x.name} for x in s.subjects],
          "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
-         "count": len(mk.slot_examinees(db, s, (MRStatus.assigned,))),
-         "pending": len(mk.slot_examinees(db, s, (MRStatus.pending_assignment,)))}
+         "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
+         "pending": len(mk.slot_examinees(db, s, (MRStatus.awaiting_placement,)))}
     if full:
-        exs = mk.slot_examinees(db, s, (MRStatus.assigned, MRStatus.pending_assignment, MRStatus.passed,
-                                        MRStatus.failed, MRStatus.no_show))
+        # מי שלא הגיעה חזרה לבחירת מועד (§5.6), אבל נשארת ברשימת המועד שהחמיצה עד שתבחר מועד חדש
+        exs = mk.slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.passed,
+                                        MRStatus.failed, MRStatus.no_show, MRStatus.awaiting_session_choice))
         d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name, "national_id": m.debt.student.national_id,
-                           "event": m.debt.event.title, "event_id": m.debt.event_id, "status": m.status.value,
-                           "status_label": MR_STATUS_LABEL[m.status.value], "teacher": m.debt.teacher_name,
-                           "result_note": m.result_note,
+                           "event": m.debt.event.title, "event_id": m.debt.event_id, "status": mk.shown_status(m).value,
+                           "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": m.debt.teacher_name,
+                           "result_note": m.no_show_reason,
                            "has_form": db.query(MakeupForm).filter_by(event_id=m.debt.event_id).first() is not None}
                           for m in exs]
         d["comments"] = [{"user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()} for c in s.comments]
@@ -223,11 +224,10 @@ def change_slot(sid: int, body: SlotIn, user: User = Depends(SEC), db: Session =
     if body.subject_ids or body.event_ids:
         s.subjects = db.query(Subject).filter(Subject.id.in_(body.subject_ids)).all()
         s.events = db.query(Event).filter(Event.id.in_(body.event_ids)).all()
-    s.status = SlotStatus.changed
-    s.reason = body.reason
+    mk.set_session_status(db, s, SlotStatus.changed, user, body.reason)
     record(db, "slot", s.id, "שינוי מועד השלמה", actor=user, old=old, new={"date": s.date, "time": s.time},
            reason=body.reason)
-    for mr in mk.slot_examinees(db, s, (MRStatus.assigned, MRStatus.pending_assignment)):
+    for mr in mk.slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement)):
         notify(db, mr.debt.student, "slot_changed", f"מועד ההשלמה ב{mr.debt.event.title} שונה",
                body=f"המועד החדש: {fmt_date(s.date)} בשעה {fmt_time(s.time)}. {body.reason}", link="/me/makeups")
         mk.cancel_calls_for(db, mr)
@@ -244,10 +244,8 @@ def cancel_slot(sid: int, body: ReasonIn, user: User = Depends(SEC), db: Session
     s = db.get(MakeupSlot, sid)
     if not body.reason.strip():
         bad("נימוק הוא שדה חובה")
+    mk.set_session_status(db, s, SlotStatus.cancelled, user, body.reason)
     mk.release_slot_assignments(db, s, user, body.reason)
-    s.status = SlotStatus.cancelled
-    s.reason = body.reason
-    record(db, "slot", s.id, "ביטול מועד השלמה", actor=user, reason=body.reason)
     for c in coordinators(db):
         notify(db, c, "slot_cancelled", f"מועד השלמה בוטל: {fmt_date(s.date)}", body=body.reason)
     db.commit()
@@ -292,7 +290,7 @@ def slot_result(sid: int, body: ResultIn, user: User = Depends(SEC), db: Session
 @router.get("/slots/{sid}/kit.pdf")
 def slot_kit(sid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
     s = db.get(MakeupSlot, sid)
-    exs = mk.slot_examinees(db, s, (MRStatus.assigned,))
+    exs = mk.slot_examinees(db, s, (MRStatus.placed,))
     forms = {}
     for m in exs:
         f = db.query(MakeupForm).filter_by(event_id=m.debt.event_id).first()
@@ -307,7 +305,7 @@ def slot_kit(sid: int, user: User = Depends(require_roles(Role.coordinator, Role
 def slot_excel(sid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
     s = db.get(MakeupSlot, sid)
     rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.event.title, m.debt.teacher_name or "",
-             MR_STATUS_LABEL[m.status.value]] for m in mk.slot_examinees(db, s, (MRStatus.assigned,))]
+             MR_STATUS_LABEL[m.status.value]] for m in mk.slot_examinees(db, s, (MRStatus.placed,))]
     data = template_xlsx(["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"], rows)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename=examinees-{s.date.isoformat()}.xlsx"})
@@ -317,7 +315,7 @@ def slot_excel(sid: int, user: User = Depends(require_roles(Role.coordinator, Ro
 def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
     s = db.get(MakeupSlot, sid)
     rows = [[m.debt.student.national_id, m.debt.student.full_name, m.debt.event.title, "", ""]
-            for m in mk.slot_examinees(db, s, (MRStatus.assigned,))]
+            for m in mk.slot_examinees(db, s, (MRStatus.placed,))]
     data = template_xlsx(["ת\"ז", "שם", "מבחן", "תוצאה", "סיבה"], rows)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": "attachment; filename=results-template.xlsx"})
@@ -355,7 +353,7 @@ def get_form(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session 
 @router.get("/assignments")
 def pending_assignments(user: User = Depends(SEC), db: Session = Depends(get_db)):
     out = []
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_assignment).all():
+    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_placement).all():
         ex = mk.pending_exception(db, mr)
         out.append({**mr_out(mr), "student": mr.debt.student.full_name, "event": mr.debt.event.title,
                     "clean": ex is None, "exception": None if ex is None else {"status": ex.status, "reason": ex.reason}})

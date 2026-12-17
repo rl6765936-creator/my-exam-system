@@ -114,9 +114,10 @@
         "type": "object"
       },
       "CallPref": {
+        "description": "voice_timing (§4.6): מתי יוצא הצינתוק.",
         "enum": [
-          "two_days",
-          "one_day",
+          "2_days",
+          "1_day",
           "morning",
           "none"
         ],
