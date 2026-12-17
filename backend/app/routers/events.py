@@ -4,16 +4,17 @@ from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
     InstitutionDay, MakeupSlot, MRStatus, Note, RequestStatus, Role, SlotStatus, Student, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
+    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
 )
 from ..serializers import event_out
 from ..services import clash as engine
@@ -147,16 +148,16 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
         db.rollback()
         return {"saved": False, "load_only": True, **a}
     record(db, "event", e.id, "יצירה" if existing is None else "עריכה לפני פרסום", actor=owner, typed_by=typed_by,
-           new={k: data[k] for k in ("title", "date", "group_type", "group_id")})
+           new=svc.creation_snapshot(e))
     if typed_by:
         notify(db, owner, "on_behalf", f"אירוע נוצר בשמך על ידי {typed_by.full_name}: {e.title}",
                body=fmt_date(e.date), link=f"/events/{e.id}", channels=("digest",))
     if other_approvers:
-        e.status = EventStatus.pending
+        e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=owner,
                                  reason=None, urgent_flag=body.urgent)
         db.commit()
-        return {"saved": True, "status": "pending", "request_id": req.id, "event": event_out(db, user, e), **a}
+        return {"saved": True, "status": "pending_approval", "request_id": req.id, "event": event_out(db, user, e), **a}
     svc.publish(db, e, owner)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e), **a}
@@ -210,7 +211,7 @@ def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_ro
     """עריכה מלאה לפני הפרסום. עריכה של אירוע ממתין מבטלת את הבקשה הישנה ומריצה בדיקה מחדש (076)."""
     e = _get_event(db, eid)
     _manage(db, user, e)
-    if e.status not in (EventStatus.draft, EventStatus.pending, EventStatus.rejected, EventStatus.expired):
+    if e.status not in (EventStatus.draft, EventStatus.pending_approval, EventStatus.rejected, EventStatus.expired):
         bad("אחרי הפרסום משנים רק פרטים, או דרך שינוי תאריך / ביטול / רשימה")
     for r in db.query(ApprovalRequest).filter_by(event_id=e.id, status=RequestStatus.pending).all():
         r.status = RequestStatus.cancelled
@@ -221,10 +222,15 @@ def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_ro
 
 @router.delete("/events/{eid}")
 def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס."""
     e = _get_event(db, eid)
-    _manage(db, user, e)
-    if e.status == EventStatus.published:
-        bad("אירוע שפורסם מבטלים, לא מוחקים")
+    typed_by = _manage(db, user, e)
+    if e.status not in EVENT_DELETABLE:
+        raise HTTPException(409, {"code": "event_published",
+                                  "message_he": "אירוע שפורסם לא מוחקים. אפשר לבטל אותו",
+                                  "details": {"status": e.status.value}})
+    record(db, "event", e.id, "מחיקה", actor=e.owner, typed_by=typed_by,
+           old={**svc.creation_snapshot(e), "status": e.status})
     db.delete(e)
     db.commit()
     return {"ok": True}
@@ -251,11 +257,11 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
     if [f for f in findings if f.kind == "load"] and not others and not body.confirm_load:
         return {"saved": False, "load_only": True, **a}
     if others:
-        e.status = EventStatus.pending
+        e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=e.owner,
                                  reason=None, urgent_flag=body.urgent)
         db.commit()
-        return {"saved": True, "status": "pending", "request_id": req.id, **a}
+        return {"saved": True, "status": "pending_approval", "request_id": req.id, **a}
     svc.publish(db, e, e.owner)
     db.commit()
     return {"saved": True, "status": "published", **a}
@@ -486,8 +492,8 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
                 db: Session = Depends(get_db)):
     q = db.query(Event).options(selectinload(Event.participants))
     if scope == "mine":
-        ids = acting_ids(db, user)
-        evs = [e for e in q.order_by(Event.date.desc()).all() if e.owner_id in ids or can_manage_event(db, user, e)]
+        q = manageable_events(db, user, q).filter(or_(Event.status != EventStatus.draft, Event.owner_id == user.id))
+        evs = q.order_by(Event.date.desc(), Event.time.desc()).all()
     else:
         evs = q.order_by(Event.date.desc()).limit(500).all()
     if filter == "no_attendance":

@@ -5,6 +5,7 @@ import FileUpload from '../components/FileUpload'
 import { ImportPreview } from '../components/ImportPreview'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
+import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
@@ -25,7 +26,7 @@ export default function EventPage() {
 
   const isExam = EXAM_TYPES.includes(e.type)
   const published = e.status === 'published'
-  const before = ['draft', 'pending', 'rejected', 'expired'].includes(e.status)
+  const before = BEFORE_PUBLISH.includes(e.status)
   const tabs: [Tab, string][] = [['details', 'פרטים']]
   if (e.full) {
     tabs.push(['students', `תלמידות (${e.students_count})`])
@@ -40,7 +41,7 @@ export default function EventPage() {
         title={<span className="row" style={{ gap: 12 }}>{e.title}</span>}
         sub={<span className="row wrap" style={{ gap: 8 }}>
           <TypeTag type={e.type} label={e.type_label} />
-          <span className={'tag ' + (published ? 'ok' : e.status === 'pending' ? 'mark' : e.status === 'draft' ? 'dashed' : 'bad')}>{e.status_label}</span>
+          <span className={eventStatusTag(e.status)}>{e.status_label}</span>
           {e.moved && <span className="tag"><Icon name="moved" /> הוזז</span>}
           {e.fixed && <span className="tag ink"><Icon name="lock" /> קבוע</span>}
           {e.source === 'import' && <span className="tag">יובא מהלוח</span>}
@@ -50,7 +51,7 @@ export default function EventPage() {
         {e.can_manage && before && (
           <>
             <Link className="btn" to={`/events/${e.id}/edit`}>עריכה</Link>
-            {e.status !== 'pending' && <button className="btn primary" onClick={() => setModal('publish')}>לאשר ולפרסם</button>}
+            {e.status !== 'pending_approval' && <button className="btn primary" onClick={() => setModal('publish')}>לאשר ולפרסם</button>}
             <button className="btn" onClick={async () => { if (await act(() => del(`/events/${e.id}`), 'נמחק')) nav('/') }}>מחיקה</button>
           </>
         )}

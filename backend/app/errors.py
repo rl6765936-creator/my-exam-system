@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .models import InvalidEventTransition
+
 # קוד באנגלית (קבוע, לשימוש הלקוח) לפי סטטוס HTTP
 CODES: dict[int, str] = {
     400: "bad_request",
@@ -94,6 +96,15 @@ def install(app: FastAPI) -> None:
     async def _http(request: Request, exc: StarletteHTTPException):
         return JSONResponse(error_body(exc.status_code, exc.detail), status_code=exc.status_code,
                             headers=getattr(exc, "headers", None))
+
+    @app.exception_handler(InvalidEventTransition)
+    async def _event_transition(request: Request, exc: InvalidEventTransition):
+        body = error_body(409, {
+            "code": "invalid_status_transition",
+            "message_he": "אי אפשר להעביר את האירוע מהמצב הנוכחי למצב המבוקש",
+            "details": {"from": exc.old.value if exc.old else None, "to": exc.new.value},
+        })
+        return JSONResponse(body, status_code=409)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):

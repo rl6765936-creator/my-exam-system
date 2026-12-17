@@ -1,42 +1,104 @@
 import { useState } from 'react'
-import { del, post } from '../api'
-import { long } from '../dates'
+import { del, post, put } from '../api'
+import { addDays, parse } from '../dates'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { Empty, Field, Loading, PageHead, Seg, useAct } from '../ui'
+
+type Day = { id: number; date: string; type: string; name: string }
+export type Period = { start: string; end: string; name: string; type: string; days: number }
+
+/** ימים רצופים בלוח עם אותו שם ואותו סוג = תקופה אחת (השרת שומר שורה לכל יום). */
+export function toPeriods(days: Day[]): Period[] {
+  const out: Period[] = []
+  for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    const last = out[out.length - 1]
+    if (last && last.name === d.name && last.type === d.type && addDays(last.end, 1) === d.date) {
+      last.end = d.date
+      last.days += 1
+    } else {
+      out.push({ start: d.date, end: d.date, name: d.name, type: d.type, days: 1 })
+    }
+  }
+  return out
+}
+
+const fullDate = (s: string) => {
+  const d = parse(s)
+  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`
+}
+const range = (p: Period) => (p.start === p.end ? fullDate(p.start) : `${fullDate(p.start)} – ${fullDate(p.end)}`)
+
+const EMPTY = { start: '', end: '', type: 'vacation', name: '' }
 
 export default function InstitutionCalendar() {
   const act = useAct()
-  const { data, error, reload } = useApi<any[]>('/calendar')
-  const [f, setF] = useState({ start: '', end: '', type: 'vacation', name: '' })
-  const add = async () => {
-    const r = await act(() => post('/calendar', { ...f, end: f.end || f.start }), 'נוסף ללוח. אירועים שנפלו על הימים האלה סומנו לטיפול')
-    if (r) { setF({ start: '', end: '', type: 'vacation', name: '' }); reload() }
+  const { data, error, reload } = useApi<Day[]>('/calendar')
+  const [f, setF] = useState(EMPTY)
+  const [editing, setEditing] = useState<Period | null>(null)
+  const C = T.calendar
+
+  const reset = () => {
+    setF(EMPTY)
+    setEditing(null)
   }
+  const submit = async () => {
+    const body = { ...f, name: f.name.trim(), end: f.end || f.start }
+    const r = editing
+      ? await act(() => put('/calendar/period', { old_start: editing.start, old_end: editing.end, ...body }), C.saved)
+      : await act(() => post('/calendar', body), C.added)
+    if (r) {
+      reset()
+      reload()
+    }
+  }
+  const remove = async (p: Period) => {
+    if (!window.confirm(C.confirmRemove(p.name))) return
+    if (await act(() => del(`/calendar/period?start=${p.start}&end=${p.end}`), C.removed)) {
+      if (editing?.start === p.start) reset()
+      reload()
+    }
+  }
+  const startEdit = (p: Period) => {
+    setEditing(p)
+    setF({ start: p.start, end: p.end, type: p.type, name: p.name })
+  }
+
+  const periods = data ? toPeriods(data) : []
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: 24, alignItems: 'start' }}>
       <div>
-        <PageHead title="לוח שנה מוסדי" sub="חגים וחופשות. ימים אלה לא נספרים כימי לימודים בכל החישובים" />
-        {!data ? <Loading error={error} /> : !data.length ? <Empty>אין ימים מיוחדים</Empty> : (
+        <PageHead title={C.title} sub={C.sub} />
+        {!data ? <Loading error={error} /> : !periods.length ? <Empty>{C.empty}</Empty> : (
           <div className="t-wrap">
             <table className="t">
-              <thead><tr><th>תאריך</th><th>שם</th><th>סוג</th><th /></tr></thead>
-              <tbody>{data.map((d) => (
-                <tr key={d.id}><td>{long(d.date)}</td><td>{d.name}</td><td>{d.type === 'holiday' ? 'חג' : 'חופשה'}</td>
-                  <td><button className="btn sm ghost" onClick={async () => { if (await act(() => del(`/calendar/${d.id}`), 'הוסר')) reload() }}>הסרה</button></td></tr>
+              <thead><tr><th>{C.colDates}</th><th>{C.colName}</th><th>{C.colType}</th><th>{C.colDays}</th><th /></tr></thead>
+              <tbody>{periods.map((p) => (
+                <tr key={p.start}>
+                  <td>{range(p)}</td>
+                  <td>{p.name}</td>
+                  <td>{p.type === 'holiday' ? C.holiday : C.vacation}</td>
+                  <td>{p.days}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <button className="btn sm ghost" onClick={() => startEdit(p)}>{C.edit}</button>
+                    <button className="btn sm ghost" onClick={() => remove(p)}>{C.remove}</button>
+                  </td>
+                </tr>
               ))}</tbody>
             </table>
           </div>
         )}
       </div>
       <div className="card stack" style={{ position: 'sticky', top: 100 }}>
-        <h2>הוספת ימים</h2>
-        <Seg value={f.type} onChange={(v) => setF({ ...f, type: v })} options={[['vacation', 'חופשה'], ['holiday', 'חג']]} />
-        <Field label="שם"><input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <h2>{editing ? C.editTitle : C.addTitle}</h2>
+        <Seg value={f.type} onChange={(v) => setF({ ...f, type: v })} options={[['vacation', C.vacation], ['holiday', C.holiday]]} />
+        <Field label={C.name}><input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <div className="form-grid">
-          <Field label="מתאריך"><input type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-          <Field label="עד תאריך"><input type="date" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+          <Field label={C.start}><input type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
+          <Field label={C.end}><input type="date" value={f.end} min={f.start || undefined} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
         </div>
-        <button className="btn primary" disabled={!f.start || !f.name.trim()} onClick={add}>הוספה ללוח</button>
+        <button className="btn primary" disabled={!f.start || !f.name.trim()} onClick={submit}>{editing ? C.save : C.add}</button>
+        {editing && <button className="btn ghost" onClick={reset}>{C.cancel}</button>}
       </div>
     </div>
   )

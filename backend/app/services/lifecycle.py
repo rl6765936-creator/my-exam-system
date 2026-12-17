@@ -12,7 +12,7 @@ from ..clock import today
 from ..config import settings
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventStatus, EventType, GradReminder,
+    EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventSource, EventStatus, EventType, GradReminder,
     GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
     Specialization, Student, StudentStatus, Subject, User,
 )
@@ -45,7 +45,7 @@ def membership_impact(db: Session, student: Student, new_home_class: int | None,
 
 def _future_events(db: Session, gt: GroupType, gid: int | None):
     return db.query(Event).filter(Event.group_type == gt, Event.group_id == gid, Event.date >= today(),
-                                  Event.status.in_([EventStatus.published, EventStatus.pending, EventStatus.draft]))
+                                  Event.status.in_([EventStatus.published, EventStatus.pending_approval, EventStatus.draft]))
 
 
 @bus.subscribe(bus.GroupMembershipChanged)
@@ -123,7 +123,7 @@ def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None
             notify(db, e.owner, "calendar_clash", f"שינוי בלוח המוסד יצר התנגשות: {e.title}",
                    body=fmt_date(e.date), link=f"/events/{e.id}", channels=("in_app", "digest"))
     for d, name in added_off:
-        for e in db.query(Event).filter(Event.date == d, Event.status.in_([EventStatus.published, EventStatus.pending])).all():
+        for e in db.query(Event).filter(Event.date == d, Event.status.in_([EventStatus.published, EventStatus.pending_approval])).all():
             e.needs_attention = f"האירוע נופל על {name}"
             notify(db, e.owner, "calendar_holiday", f"{e.title} נופל על {name}", body=fmt_date(d),
                    link=f"/events/{e.id}", channels=("in_app",))
@@ -196,7 +196,7 @@ class BoardTemplate(Template):
                   fixed=t == EventType.external_exam,  # ברירת מחדל: גמיש, חוץ ממבחן חיצוני
                   postponable=t in (EventType.internal_exam, EventType.submission, EventType.project),
                   blocked_before=it.get("blocked_before", 0), status=EventStatus.published,
-                  owner_id=it["owner_id"], typed_by_id=user.id, source="import")
+                  owner_id=it["owner_id"], typed_by_id=user.id, source=EventSource.import_)
         db.add(e)
         db.flush()
         build_participants(db, e)
