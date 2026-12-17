@@ -7,7 +7,8 @@
    ולכן מה שלא טופל חוזר מחר ומה שטופל לא.
 2. התראות הסיכום שעוד לא נקראו: לידיעה – פעם אחת (digest_sent_at); דורשת טיפול (needs_action) –
    בכל יום עד שהיא נקראת.
-הדחופים ראשונים. מייל אחד לכל מרכזת, ורק אם יש בו משהו. כל מייל שנשלח נרשם ב-digest_runs
+הדחופים ראשונים. מייל אחד לכל מרכזת; ביום בלי פריטים – מייל קצר "אין משימות היום" (החלטה 142),
+כדי שהמרכזת תדע שלא פספסה כלום. כל מייל שנשלח נרשם ב-digest_runs
 (שורה אחת למרכזת ליום), כך שהרצה חוזרת באותו יום לא שולחת שוב.
 """
 from __future__ import annotations
@@ -73,8 +74,13 @@ SECTIONS = ((lambda it: it.urgent, "דחוף"),
             (lambda it: not it.urgent and not it.needs_action, "לידיעתך"))
 
 
+EMPTY_TEXT = "אין משימות היום"
+
+
 def render(items: list[DigestItem]) -> tuple[str, str]:
-    """כותרת וגוף המייל: קבוצה לכל סוג, הדחופים ראשונים."""
+    """כותרת וגוף המייל: קבוצה לכל סוג, הדחופים ראשונים. בלי פריטים – "אין משימות היום"."""
+    if not items:
+        return f"סיכום יומי – {EMPTY_TEXT}", f"{EMPTY_TEXT}."
     lines: list[str] = []
     for pred, label in SECTIONS:
         part = [it for it in items if pred(it)]
@@ -90,14 +96,12 @@ def render(items: list[DigestItem]) -> tuple[str, str]:
 
 
 def send_digest(db: Session, user: User) -> DigestRun | None:
-    """שולחת למרכזת את הסיכום של היום. None = לא נשלח (לא מרכזת, כבר נשלח היום, אין פריטים, כישלון)."""
+    """שולחת למרכזת את הסיכום של היום. None = לא נשלח (לא מרכזת, כבר נשלח היום, כישלון)."""
     if not gets_digest(user):
         return None
     if db.query(DigestRun).filter_by(user_id=user.id, run_date=today()).first() is not None:
         return None
     items = collect(db, user)
-    if not items:
-        return None  # אין מייל ריק
     title, body = render(items)
     if send_email(db, user.email, title, render_email(title, body, "/"), render_email_text(title, body, "/")) != "sent":
         return None  # הפריטים לא מסומנים, ויגיעו בסיכום הבא

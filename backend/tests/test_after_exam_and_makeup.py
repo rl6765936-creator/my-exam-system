@@ -63,9 +63,9 @@ def test_full_makeup_flow(client, as_, db):
 def test_digest_runs_over_demo_coordinators(db):
     res = digest.run_digest(db)
     db.commit()
-    # מייל רק למרכזת שיש לה משהו בסיכום (משימה 015), ולכל היותר אחד לכל מרכזת
-    assert 0 <= res["sent"] <= len(digest.users_with(db, "coordinator"))
-    assert res["items"] >= res["sent"]
+    # לכל היותר מייל אחד לכל מרכזת ביום (משימה 015), גם ביום בלי פריטים
+    assert 0 < res["sent"] <= len(digest.users_with(db, "coordinator"))
+    assert res["items"] >= 0
 
 
 def test_student_sees_only_her_events(client, as_, db):

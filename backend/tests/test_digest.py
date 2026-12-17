@@ -212,7 +212,9 @@ def test_unread_info_item_is_not_sent_twice(db, rec, make_user):
     _digest_note(db, u, "עדכון חד-פעמי")
     _run(DAY1)
     _run(DAY2)
-    assert len(rec.to(u.email)) == 1
+    first, second = rec.to(u.email)
+    assert "עדכון חד-פעמי" in first["text"]
+    assert "עדכון חד-פעמי" not in second["text"] and "אין משימות היום" in second["text"]
 
 
 def test_read_info_item_is_not_sent(db, rec, make_user):
@@ -238,13 +240,20 @@ def test_merged_update_after_digest_goes_to_next_digest(db, rec, make_user):
     assert len(items) == 1 and "שורה שנייה" in (items[0].detail or "")
 
 
-# ---------- אין מייל ריק ----------
+# ---------- יום ריק ----------
 
-def test_no_email_when_nothing_to_report(db, rec, make_user):
+def test_empty_day_sends_short_email_once(db, rec, make_user):
+    """החלטת בעלת המאגר (PR #139): גם ביום בלי פריטים נשלח מייל "אין משימות היום", פעם אחת ביום."""
     u = make_user()
     _run(DAY1)
-    assert rec.to(u.email) == []
-    assert db.query(DigestRun).filter_by(user_id=u.id).count() == 0
+    mails = rec.to(u.email)
+    assert len(mails) == 1
+    assert "אין משימות היום" in mails[0]["subject"] and "אין משימות היום" in mails[0]["text"]
+    with frozen(DAY1):
+        assert digest.send_digest(db, u) is None  # הרצה חוזרת באותו יום
+    assert len(rec.to(u.email)) == 1
+    rows = db.query(DigestRun).filter_by(user_id=u.id).all()
+    assert len(rows) == 1 and rows[0].item_count == 0
 
 
 # ---------- digest_runs ואידמפוטנטיות ----------
