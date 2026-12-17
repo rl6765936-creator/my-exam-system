@@ -111,11 +111,14 @@ def type_label() -> str:
     return "PDF, Word (DOCX), Excel (XLSX) או תמונה"
 
 
-async def save_upload(db: Session, file: UploadFile, user: User) -> StoredFile:
-    """בדיקת סוג וגודל, שמירה באחסון ורישום ישות הקובץ (שם, סוג, גודל, מי העלתה, מתי)."""
+async def read_checked_upload(file: UploadFile, extensions: tuple | None = None, label: str | None = None) -> tuple[str, bytes]:
+    """בדיקת סוג, גודל ותוכן של קובץ שהועלה, בלי לשמור אותו. מחזירה (סיומת, תוכן).
+    משמשת את save_upload ואת ייבוא האקסל (משימה 010, החלטה 88)."""
+    allowed = extensions or settings.upload_extensions
+    label = label or type_label()
     ext = os.path.splitext(file.filename or "")[1].lower()
-    if ext not in settings.upload_extensions or ext not in MIME:
-        _reject(415, "unsupported_file_type", f"סוג הקובץ לא נתמך. אפשר להעלות {type_label()}")
+    if ext not in allowed or ext not in MIME:
+        _reject(415, "unsupported_file_type", f"סוג הקובץ לא נתמך. אפשר להעלות {label}")
     limit = settings.max_upload_mb * 1024 * 1024
     data = await file.read(limit + 1)
     if len(data) > limit:
@@ -123,7 +126,13 @@ async def save_upload(db: Session, file: UploadFile, user: User) -> StoredFile:
     if not data:
         _reject(400, "empty_file", "הקובץ ריק")
     if not content_matches(ext, data):
-        _reject(415, "unsupported_file_type", f"תוכן הקובץ לא תואם לסיומת {ext}. אפשר להעלות {type_label()}")
+        _reject(415, "unsupported_file_type", f"תוכן הקובץ לא תואם לסיומת {ext}. אפשר להעלות {label}")
+    return ext, data
+
+
+async def save_upload(db: Session, file: UploadFile, user: User) -> StoredFile:
+    """בדיקת סוג וגודל, שמירה באחסון ורישום ישות הקובץ (שם, סוג, גודל, מי העלתה, מתי)."""
+    ext, data = await read_checked_upload(file)
     key = storage().put(data, ext)
     f = StoredFile(name=os.path.basename(file.filename or "file")[:300], mime=MIME[ext],
                    size=len(data), path=key, uploaded_by_id=user.id)

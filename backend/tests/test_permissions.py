@@ -25,6 +25,7 @@ MATRIX = [
     ("/api/assignments", {SEC, SUPER}),
     ("/api/graduates", {SEC, SUPER}),
     ("/api/import-rows", {SEC, SUPER}),
+    ("/api/imports/templates/students.xlsx", {COORD, KODESH, SEC, SUPER}),
     ("/api/admin/users", {SUPER}),
 ]
 

@@ -52,4 +52,22 @@ describe('FileUpload', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('שולח שדות נוספים עם הקובץ, ומגביל לסוג שהתבקש (ייבוא אקסל)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ import_id: 3 }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const onUploaded = vi.fn()
+    const { container } = render(<ToastProvider><FileUpload path="/imports/preview" fields={{ kind: 'students', context: '{}' }}
+      extensions={['.xlsx']} onUploaded={onUploaded} /></ToastProvider>)
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [file('a.pdf')] } })
+    expect((await screen.findByRole('alert')).textContent).toBe(T.files.onlyTypes(['.xlsx']))
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { files: [file('list.xlsx')] } })
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledWith({ import_id: 3 }))
+    const body = fetchMock.mock.calls[0][1].body as FormData
+    expect(body.get('kind')).toBe('students')
+    expect(body.get('context')).toBe('{}')
+    expect(body.get('file')).toBeInstanceOf(File)
+  })
 })

@@ -55,6 +55,32 @@ npm run lint && npm run typecheck && npm test && npm run build
 3. בודקות את הקובץ שנוצר ב-`alembic/versions/` (במיוחד `downgrade`), ומתקנות ידנית אם צריך.
 4. `alembic upgrade head && alembic check && alembic downgrade -1 && alembic upgrade head` – המיגרציה עוברת קדימה ואחורה ותואמת למודלים.
 5. ראש מיגרציות אחד בלבד. אם שתי משימות הוסיפו מיגרציה במקביל: `alembic merge heads`.
+## ייבוא אקסל: הגדרת תבנית ייבוא חדשה (אפיון טכנולוגי §9)
+
+רכיב ייבוא אחד לכל המערכת: `services/importer.py`. כל סוג ייבוא הוא "תבנית": מחלקה שיורשת מ-`Template` ונרשמת ב-`@register`.
+
+```python
+@register
+class QuizTemplate(Template):
+    kind = "quiz"                       # הערך שנשלח בשדה kind
+    title = "בחנים"                     # כותרת בעברית (מסך, תור, היסטוריה)
+    columns = ["ת\"ז", "פריט", "תאריך"]  # עמודות חובה; עמודה חסרה = 400
+    queue_unknown = True                # שורה שלא זוהתה: לתור המזכירות (False = שגיאה)
+    can_commit = True                   # False = תצוגה מקדימה בלבד (כמו תבנית הדוגמה students)
+
+    def key(self, row): ...             # לזיהוי שורה כפולה. ברירת מחדל: ת"ז מנורמלת (normalize_nid)
+    def classify(self, db, row, ctx):   # ("ok", data) | ("unknown", סיבה) | ("error", סיבה). לא כותבת כלום
+        st = student_by_nid(db, row["ת\"ז"])   # תלמידה מזוהה לפי ת"ז בלבד, לא לפי שם
+        ...
+    def save(self, db, items, ctx, user) -> int: ...      # שמירת השורות התקינות (שלב 2)
+    def resolve(self, db, row, student_id, ctx, user): ...  # שיוך ידני מהתור (לא חובה)
+```
+
+- **הרשאות:** מוסיפים את ה-`kind` ל-`IMPORT_ROLES` ב-`routers/ops.py` (מי מורשית לייבא), ובודקות 403 לכל תפקיד.
+- **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב. `POST /api/imports/{id}/commit` שומר. תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
+- **בלקוח:** מוסיפים את הסוג ל-`KINDS` ב-`pages/Imports.tsx`. התצוגה המקדימה הגנרית היא `ImportPreview`.
+- **בדיקות:** קובצי אקסל קטנים ב-`backend/tests/fixtures/` (נוצרים מחדש עם `python tests/fixtures/make_fixtures.py`), והבדיקות ב-`tests/test_import.py`.
+
 ## משימות רקע ומשימות מתוזמנות (אפיון טכנולוגי §6)
 
 - הן רצות בתהליך Worker נפרד מאותו קוד: `cd backend && python -m app.worker` (ב-Docker Compose: השירות `worker` ב-`docker-compose.override.yml`). המתזמן: APScheduler (החלטה 54).
