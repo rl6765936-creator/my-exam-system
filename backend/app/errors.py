@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .models import InvalidEventTransition
+from .models import InvalidEventTransition, InvalidMakeupTransition
 
 # קוד באנגלית (קבוע, לשימוש הלקוח) לפי סטטוס HTTP
 CODES: dict[int, str] = {
@@ -103,6 +103,16 @@ def install(app: FastAPI) -> None:
             "code": "invalid_status_transition",
             "message_he": "אי אפשר להעביר את האירוע מהמצב הנוכחי למצב המבוקש",
             "details": {"from": exc.old.value if exc.old else None, "to": exc.new.value},
+        })
+        return JSONResponse(body, status_code=409)
+
+    @app.exception_handler(InvalidMakeupTransition)
+    async def _makeup_transition(request: Request, exc: InvalidMakeupTransition):
+        # חובה, בקשה או מועד השלמה (UML §10.4, §10.5). אותו קוד כמו באירוע, והישות ב-details
+        body = error_body(409, {
+            "code": "invalid_status_transition",
+            "message_he": "אי אפשר לבצע את הפעולה במצב הנוכחי. כדאי לרענן את המסך",
+            "details": {"entity": exc.entity, "from": exc.old.value if exc.old else None, "to": exc.new.value},
         })
         return JSONResponse(body, status_code=409)
 
