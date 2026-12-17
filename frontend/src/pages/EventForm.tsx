@@ -181,7 +181,7 @@ export default function EventForm() {
               </>
             )}
             <Field label="תיאור לתלמידות" hint="מוצג לתלמידות רק אם מולא" className="full"><textarea value={f.description} onChange={(e) => set('description', e.target.value)} /></Field>
-            <Field label="הערות פנימיות" hint="לא מוצגות לתלמידות" className="full"><textarea value={f.internal_notes} onChange={(e) => set('internal_notes', e.target.value)} style={{ minHeight: 50 }} /></Field>
+            <Field label="הערות פנימיות" hint="לא מוצגות לתלמידות. קבצים מצרפים אחרי השמירה, בלשונית הקבצים של האירוע (גם הם לא מוצגים לתלמידות)" className="full"><textarea value={f.internal_notes} onChange={(e) => set('internal_notes', e.target.value)} style={{ minHeight: 50 }} /></Field>
           </div>
           <div className="stack-sm">
             <div className="field"><span>קבוע או גמיש<b className="req" title="שדה חובה"> *</b></span></div>
