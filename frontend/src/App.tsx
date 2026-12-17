@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { post, put } from './api'
 import { Landing, RequireRole } from './access'
+import StaffNav from './components/StaffNav'
 import { useAuth } from './auth'
 import { hebDate, long, todayIso } from './dates'
 import { useApi } from './hooks'
@@ -120,59 +121,7 @@ function Shell({ children }: { children: ReactNode }) {
               {STUDENT_NAV.map((n) => <Fragment key={n.to}>{L(n.to, n.label)}</Fragment>)}
             </>
           ) : (
-            <>
-              {has('coordinator') && (
-                <>
-                  {L('/home', T.nav.home, (count.data as any)?.count)}
-                  {L('/events/new', T.app.newEvent)}
-                </>
-              )}
-              {has('secretary') && !has('coordinator') && L('/events/new', T.app.newEvent)}
-              {L('/board', T.nav.board)}
-              {has('coordinator') && (
-                <>
-                  <div className="nav-sec">{T.nav.sections.coordinator}</div>
-                  {L('/coordinator/events', T.nav.coordinator.events)}
-                  {L('/coordinator/debts', T.nav.coordinator.debts)}
-                  {L('/coordinator/missing', T.nav.coordinator.missing)}
-                  {L('/postpone', T.nav.coordinator.postpones)}
-                </>
-              )}
-              {has('secretary') && (
-                <>
-                  <div className="nav-sec">{T.nav.sections.secretary}</div>
-                  {L('/secretary/today', T.nav.secretary.today)}
-                  {L('/secretary/assignments', T.nav.secretary.assignments)}
-                  {L('/secretary/slots', T.nav.secretary.slots)}
-                  {L('/debts', T.nav.secretary.allDebts)}
-                  {L('/secretary/calls', T.nav.secretary.calls)}
-                  {L('/secretary/imports', T.nav.secretary.imports)}
-                  {L('/secretary/queue', T.nav.secretary.queue)}
-                  {L('/secretary/students', T.nav.secretary.students)}
-                  {L('/secretary/graduates', T.nav.secretary.graduates)}
-                  {L('/secretary/calendar', T.nav.secretary.calendar)}
-                  {L('/reports/missing', T.nav.secretary.missingReport)}
-                  {L('/reports/old-debts', T.nav.secretary.oldDebts)}
-                </>
-              )}
-              {has('management') && (
-                <>
-                  <div className="nav-sec">{T.nav.sections.management}</div>
-                  {L('/reports/missing', T.nav.management.missingReport)}
-                  {L('/debts', T.nav.management.openDebts)}
-                </>
-              )}
-              {has('super_secretary') && (
-                <>
-                  <div className="nav-sec">{T.nav.sections.admin}</div>
-                  {L('/admin', T.nav.admin.users)}
-                  {L('/admin/settings', T.nav.admin.systemSettings)}
-                </>
-              )}
-              <div className="nav-sec">{T.nav.sections.general}</div>
-              {has('coordinator', 'secretary', 'management') && L('/settings', T.nav.settings)}
-              {L('/demo', T.nav.demo)}
-            </>
+            <StaffNav has={has} homeCount={(count.data as any)?.count} />
           )}
           <a href="#" onClick={(e) => { e.preventDefault(); logout() }}><span>{T.app.logout}</span><Icon name="out" /></a>
         </nav>

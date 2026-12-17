@@ -27,6 +27,10 @@ MATRIX = [
     ("/api/import-rows", {SEC, SUPER}),
     ("/api/imports/templates/students.xlsx", {COORD, KODESH, SEC, SUPER}),
     ("/api/admin/users", {SUPER}),
+    # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
+    ("/api/home/coordinator", {COORD, KODESH}),
+    ("/api/home/secretary", {SEC, SUPER}),
+    ("/api/home/count", {COORD, KODESH, SEC, SUPER, MGMT}),
 ]
 
 

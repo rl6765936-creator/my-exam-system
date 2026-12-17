@@ -1,12 +1,17 @@
 """מסך הבית של המרכזת ("בקשות ממתינות"), ומסך "מה מחכה לי היום" של המזכירות.
 
 action_items(db, user) – אזור 1 "דורש טיפול ממך". אותה שאילתה משמשת את הסיכום היומי.
-כל סוג פריט הוא "ספק" ב-PROVIDERS: פונקציה (db, user, acting_ids) -> list[dict].
-רישום ספק חדש: מוסיפים פונקציה ל-PROVIDERS.
+group_items(items) – אותם פריטים מקובצים לפי סוג, עם מונה, והקבוצות הדחופות ראשונות.
+
+כל סוג בקשה הוא "ספק" (Provider) ברשימה PROVIDERS: סוג, שם בעברית ופונקציה
+(db, user, acting_ids) -> list[dict] שמחזירה פריטים שנבנו ב-_item(type_=<הסוג>, ...).
+רישום ספק חדש: register_provider("type", "שם בעברית")(fn), או כדקורטור על הפונקציה.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Callable
 
 from sqlalchemy.orm import Session, selectinload
 
@@ -181,22 +186,86 @@ def p_import_clashes(db: Session, user: User, ids: set[int]) -> list[dict]:
     return out
 
 
-PROVIDERS = [p_approvals, p_postpone, p_lists, p_eligibility, p_exceptions, p_drafts, p_missing_forms,
-             p_import_clashes]
+@dataclass(frozen=True)
+class Provider:
+    """ספק בקשות ממתינות: מחזיר את הפריטים מסוג אחד שממתינים למשתמשת."""
+    type: str
+    label: str
+    fn: Callable[[Session, User, set[int]], list[dict]]
+
+
+PROVIDERS: list[Provider] = []
+
+
+def register_provider(type_: str, label: str):
+    """רושם ספק חדש. אפשר כקריאה רגילה או כדקורטור. סוג שכבר רשום מוחלף (אותו מקום בסדר)."""
+    def deco(fn):
+        prov = Provider(type_, label, fn)
+        for i, p in enumerate(PROVIDERS):
+            if p.type == type_:
+                PROVIDERS[i] = prov
+                break
+        else:
+            PROVIDERS.append(prov)
+        return fn
+    return deco
+
+
+def unregister_provider(type_: str) -> None:
+    PROVIDERS[:] = [p for p in PROVIDERS if p.type != type_]
+
+
+for _t, _l, _f in [
+    ("approval", "אישור התנגשות", p_approvals),
+    ("postpone", "בקשת דחייה", p_postpone),
+    ("list", "רשימת נוכחות", p_lists),
+    ("eligibility", "זכאות להשלמה", p_eligibility),
+    ("exception", "חריגה", p_exceptions),
+    ("draft", "מועד לא סופי", p_drafts),
+    ("missing_form", "טופס השלמה", p_missing_forms),
+    ("import_clash", "התנגשות מהלוח המיובא", p_import_clashes),
+]:
+    register_provider(_t, _l)(_f)
+
+
+def is_urgent(it: dict, limit: datetime | None = None) -> bool:
+    """דחוף: סומן כדחוף, או שמועד התגובה בעוד פחות מ-24 שעות (תוספת מסך הבית, אזור 1)."""
+    limit = limit or now() + timedelta(hours=24)
+    due = datetime.fromisoformat(it["due_at"]) if it["due_at"] else None
+    return bool(it["urgent"]) or (due is not None and due <= limit)
+
+
+def _sort_key(it: dict, limit: datetime):
+    due = datetime.fromisoformat(it["due_at"]) if it["due_at"] else None
+    if is_urgent(it, limit):
+        return (0, due or datetime.max, it["created_at"])
+    if due:
+        return (1, due, it["created_at"])
+    return (2, datetime.max, it["created_at"])
 
 
 def sort_items(items: list[dict]) -> list[dict]:
     limit = now() + timedelta(hours=24)
+    return sorted(items, key=lambda it: _sort_key(it, limit))
 
-    def key(it):
-        due = datetime.fromisoformat(it["due_at"]) if it["due_at"] else None
-        urgent = it["urgent"] or (due is not None and due <= limit)
-        if urgent:
-            return (0, due or datetime.max, it["created_at"])
-        if due:
-            return (1, due, it["created_at"])
-        return (2, datetime.max, it["created_at"])
-    return sorted(items, key=key)
+
+def group_items(items: list[dict]) -> list[dict]:
+    """מקבץ לפי סוג. בכל קבוצה הפריטים לפי דחיפות; הקבוצות לפי הפריט הדחוף ביותר שבהן.
+
+    `order` הוא מקום הספק ברישום, לתצוגה "לפי סוג" (הגדרת המיון של המרכזת).
+    """
+    limit = now() + timedelta(hours=24)
+    labels = {p.type: (i, p.label) for i, p in enumerate(PROVIDERS)}
+    by_type: dict[str, list[dict]] = {}
+    for it in sort_items(items):
+        by_type.setdefault(it["type"], []).append(it)
+    groups = []
+    for t, its in by_type.items():
+        order, label = labels.get(t, (len(labels), t))
+        groups.append({"type": t, "label": label, "order": order, "count": len(its),
+                       "urgent_count": sum(1 for it in its if is_urgent(it, limit)), "items": its})
+    groups.sort(key=lambda g: (_sort_key(g["items"][0], limit), g["order"]))
+    return groups
 
 
 def is_unavailable(db: Session, user: User) -> Availability | None:
@@ -214,9 +283,9 @@ def action_items(db: Session, user: User) -> list[dict]:
             return []
     items = []
     for p in PROVIDERS:
-        if p is p_drafts and user.id not in ids:
+        if p.type == "draft" and user.id not in ids:
             continue
-        items += p(db, user, ids)
+        items += p.fn(db, user, ids)
     return sort_items(items)
 
 

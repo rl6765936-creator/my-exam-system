@@ -80,6 +80,21 @@ class QuizTemplate(Template):
 - **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב. `POST /api/imports/{id}/commit` שומר. תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
 - **בלקוח:** מוסיפים את הסוג ל-`KINDS` ב-`pages/Imports.tsx`. התצוגה המקדימה הגנרית היא `ImportPreview`.
 - **בדיקות:** קובצי אקסל קטנים ב-`backend/tests/fixtures/` (נוצרים מחדש עם `python tests/fixtures/make_fixtures.py`), והבדיקות ב-`tests/test_import.py`.
+## ספק חדש ל"בקשות ממתינות" (מסך הבית של המרכזת)
+
+כל סוג בקשה שממתינה למרכזת (אישור התנגשות, זכאות, בקשת דחייה, אישור רשימה...) הוא "ספק" ב-`backend/app/services/home.py`. המסך, מונה התפריט והסיכום היומי אוספים מכל הספקים הרשומים.
+
+```python
+@register_provider("postpone", "בקשת דחייה")          # סוג (מפתח באנגלית) ושם הקבוצה בעברית
+def p_postpone(db, user, ids):                         # ids = המרכזת ומי שהיא מחליפה (acting_ids)
+    return [_item("postpone", r.id, "כותרת", "שורת משנה", urgent=r.urgent, due=r.due_at,
+                  link=f"/events/{e.id}", actions=["approve", "reject"]) for r in ...]
+```
+
+- הפונקציה מחזירה רק פריטים בתחום של `ids` (תחום אחריות), ולא משנה נתונים.
+- `urgent=True` או `due` בעוד פחות מ-24 שעות – הפריט דחוף. `group_items` מקבץ לפי סוג, עם מונה, והדחופות ראשונות.
+- בלקוח: אייקון ושם לסוג ב-`TYPE_ICON` / `TYPE_LABEL` (`frontend/src/pages/CoordinatorHome.tsx`), ופעולות חדשות ב-`ActionItem`. בלי זה מוצג השם מהשרת.
+- בדיקה: ספק דוגמה ב-`backend/tests/test_pending_requests.py` (`register_provider` בפיקסצ'ר ו-`unregister_provider` בסוף).
 
 ## משימות רקע ומשימות מתוזמנות (אפיון טכנולוגי §6)
 
