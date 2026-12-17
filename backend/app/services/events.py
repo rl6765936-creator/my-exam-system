@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ParticipantOrigin, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
 from ..security import active_substitute, bad, is_kodesh_domain
 from . import bus
@@ -290,7 +290,7 @@ def _on_rejected(db: Session, req: ApprovalRequest, user: User, note: str | None
         for p in event.participants:
             if p.pending_add and p.student_id in (req.new_value or {}).get("add", []):
                 p.pending_add = False
-                p.excluded = True
+                p.manually_excluded = True
     elif req.kind in (RequestKind.date, RequestKind.chain):
         target = date.fromisoformat(req.new_value["date"]) if req.new_value and req.new_value.get("date") else event.date
         alts = alternatives_for(db, event, target, allowed=date_rules_checker(db, event))
@@ -315,7 +315,7 @@ def apply_request(db: Session, req: ApprovalRequest, approver: User | None) -> N
         for p in event.participants:
             if p.student_id in add:
                 p.pending_add = False
-                p.excluded = False
+                p.manually_excluded = False
         for s in students_of(db, add):
             notify(db, s, "list_added", f"נוספת למבחן: {event.title}",
                    body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event))
@@ -342,7 +342,7 @@ def cancel_request(db: Session, req: ApprovalRequest, user: User) -> None:
         for p in req.event.participants:
             if p.pending_add:
                 p.pending_add = False
-                p.excluded = True
+                p.manually_excluded = True
     record(db, "approval", req.id, "בוטלה על ידי המבקשת", actor=user)
 
 
@@ -360,7 +360,7 @@ def expire_and_remind(db: Session) -> dict:
                 for p in event.participants:
                     if p.pending_add:
                         p.pending_add = False
-                        p.excluded = True
+                        p.manually_excluded = True
             target = date.fromisoformat(req.new_value["date"]) if req.new_value and req.new_value.get("date") else event.date
             alts = alternatives_for(db, event, target)
             names = ", ".join(db.get(User, d.approver_id).full_name for d in req.decisions if d.decision is None)
@@ -499,14 +499,14 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     removed = []
     for sid in remove_ids:
         p = existing.get(sid)
-        if p and not p.excluded:
-            p.excluded = True
+        if p and not p.manually_excluded:
+            p.manually_excluded = True
             removed.append(sid)
     for s in students_of(db, removed):
         notify(db, s, "list_removed", f"הוסרת מהרשימה של {event.title}", body=fmt_date(event.date),
                group_key=f"event-change-{event.id}")
     added, pending = [], []
-    to_add = [sid for sid in add_ids if sid not in existing or existing[sid].excluded]
+    to_add = [sid for sid in add_ids if sid not in existing or existing[sid].manually_excluded]
     findings = []
     if to_add and event.type in EXAM_TYPES:
         findings = check_event(db, event, student_ids=set(to_add))
@@ -514,14 +514,14 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     for sid in to_add:
         p = existing.get(sid)
         if p is None:
-            p = EventParticipant(student_id=sid, how="manual")
+            p = EventParticipant(student_id=sid, origin=ParticipantOrigin.manual)
             event.participants.append(p)
         if sid in clash_students:
             p.pending_add = True
-            p.excluded = False
+            p.manually_excluded = False
             pending.append(sid)
         else:
-            p.excluded = False
+            p.manually_excluded = False
             p.pending_add = False
             added.append(sid)
     db.flush()

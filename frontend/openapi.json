@@ -3430,6 +3430,49 @@
         "summary": "Cancel Preview"
       }
     },
+    "/api/events/{eid}/candidates": {
+      "get": {
+        "description": "018: מי אפשר להוסיף לאירוע קיים – לפי המרכזת האחראית. רק מי שמנהלת את האירוע.",
+        "operationId": "event_candidates_api_events__eid__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Event Candidates"
+      }
+    },
     "/api/events/{eid}/chain": {
       "post": {
         "operationId": "send_chain_api_events__eid__chain_post",
@@ -5580,6 +5623,49 @@
         "summary": "Read All"
       }
     },
+    "/api/me/notifications/{nid}/handled": {
+      "post": {
+        "description": "\"טופל\" על התראה שדורשת טיפול (משימה 015, החלטה 144). רק בעלת ההתראה. בלי זה היא חוזרת בסיכום היומי.",
+        "operationId": "mark_handled_api_me_notifications__nid__handled_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "nid",
+            "required": true,
+            "schema": {
+              "title": "Nid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Handled"
+      }
+    },
     "/api/me/notifications/{nid}/read": {
       "post": {
         "operationId": "read_one_api_me_notifications__nid__read_post",
@@ -5933,6 +6019,64 @@
           }
         ],
         "summary": "Read One"
+      }
+    },
+    "/api/participant-candidates": {
+      "get": {
+        "description": "018: מי אפשר להוסיף לאירוע חדש – תלמידות הקבוצות שבאחריות המרכזת (או המרכזת שהמזכירה פועלת בשמה).",
+        "operationId": "participant_candidates_api_participant_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "event_type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventType"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_behalf_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On Behalf Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Participant Candidates"
       }
     },
     "/api/postpone": {

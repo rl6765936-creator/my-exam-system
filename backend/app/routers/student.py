@@ -62,7 +62,7 @@ def my_events(start: date | None = None, end: date | None = None, user: User = D
     end = min(end or ye, ye)
     items = []
     rows = (db.query(Event, EventParticipant).join(EventParticipant, EventParticipant.event_id == Event.id)
-            .filter(EventParticipant.student_id == st.id, EventParticipant.excluded.is_(False),
+            .filter(EventParticipant.student_id == st.id, EventParticipant.manually_excluded.is_(False),
                     EventParticipant.pending_add.is_(False), Event.status == EventStatus.published,
                     Event.date.between(start, end)).all())
     for e, p in rows:
@@ -101,7 +101,7 @@ def my_events(start: date | None = None, end: date | None = None, user: User = D
 @router.get("/events/{eid}")
 def my_event(eid: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
     st = user.student
-    p = db.query(EventParticipant).filter_by(event_id=eid, student_id=st.id, excluded=False, pending_add=False).first()
+    p = db.query(EventParticipant).filter_by(event_id=eid, student_id=st.id, manually_excluded=False, pending_add=False).first()
     e = db.get(Event, eid)
     if p is None or e is None or e.status != EventStatus.published:
         raise HTTPException(404, "האירוע לא נמצא")
