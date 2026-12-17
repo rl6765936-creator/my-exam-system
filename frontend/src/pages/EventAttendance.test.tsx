@@ -32,7 +32,7 @@ const calls = (m: ReturnType<typeof vi.fn>) =>
 
 function renderTab(view: ResultsView, after: unknown = { ok: true }) {
   const fetchMock = vi.fn((url: string, init?: RequestInit) =>
-    Promise.resolve(json(String(url).endsWith('/results') && !init?.method ? view : after)))
+    Promise.resolve(json(String(url).endsWith('/results') && (init?.method ?? 'GET') === 'GET' ? view : after)))
   vi.stubGlobal('fetch', fetchMock)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><ToastProvider><EventAttendance eventId={7} /></ToastProvider></QueryClientProvider>)
