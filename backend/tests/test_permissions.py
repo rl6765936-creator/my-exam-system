@@ -28,6 +28,9 @@ MATRIX = [
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
+    ("/api/imports/templates/quiz.xlsx", {COORD, KODESH, SEC, SUPER}),  # בחנים וצפייה (052)
+    ("/api/imports/templates/viewing.xlsx", {COORD, KODESH, SEC, SUPER}),
+    ("/api/quiz-records", {COORD, KODESH, SEC, SUPER, MGMT}),  # צפייה ברשומות; מרכזת – המקצועות שלה
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     ("/api/admin/users", {SUPER}),

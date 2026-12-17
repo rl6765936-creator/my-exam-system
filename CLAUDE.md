@@ -71,7 +71,8 @@ class QuizTemplate(Template):
     check_duplicate_file = True         # False = בלי חסימה של קובץ שכבר נקלט (החלטה 130)
 
     def key(self, row): ...             # לזיהוי שורה כפולה. ברירת מחדל: ת"ז מנורמלת (normalize_nid)
-    def classify(self, db, row, ctx):   # ("ok", data) | ("unknown", סיבה) | ("error", סיבה). לא כותבת כלום
+    def classify(self, db, row, ctx):   # ("ok", data) | ("unknown", סיבה) | ("duplicate", סיבה) | ("error", סיבה). לא כותבת כלום
+                                        # ctx = ה-context מהלקוח + import_id ו-uploader_id מהשרת (importer.job_ctx, החלטה 194)
         st = student_by_nid(db, row["ת\"ז"])   # תלמידה מזוהה לפי ת"ז בלבד, לא לפי שם
         ...
     def save(self, db, items, ctx, user) -> int: ...      # שמירת השורות התקינות (שלב 2)
@@ -80,7 +81,8 @@ class QuizTemplate(Template):
 
 - **הרשאות:** מוסיפים את ה-`kind` ל-`IMPORT_ROLES` ב-`routers/ops.py` (מי מורשית לייבא), ובודקות 403 לכל תפקיד.
 - **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב (רק הקובץ, `imports` ושורה ב-`import_rows` לכל שורה בקובץ). קובץ גדול מ-`import_background_kb` מפוענח ברקע (`imports.process`, התשובה `processing=true`, ואז `GET /api/imports/{id}`). `POST /api/imports/{id}/commit` שומר את התקינות בטרנזקציה אחת (בלי `commit` בתוך `save`), ו"לא זוהו" עוברות לתור. קובץ שכבר נקלט: 409 (החלטה 130). התור: `GET /api/imports/queue`, טיפול: `PATCH /api/import-rows/{id}` עם `target_id` או `reject` (החלטה 132). תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
-- **בלקוח:** מוסיפים את הסוג ל-`KINDS` ב-`pages/Imports.tsx`. התצוגה המקדימה הגנרית היא `ImportPreview`.
+- **בלקוח:** מוסיפים את הסוג ל-`KINDS` ב-`pages/Imports.tsx`. התצוגה המקדימה הגנרית היא `ImportPreview`. דוגמה לתבנית שמייבאת ממסך משלה: `pages/QuizRecords.tsx` (בחנים וצפייה, 052).
+- **"כבר נקלט" ברמת השורה:** כשאותו תוכן יכול להגיע בקובץ אחר, `classify` מחזירה `("duplicate", "השורה כבר נקלטה בייבוא קודם")`, ובמסד יש אילוץ ייחודי עם `ON CONFLICT DO NOTHING` ב-`save` (החלטה 191, `after_exam._QuizBase`).
 - **בדיקות:** קובצי אקסל קטנים ב-`backend/tests/fixtures/` (נוצרים מחדש עם `python tests/fixtures/make_fixtures.py`), והבדיקות ב-`tests/test_import.py`.
 ## ספק חדש ל"בקשות ממתינות" (מסך הבית של המרכזת)
 
