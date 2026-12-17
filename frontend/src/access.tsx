@@ -56,6 +56,9 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/admin/settings': ADMIN,
 }
 
+/** מסכים שנפתחים בלי התחברות (משימה 107). הם לא בטבלה, כי אין בהם מידע של אף משתמשת. */
+export const PUBLIC_ROUTES = ['/forgot-password', '/reset-password']
+
 /** התבנית שמתאימה לכתובת (למשל /events/12 ← /events/:id), או undefined. */
 export function routePattern(pathname: string): string | undefined {
   const path = pathname.split(/[?#]/)[0]

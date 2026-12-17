@@ -10,6 +10,7 @@
 - כל הודעה עוברת דרך `services/notify.notify`.
 - קשר בין מודולים עובר דרך אירועי מערכת (`services/bus.py`, אפיון טכנולוגי §2.3): מודול לא כותב לטבלאות של מודול אחר. שליחה: `bus.publish(db, bus.AttendanceListApproved(event=e, results=res, actor=user))`. האזנה: `@bus.subscribe(bus.AttendanceListApproved)` על פונקציה `(db, ev)`. כל האירועים מוגדרים כמחלקות עם שדות קבועים ב-`bus.py` (`bus.ALL_EVENTS`). המאזינים רצים מיד, באותה טרנזקציה, ומאזין שנכשל מבטל את כל הפעולה. לכן לא תופסים שגיאות סביב `publish`, ולא עושים `commit` בתוך מאזין.
 - התראות: `notify(db, to, kind, title, body=None, link=None, channels=("in_app",), urgent=False, group_key=None, ref_type=None, ref_id=None, needs_action=False, action_label=None)`. `to` היא `User` או `Student` (התראה לתלמידה מגיעה לפעמון של חשבון התלמידה; בוגרת מקבלת אוטומטית אזור אישי, מייל ושיחה). ערוצים: `in_app` (פעמון ומונה), `digest` (לידיעתך + סיכום יומי), `email`, `call`. `link` הוא הנתיב בלקוח שהפעמון פותח. `group_key` מאחד: התראה שלא נקראה, לאותה נמענת, עם אותו מפתח, מאותו יום, מתעדכנת במקום שורה חדשה, ושורת תוכן זהה לא נכפלת (למשל `event-change-<id>` לשינויים באירוע). לכמה נמענות: `notify_many`. לא כותבות ישירות לטבלת `notifications`.
+- ת"ז מוצגת במסכים רק דרך `maskNationalId` (`frontend/src/nationalId.ts`, `*****1234`). סיסמאות וקישורי איפוס לא נכתבים ללוג; מייל עם קישור אישי נשלח עם `send_email(..., sensitive=True)` (החלטות 153, 156).
 - הרשאות נבדקות בשרת (`security.py`), לא רק בלקוח.
   - **הגנה על נקודת קצה חדשה:** תמיד `user: User = Depends(require_roles(Role.X, ...))` (או `STAFF` / `WORKERS`). תפקיד לא מתאים מקבל 403, ובלי התחברות 401. מזכירת-על נחשבת גם מזכירה.
   - **תחום אחריות:** רשימות מסננים בשאילתה עם `scope_filter(db, user, query, subject_col=..., owner_col=...)` – מה שמחוץ לתחום פשוט לא מופיע (גם כשמבקשות במפורש מקצוע אחר: רשימה ריקה). פעולה או צפייה בפריט בודד מחוץ לתחום: 403, עם `in_scope` (צפייה) או `in_coordinator_scope` (פעולה של מרכזת המקצוע בלבד) ואז `forbid(...)`. לאירועים: `can_manage_event`.
@@ -67,17 +68,18 @@ class QuizTemplate(Template):
     columns = ["ת\"ז", "פריט", "תאריך"]  # עמודות חובה; עמודה חסרה = 400
     queue_unknown = True                # שורה שלא זוהתה: לתור המזכירות (False = שגיאה)
     can_commit = True                   # False = תצוגה מקדימה בלבד (כמו תבנית הדוגמה students)
+    check_duplicate_file = True         # False = בלי חסימה של קובץ שכבר נקלט (החלטה 130)
 
     def key(self, row): ...             # לזיהוי שורה כפולה. ברירת מחדל: ת"ז מנורמלת (normalize_nid)
     def classify(self, db, row, ctx):   # ("ok", data) | ("unknown", סיבה) | ("error", סיבה). לא כותבת כלום
         st = student_by_nid(db, row["ת\"ז"])   # תלמידה מזוהה לפי ת"ז בלבד, לא לפי שם
         ...
     def save(self, db, items, ctx, user) -> int: ...      # שמירת השורות התקינות (שלב 2)
-    def resolve(self, db, row, student_id, ctx, user): ...  # שיוך ידני מהתור (לא חובה)
+    def resolve(self, db, row, target_id, ctx, user) -> dict: ...  # שיוך ידני מהתור. לא חובה: ברירת המחדל מציבה את ת"ז התלמידה שנבחרה, ומריצה classify ו-save. דריסה מחזירה את data
 ```
 
 - **הרשאות:** מוסיפים את ה-`kind` ל-`IMPORT_ROLES` ב-`routers/ops.py` (מי מורשית לייבא), ובודקות 403 לכל תפקיד.
-- **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב. `POST /api/imports/{id}/commit` שומר. תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
+- **תהליך:** `POST /api/imports/preview` (שדות `kind`, `context` ו-`file`) בודק את הקובץ כמו כל העלאה (`files.read_checked_upload`: רק xlsx, עד `max_upload_mb`), מפענח ומחזיר ארבע קבוצות: `ok` (תקינות), `unknown` (לא זוהו), `duplicates` (כפולות), `errors`. שום נתון עסקי לא נכתב (רק הקובץ, `imports` ושורה ב-`import_rows` לכל שורה בקובץ). קובץ גדול מ-`import_background_kb` מפוענח ברקע (`imports.process`, התשובה `processing=true`, ואז `GET /api/imports/{id}`). `POST /api/imports/{id}/commit` שומר את התקינות בטרנזקציה אחת (בלי `commit` בתוך `save`), ו"לא זוהו" עוברות לתור. קובץ שכבר נקלט: 409 (החלטה 130). התור: `GET /api/imports/queue`, טיפול: `PATCH /api/import-rows/{id}` עם `target_id` או `reject` (החלטה 132). תבנית אקסל להורדה: `GET /api/imports/templates/<kind>.xlsx`.
 - **בלקוח:** מוסיפים את הסוג ל-`KINDS` ב-`pages/Imports.tsx`. התצוגה המקדימה הגנרית היא `ImportPreview`.
 - **בדיקות:** קובצי אקסל קטנים ב-`backend/tests/fixtures/` (נוצרים מחדש עם `python tests/fixtures/make_fixtures.py`), והבדיקות ב-`tests/test_import.py`.
 ## ספק חדש ל"בקשות ממתינות" (מסך הבית של המרכזת)

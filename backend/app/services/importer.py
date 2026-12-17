@@ -4,24 +4,45 @@
     kind, title, columns (כותרות צפויות), key(row) לזיהוי כפולות (ברירת מחדל: ת"ז מנורמלת),
     classify(db, row, ctx) -> ("ok", data) | ("unknown", reason) | ("error", reason)
     save(db, items, ctx, user) -> שומרת את השורות התקינות (can_commit = False לתבנית לתצוגה בלבד)
-    resolve(db, row, student_id, ctx, user) -> שמירה אחרי שיוך ידני (לא חובה)
-התצוגה המקדימה (preview) לא כותבת שום נתון עסקי: רק רשומת ImportJob עם התוצאה.
+    resolve(db, row, target_id, ctx, user) -> שיוך ידני מהתור. ברירת המחדל: מחליפה את הת"ז בשורה בת"ז
+        של התלמידה שנבחרה, מסווגת מחדש ושומרת דרך save.
+
+התהליך (אפיון טכנולוגי §9):
+    1. create: הקובץ נשמר (files), מחושב file_hash ונרשמת ישות ייבוא (imports).
+       קובץ גדול (import_background_kb) מפוענח ברקע: משימת imports.process (tasks.py).
+    2-5. parse_rows: כל שורה נרשמת ב-import_rows עם raw, parsed ו-status (valid / unmatched / duplicate / error).
+       שום נתון עסקי לא נכתב.
+    6. commit: רק השורות התקינות נשמרות, בטרנזקציה אחת (בלי commit בפנים: הקוראת עושה commit).
+       קובץ זהה שכבר נקלט – 409. שורות "unmatched" עוברות לתור המזכירות, והמזכירות מקבלות התראה.
+    7. resolve_row: המזכירה משייכת שורה מהתור לתלמידה (והשורה נשמרת) או דוחה אותה.
 """
 from __future__ import annotations
 
 import hashlib
 import io
+import os
 from datetime import date, datetime
+from typing import Any
 
+from fastapi import HTTPException
 from openpyxl import load_workbook
-from sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.orm import Query, Session
 
+from ..clock import now
+from ..config import settings
 from ..models import ImportJob, ImportRow, ImportStatus, Student, User
 from ..security import bad
+from . import files
 from .excel import table_xlsx
+from .history import record
 from .notify import notify, secretaries
 
 TEMPLATES: dict[str, "Template"] = {}
+
+# סטטוס שורה (אפיון טכנולוגי §4.7)
+VALID, UNMATCHED, DUPLICATE, ERROR = "valid", "unmatched", "duplicate", "error"
+ALREADY_COMMITTED = "הקובץ כבר נקלט"
 
 
 def register(cls):
@@ -47,8 +68,20 @@ class Template:
     def save(self, db: Session, items: list[dict], ctx: dict, user: User) -> int:
         raise NotImplementedError
 
-    def resolve(self, db: Session, row: ImportRow, target_id: int, ctx: dict, user: User) -> None:
-        bad("אי אפשר לשייך שורה מהסוג הזה")
+    def resolve(self, db: Session, row: ImportRow, target_id: int, ctx: dict, user: User) -> dict:
+        """שיוך ידני של שורה מהתור לתלמידה (החלטה 132): אותו סיווג ואותה שמירה כמו בייבוא עצמו."""
+        st = db.get(Student, target_id)
+        if st is None:
+            bad("התלמידה לא נמצאה")
+        assert st is not None
+        data_row = {**row.raw, "ת\"ז": st.national_id}
+        if self.key(data_row) in _taken_keys(db, self, row):
+            bad("לתלמידה הזו כבר יש שורה בקובץ הזה")
+        status, data = self.classify(db, data_row, ctx)
+        if status != "ok":
+            bad(f"אי אפשר לשייך את השורה: {data}")
+        self.save(db, [data], ctx, user)
+        return data
 
     def sample(self, db: Session, ctx: dict) -> list[list]:
         return []
@@ -105,83 +138,225 @@ def student_by_nid(db: Session, nid: str) -> Student | None:
     return None
 
 
-def preview(db: Session, kind: str, content: bytes, filename: str, user: User, ctx: dict) -> dict:
+def template(kind: str) -> Template:
     t = TEMPLATES.get(kind)
     if t is None:
         bad("סוג ייבוא לא מוכר")
+    assert t is not None
+    return t
+
+
+# ---------------- 1. העלאה ----------------
+
+def _lines(t: Template, content: bytes) -> list[tuple[int, dict]]:
+    """פענוח ובדיקת עמודות. קובץ לא תקין או עמודה חסרה – 400."""
     lines = parse_xlsx_lines(content)
-    rows = [row for _, row in lines]
-    missing = [c for c in t.columns if rows and c not in rows[0]]
+    missing = [c for c in t.columns if lines and c not in lines[0][1]]
     if missing:
         bad("חסרות עמודות בקובץ: " + ", ".join(missing))
-    h = hashlib.sha256(content).hexdigest()
-    already = None
-    if t.check_duplicate_file:
-        already = db.query(ImportJob).filter(ImportJob.file_hash == h, ImportJob.kind == kind,
-                                             ImportJob.status == ImportStatus.saved).first()
-    ok, unknown, dups, errors = [], [], [], []
-    seen = set()
-    for i, row in lines:
-        k = t.key(row)
-        if k and k in seen:
-            dups.append({"line": i, "row": row, "reason": "שורה כפולה"})
-            continue
-        if k:
-            seen.add(k)
-        status, data = t.classify(db, row, ctx)
-        item = {"line": i, "row": row}
-        if status == "ok":
-            item["data"] = data
-            ok.append(item)
-        elif status == "unknown":
-            item["reason"] = data
-            (unknown if t.queue_unknown else errors).append(item)
-        else:
-            item["reason"] = data
-            errors.append(item)
-    job = ImportJob(kind=kind, filename=filename, file_hash=h, user_id=user.id, context=ctx,
-                    preview={"ok": ok, "unknown": unknown, "duplicates": dups, "errors": errors})
-    db.add(job)
-    db.commit()
-    return {"import_id": job.id, "title": t.title, "can_commit": t.can_commit, "ok": ok, "unknown": unknown, "duplicates": dups,
-            "errors": errors, "already_imported": already is not None,
-            "already_imported_at": already.created_at.isoformat() if already else None}
+    return lines
 
+
+def create(db: Session, kind: str, content: bytes, filename: str, user: User, ctx: dict) -> ImportJob:
+    """שמירת הקובץ ורישום ישות הייבוא. קובץ קטן מפוענח מיד; קובץ גדול נכנס לתור imports.process.
+    בלי commit: הקוראת עושה commit (ורק אז המשימה נכנסת לתור)."""
+    from . import jobs
+
+    t = template(kind)
+    background = len(content) > settings.import_background_kb * 1024
+    lines = None if background else _lines(t, content)  # קובץ שגוי נדחה לפני שנשמר משהו
+    ext = os.path.splitext(filename)[1].lower() or ".xlsx"
+    f = files.store_bytes(db, content, ext, filename, user)
+    job = ImportJob(kind=kind, filename=os.path.basename(filename)[:300], file_id=f.id,
+                    file_hash=hashlib.sha256(content).hexdigest(), user_id=user.id, context=ctx)
+    db.add(job)
+    db.flush()
+    if lines is None:
+        jobs.enqueue(db, "imports.process", import_id=job.id)
+    else:
+        parse_rows(db, job, lines)
+    return job
+
+
+def process(db: Session, import_id: int) -> dict:
+    """משימת הרקע imports.process: פענוח קובץ גדול. שגיאה בקובץ נרשמת בייבוא (error), לא מפילה את המשימה."""
+    job = db.get(ImportJob, import_id)
+    if job is None or job.status != ImportStatus.preview or job.counts is not None:
+        return {"skipped": True}  # אידמפוטנטית: כבר פוענח, בוטל או נמחק
+    try:
+        assert job.file is not None
+        parse_rows(db, job, _lines(template(job.kind), files.read_file(job.file)))
+    except HTTPException as e:
+        job.status = ImportStatus.cancelled
+        job.error = str(e.detail)[:500]
+        notify(db, job.user, "import_ready", f"הייבוא של {job.filename} נכשל", body=job.error, link=_link(job),
+               ref_type="import", ref_id=job.id)
+        return {"error": job.error}
+    notify(db, job.user, "import_ready", f"התצוגה המקדימה של {job.filename} מוכנה", link=_link(job),
+           ref_type="import", ref_id=job.id)
+    return {"counts": job.counts}
+
+
+def _link(job: ImportJob) -> str:
+    """איפה ממשיכים ייבוא שפוענח ברקע: במסך שממנו הועלה."""
+    ctx = job.context or {}
+    if ctx.get("event_id"):
+        return f"/events/{ctx['event_id']}?tab=attendance"
+    if ctx.get("slot_id"):
+        return "/secretary/slots"
+    return "/secretary/imports"
+
+
+# ---------------- 2-5. פענוח, זיהוי וסיווג ----------------
+
+def parse_rows(db: Session, job: ImportJob, lines: list[tuple[int, dict]]) -> None:
+    """כל שורה בקובץ נרשמת ב-import_rows עם הסיווג שלה. לא נכתב שום נתון עסקי."""
+    t = template(job.kind)
+    ctx = job.context or {}
+    seen = set()
+    counts = {"total": len(lines), VALID: 0, UNMATCHED: 0, DUPLICATE: 0, ERROR: 0}
+    for line, raw in lines:
+        row = ImportRow(import_id=job.id, row_no=line, raw=raw)
+        k = t.key(raw)
+        if k and k in seen:
+            row.status, row.error = DUPLICATE, "שורה כפולה"
+        else:
+            if k:
+                seen.add(k)
+            status, data = t.classify(db, raw, ctx)
+            if status == "ok":
+                row.status, row.parsed = VALID, data
+                row.student_id = data.get("student_id") if isinstance(data, dict) else None
+            elif status == "unknown" and t.queue_unknown:
+                row.status, row.error = UNMATCHED, data
+            else:
+                row.status, row.error = ERROR, data
+        counts[row.status] += 1
+        db.add(row)
+    job.counts = counts
+    db.flush()
+
+
+def already_committed(db: Session, job: ImportJob) -> ImportJob | None:
+    """ייבוא קודם, שנשמר, של אותו קובץ בדיוק (file_hash) ומאותו סוג."""
+    if not template(job.kind).check_duplicate_file:
+        return None
+    return (db.query(ImportJob)
+            .filter(ImportJob.file_hash == job.file_hash, ImportJob.kind == job.kind, ImportJob.id != job.id,
+                    ImportJob.status == ImportStatus.committed)
+            .order_by(ImportJob.id).first())
+
+
+def view(db: Session, job: ImportJob) -> dict:
+    """התצוגה המקדימה: ארבע הקבוצות, המונים והאזהרה על קובץ שכבר נקלט."""
+    t = template(job.kind)
+    groups: dict[str, list[dict[str, Any]]] = {VALID: [], UNMATCHED: [], DUPLICATE: [], ERROR: []}
+    for r in db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no, ImportRow.id):
+        item: dict[str, Any] = {"id": r.id, "line": r.row_no, "row": r.raw}
+        if r.status == VALID:
+            item["data"] = r.parsed
+        else:
+            item["reason"] = r.error
+        groups[r.status].append(item)
+    prev = already_committed(db, job)
+    processing = job.status == ImportStatus.preview and job.counts is None
+    return {"import_id": job.id, "kind": job.kind, "title": t.title, "filename": job.filename,
+            "status": job.status.value, "processing": processing, "error": job.error, "counts": job.counts,
+            "can_commit": t.can_commit and prev is None and job.status == ImportStatus.preview and not processing,
+            "ok": groups[VALID], "unknown": groups[UNMATCHED], "duplicates": groups[DUPLICATE],
+            "errors": groups[ERROR], "already_imported": prev is not None,
+            "already_imported_at": prev.committed_at.isoformat() if prev and prev.committed_at else None}
+
+
+# ---------------- 6. שמירה ----------------
 
 def commit(db: Session, import_id: int, user: User) -> dict:
-    job = db.get(ImportJob, import_id)
+    """שמירת השורות התקינות והעברת "לא זוהו" לתור. בלי commit: הכול בטרנזקציה אחת של הקוראת."""
+    job = db.get(ImportJob, import_id, with_for_update=True)
     if job is None or job.status != ImportStatus.preview:
         bad("הייבוא לא נמצא או כבר נשמר")
-    t = TEMPLATES[job.kind]
+    assert job is not None
+    if job.counts is None:
+        bad("הקובץ עוד בפענוח. אפשר לשמור כשהתצוגה המקדימה מוכנה")
+    t = template(job.kind)
     if not t.can_commit:
         bad("את הייבוא הזה אפשר רק לבדוק בתצוגה מקדימה. הוא לא נשמר")
-    p = job.preview
-    saved = t.save(db, [x["data"] for x in p["ok"]], job.context or {}, user)
-    queued = 0
-    for u in p["unknown"]:
-        db.add(ImportRow(import_id=job.id, content=u["row"], reason=u["reason"]))
-        queued += 1
-    job.status = ImportStatus.saved
-    job.counts = {"saved": saved, "queued": queued, "duplicates": len(p["duplicates"]), "errors": len(p["errors"])}
+    # נעילה לפי ה-hash: שתי שמירות במקביל של אותו קובץ לא יעברו שתיהן
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:h))"), {"h": f"import:{job.kind}:{job.file_hash}"})
+    if already_committed(db, job) is not None:
+        raise HTTPException(409, {"code": "import_already_committed", "message_he": ALREADY_COMMITTED, "details": None})
+    rows = db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no).all()
+    saved = t.save(db, [r.parsed for r in rows if r.status == VALID and r.parsed is not None], job.context or {}, user)
+    queued = sum(1 for r in rows if r.status == UNMATCHED)
+    job.status = ImportStatus.committed
+    job.committed_at = now()
+    job.counts = {**(job.counts or {}), "saved": saved, "queued": queued}
+    record(db, "import", job.id, "שמירת ייבוא", actor=user, new=job.counts)
+    db.flush()
     if queued:
-        for s in secretaries(db):
-            notify(db, s, "import_queue", f"{queued} שורות ייבוא לטיפול ידני ({t.title})", link="/secretary/queue",
-                   group_key=f"import-queue-{s.id}")
-    db.commit()
-    return {"import_id": job.id, **job.counts, "report": getattr(t, "last_report", None)}
+        _notify_queue(db, job, queued, t)
+    return {"import_id": job.id, "saved": saved, "queued": queued, "duplicates": job.counts[DUPLICATE],
+            "errors": job.counts[ERROR], "report": getattr(t, "last_report", None)}
+
+
+def cancel(db: Session, job: ImportJob) -> None:
+    if job.status != ImportStatus.preview:
+        bad("הייבוא לא נמצא או כבר נשמר")
+    job.status = ImportStatus.cancelled
+
+
+def _notify_queue(db: Session, job: ImportJob, queued: int, t: Template) -> None:
+    """התראה למזכירות על שורות חדשות בתור (אפיון עסקי §11). התראה אחת ליום שמתעדכנת (group_key)."""
+    total = queue_query(db).count()
+    for s in secretaries(db):
+        notify(db, s, "import_queue", f"{total} שורות ייבוא ממתינות לטיפול ידני",
+               body=f"{queued} שורות מהקובץ {job.filename} ({t.title})", link="/secretary/queue",
+               group_key="import-queue", ref_type="import", ref_id=job.id)
+
+
+# ---------------- 7. תור לטיפול ידני ----------------
+
+def queue_query(db: Session) -> Query:
+    """השורות שמחכות למזכירות: "לא זוהו", בייבוא שנשמר, ועוד לא טופלו."""
+    return (db.query(ImportRow).join(ImportJob, ImportJob.id == ImportRow.import_id)
+            .filter(ImportJob.status == ImportStatus.committed, ImportRow.status == UNMATCHED,
+                    ImportRow.resolution.is_(None)))
+
+
+def _taken_keys(db: Session, t: Template, row: ImportRow) -> set:
+    """מפתחות השורות שכבר נכנסו מאותו קובץ (תקינות ומשויכות), כדי ששיוך ידני לא ייצור כפילות."""
+    keys = set()
+    for r in db.query(ImportRow).filter(ImportRow.import_id == row.import_id, ImportRow.id != row.id):
+        if r.status == VALID:
+            keys.add(t.key(r.raw))
+        elif r.resolution == "assigned" and r.student_id:
+            st = db.get(Student, r.student_id)
+            keys.add(t.key({**r.raw, "ת\"ז": st.national_id if st else ""}))
+    return keys
 
 
 def resolve_row(db: Session, row: ImportRow, target_id: int | None, user: User, reject: bool = False) -> None:
-    if row.status != "pending":
+    """שיוך ידני (השורה נשמרת דרך התבנית) או דחייה. בלי commit."""
+    if row.resolution is not None:
         bad("השורה כבר טופלה")
-    row.handled_by_id = user.id
-    if reject:
-        row.status = "rejected"
-        return
+    if row.status != UNMATCHED or row.import_job.status != ImportStatus.committed:
+        bad("השורה לא נמצאת בתור לטיפול")
     job = row.import_job
-    TEMPLATES[job.kind].resolve(db, row, target_id, job.context or {}, user)
-    row.status = "resolved"
-    row.student_id = target_id if job.kind != "board" else None
+    if reject:
+        row.resolution = "rejected"
+        action = "דחיית שורה"
+    else:
+        if not target_id:
+            bad("יש לבחור למי לשייך את השורה")
+        assert target_id is not None
+        row.parsed = TEMPLATES[job.kind].resolve(db, row, target_id, job.context or {}, user)
+        row.resolution = "assigned"
+        row.student_id = target_id if job.kind != "board" else None
+        action = "שיוך ידני של שורה"
+    row.resolved_by_id = user.id
+    row.resolved_at = now()
+    record(db, "import", job.id, action, actor=user,
+           new={"row_no": row.row_no, "target_id": None if reject else target_id})
 
 
 @register

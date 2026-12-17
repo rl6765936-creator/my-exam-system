@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 from .config import settings
 from .services import app_settings
 from .services.digest import run_digest
+from .services import importer
 from .services.events import expire_and_remind
 from .services.jobs import job
 from .services.lifecycle import run_daily
@@ -45,3 +46,9 @@ def calendar_recompute(db):
 def digest_daily(db):
     """סיכום יומי במייל לכל מרכזת. פעם אחת ביום (מפתח הריצה היומי)."""
     return {"sent": run_digest(db)}
+
+
+@job("imports.process")
+def imports_process(db, import_id: int):
+    """פענוח קובץ ייבוא גדול ברקע (אפיון טכנולוגי §6, §9). אידמפוטנטית: ייבוא שכבר פוענח מדולג."""
+    return importer.process(db, import_id)

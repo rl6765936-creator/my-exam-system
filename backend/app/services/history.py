@@ -33,6 +33,7 @@ ENTITY_TYPES: dict[str, str] = {
     "user": "משתמשת",
     "calendar": "לוח המוסד",
     "setting": "הגדרת מערכת",
+    "import": "ייבוא",
 }
 
 

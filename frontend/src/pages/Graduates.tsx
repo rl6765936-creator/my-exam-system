@@ -3,6 +3,7 @@ import { post } from '../api'
 import { long } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Loading, PageHead, Tabs, useAct } from '../ui'
+import { maskNationalId } from '../nationalId'
 
 export default function Graduates() {
   const act = useAct()
@@ -21,7 +22,7 @@ export default function Graduates() {
             <thead><tr><th>שם</th><th>ת"ז</th><th>כיתה</th><th>מצב</th><th>חובות פתוחים</th><th>בוגרת מאז</th><th /></tr></thead>
             <tbody>{list.data.map((g) => (
               <tr key={g.id}>
-                <td>{g.full_name}</td><td className="num">{g.national_id}</td><td>{g.home_class}</td>
+                <td>{g.full_name}</td><td className="num">{maskNationalId(g.national_id)}</td><td>{g.home_class}</td>
                 <td><span className={'tag ' + (g.grad_status === 'got_cert' ? 'ok' : g.grad_status === 'waiting_cert' ? 'mark' : '')}>{g.grad_status_label}</span></td>
                 <td className="num">{g.remaining}</td><td>{g.grad_since && long(g.grad_since)}</td>
                 <td>{g.grad_status === 'waiting_cert' && <button className="btn sm primary" onClick={async () => { if (await act(() => post(`/graduates/${g.id}/certificate`), 'סומן: קיבלה תעודה')) list.reload() }}>קיבלה תעודה</button>}</td>
