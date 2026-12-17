@@ -5148,6 +5148,49 @@
         "summary": "Read All"
       }
     },
+    "/api/me/notifications/{nid}/handled": {
+      "post": {
+        "description": "\"טופל\" על התראה שדורשת טיפול (משימה 015, החלטה 144). רק בעלת ההתראה. בלי זה היא חוזרת בסיכום היומי.",
+        "operationId": "mark_handled_api_me_notifications__nid__handled_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "nid",
+            "required": true,
+            "schema": {
+              "title": "Nid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Handled"
+      }
+    },
     "/api/me/notifications/{nid}/read": {
       "post": {
         "operationId": "read_one_api_me_notifications__nid__read_post",

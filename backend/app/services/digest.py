@@ -5,8 +5,8 @@
 לכל מרכזת פעילה:
 1. "דורש טיפול ממך" – אותה שאילתה של מסך הבית (home.action_items). היא מחושבת מחדש בכל יום,
    ולכן מה שלא טופל חוזר מחר ומה שטופל לא.
-2. התראות הסיכום שעוד לא נקראו: לידיעה – פעם אחת (digest_sent_at); דורשת טיפול (needs_action) –
-   בכל יום עד שהיא נקראת.
+2. התראות הסיכום: לידיעה – פעם אחת, אם עוד לא נקראה (digest_sent_at); דורשת טיפול (needs_action) –
+   בכל יום עד שהמרכזת מסמנת "טופל" (handled_at). קריאה לבד לא מספיקה (החלטה 144).
 הדחופים ראשונים. מייל אחד לכל מרכזת; ביום בלי פריטים – מייל קצר "אין משימות היום" (החלטה 142),
 כדי שהמרכזת תדע שלא פספסה כלום. כל מייל שנשלח נרשם ב-digest_runs
 (שורה אחת למרכזת ליום), כך שהרצה חוזרת באותו יום לא שולחת שוב.
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
@@ -34,9 +34,11 @@ class DigestItem:
 
 
 def info_items(db: Session, user: User, since=None) -> list[Notification]:
-    """ארכיון "לידיעתך" במסך הבית: התראות שלא נקראו."""
-    q = db.query(Notification).filter(Notification.user_id == user.id, Notification.channel == Channel.in_app,
-                                      Notification.read.is_(False))
+    """"לידיעתך" במסך הבית: התראות שלא נקראו, ועוד התראות שדורשות טיפול ועוד לא סומנו "טופל"."""
+    q = db.query(Notification).filter(
+        Notification.user_id == user.id, Notification.channel == Channel.in_app,
+        or_(Notification.read.is_(False),
+            and_(Notification.needs_action.is_(True), Notification.handled_at.is_(None))))
     if since is not None:
         q = q.filter(Notification.created_at > since)
     return q.order_by(Notification.created_at.desc()).all()
@@ -50,8 +52,10 @@ def gets_digest(user: User) -> bool:
 def _digest_notifications(db: Session, user: User) -> list[Notification]:
     return db.query(Notification).filter(
         Notification.user_id == user.id, Notification.channel == Channel.in_app,
-        Notification.delivery == Delivery.digest, Notification.read.is_(False),
-        or_(Notification.digest_sent_at.is_(None), Notification.needs_action.is_(True)),
+        Notification.delivery == Delivery.digest,
+        or_(and_(Notification.needs_action.is_(True), Notification.handled_at.is_(None)),
+            and_(Notification.needs_action.is_(False), Notification.read.is_(False),
+                 Notification.digest_sent_at.is_(None))),
     ).order_by(Notification.created_at, Notification.id).all()
 
 

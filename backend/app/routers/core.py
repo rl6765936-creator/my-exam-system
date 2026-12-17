@@ -16,7 +16,7 @@ from ..models import (
     PostponeRequest,
 )
 from ..security import (
-    STAFF, bad, create_token, get_current_user, has_role, hash_password,
+    STAFF, bad, create_token, forbid, get_current_user, has_role, hash_password,
     find_login_user, is_secretary, login_block_reason, needs_rehash, my_specialization_ids, my_subject_ids,
     require_roles, verify_password,
     allowed_groups,
@@ -155,7 +155,8 @@ def set_availability(body: AvailabilityIn, user: User = Depends(require_roles(Ro
 
 def _notif_out(n: Notification) -> dict:
     return {"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "link": n.link, "read": n.read,
-            "urgent": n.urgent, "created_at": n.created_at.isoformat(), "action_label": n.action_label}
+            "urgent": n.urgent, "created_at": n.created_at.isoformat(), "action_label": n.action_label,
+            "needs_action": n.needs_action, "handled_at": n.handled_at.isoformat() if n.handled_at else None}
 
 
 # הנתיבים תחת /me הם השמות מהאפיון הטכנולוגי (§7.2, §10). הנתיבים הישנים נשארים ללקוח הקיים.
@@ -185,6 +186,23 @@ def read_one(nid: int, user: User = Depends(get_current_user), db: Session = Dep
     n.read = True
     db.commit()
     return {"ok": True}
+
+
+@router.post("/me/notifications/{nid}/handled")
+def mark_handled(nid: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """"טופל" על התראה שדורשת טיפול (משימה 015, החלטה 144). רק בעלת ההתראה. בלי זה היא חוזרת בסיכום היומי."""
+    n = db.get(Notification, nid)
+    if n is None:
+        raise HTTPException(404, "לא נמצא")
+    if n.user_id != user.id:
+        forbid()
+    if not n.needs_action:
+        bad("ההתראה הזו לא דורשת טיפול")
+    if n.handled_at is None:
+        n.handled_at, n.handled_by_id = now(), user.id
+    n.read = True
+    db.commit()
+    return {"ok": True, "handled_at": n.handled_at.isoformat()}
 
 
 @router.post("/notifications/read-all")

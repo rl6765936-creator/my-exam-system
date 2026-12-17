@@ -232,6 +232,9 @@ class Notification(Base):
     delivery: Mapped[Delivery] = mapped_column(E(Delivery), default=Delivery.immediate,
                                                server_default=Delivery.immediate.value)
     digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # "טופל" – נפרד מ"נקראה": התראה שדורשת טיפול חוזרת בסיכום היומי עד שמסמנים אותה (החלטה 144)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    handled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action_label: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 

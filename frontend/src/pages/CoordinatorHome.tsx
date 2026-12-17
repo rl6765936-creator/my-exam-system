@@ -6,6 +6,7 @@ import { dateTime, dayName, dueLabel, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct } from '../ui'
+import { HandledButton } from '../components/HandledButton'
 
 type Action = {
   type: string; id: number; title: string; subtitle?: string; urgent: boolean; due_at?: string; link?: string
@@ -16,7 +17,7 @@ export type ActionGroup = { type: string; label: string; order: number; count: n
 type Home = {
   actions: Action[]
   groups: ActionGroup[]
-  info: { id: number; kind: string; title: string; body?: string; link?: string; created_at: string }[]
+  info: { id: number; kind: string; title: string; body?: string; link?: string; created_at: string; needs_action?: boolean; handled_at?: string | null }[]
   info_since: string | null
   sent: { id: number; event_id: number; title: string; kind: string; target: string; urgent: boolean; due_at: string; approvers: { name: string; phone?: string; status: string; substitute?: string }[] }[]
   board: { days: Day[] }
@@ -305,7 +306,10 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
             <h3 style={{ fontSize: 17 }}>{label} <span className="num faint">({items.length})</span></h3>
             {items.slice(0, 6).map((n) => (
               <div key={n.id} style={{ padding: '5px 0', borderBottom: '1px solid var(--rule)' }}>
-                {n.link && n.link !== '/' ? <Link to={n.link}>{n.title}</Link> : n.title}
+                <div className="row spread top">
+                  {n.link && n.link !== '/' ? <Link to={n.link}>{n.title}</Link> : <span>{n.title}</span>}
+                  <HandledButton id={n.id} needsAction={n.needs_action} handledAt={n.handled_at} onDone={reload} />
+                </div>
                 {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
               </div>
             ))}

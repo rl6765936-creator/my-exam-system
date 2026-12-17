@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from app import seed
 from app.clock import frozen
 from app.models import DigestRun, Notification, User
 from app.security import hash_password
@@ -60,7 +61,7 @@ def make_user(db):
 
     def _make(role: str = "coordinator") -> User:
         tag = uuid4().hex[:8]
-        u = User(username=f"d015-{tag}", password_hash=hash_password("x"), full_name=f"מרכזת בדיקה {tag}",
+        u = User(username=f"d015-{tag}", password_hash=hash_password(seed.PASSWORD), full_name=f"מרכזת בדיקה {tag}",
                  roles=[role], perms=[], email=f"d015-{tag}@example.org")
         db.add(u)
         db.commit()
@@ -187,7 +188,7 @@ def test_unhandled_action_reappears_next_day_handled_does_not(db, rec, make_user
     assert "בקשה שתטופל" not in mails[1]["text"]
 
 
-def test_notification_that_needs_action_carries_over_until_read(db, rec, make_user):
+def test_notification_that_needs_action_carries_over_until_handled(db, rec, make_user):
     u = make_user()
     n = _digest_note(db, u, "רשימה ממתינה לאישורך", needs_action=True)
     info = _digest_note(db, u, "לידיעתך בלבד")
@@ -201,10 +202,63 @@ def test_notification_that_needs_action_carries_over_until_read(db, rec, make_us
     db.refresh(info)
     assert info.digest_sent_at == DAY1
 
-    n.read = True  # טופל
+    n.read = True  # קריאה לבד לא מספיקה (החלטת בעלת המאגר, PR #139)
+    db.commit()
+    with frozen(DAY2):
+        assert [it.title for it in digest.collect(db, u)] == ["רשימה ממתינה לאישורך"]
+
+    n.handled_at, n.handled_by_id = DAY2, u.id  # טופל
     db.commit()
     with frozen(DAY2):
         assert digest.collect(db, u) == []
+
+
+# ---------- סימון "טופל" (POST /api/me/notifications/{id}/handled) ----------
+
+def test_owner_marks_notification_handled(client, as_, db, rec, make_user):
+    u = make_user()
+    n = _digest_note(db, u, "רשימה לאישור", needs_action=True)
+    with frozen(DAY1):
+        r = client.post(f"/api/me/notifications/{n.id}/handled", headers=as_(u.username))
+    assert r.status_code == 200, r.text
+    db.refresh(n)
+    assert n.handled_at == DAY1 and n.handled_by_id == u.id and n.read is True
+    items = client.get("/api/me/notifications", headers=as_(u.username)).json()["items"]
+    out = next(i for i in items if i["id"] == n.id)
+    assert out["needs_action"] is True and out["handled_at"] == DAY1.isoformat()
+    # סימון חוזר לא משנה את מי שסימנה ומתי
+    assert client.post(f"/api/me/notifications/{n.id}/handled", headers=as_(u.username)).status_code == 200
+    db.refresh(n)
+    assert n.handled_at == DAY1
+    with frozen(DAY2):
+        assert digest.collect(db, u) == []
+
+
+@pytest.mark.parametrize("who", ["talmida", "miriam", "bracha", "sara", "rivka", "hanhala"])
+def test_only_owner_can_mark_handled(client, as_, db, make_user, who):
+    u = make_user()
+    n = _digest_note(db, u, "לא שלך", needs_action=True)
+    r = client.post(f"/api/me/notifications/{n.id}/handled", headers=as_(who))
+    assert r.status_code == 403
+    db.refresh(n)
+    assert n.handled_at is None
+
+
+def test_mark_handled_needs_login_and_existing_action_item(client, as_, db, make_user):
+    u = make_user()
+    info = _digest_note(db, u, "לידיעה בלבד")
+    assert client.post(f"/api/me/notifications/{info.id}/handled").status_code == 401
+    assert client.post(f"/api/me/notifications/{info.id}/handled", headers=as_(u.username)).status_code == 400
+    assert client.post("/api/me/notifications/999999999/handled", headers=as_(u.username)).status_code == 404
+
+
+def test_home_info_keeps_read_but_unhandled_action_item(client, as_, db, make_user):
+    u = make_user()
+    n = _digest_note(db, u, "דורש טיפול", needs_action=True)
+    n.read = True
+    db.commit()
+    info = client.get("/api/home/coordinator", headers=as_(u.username)).json()["info"]
+    assert any(i["id"] == n.id and i["needs_action"] and i["handled_at"] is None for i in info)
 
 
 def test_unread_info_item_is_not_sent_twice(db, rec, make_user):
