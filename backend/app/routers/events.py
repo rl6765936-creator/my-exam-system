@@ -20,7 +20,7 @@ from ..serializers import event_out
 from ..services import clash as engine
 from ..services import events as svc
 from ..services.files import save_upload
-from ..services.groups import build_participants, group_students, participant_ids
+from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
@@ -76,8 +76,13 @@ def _my_students(db: Session, user: User) -> set[int]:
 
 
 def _resolve_owner(db: Session, user: User, body: EventIn) -> tuple[User, User | None]:
-    if body.on_behalf_of and is_secretary(user):
-        owner = db.get(User, body.on_behalf_of)
+    return _owner_for(db, user, body.on_behalf_of)
+
+
+def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User, User | None]:
+    """בשם מי האירוע: מרכזת – בשמה; מזכירה – רק בשם מרכזת שבחרה. מחזיר (בעלת האירוע, מי הקלידה)."""
+    if on_behalf_of and is_secretary(user):
+        owner = db.get(User, on_behalf_of)
         if owner is None or not owner.has(Role.coordinator):
             bad("יש לבחור מרכזת")
         return owner, user
@@ -88,6 +93,9 @@ def _resolve_owner(db: Session, user: User, body: EventIn) -> tuple[User, User |
     forbid()
 
 
+ADD_OUT_OF_SCOPE = "אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת"
+
+
 def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
     if not can_use_group(db, owner, body.group_type, body.group_id, body.type):
         forbid("אי אפשר ליצור אירוע לקבוצה שאינה באחריות המרכזת")
@@ -95,13 +103,8 @@ def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
         subj = db.get(Subject, body.subject_id)
         if not (subj and subj.is_kodesh and is_kodesh(owner)):
             forbid("המקצוע אינו באחריות המרכזת")
-    if body.add_ids:
-        allowed = set()
-        for gt, gid in allowed_groups(db, owner, body.type):
-            if gt != "institution":
-                allowed |= {s.id for s in group_students(db, GroupType(gt), gid)}
-        if set(body.add_ids) - allowed:
-            forbid("אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת")
+    if body.add_ids and set(body.add_ids) - addable_ids(db, owner, body.type):
+        forbid(ADD_OUT_OF_SCOPE)
 
 
 def _analysis(db: Session, user: User, e: Event, findings) -> dict:
@@ -406,17 +409,33 @@ def change_participants(eid: int, body: ListIn, user: User = Depends(require_rol
     typed_by = _manage(db, user, e)
     if e.status != EventStatus.published:
         bad("לפני הפרסום משנים את הרשימה בעריכת האירוע")
-    if body.add:
-        allowed = set()
-        for gt, gid in allowed_groups(db, e.owner, e.type):
-            if gt != "institution":
-                allowed |= {s.id for s in group_students(db, GroupType(gt), gid)}
-        if set(body.add) - allowed:
-            forbid("אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת")
+    if body.add and set(body.add) - addable_ids(db, e.owner, e.type):
+        forbid(ADD_OUT_OF_SCOPE)
     res = svc.change_list(db, e, set(body.add), set(body.remove), body.reason, e.owner, typed_by=typed_by,
                           urgent=body.urgent)
     db.commit()
     return res
+
+
+def _candidates_out(rows) -> list[dict]:
+    return [{"student_id": s.id, "name": s.full_name, "national_id": s.national_id,
+             "home_class": s.home_class.name if s.home_class else None, "groups": groups} for s, groups in rows]
+
+
+@router.get("/participant-candidates")
+def participant_candidates(event_type: EventType, on_behalf_of: int | None = None,
+                           user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """018: מי אפשר להוסיף לאירוע חדש – תלמידות הקבוצות שבאחריות המרכזת (או המרכזת שהמזכירה פועלת בשמה)."""
+    owner, _ = _owner_for(db, user, on_behalf_of)
+    return _candidates_out(addable_students(db, owner, event_type))
+
+
+@router.get("/events/{eid}/candidates")
+def event_candidates(eid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """018: מי אפשר להוסיף לאירוע קיים – לפי המרכזת האחראית. רק מי שמנהלת את האירוע."""
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    return _candidates_out(addable_students(db, e.owner, e.type))
 
 
 @router.get("/events/{eid}/history")

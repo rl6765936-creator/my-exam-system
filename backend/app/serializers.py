@@ -50,7 +50,9 @@ def event_out(db: Session, viewer: User, e: Event) -> dict:
             "participants": sorted([
                 {"student_id": p.student_id, "name": p.student.full_name, "national_id": p.student.national_id,
                  "home_class": p.student.home_class.name if p.student.home_class else None,
-                 "excluded": p.excluded, "pending_add": p.pending_add, "how": p.how}
+                 "origin": p.origin.value, "manually_excluded": p.manually_excluded, "pending_add": p.pending_add,
+                 # השמות הישנים, עד שכל הלקוחות עוברים (החלטה 160)
+                 "excluded": p.manually_excluded, "how": p.origin.value}
                 for p in e.participants], key=lambda x: x["name"]),
         })
     return d

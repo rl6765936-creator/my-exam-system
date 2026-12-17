@@ -12,7 +12,7 @@ from ..clock import today
 from ..config import settings
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventSource, EventStatus, EventType, GradReminder,
+    EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventSource, ParticipantOrigin, EventStatus, EventType, GradReminder,
     GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
     Specialization, Student, StudentStatus, Subject, User,
 )
@@ -57,12 +57,13 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
             existing = next((p for p in e.participants if p.student_id == student.id), None)
             if existing is not None:
                 continue  # כולל מי שהוצאה ידנית – נשארת בחוץ
-            e.participants.append(EventParticipant(student_id=student.id, how="auto_join", seen_at=None))
+            e.participants.append(EventParticipant(student_id=student.id, origin=ParticipantOrigin.group, seen_at=None))
             added_events.append(e)
     for gt, gid in left:
         for e in _future_events(db, GroupType(gt), gid).options(selectinload(Event.participants)).all():
             for p in list(e.participants):
-                if p.student_id == student.id and p.how != "manual":
+                # נוספה ידנית – נשארת. הוצאה ידנית – השורה נשארת כסימון, כדי שלא תחזור אם תצטרף שוב (עסקי §5.1.4.3)
+                if p.student_id == student.id and p.origin != ParticipantOrigin.manual and not p.manually_excluded:
                     e.participants.remove(p)
     db.flush()
     if not added_events:
