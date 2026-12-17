@@ -449,7 +449,7 @@ def test_migration_round_trip_keeps_rows_and_values(db):
         before = snapshot(c, "makeup_duties", "makeup_requests", "status", "reason")
     assert before[1].get("placed") and before[1].get("awaiting_placement")
     try:
-        command.downgrade(cfg, "c7e1a017b4d2")
+        command.downgrade(cfg, "c3a7f1e2d107")
         with engine.connect() as c:
             down = snapshot(c, "debts", "makeup_requests", "status", "reason")
             assert down[1].get("assigned") == before[1]["placed"]

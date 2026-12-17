@@ -19,7 +19,7 @@ from . import bus
 from .events import POSTPONE_TYPES, student_event_link
 from .groups import participant_ids
 from .history import record
-from .importer import Template, register, student_by_nid
+from .importer import Template, normalize_nid, register, student_by_nid
 from .makeup import create_debt, set_result
 from .notify import notify, secretaries
 from .school_calendar import SchoolDays
@@ -143,15 +143,7 @@ class AttendanceTemplate(Template):
                    body=fmt_date(event.date), link=f"/events/{event.id}?tab=attendance", channels=("digest",))
         return len(items)
 
-    def resolve(self, db, row, target_id, ctx, user):
-        event = db.get(Event, ctx["event_id"])
-        if target_id not in participant_ids(event):
-            bad("התלמידה שנבחרה אינה משתתפת במבחן")
-        status = status_from_row(row.content.get("נוכחות"), row.content.get("תוצאה"))
-        if status is None:
-            bad("חסרים נוכחות או תוצאה בשורה")
-        set_attendance(db, event, target_id, status, user, "import")
-        mark_list_pending(db, event)
+    # שיוך ידני מהתור: Template.resolve (סיווג מחדש עם הת"ז של התלמידה שנבחרה, ואותה שמירה)
 
 
 def approver_for_list(db: Session, event: Event) -> User | None:
@@ -165,7 +157,7 @@ class _QuizBase(Template):
     rec_kind = "quiz"
 
     def key(self, row):
-        return (row.get("ת\"ז"), row.get("פריט"), row.get("תאריך"))
+        return (normalize_nid(row.get("ת\"ז")), row.get("פריט"), row.get("תאריך"))
 
     def classify(self, db, row, ctx):
         st = student_by_nid(db, row.get("ת\"ז"))
@@ -187,13 +179,6 @@ class _QuizBase(Template):
             db.add(QuizRecord(kind=self.rec_kind, item=it["item"], date=date.fromisoformat(it["date"]),
                               subject_id=it["subject_id"], student_id=it["student_id"], present=it["present"]))
         return len(items)
-
-    def resolve(self, db, row, target_id, ctx, user):
-        c = row.content
-        subj = db.query(Subject).filter(Subject.name == c.get("מקצוע")).first()
-        db.add(QuizRecord(kind=self.rec_kind, item=c.get("פריט"), date=date.fromisoformat(c.get("תאריך")[:10]),
-                          subject_id=subj.id if subj else None, student_id=target_id,
-                          present=(c.get("נכחה") or "").strip() in ("כן", "נכחה", "1")))
 
 
 @register

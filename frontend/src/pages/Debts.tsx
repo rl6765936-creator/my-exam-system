@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import { short } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import { maskNationalId } from '../nationalId'
 
 export default function Debts({ mine }: { mine?: boolean }) {
   const { has, me } = useAuth()
@@ -40,7 +41,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.student}{d.student_status === 'graduate' && <span className="tag mark" style={{ marginRight: 6 }}>בוגרת</span>}<div className="faint num">{d.national_id}</div></td>
+                  <td>{d.student}{d.student_status === 'graduate' && <span className="tag mark" style={{ marginRight: 6 }}>בוגרת</span>}<div className="faint num">{maskNationalId(d.national_id)}</div></td>
                   <td>{d.home_class}</td>
                   <td>{d.event}<div className="faint">{d.subject} · {short(d.event_date)}</div></td>
                   <td>{d.reason_label}</td>

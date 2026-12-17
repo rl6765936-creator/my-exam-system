@@ -68,6 +68,7 @@ SETTINGS_MIGRATIONS = {
     "5b8e2f41a106_settings_table.py": "DEFAULTS",
     "9d4c7a20b006_audit_log.py": "NEW_SETTINGS",
     "b7e1c0d5a012_student_idle_logout_setting.py": "NEW_SETTINGS",
+    "c3a7f1e2d107_auth_security.py": "NEW_SETTINGS",
 }
 
 

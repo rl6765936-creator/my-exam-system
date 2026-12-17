@@ -13,7 +13,7 @@ import bcrypt
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, false, func, or_
 from sqlalchemy.orm import Query, Session
@@ -92,8 +92,12 @@ def login_block_reason(user: User) -> str | None:
     return None
 
 
+# מה מותר לפני החלפת סיסמה זמנית (משימה 107): "מי אני" והחלפת הסיסמה עצמה
+PASSWORD_CHANGE_PATHS = {("GET", "/api/me"), ("POST", "/api/auth/change-password")}
+
+
 def get_current_user(
-    cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)
+    request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)
 ) -> User:
     if cred is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "לא מחוברת")
@@ -104,6 +108,10 @@ def get_current_user(
     user = db.get(User, int(data["sub"]))
     if user is None or login_block_reason(user):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "אין גישה")
+    if user.must_change_password and (request.method, request.url.path) not in PASSWORD_CHANGE_PATHS:
+        from .services.auth_security import CHANGE_REQUIRED_CODE, CHANGE_REQUIRED_MESSAGE
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": CHANGE_REQUIRED_CODE,
+                                                        "message_he": CHANGE_REQUIRED_MESSAGE})
     return user
 
 

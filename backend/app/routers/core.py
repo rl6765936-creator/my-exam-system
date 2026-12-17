@@ -2,13 +2,13 @@
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
-from ..services import app_settings
+from ..services import app_settings, auth_security
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -39,17 +39,28 @@ class LoginIn(BaseModel):
     password: str
 
 
+def _client_address(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
 @router.post("/auth/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    auth_security.check_rate("login", _client_address(request), db)
     u = find_login_user(db, body.username)
+    # נעילה (משימה 107): נבדקת לפני הסיסמה, ונראית אותו דבר גם למזהה שלא קיים
+    auth_security.ensure_not_locked(db, u, body.username)
     if u is None or not verify_password(body.password, u.password_hash):
+        auth_security.register_failure(db, u, body.username)
         raise HTTPException(401, "פרטי הכניסה או הסיסמה שגויים")
+    auth_security.register_success(u)
     if needs_rehash(u.password_hash):
         u.password_hash = hash_password(body.password)
     reason = login_block_reason(u)
     if reason == "graduate":
+        db.commit()
         raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {settings.secretary_phone}")
     if reason:
+        db.commit()
         raise HTTPException(403, reason)
     from ..services.school_calendar import school_year_bounds
     sy = school_year_bounds(today())[0].year  # שנת הלימודים (תשפ"ז מתחילה בספטמבר 2026)
@@ -62,8 +73,67 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
             "first_in_year": first_in_year}
 
 
+class ChangePasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@router.post("/auth/change-password")
+def change_password(body: ChangePasswordIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107)."""
+    if not verify_password(body.current_password, user.password_hash):
+        bad("הסיסמה הנוכחית שגויה")
+    problem = auth_security.password_problem(db, body.new_password, body.current_password)
+    if problem:
+        bad(problem)
+    auth_security.set_password(user, body.new_password, temporary=False)
+    record(db, "user", user.id, "החלפת סיסמה", actor=user)
+    db.commit()
+    return {"ok": True, "user": me_payload(db, user)}
+
+
+class ForgotPasswordIn(BaseModel):
+    email: str = ""
+
+
+@router.post("/auth/reset-request")
+def forgot_password(body: ForgotPasswordIn, request: Request, db: Session = Depends(get_db)):
+    """שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107)."""
+    auth_security.check_rate("forgot", _client_address(request), db)
+    u = auth_security.staff_by_email(db, body.email)
+    if u is not None:
+        raw = auth_security.create_reset_token(db, u)
+        auth_security.send_reset_email(db, u, raw)
+        record(db, "user", u.id, "בקשת קישור לאיפוס סיסמה", actor=None)
+        db.commit()
+    return {"ok": True, "message": auth_security.FORGOT_MESSAGE}
+
+
+class ResetPasswordIn(BaseModel):
+    token: str
+    new_password: str
+
+
+@router.post("/auth/reset")
+def reset_password(body: ResetPasswordIn, request: Request, db: Session = Depends(get_db)):
+    auth_security.check_rate("reset", _client_address(request), db)
+    u = auth_security.consume_reset_token(db, body.token)
+    if u is None:
+        db.rollback()
+        bad(auth_security.BAD_LINK_MESSAGE)
+    problem = auth_security.password_problem(db, body.new_password)
+    if problem:
+        db.rollback()  # הקישור לא נוצל – אפשר לנסות שוב עם סיסמה אחרת
+        bad(problem)
+    auth_security.set_password(u, body.new_password, temporary=False)
+    record(db, "user", u.id, "איפוס סיסמה בקישור", actor=u)
+    db.commit()
+    return {"ok": True}
+
+
 def me_payload(db: Session, u: User) -> dict:
     d = user_out(u)
+    d["must_change_password"] = bool(u.must_change_password)
     d["settings"] = u.settings or {}
     d["subjects"] = [{"id": s.id, "name": s.name} for s in db.query(Subject).filter(Subject.id.in_(my_subject_ids(db, u))).all()]
     d["specializations"] = [{"id": s.id, "name": s.name, "color": s.color}
@@ -277,6 +347,33 @@ def create_student(body: StudentIn, user: User = Depends(require_roles(Role.secr
     return student_out(s)
 
 
+@router.post("/students/{sid}/reset-password")
+def reset_student_password(sid: int, user: User = Depends(require_roles(Role.secretary)),
+                           db: Session = Depends(get_db)):
+    """איפוס סיסמה לתלמידה בידי המזכירות (משימה 107; לתלמידות אין בהכרח מייל).
+
+    נוצרת סיסמה זמנית אקראית, שמוצגת פעם אחת למזכירה ולא נשמרת. בכניסה הבאה התלמידה חייבת להחליף אותה.
+    האיפוס גם משחרר נעילה. לתלמידה בלי חשבון – נפתח חשבון.
+    """
+    s = db.get(Student, sid)
+    if s is None:
+        raise HTTPException(404, "לא נמצא")
+    if s.status != StudentStatus.active:
+        bad("בוגרת לא נכנסת למערכת, ולכן אין לה סיסמה")
+    temp = auth_security.temp_password()
+    u = db.query(User).filter(User.student_id == s.id).first()
+    if u is None:
+        u = User(username=f"student-{s.national_id}", full_name=s.full_name, password_hash="",
+                 roles=[Role.student.value], student_id=s.id)
+        db.add(u)
+        db.flush()
+        record(db, "user", u.id, "יצירת חשבון", actor=user, new={"roles": u.roles})
+    auth_security.set_password(u, temp, temporary=True)
+    record(db, "user", u.id, "איפוס סיסמה", actor=user)
+    db.commit()
+    return {"ok": True, "temp_password": temp, "login": s.national_id}
+
+
 def _checked_national_id(raw: str) -> str:
     """ת"ז נבדקת לפי ספרת ביקורת ונשמרת כ-9 ספרות."""
     if not valid_national_id(raw):
@@ -390,8 +487,9 @@ def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = D
         bad("שם המשתמשת תפוס")
     if not body.password:
         bad("יש לקבוע סיסמה ראשונית")
+    # הסיסמה שמזכירת-העל קובעת היא זמנית: חובה להחליף בכניסה הראשונה (משימה 107)
     u = User(username=body.username, full_name=body.full_name, password_hash=hash_password(body.password),
-             roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
+             must_change_password=True, roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
              perms=[p for p in body.perms if p in Perm._value2member_map_], phone=body.phone, email=body.email)
     u.specializations = db.query(Specialization).filter(Specialization.id.in_(body.specialization_ids)).all()
     db.add(u)
@@ -416,7 +514,8 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
     u.perms = [p for p in body.perms if p in Perm._value2member_map_]
     u.specializations = db.query(Specialization).filter(Specialization.id.in_(body.specialization_ids)).all()
     if body.password:
-        u.password_hash = hash_password(body.password)
+        auth_security.set_password(u, body.password, temporary=True)  # גם משחרר נעילה
+        record(db, "user", u.id, "איפוס סיסמה", actor=user)
     new = {"roles": u.roles, "perms": u.perms, "specializations": [s.id for s in u.specializations]}
     if old != new:
         record(db, "user", u.id, "שינוי הרשאות", actor=user, old=old, new=new)

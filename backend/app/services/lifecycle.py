@@ -231,7 +231,7 @@ class BoardTemplate(Template):
 
     def resolve(self, db, row, target_id, ctx, user):
         """המזכירה משייכת שורה שלא זוהתה למרכזת, והאירוע נוצר."""
-        st, data = self.classify(db, row.content, ctx)
+        st, data = self.classify(db, row.raw, ctx)
         if st == "unknown" and data == "לא נמצאה מרכזת למקצוע או להתמחות":
             bad("יש לבחור מרכזת")
         if st != "ok":
@@ -239,6 +239,7 @@ class BoardTemplate(Template):
         if target_id:
             data["owner_id"] = target_id
         self._create(db, data, user)
+        return data
 
 
 # ---------------- בוגרות (044–047) ----------------

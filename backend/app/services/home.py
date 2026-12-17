@@ -19,7 +19,7 @@ from ..clock import now, today
 from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
-    ExceptionRequest, GroupType, ImportRow, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
+    ExceptionRequest, GroupType, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
     MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
     GradReminder,
 )
@@ -27,6 +27,7 @@ from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, m
 from . import clash as engine
 from .events import can_decide
 from .groups import group_name, participant_ids
+from .importer import queue_query
 from .makeup import slot_examinees
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date, fmt_time
@@ -404,7 +405,7 @@ def secretary_today(db: Session) -> list[dict]:
     from .lifecycle import missing_forms
     assign = db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_placement).count()
     past = db.query(MakeupSlot).filter(MakeupSlot.status == SlotStatus.held).count()
-    rows = db.query(ImportRow).filter(ImportRow.status == "pending").count()
+    rows = queue_query(db).count()
     changes = db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").count()
     rem = db.query(GradReminder).filter(GradReminder.status == "prepared").count()
     lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
