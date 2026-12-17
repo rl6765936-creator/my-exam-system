@@ -340,6 +340,17 @@ class InstitutionDay(Base):
     name: Mapped[str] = mapped_column(String(200))
 
 
+class SchoolDay(Base):
+    """טבלה מחושבת (אפיון טכנולוגי §4.2, §5.1): כל יום לימודים בחלון הלוח ומספרו הסידורי.
+
+    נבנית מחדש רק דרך `services/school_calendar.rebuild_school_days`. המספור מתחיל מחדש בכל בנייה,
+    ולכן לא שומרים ordinal בטבלאות אחרות – רק מחסרים ומשווים בתוך אותה שאילתה.
+    """
+    __tablename__ = "school_days"
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    ordinal: Mapped[int] = mapped_column(Integer, unique=True)
+
+
 # ---------------- נושא 1: אירועים ----------------
 
 class EventType(str, enum.Enum):

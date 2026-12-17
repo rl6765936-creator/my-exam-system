@@ -33,6 +33,8 @@ MATRIX = [
     ("/api/home/coordinator", {COORD, KODESH}),
     ("/api/home/secretary", {SEC, SUPER}),
     ("/api/home/count", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/calendar", set(ALL)),  # 014: כולן קוראות; עריכה רק מזכירות – tests/test_calendar_api.py
+    ("/api/school-days?from=2026-12-01&to=2026-12-31", set(ALL)),
 ]
 
 
