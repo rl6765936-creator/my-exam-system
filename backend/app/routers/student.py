@@ -73,7 +73,7 @@ def my_events(start: date | None = None, end: date | None = None, user: User = D
                       "date": d.date.isoformat()})
     mine_slots = {}
     for mr in (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
-               .filter(Debt.student_id == st.id, MakeupRequest.status == MRStatus.assigned).all()):
+               .filter(Debt.student_id == st.id, MakeupRequest.status == MRStatus.placed).all()):
         if mr.slot and start <= mr.slot.date <= end:
             mine_slots.setdefault(mr.slot.id, []).append(mr)
             items.append({"id": f"mk-{mr.id}", "kind": "makeup_mine", "type": "makeup", "type_label": "מבחן השלמה",
@@ -160,10 +160,11 @@ def student_status_label(debt: Debt) -> tuple[str, str | None]:
     if a is None:
         return "טרם הוגשה בקשה", "request"
     return {
-        MRStatus.pending_eligibility: ("ממתינה לאישור המרכזת", None),
-        MRStatus.eligible: ("אפשר לבחור מועד", "pick"),
-        MRStatus.pending_assignment: ("ממתינה לאישור המזכירות", None),
-        MRStatus.assigned: ("שובצת", "assigned"),
+        MRStatus.awaiting_eligibility: ("ממתינה לאישור המרכזת", None),
+        MRStatus.awaiting_session_choice: ("אפשר לבחור מועד", "pick"),
+        MRStatus.awaiting_exception: ("ממתינה לאישור המרכזת", None),  # מבחן שלישי ביום (BR-16)
+        MRStatus.awaiting_placement: ("ממתינה לאישור המזכירות", None),
+        MRStatus.placed: ("שובצת", "assigned"),
     }[a.status]
 
 
@@ -174,12 +175,12 @@ def debt_card(db: Session, d: Debt) -> dict:
             "event_date": d.event.date.isoformat(), "reason": DEBT_REASON_STUDENT[d.reason.value],
             "status_label": label, "next_action": action, "attempts": len(d.requests),
             "request_opened_at": a.created_at.isoformat() if a else None, "request_id": a.id if a else None}
-    if a and a.status == MRStatus.assigned and a.slot:
+    if a and a.status == MRStatus.placed and a.slot:
         card["slot"] = {"date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time)}
         card["call_pref"] = a.call_pref.value
         card["can_request_change"] = (a.slot.date - today()).days >= 1
         card["change_request_pending"] = db.query(SlotChangeRequest).filter_by(request_id=a.id, status="pending").first() is not None
-    if a and a.status == MRStatus.pending_assignment and a.slot:
+    if a and a.status == MRStatus.awaiting_placement and a.slot:
         card["slot"] = {"date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time)}
     return card
 
@@ -244,7 +245,7 @@ def call_pref(did: int, body: CallPrefIn, user: User = Depends(require_roles(Rol
     if d is None or d.student_id != user.student_id:
         forbid()
     a = mk.active_request(d)
-    if a is None or a.status != MRStatus.assigned:
+    if a is None or a.status != MRStatus.placed:
         bad("אפשר לבחור מועד צינתוק אחרי השיבוץ")
     mk.set_call_pref(db, a, body.pref)
     db.commit()

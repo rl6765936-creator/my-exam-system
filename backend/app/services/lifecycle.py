@@ -324,7 +324,7 @@ def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
         if sd.between(today(), slot.date) > app_settings.get("makeups.missing_form_school_days", db):
             continue
         by_event: dict[int, int] = {}
-        for mr in slot_examinees(db, slot, (MRStatus.assigned, MRStatus.pending_assignment)):
+        for mr in slot_examinees(db, slot, (MRStatus.placed, MRStatus.awaiting_placement)):
             by_event[mr.debt.event_id] = by_event.get(mr.debt.event_id, 0) + 1
         for eid, cnt in by_event.items():
             if not db.query(MakeupForm).filter_by(event_id=eid).first():
@@ -332,15 +332,20 @@ def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
     return out
 
 
+def mark_past_sessions(db: Session) -> None:
+    """מועד שעבר: "התקיים – ממתין לתוצאות", או "הושלם" כשאין בו אף נבחנת משובצת (החלטה 175)."""
+    from .makeup import set_session_status
+    for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_([SlotStatus.published, SlotStatus.changed]),
+                                            MakeupSlot.date < today()).all():
+        set_session_status(db, slot, SlotStatus.held if slot_examinees(db, slot) else SlotStatus.completed, None)
+
+
 def run_daily(db: Session) -> dict:
     from .after_exam import remind_pending_lists
     from .events import expire_and_remind
     from .makeup import run_calls
     res = {"approvals": expire_and_remind(db), "lists": remind_pending_lists(db), "calls": run_calls(db)}
-    # מועד שעבר – התקיים, ממתין לתוצאות
-    for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_([SlotStatus.published, SlotStatus.changed]),
-                                            MakeupSlot.date < today()).all():
-        slot.status = SlotStatus.held if slot_examinees(db, slot) else SlotStatus.done
+    mark_past_sessions(db)
     # טופס חסר
     for slot, e, cnt in missing_forms(db):
         coord = db.get(User, e.subject.coordinator_id) if e.subject and e.subject.coordinator_id else e.owner
@@ -350,7 +355,7 @@ def run_daily(db: Session) -> dict:
     # תזכורת על בקשת זכאות שממתינה
     sd = SchoolDays(db)
     from ..models import Notification
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_eligibility).all():
+    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
         if sd.between(mr.created_at.date(), today()) >= app_settings.get("makeups.eligibility_reminder_days", db):
             key = f"elig-remind-{mr.id}"
             if not db.query(Notification).filter_by(group_key=key).first():

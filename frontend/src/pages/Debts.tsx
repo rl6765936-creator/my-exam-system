@@ -52,7 +52,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
                     {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
                       <button className="btn sm" onClick={async () => { if (await act(() => post(`/students/${d.student_id}/requests`, { debt_ids: [d.id] }), 'נפתחה בקשה בשם התלמידה')) reload() }}>פתיחת בקשה בשמה</button>
                     )}
-                    {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'eligible' && (
+                    {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
                       <button className="btn sm mark" onClick={() => setAssign(d)}>שיבוץ בוגרת</button>
                     )}
                     {has('coordinator') && me?.subjects.some((s) => s.name === d.subject) && ['open', 'in_progress'].includes(d.status) && (

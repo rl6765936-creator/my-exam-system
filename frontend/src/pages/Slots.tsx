@@ -128,7 +128,7 @@ export function SlotPage() {
                       <td>{x.status_label}{x.result_note && <div className="faint">{x.result_note}</div>}</td>
                       {sec && (
                         <td style={{ whiteSpace: 'nowrap' }}>
-                          {x.status === 'assigned' && (
+                          {x.status === 'placed' && (
                             <>
                               <button className="btn sm" onClick={() => result(x.request_id, 'passed')}>עברה</button>{' '}
                               <button className="btn sm" onClick={() => result(x.request_id, 'failed')}>לא עברה</button>{' '}

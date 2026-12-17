@@ -27,8 +27,8 @@ def test_postpone_approved_makes_request_eligible(client, as_, db):
     assert res.status_code == 200, res.text
     db.expire_all()
     d = db.query(Debt).filter_by(student_id=r.student_id, event_id=r.event_id).one()
-    assert d.reason == mk.DebtReason.postponed
-    assert any(m.status == MRStatus.eligible for m in d.requests)
+    assert d.reason == mk.DebtReason.postponement_approved
+    assert any(m.status == MRStatus.awaiting_session_choice for m in d.requests)
 
 
 def test_full_makeup_flow(client, as_, db):
@@ -39,7 +39,7 @@ def test_full_makeup_flow(client, as_, db):
     assert client.post("/api/me/makeups/request", headers=as_("talmida"), json={"debt_ids": [did]}).status_code == 200
     db.expire_all()
     mr = db.query(MakeupRequest).join(Debt).filter(Debt.id == did).order_by(MakeupRequest.id.desc()).first()
-    assert mr.status == MRStatus.pending_eligibility
+    assert mr.status == MRStatus.awaiting_eligibility
     coord = mr.debt.subject.coordinator.username
     r = client.post("/api/eligibility/decide", headers=as_(coord), json={"ids": [mr.id], "approve": True})
     assert r.status_code == 200, r.text
@@ -51,7 +51,7 @@ def test_full_makeup_flow(client, as_, db):
     assert r.status_code == 200
     db.expire_all()
     mr = db.get(MakeupRequest, mr.id)
-    assert mr.status == MRStatus.assigned
+    assert mr.status == MRStatus.placed
     slot = db.get(MakeupSlot, mr.slot_id)
     mk.set_result(db, mr, "passed", db.query(User).filter_by(username="sara").one())
     db.commit()

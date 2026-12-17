@@ -546,7 +546,7 @@ def board(start: date, end: date, group_type: str | None = None, group_id: int |
     for s in db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled).all():
         slots.append({"id": s.id, "date": s.date.isoformat(), "time": s.time.strftime("%H:%M"), "status": s.status.value,
                       "subjects": [x.name for x in s.subjects] + [x.title for x in s.events],
-                      "students": len(slot_examinees(db, s, (MRStatus.assigned, MRStatus.pending_assignment)))})
+                      "students": len(slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement)))})
     holidays = [{"date": d.date.isoformat(), "name": d.name, "type": d.type.value}
                 for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()]
     load = None

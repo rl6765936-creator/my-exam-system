@@ -224,7 +224,7 @@ class MakeupResultsTemplate(Template):
             return "error", "ת\"ז לא קיימת במערכת"
         mr = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
               .filter(MakeupRequest.slot_id == ctx["slot_id"], Debt.student_id == st.id,
-                      MakeupRequest.status == MRStatus.assigned).first())
+                      MakeupRequest.status == MRStatus.placed).first())
         if mr is None:
             return "error", "התלמידה לא משובצת במועד הזה"
         res = self.MAP.get((row.get("תוצאה") or "").strip())
@@ -337,7 +337,7 @@ def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool,
         res.status = AttStatus.postponed
         res.source = "postpone"
         db.flush()
-        create_debt(db, r.student, r.event, DebtReason.postponed, actor)
+        create_debt(db, r.student, r.event, DebtReason.postponement_approved, actor)
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} אושרה",
                body="אפשר לבחור מועד השלמה", link="/me/makeups", action_label="לבחירת מועד")
         bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
