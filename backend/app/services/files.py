@@ -113,7 +113,7 @@ def type_label() -> str:
 
 async def read_checked_upload(file: UploadFile, extensions: tuple | None = None, label: str | None = None) -> tuple[str, bytes]:
     """בדיקת סוג, גודל ותוכן של קובץ שהועלה, בלי לשמור אותו. מחזירה (סיומת, תוכן).
-    משמשת את save_upload ואת ייבוא האקסל (משימה 010, החלטה 88)."""
+    משמשת את save_upload ואת ייבוא האקסל (משימה 010, החלטה 89)."""
     allowed = extensions or settings.upload_extensions
     label = label or type_label()
     ext = os.path.splitext(file.filename or "")[1].lower()

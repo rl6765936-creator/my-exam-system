@@ -35,10 +35,10 @@ class Template:
     columns: list[str] = []
     queue_unknown = True  # שורה שלא זוהתה עוברת לתור של המזכירות (אחרת – שגיאה)
     check_duplicate_file = True
-    can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 89)
+    can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 90)
 
     def key(self, row: dict):
-        """מפתח לזיהוי שורה כפולה בקובץ. ברירת מחדל: ת"ז בלי אפסים מובילים (החלטה 87)."""
+        """מפתח לזיהוי שורה כפולה בקובץ. ברירת מחדל: ת"ז בלי אפסים מובילים (החלטה 88)."""
         return normalize_nid(row.get("ת\"ז"))
 
     def classify(self, db: Session, row: dict, ctx: dict):

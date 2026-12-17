@@ -37,9 +37,9 @@ class Settings:
     storage_backend: str = field(default_factory=lambda: _env("STORAGE_BACKEND", "local"))
     upload_dir: str = field(default_factory=lambda: _env("UPLOAD_DIR", "./uploads"))
     max_upload_mb: int = 20
-    # סיומות מותרות: PDF, DOCX, XLSX ותמונות. בלי DOC ו-XLS הישנים (החלטה 74).
+    # סיומות מותרות: PDF, DOCX, XLSX ותמונות. בלי DOC ו-XLS הישנים (החלטה 84).
     upload_extensions: tuple = (".pdf", ".docx", ".xlsx", ".png", ".jpg", ".jpeg", ".gif", ".webp")
-    # תוקף הקישור החתום להורדה, בשניות (החלטה 75).
+    # תוקף הקישור החתום להורדה, בשניות (החלטה 85).
     signed_url_seconds: int = 300
     # מייל: console (ברירת מחדל, רק לוג) או smtp
     email_backend: str = field(default_factory=lambda: _env("EMAIL_BACKEND", "console"))
