@@ -9,7 +9,7 @@ from sqlalchemy import (
     JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time,
     UniqueConstraint, false,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym, validates
 
 from .clock import now
 from .db import Base
@@ -223,6 +223,12 @@ class Channel(str, enum.Enum):
     call = "call"
 
 
+class Delivery(str, enum.Enum):
+    """מתי ההתראה נמסרת במייל (אפיון טכנולוגי §4.7, §7.1): מיד, או בסיכום היומי של המרכזת."""
+    immediate = "immediate"
+    digest = "digest"
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -239,9 +245,25 @@ class Notification(Base):
     ref_type: Mapped[str | None] = mapped_column(String(50))
     ref_id: Mapped[int | None] = mapped_column(Integer)
     needs_action: Mapped[bool] = mapped_column(Boolean, default=False)
+    delivery: Mapped[Delivery] = mapped_column(E(Delivery), default=Delivery.immediate,
+                                               server_default=Delivery.immediate.value)
     digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # "טופל" – נפרד מ"נקראה": התראה שדורשת טיפול חוזרת בסיכום היומי עד שמסמנים אותה (החלטה 144)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    handled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action_label: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class DigestRun(Base):
+    """סיכום יומי שנשלח למרכזת (אפיון טכנולוגי §4.7). שורה אחת לכל מרכזת ביום, רק כשנשלח מייל."""
+    __tablename__ = "digest_runs"
+    __table_args__ = (UniqueConstraint("user_id", "run_date", name="uq_digest_runs_user_date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    run_date: Mapped[date] = mapped_column(Date)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class EmailOutbox(Base):
@@ -514,18 +536,32 @@ class EventFile(Base):
     file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), primary_key=True)
 
 
+class ParticipantOrigin(str, enum.Enum):
+    """איך נכנסה לרשימה (טכנולוגי §4.3). מי שנכנסה כי הצטרפה לקבוצה אחרי היצירה – גם group (החלטה 161)."""
+    group = "group"  # מהקבוצה של האירוע
+    manual = "manual"  # נוספה ידנית מקבוצה אחרת שבאחריות המרכזת
+
+
 class EventParticipant(Base):
+    """משתתפת באירוע (עסקי §5.1.4, §9.2). המנוע עובד רק עם manually_excluded=false (groups.participant_ids)."""
     __tablename__ = "event_participants"
-    __table_args__ = (UniqueConstraint("event_id", "student_id"),)
+    __table_args__ = (
+        UniqueConstraint("event_id", "student_id"),
+        CheckConstraint(_in_values("origin", ParticipantOrigin), name="ck_event_participants_origin"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
-    how: Mapped[str] = mapped_column(String(20), default="group")  # group / manual / auto_join
-    excluded: Mapped[bool] = mapped_column(Boolean, default=False)  # הוצאה ידנית
+    origin: Mapped[ParticipantOrigin] = mapped_column(E(ParticipantOrigin), default=ParticipantOrigin.group)
+    manually_excluded: Mapped[bool] = mapped_column(Boolean, default=False)  # הוצאה ידנית – לא חוזרת אוטומטית
     pending_add: Mapped[bool] = mapped_column(Boolean, default=False)  # ממתינה לאישור הוספה
     seen_at: Mapped[datetime | None] = mapped_column(DateTime)  # לתגית "חדש"
     event: Mapped[Event] = relationship(back_populates="participants")
     student: Mapped[Student] = relationship()
+
+    # השמות הישנים (לפני 018), לקוד בענפים מקבילים בלבד. קוד חדש משתמש ב-origin / manually_excluded (החלטה 160)
+    how = synonym("origin")
+    excluded = synonym("manually_excluded")
 
 
 class Clash(Base):

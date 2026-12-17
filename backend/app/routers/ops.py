@@ -359,7 +359,9 @@ def coordinator_home(user: User = Depends(require_roles(Role.coordinator)), db: 
         "actions": actions,
         "groups": hm.group_items(actions),
         "info": [{"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "link": n.link,
-                  "created_at": n.created_at.isoformat(), "action_label": n.action_label} for n in archive],
+                  "created_at": n.created_at.isoformat(), "action_label": n.action_label,
+                  "needs_action": n.needs_action, "handled_at": n.handled_at.isoformat() if n.handled_at else None}
+                 for n in archive],
         "info_since": user.updates_read_at.isoformat() if user.updates_read_at else None,
         "sent": hm.sent_requests(db, user),
         "board": hm.two_weeks(db, user, days),

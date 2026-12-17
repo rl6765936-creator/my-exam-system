@@ -38,6 +38,7 @@ import Demo from './pages/Demo'
 import StudentHome from './pages/student/StudentHome'
 import StudentMakeups from './pages/student/StudentMakeups'
 import { StudentMissing, StudentRequests, StudentResults } from './pages/student/StudentLists'
+import { HandledButton } from './components/HandledButton'
 
 export default function App() {
   const { me, loading } = useAuth()
@@ -185,7 +186,7 @@ async function fetchBack() {
   await put('/me/availability', { until: null })
 }
 
-type Notif = { id: number; title: string; body?: string; link?: string; read: boolean; urgent: boolean; created_at: string; action_label?: string }
+type Notif = { id: number; title: string; body?: string; link?: string; read: boolean; urgent: boolean; created_at: string; action_label?: string; needs_action?: boolean; handled_at?: string | null }
 
 function Bell() {
   const [open, setOpen] = useState(false)
@@ -218,6 +219,7 @@ function Bell() {
             <div key={n.id} className={'pi' + (n.read ? '' : ' unread')} onClick={() => click(n)}>
               <div className="row spread top">
                 <b style={{ fontWeight: 600 }}>{n.urgent && <span className="tag hot">{T.app.urgent}</span>} {n.title}</b>
+                <HandledButton id={n.id} needsAction={n.needs_action} handledAt={n.handled_at} onDone={reload} />
               </div>
               {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
               <div className="faint">{new Date(n.created_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</div>

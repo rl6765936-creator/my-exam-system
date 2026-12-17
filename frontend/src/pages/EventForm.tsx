@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, post, put } from '../api'
 import { useAuth } from '../auth'
 import { addDays, dayName, iso, long, MONTHS, parse, short, todayIso, WD_SHORT } from '../dates'
+import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
 import { savedEventMessage } from '../eventStatus'
 import { useApi } from '../hooks'
 import { EV_TYPES, EXAM_TYPES, Field, Icon, Loading, PageHead, useAct, useToast } from '../ui'
@@ -30,8 +31,9 @@ export default function EventForm() {
   const [f, setF] = useState({ ...EMPTY, date: sp.get('date') || '' })
   const [onBehalf, setOnBehalf] = useState<number | ''>('')
   const [exclude, setExclude] = useState<number[]>([])
+  const [add, setAdd] = useState<number[]>([])
   const [students, setStudents] = useState<any[] | null>(null)
-  const [showStudents, setShowStudents] = useState(false)
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -52,7 +54,8 @@ export default function EventForm() {
         description: e.description || '', internal_notes: e.internal_notes || '', fixed: e.fixed, blocked_before: e.blocked_before,
         blocked_after: e.blocked_after, postponable: e.postponable, max_postpone_days: e.max_postpone_days ?? '', allow_advance: e.allow_advance,
       })
-      setExclude((e.participants || []).filter((p: any) => p.excluded).map((p: any) => p.student_id))
+      setExclude((e.participants || []).filter((p: any) => p.manually_excluded).map((p: any) => p.student_id))
+      setAdd((e.participants || []).filter((p: any) => p.origin === 'manual' && !p.manually_excluded).map((p: any) => p.student_id))
       setLoaded(true)
     })
   }, [id])
@@ -90,6 +93,15 @@ export default function EventForm() {
     api(`/groups/${gt}/${gid || 0}/students`).then(setStudents).catch(() => setStudents([]))
   }, [f.group])
 
+  // מועמדות להוספה: תלמידות הקבוצות שבאחריות המרכזת (018)
+  useEffect(() => {
+    setCandidates(null)
+    if (!id && !ownerId) return
+    const url = id ? `/events/${id}/candidates`
+      : `/participant-candidates?event_type=${f.type}${secretaryMode ? `&on_behalf_of=${ownerId}` : ''}`
+    api(url).then(setCandidates).catch(() => setCandidates([]))
+  }, [id, f.type, ownerId, secretaryMode])
+
   const isExam = EXAM_TYPES.includes(f.type)
   const external = f.type === 'external_exam'
   const noPostpone = external || f.type === 'trip' || f.type === 'activity'
@@ -102,7 +114,7 @@ export default function EventForm() {
       teacher_name: f.teacher_name || null, description: f.description || null, internal_notes: f.internal_notes || null,
       fixed: external ? true : f.fixed, blocked_before: Number(f.blocked_before) || 0, blocked_after: Number(f.blocked_after) || 0,
       postponable: noPostpone ? false : f.postponable, max_postpone_days: f.postponable && f.max_postpone_days ? Number(f.max_postpone_days) : null,
-      allow_advance: f.allow_advance, exclude_ids: exclude, on_behalf_of: secretaryMode ? onBehalf || null : null, ...extra,
+      allow_advance: f.allow_advance, exclude_ids: exclude, add_ids: add, on_behalf_of: secretaryMode ? onBehalf || null : null, ...extra,
     }
   }
 
@@ -160,7 +172,7 @@ export default function EventForm() {
               <input type="text" value={f.title} onChange={(e) => set('title', e.target.value)} />
             </Field>
             <Field label="קבוצה">
-              <select value={f.group} onChange={(e) => { set('group', e.target.value); setExclude([]) }}>
+              <select value={f.group} onChange={(e) => { set('group', e.target.value); setExclude([]); setAdd([]) }}>
                 <option value="">בחרי קבוצה</option>
                 {groups.map((g) => <option key={g.v} value={g.v}>{g.l}</option>)}
               </select>
@@ -190,20 +202,8 @@ export default function EventForm() {
             {!noPostpone && <label className="check"><input type="checkbox" checked={f.allow_advance} onChange={(e) => set('allow_advance', e.target.checked)} /> מותר להקדים</label>}
           </div>
           {students && (
-            <div>
-              <button className="btn sm ghost" onClick={() => setShowStudents(!showStudents)}>
-                {students.length - exclude.length} מתוך {students.length} תלמידות {exclude.length ? `(${exclude.length} הוחרגו)` : ''} · {showStudents ? 'הסתרה' : 'החרגת תלמידות'}
-              </button>
-              {showStudents && (
-                <div style={{ columns: 3, marginTop: 8 }}>
-                  {students.map((s) => (
-                    <label key={s.id} className="check" style={{ display: 'flex' }}>
-                      <input type="checkbox" checked={!exclude.includes(s.id)} onChange={(e) => setExclude(e.target.checked ? exclude.filter((x) => x !== s.id) : [...exclude, s.id])} /> {s.full_name}
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ParticipantsPicker groupStudents={students} candidates={candidates} exclude={exclude} add={add}
+              onExclude={setExclude} onAdd={setAdd} />
           )}
           {!analysis && (
             <div className="row" style={{ borderTop: '2px solid var(--ink)', paddingTop: 14 }}>

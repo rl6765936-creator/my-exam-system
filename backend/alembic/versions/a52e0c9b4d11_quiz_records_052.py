@@ -6,7 +6,7 @@
 - CHECK על kind (quiz / viewing), ואינדקסים על student_id, subject_id ו-import_id (דוח החוסרים, משימה 053)
 
 Revision ID: a52e0c9b4d11
-Revises: c3a7f1e2d107
+Revises: d8f2a018c3e5
 Create Date: 2026-12-17 20:00:00
 
 """
@@ -16,7 +16,7 @@ from alembic import op
 
 
 revision: str = 'a52e0c9b4d11'
-down_revision: Union[str, Sequence[str], None] = 'c3a7f1e2d107'
+down_revision: Union[str, Sequence[str], None] = 'd8f2a018c3e5'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
