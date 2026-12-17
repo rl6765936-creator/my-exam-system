@@ -41,6 +41,12 @@ describe('ImportPreview', () => {
     expect(calls(fetchMock)).toEqual([['/imports/5/commit', 'POST']])
   })
 
+  it('ת"ז בשורות הקובץ מוסתרת (החלטה 156)', () => {
+    renderPreview({ ...VIEW, unknown: [row(3, { row: { 'ת"ז': '123456782', 'פריט': 'בוחן' }, reason: 'לא קיימת' })] })
+    expect(screen.getByText('*****6782 | בוחן')).toBeTruthy()
+    expect(screen.queryByText(/123456782/)).toBeNull()
+  })
+
   it('קובץ שכבר נקלט: אזהרה "הקובץ כבר נקלט" ואין כפתור שמירה', () => {
     renderPreview({ ...VIEW, can_commit: false, already_imported: true, already_imported_at: '2026-12-10T09:30:00' })
     expect(screen.getByRole('alert').textContent).toContain('הקובץ כבר נקלט')

@@ -42,6 +42,8 @@ describe('תור שורות ייבוא', () => {
     expect(await screen.findByText('ת"ז לא קיימת במערכת')).toBeTruthy()
     expect(screen.getByText(/quiz\.xlsx · שורה 6/)).toBeTruthy()
     expect(screen.getByText(/העלתה: חנה וולף/)).toBeTruthy()
+    expect(screen.getByText('*****0018')).toBeTruthy()  // ת"ז מוסתרת (החלטה 156)
+    expect(screen.queryByText('000000018')).toBeNull()
   })
 
   it('שיוך לתלמידה שולח PATCH עם target_id והשורה יוצאת מהתור', async () => {

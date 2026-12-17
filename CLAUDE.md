@@ -68,13 +68,14 @@ class QuizTemplate(Template):
     columns = ["ת\"ז", "פריט", "תאריך"]  # עמודות חובה; עמודה חסרה = 400
     queue_unknown = True                # שורה שלא זוהתה: לתור המזכירות (False = שגיאה)
     can_commit = True                   # False = תצוגה מקדימה בלבד (כמו תבנית הדוגמה students)
+    check_duplicate_file = True         # False = בלי חסימה של קובץ שכבר נקלט (החלטה 130)
 
     def key(self, row): ...             # לזיהוי שורה כפולה. ברירת מחדל: ת"ז מנורמלת (normalize_nid)
     def classify(self, db, row, ctx):   # ("ok", data) | ("unknown", סיבה) | ("error", סיבה). לא כותבת כלום
         st = student_by_nid(db, row["ת\"ז"])   # תלמידה מזוהה לפי ת"ז בלבד, לא לפי שם
         ...
     def save(self, db, items, ctx, user) -> int: ...      # שמירת השורות התקינות (שלב 2)
-    def resolve(self, db, row, student_id, ctx, user): ...  # שיוך ידני מהתור (לא חובה)
+    def resolve(self, db, row, target_id, ctx, user) -> dict: ...  # שיוך ידני מהתור. לא חובה: ברירת המחדל מציבה את ת"ז התלמידה שנבחרה, ומריצה classify ו-save. דריסה מחזירה את data
 ```
 
 - **הרשאות:** מוסיפים את ה-`kind` ל-`IMPORT_ROLES` ב-`routers/ops.py` (מי מורשית לייבא), ובודקות 403 לכל תפקיד.

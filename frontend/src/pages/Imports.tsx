@@ -7,7 +7,7 @@ import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
 import { T } from '../texts'
 import { ImportPreview } from '../components/ImportPreview'
-import { maskNationalId } from '../nationalId'
+import { maskNationalId, maskRawCell } from '../nationalId'
 
 const KINDS: [string, string, string][] = [
   ['board', 'לוח המבחנים', 'ייבוא הלוח שנבנה ב-Google Sheets. כל שורה נבדקת מול הלוח, והתנגשויות נשלחות למרכזות'],
@@ -126,7 +126,7 @@ export function ImportQueue() {
               <tr key={r.id} data-row={r.id}>
                 <td>{r.title}<div className="faint">{r.filename} · {Q.line(r.row_no)}</div>
                   <div className="faint">{Q.by(r.uploaded_by)} · {dateTime(r.at)}</div></td>
-                <td>{Object.entries(r.raw).map(([k, v]) => <div key={k}><span className="faint">{k}:</span> {String(v)}</div>)}</td>
+                <td>{Object.entries(r.raw).map(([k, v]) => <div key={k}><span className="faint">{k}:</span> {maskRawCell(k, v)}</div>)}</td>
                 <td>{r.error}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {r.kind !== 'board' && <button className="btn sm primary" onClick={() => setRow(r)}>{Q.assign}</button>}{' '}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, post } from '../api'
 import { dateTime } from '../dates'
+import { maskRawCell } from '../nationalId'
 import { T } from '../texts'
 import { useAct } from '../ui'
 
@@ -34,7 +35,7 @@ function PreviewGroup({ title, rows, tone, note }: { title: string; rows: Previe
           <table className="t">
             <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? X.student : X.reason}</th></tr></thead>
             <tbody>{rows.map((x) => (
-              <tr key={x.line}><td className="num">{x.line}</td><td>{Object.values(x.row).join(' | ')}</td>
+              <tr key={x.line}><td className="num">{x.line}</td><td>{Object.entries(x.row).map(([k, v]) => maskRawCell(k, v)).join(' | ')}</td>
                 <td>{tone === 'ok' ? (x.data?.student ?? x.data?.name ?? '') : x.reason}</td></tr>
             ))}</tbody>
           </table>
