@@ -6,7 +6,8 @@ from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint,
+    JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time,
+    UniqueConstraint, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
@@ -120,6 +121,10 @@ class User(Base):
     updates_read_at: Mapped[datetime | None] = mapped_column(DateTime)  # "קראתי הכול"
     last_digest_at: Mapped[datetime | None] = mapped_column(DateTime)
     first_login_year: Mapped[int | None] = mapped_column(Integer)  # כניסה ראשונה בשנה
+    # אבטחת התחברות (משימה 107, אפיון טכנולוגי §3.3)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime)
 
     student: Mapped[Student | None] = relationship(foreign_keys=[student_id])
     subjects: Mapped[list[Subject]] = relationship(foreign_keys="Subject.coordinator_id", viewonly=True)
@@ -131,6 +136,17 @@ class User(Base):
 
     def has_perm(self, perm) -> bool:
         return (perm.value if hasattr(perm, "value") else perm) in (self.perms or [])
+
+
+class PasswordResetToken(Base):
+    """קישור לאיפוס סיסמה של צוות (משימה 107). נשמר רק הגיבוב (SHA-256) של הקישור, לשימוש אחד ועם תוקף."""
+    __tablename__ = "password_reset_tokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class CoordinatorSpecialization(Base):
@@ -292,37 +308,47 @@ class StoredFile(Base):
 
 
 class ImportStatus(str, enum.Enum):
-    preview = "preview"
-    saved = "saved"
+    preview = "preview"  # הועלה (ופוענח, אם counts מלא); עוד לא נשמר
+    committed = "committed"  # נשמר
+    cancelled = "cancelled"  # בוטל, או שהפענוח ברקע נכשל (error)
 
 
 class ImportJob(Base):
+    """ישות ייבוא (אפיון טכנולוגי §4.7): קובץ, סוג, מי, מתי ומונים."""
     __tablename__ = "imports"
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(50))
     filename: Mapped[str] = mapped_column(String(300))
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("files.id"))
     file_hash: Mapped[str] = mapped_column(String(64), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     context: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[ImportStatus] = mapped_column(E(ImportStatus), default=ImportStatus.preview)
-    counts: Mapped[dict | None] = mapped_column(JSON)
-    preview: Mapped[dict | None] = mapped_column(JSON)
+    counts: Mapped[dict | None] = mapped_column(JSON)  # None = עוד לא פוענח (משימת רקע)
+    error: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime)
     user: Mapped[User] = relationship()
+    file: Mapped[StoredFile | None] = relationship()
 
 
 class ImportRow(Base):
-    """שורה לטיפול ידני אצל המזכירות."""
+    """שורה מהקובץ (אפיון טכנולוגי §4.7, §9). שורה "unmatched" בייבוא שנשמר, בלי resolution, היא בתור המזכירות."""
     __tablename__ = "import_rows"
     id: Mapped[int] = mapped_column(primary_key=True)
-    import_id: Mapped[int] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"))
-    content: Mapped[dict] = mapped_column(JSON)
-    reason: Mapped[str] = mapped_column(String(300))
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / resolved / rejected
-    handled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    import_id: Mapped[int] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"), index=True)
+    row_no: Mapped[int | None] = mapped_column(Integer)  # מספר השורה באקסל
+    raw: Mapped[dict] = mapped_column(JSON)
+    parsed: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20))  # valid / unmatched / duplicate / error
+    error: Mapped[str | None] = mapped_column(String(300))
+    resolution: Mapped[str | None] = mapped_column(String(20))  # assigned / rejected (טיפול ידני)
+    resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
     student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     import_job: Mapped[ImportJob] = relationship()
+    resolved_by: Mapped[User | None] = relationship()
 
 
 # ---------------- לוח המוסד ----------------

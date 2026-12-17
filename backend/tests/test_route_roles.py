@@ -72,7 +72,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/secretary/today": ("/api/home/secretary", True),
     "/secretary/assignments": ("/api/assignments", True),
     "/secretary/slots": ("/api/slots", False),
-    "/secretary/queue": ("/api/import-rows", True),
+    "/secretary/queue": ("/api/imports/queue", True),
     "/secretary/imports": ("/api/imports", True),
     "/secretary/graduates": ("/api/graduates", True),
     "/secretary/calls": ("/api/calls", False),

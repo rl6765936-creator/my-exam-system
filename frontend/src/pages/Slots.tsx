@@ -5,8 +5,9 @@ import { useAuth } from '../auth'
 import { dateTime, long, short } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
-import { ImportPreview } from './EventPage'
+import { ImportPreview } from '../components/ImportPreview'
 import { api } from '../api'
+import { maskNationalId } from '../nationalId'
 
 export function Slots() {
   const { has } = useAuth()
@@ -121,7 +122,7 @@ export function SlotPage() {
                 <tbody>
                   {s.examinees.map((x: any) => (
                     <tr key={x.request_id}>
-                      <td>{x.student}<div className="faint num">{x.national_id}</div></td>
+                      <td>{x.student}<div className="faint num">{maskNationalId(x.national_id)}</div></td>
                       <td><Link to={`/events/${x.event_id}`}>{x.event}</Link></td>
                       <td>{x.teacher}</td>
                       <td>{x.has_form ? <span className="tag ok">יש</span> : <span className="tag bad">חסר</span>}</td>

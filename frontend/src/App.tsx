@@ -11,6 +11,9 @@ import { Icon, ToastProvider } from './ui'
 import { useIdleLogout } from './idle'
 import { STUDENT_NAV } from './studentNav'
 import Login from './pages/Login'
+import ChangePassword from './pages/auth/ChangePassword'
+import ForgotPassword from './pages/auth/ForgotPassword'
+import ResetPassword from './pages/auth/ResetPassword'
 import CoordinatorHome from './pages/CoordinatorHome'
 import SecretaryToday from './pages/SecretaryToday'
 import Board from './pages/Board'
@@ -42,8 +45,13 @@ export default function App() {
     <ToastProvider>
       {!me ? (
         <Routes>
+          {/* מסכים בלי התחברות (משימה 107) */}
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<Login />} />
         </Routes>
+      ) : me.must_change_password ? (
+        <ChangePassword />
       ) : (
         <Shell>
           <Routes>

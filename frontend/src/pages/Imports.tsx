@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { download, post } from '../api'
+import { api, download, patch } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, short } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
 import { T } from '../texts'
-import { ImportPreview } from './EventPage'
+import { ImportPreview } from '../components/ImportPreview'
+import { maskNationalId, maskRawCell } from '../nationalId'
 
 const KINDS: [string, string, string][] = [
   ['board', 'לוח המבחנים', 'ייבוא הלוח שנבנה ב-Google Sheets. כל שורה נבדקת מול הלוח, והתנגשויות נשלחות למרכזות'],
@@ -16,7 +17,7 @@ const KINDS: [string, string, string][] = [
 ]
 
 export function Imports() {
-  const { has } = useAuth()
+  const { has, me } = useAuth()
   const act = useAct()
   const kinds = KINDS.filter(([k]) => !['board', 'students'].includes(k) || has('secretary'))
   const [kind, setKind] = useState(kinds[0][0])
@@ -27,7 +28,7 @@ export function Imports() {
   const records = useApi<any[]>(hasRecords ? `/quiz-records?kind=${kind}` : null)
   return (
     <div className="stack">
-      <PageHead title="ייבוא קבצים" sub="קובץ Excel ← תצוגה מקדימה ← שמירה. אותו קובץ פעמיים מקבל אזהרה" />
+      <PageHead title="ייבוא קבצים" sub="קובץ Excel ← תצוגה מקדימה ← שמירה. קובץ שכבר נקלט לא נשמר שוב" />
       <Tabs value={kind} tabs={kinds.map(([k, l]) => [k, l])} onChange={(k) => { setKind(k); setPreview(null); setReport(null) }} />
       <div className="card stack-sm">
         <div className="muted">{KINDS.find((k) => k[0] === kind)![2]}</div>
@@ -80,7 +81,10 @@ export function Imports() {
               <thead><tr><th>מתי</th><th>סוג</th><th>קובץ</th><th>מי</th><th>תוצאה</th></tr></thead>
               <tbody>{jobs.data.map((j) => (
                 <tr key={j.id}><td className="num">{dateTime(j.at)}</td><td>{j.title}</td><td>{j.filename}</td><td>{j.user}</td>
-                  <td className="faint">{j.counts ? `נשמרו ${j.counts.saved ?? 0} · לתור ${j.counts.queued ?? 0}` : j.status}</td></tr>
+                  <td className="faint">{j.status === 'committed' && j.counts ? T.imports.counts(j.counts) : (j.error || T.imports.status[j.status] || j.status)}
+                    {j.status === 'preview' && j.user_id === me?.id && <>{' '}
+                      <button className="btn sm" onClick={async () => { const v = await act(() => api(`/imports/${j.id}`)); if (v) { setReport(null); setPreview(v) } }}>{T.imports.open}</button></>}
+                  </td></tr>
               ))}</tbody>
             </table>
           </div>
@@ -90,32 +94,50 @@ export function Imports() {
   )
 }
 
+export type QueueRow = {
+  id: number
+  import_id: number
+  row_no: number | null
+  kind: string
+  title: string
+  raw: Record<string, string>
+  error: string | null
+  filename: string
+  uploaded_by: string
+  at: string
+}
+
+/** תור "שורות לטיפול" של המזכירות (011): שיוך שורה לתלמידה (והיא נשמרת) או דחייה. */
 export function ImportQueue() {
   const act = useAct()
-  const { data, error, reload } = useApi<any[]>('/import-rows')
-  const [row, setRow] = useState<any>(null)
+  const Q = T.imports.queue
+  const { data, error, reload } = useApi<QueueRow[]>('/imports/queue')
+  const [row, setRow] = useState<QueueRow | null>(null)
+  const resolve = (r: QueueRow, body: { target_id?: number; reject?: boolean }, done: string) =>
+    act(() => patch(`/import-rows/${r.id}`, body), done)
   return (
     <div>
-      <PageHead title="תור שורות ייבוא" sub="שורות שלא זוהו בייבוא. משייכים לתלמידה הנכונה או דוחים" />
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>אין שורות לטיפול</Empty> : (
+      <PageHead title={Q.title} sub={Q.sub} />
+      {!data ? <Loading error={error} /> : !data.length ? <Empty>{Q.empty}</Empty> : (
         <div className="t-wrap">
           <table className="t">
-            <thead><tr><th>ייבוא</th><th>תוכן השורה</th><th>למה לא זוהתה</th><th /></tr></thead>
+            <thead><tr><th>{Q.import}</th><th>{Q.content}</th><th>{Q.why}</th><th /></tr></thead>
             <tbody>{data.map((r) => (
-              <tr key={r.id}>
-                <td>{r.title}<div className="faint">{r.filename} · {dateTime(r.at)}</div></td>
-                <td>{Object.entries(r.content).map(([k, v]) => <div key={k}><span className="faint">{k}:</span> {String(v)}</div>)}</td>
-                <td>{r.reason}</td>
+              <tr key={r.id} data-row={r.id}>
+                <td>{r.title}<div className="faint">{r.filename} · {Q.line(r.row_no)}</div>
+                  <div className="faint">{Q.by(r.uploaded_by)} · {dateTime(r.at)}</div></td>
+                <td>{Object.entries(r.raw).map(([k, v]) => <div key={k}><span className="faint">{k}:</span> {maskRawCell(k, v)}</div>)}</td>
+                <td>{r.error}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
-                  {r.kind !== 'board' && <button className="btn sm primary" onClick={() => setRow(r)}>שיוך לתלמידה</button>}{' '}
-                  <button className="btn sm" onClick={async () => { if (await act(() => post(`/import-rows/${r.id}/resolve`, { reject: true }), 'השורה נדחתה')) reload() }}>דחייה</button>
+                  {r.kind !== 'board' && <button className="btn sm primary" onClick={() => setRow(r)}>{Q.assign}</button>}{' '}
+                  <button className="btn sm" onClick={async () => { if (await resolve(r, { reject: true }, Q.rejected)) reload() }}>{Q.reject}</button>
                 </td>
               </tr>
             ))}</tbody>
           </table>
         </div>
       )}
-      {row && <PickStudent onClose={() => setRow(null)} onPick={async (sid) => { if (await act(() => post(`/import-rows/${row.id}/resolve`, { target_id: sid }), 'שויך')) { setRow(null); reload() } }} />}
+      {row && <PickStudent onClose={() => setRow(null)} onPick={async (sid) => { if (await resolve(row, { target_id: sid }, Q.assigned)) { setRow(null); reload() } }} />}
     </div>
   )
 }
@@ -124,13 +146,13 @@ export function PickStudent({ onClose, onPick }: { onClose: () => void; onPick: 
   const [q, setQ] = useState('')
   const { data } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}`)
   return (
-    <Modal title="בחירת תלמידה" onClose={onClose}>
+    <Modal title={T.imports.queue.pick} onClose={onClose}>
       <div className="stack">
-        <Field label="חיפוש לפי שם או ת״ז"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></Field>
+        <Field label={T.imports.queue.search}><input type="search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></Field>
         <div style={{ maxHeight: 320, overflow: 'auto' }}>
           {data?.slice(0, 40).map((s) => (
             <button key={s.id} className="btn ghost" style={{ display: 'flex', width: '100%' }} onClick={() => onPick(s.id)}>
-              {s.full_name} <span className="faint num">{s.national_id}</span> <span className="faint">{s.home_class}</span>
+              {s.full_name} <span className="faint num">{maskNationalId(s.national_id)}</span> <span className="faint">{s.home_class}</span>
             </button>
           ))}
         </div>

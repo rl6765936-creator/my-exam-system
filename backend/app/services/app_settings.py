@@ -98,6 +98,18 @@ _DEFS: list[SettingDef] = [
     SettingDef("auth.student_idle_logout_minutes", 30, "int",
                "ניתוק תלמידה אחרי חוסר פעילות (דקות; 0 = בלי ניתוק)", "טכנולוגי §3.3 💬", "אבטחה",
                minimum=0, maximum=480),
+    # משימה 107 (החלטה 150): הערכים מהאפיון, בטבלה כדי שאפשר יהיה לכוון אותם בלי פריסה
+    SettingDef("auth.lockout_attempts", 5, "int", "נעילת חשבון אחרי ניסיונות כניסה כושלים (מספר)",
+               "טכנולוגי §3.3", "אבטחה", minimum=3, maximum=20),
+    SettingDef("auth.lockout_minutes", 15, "int", "משך הנעילה (דקות)", "טכנולוגי §3.3", "אבטחה",
+               minimum=1, maximum=1440),
+    SettingDef("auth.login_rate_per_minute", 60, "int",
+               "הגבלת קצב: בקשות התחברות ואיפוס מכתובת רשת אחת בדקה", "טכנולוגי §3.3 (הערך ⏳)", "אבטחה",
+               minimum=5, maximum=1000),
+    SettingDef("auth.reset_link_minutes", 60, "int", "תוקף קישור לאיפוס סיסמה במייל (דקות)", "טכנולוגי §3.3",
+               "אבטחה", minimum=10, maximum=1440),
+    SettingDef("auth.password_min_length", 8, "int", "אורך מינימלי לסיסמה (תווים)", "⏳ (לא באפיון)", "אבטחה",
+               minimum=6, maximum=64),
 ]
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}

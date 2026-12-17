@@ -21,6 +21,8 @@ export type Me = {
   postpone_reasons: string[]
   /** ניתוק אחרי חוסר פעילות, בדקות. רק לתלמידה (החלטה 92). */
   idle_logout_minutes?: number | null
+  /** נכנסה עם סיסמה זמנית: חובה להחליף לפני כל דבר אחר (משימה 107). */
+  must_change_password?: boolean
 }
 
 type Ctx = {
@@ -30,6 +32,8 @@ type Ctx = {
   login: (u: string, p: string) => Promise<void>
   logout: () => void
   refresh: () => Promise<void>
+  /** עדכון "מי אני" אחרי פעולה שהחזירה אותו (למשל החלפת סיסמה). */
+  replaceMe: (me: Me) => void
   has: (...roles: string[]) => boolean
 }
 
@@ -83,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const has = (...roles: string[]) => hasRole(me, ...roles)
 
-  return <AuthCtx.Provider value={{ me, loading, firstInYear, login, logout, refresh, has }}>{children}</AuthCtx.Provider>
+  return <AuthCtx.Provider value={{ me, loading, firstInYear, login, logout, refresh, replaceMe: setMe, has }}>{children}</AuthCtx.Provider>
 }
 
 export const useAuth = () => useContext(AuthCtx)
