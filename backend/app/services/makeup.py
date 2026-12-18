@@ -123,9 +123,9 @@ def create_debt(db: Session, student: Student, event: Event, reason: DebtReason,
 
 
 def _att_status(r) -> AttStatus:
-    """הסטטוס של תוצאת נוכחות במבחן המקורי. המקום היחיד במודול ההשלמות שקורא אותו (החלטה 280):
-    כש-A1 (#144) תחליף את AttendanceResult.status ב-outcome מחושב, משנים רק את השורה הזו."""
-    return AttStatus(r.status)
+    """הסטטוס העסקי של תוצאת נוכחות במבחן המקורי (outcome של A1). המקום היחיד במודול ההשלמות שקורא אותו
+    (החלטה 300). r.status הוא עמודת §4.5 (לא הוזן / הוזן / דחייה מאושרת), לא הסטטוס העסקי."""
+    return AttStatus(r.outcome)
 
 
 # סטטוס במבחן המקורי שמחייב השלמה, והעילה של החובה (עסקי §7.1.2)
@@ -134,7 +134,7 @@ OWING: dict[AttStatus, DebtReason] = {AttStatus.absent: DebtReason.absent, AttSt
 
 def _cancel_dependents(db: Session, debt: Debt, actor: User | None, reason: str) -> None:
     """ביטול מדורג של מה שתלוי בחובה (BR-15, עסקי §7.1.2): הבקשה הפעילה (כולל שיבוץ או בחירת מועד),
-    בקשת חריגה ובקשת שינוי שממתינות, והצינתוק. הבקשה נשארת עם המועד שלה לתיעוד, בסטטוס "בוטלה" (החלטה 282)."""
+    בקשת חריגה ובקשת שינוי שממתינות, והצינתוק. הבקשה נשארת עם המועד שלה לתיעוד, בסטטוס "בוטלה" (החלטה 302)."""
     for r in debt.requests:
         if r.status not in ACTIVE_MR:
             continue
@@ -144,7 +144,7 @@ def _cancel_dependents(db: Session, debt: Debt, actor: User | None, reason: str)
         for sc in db.query(SlotChangeRequest).filter_by(request_id=r.id, status="pending").all():
             sc.status = "cancelled"
         # נקודת ההרחבה לצינתוק (041–043): כל צינתוק מתוכנן של הבקשה מתבטל כאן (cancel_calls_for). מודול
-        # אחר שצריך לדעת על הביטול מאזין ל-bus.DutyClosed, שנשלח גם בביטול (debt.status == cancelled) – החלטה 283
+        # אחר שצריך לדעת על הביטול מאזין ל-bus.DutyClosed, שנשלח גם בביטול (debt.status == cancelled) – החלטה 303
         cancel_calls_for(db, r)
         set_mr_status(db, r, MRStatus.cancelled, actor, reason)
 
@@ -176,7 +176,7 @@ def correction_reason(old: AttStatus, new: AttStatus) -> str:
 @bus.subscribe(bus.AttendanceStatusCorrected)
 def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> None:
     """024: תיקון אחרי אישור הרשימה. כבר לא חייבת – ביטול החובה הפתוחה וכל מה שתלוי בה.
-    עכשיו חייבת – חובה חדשה. נעדרה ↔ לא עברה – אותה חובה, רק העילה מתעדכנת (החלטה 281)."""
+    עכשיו חייבת – חובה חדשה. נעדרה ↔ לא עברה – אותה חובה, רק העילה מתעדכנת (החלטה 301)."""
     event, result, actor = ev.event, ev.result, ev.actor
     old_status, new_status = AttStatus(ev.old_status), _att_status(result)
     old_reason, new_reason = OWING.get(old_status), OWING.get(new_status)
@@ -202,7 +202,7 @@ def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> 
 
 # ---------------- סגירה ידנית (025) ----------------
 
-# סוגי הנימוק לסגירה ידנית (עסקי §7.1.2: "פטור, עבודה חלופית"), ועוד טקסט חופשי – החלטה 284
+# סוגי הנימוק לסגירה ידנית (עסקי §7.1.2: "פטור, עבודה חלופית"), ועוד טקסט חופשי – החלטה 304
 CLOSE_KINDS: dict[str, str] = {"exemption": "פטור", "alternative_work": "עבודה חלופית", "other": "אחר"}
 
 
@@ -214,7 +214,8 @@ def close_manually(db: Session, debt: Debt, actor: User, reason: str | None, kin
     note = (reason or "").strip()
     if kind == "other" and not note:
         bad("נימוק הוא שדה חובה")
-    if not can_transition_duty(debt.status, DebtStatus.closed_manual):
+    # רק חובה פתוחה או בתהליך. can_transition_duty מתירה מעבר לאותו מצב (no-op), ולכן סגירה שנייה נבדקת כאן
+    if debt.status not in OPEN_DEBT or not can_transition_duty(debt.status, DebtStatus.closed_manual):
         raise InvalidMakeupTransition("makeup_duty", debt.status, DebtStatus.closed_manual)
     text = note if kind == "other" else CLOSE_KINDS[kind] + (f": {note}" if note else "")
     _cancel_dependents(db, debt, actor, "החובה נסגרה ידנית")
@@ -224,7 +225,7 @@ def close_manually(db: Session, debt: Debt, actor: User, reason: str | None, kin
 # ---------------- דוח חובות ותיקות (049) ----------------
 
 def months_before(dt: datetime, months: int) -> datetime:
-    """אותו רגע, months חודשים קלנדריים אחורה (31.5 פחות 3 חודשים = 28/29.2) – החלטה 286."""
+    """אותו רגע, months חודשים קלנדריים אחורה (31.5 פחות 3 חודשים = 28/29.2) – החלטה 306."""
     y, m = divmod(dt.year * 12 + dt.month - 1 - months, 12)
     m += 1
     return dt.replace(year=y, month=m, day=min(dt.day, calendar.monthrange(y, m)[1]))
@@ -518,14 +519,19 @@ def schedule_call(db: Session, mr: MakeupRequest) -> None:
 
 
 def cancel_calls_for(db: Session, mr: MakeupRequest) -> None:
-    """נקודת ההרחבה לביטול צינתוק כשחובה, בקשה או שיבוץ מתבטלים."""
+    """נקודת ההרחבה לביטול צינתוק כשחובה, בקשה או שיבוץ מתבטלים. צינתוק מתוכנן שלא נשאר בו פריט נמחק.
+    הבדיקה אם נשאר פריט היא בשאילתה: call.items שכבר נטען בסשן (בלי autoflush) עדיין מכיל את הפריט שנמחק."""
+    calls = set()
     for item in db.query(CallItem).filter(CallItem.request_id == mr.id, CallItem.cancelled.is_(False)).all():
         if item.call.status == "scheduled":
+            calls.add(item.call)
             db.delete(item)
     db.flush()
-    for call in db.query(Call).filter(Call.status == "scheduled").all():
-        if not call.items:
+    for call in calls:
+        if not db.query(CallItem).filter(CallItem.call_id == call.id).count():
             db.delete(call)
+        else:
+            db.expire(call, ["items"])
 
 
 def set_call_pref(db: Session, mr: MakeupRequest, pref: CallPref) -> None:

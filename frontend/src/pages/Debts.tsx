@@ -67,13 +67,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
           </table>
         </div>
       )}
-      {closing && (
-        <Modal title={`סגירה ידנית: ${closing.student}`} onClose={() => setClosing(null)}>
-          <div className="faint">למשל: הוגשה עבודה חלופית. הסגירה נרשמת בהיסטוריה.</div>
-          <ReasonBox label="סיבה (חובה)" sendText="סגירת החוב" onCancel={() => setClosing(null)}
-            onSend={async (t) => { if (await act(() => post(`/debts/${closing.id}/close`, { reason: t }), 'החוב נסגר')) { setClosing(null); reload() } }} />
-        </Modal>
-      )}
+      {closing && <CloseDuty d={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); reload() }} />}
       {noteFor && (
         <Modal title={`הערת הנהלה על ${noteFor.student}`} onClose={() => setNoteFor(null)}>
           <div className="faint">ההערה מגיעה למרכזות המקצועות בסיכום היומי. התלמידה לא רואה אותה.</div>
@@ -83,6 +77,33 @@ export default function Debts({ mine }: { mine?: boolean }) {
       )}
       {assign && <GradAssign d={assign} onClose={() => { setAssign(null); reload() }} />}
     </div>
+  )
+}
+
+type CloseKind = 'exemption' | 'alternative_work' | 'other'
+
+/** סגירה ידנית של חובה (025): סוג הנימוק, ופירוט שחובה רק ב"אחר". */
+export function CloseDuty({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
+  const act = useAct()
+  const [kind, setKind] = useState<CloseKind>('exemption')
+  const [reason, setReason] = useState('')
+  const needsText = kind === 'other'
+  return (
+    <Modal title={`סגירה ידנית: ${d.student}`} onClose={onClose}>
+      <div className="stack-sm">
+        <div className="faint">הסגירה נרשמת בהיסטוריה.</div>
+        <Seg<CloseKind> value={kind} onChange={setKind} options={[['exemption', 'פטור'], ['alternative_work', 'עבודה חלופית'], ['other', 'אחר']]} />
+        <Field label={needsText ? 'פירוט (חובה)' : 'פירוט (לא חובה)'}>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+        </Field>
+        <div className="row">
+          <button className="btn sm primary" disabled={needsText && !reason.trim()} onClick={async () => {
+            if (await act(() => post(`/duties/${d.id}/close`, { kind, reason: reason.trim() || null }), 'החוב נסגר')) onDone()
+          }}>סגירת החוב</button>
+          <button className="btn sm ghost" onClick={onClose}>ביטול</button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

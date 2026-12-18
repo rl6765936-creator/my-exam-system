@@ -464,6 +464,34 @@
         "title": "ChangePasswordIn",
         "type": "object"
       },
+      "CloseIn": {
+        "description": "סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב\"אחר\", לא חובה בפטור ובעבודה חלופית). החלטה 304.",
+        "properties": {
+          "kind": {
+            "default": "other",
+            "enum": [
+              "exemption",
+              "alternative_work",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CloseIn",
+        "type": "object"
+      },
       "CommentIn": {
         "properties": {
           "text": {
@@ -3229,6 +3257,8 @@
     },
     "/api/debts/{did}/close": {
       "post": {
+        "deprecated": true,
+        "description": "רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2).",
         "operationId": "close_debt_api_debts__did__close_post",
         "parameters": [
           {
@@ -3245,7 +3275,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonIn"
+                "$ref": "#/components/schemas/CloseIn"
               }
             }
           },
@@ -3382,6 +3412,59 @@
           }
         ],
         "summary": "Demo Run Daily"
+      }
+    },
+    "/api/duties/{did}/close": {
+      "post": {
+        "description": "רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2).",
+        "operationId": "close_debt_api_duties__did__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close Debt"
       }
     },
     "/api/eligibility/decide": {
@@ -6957,6 +7040,7 @@
     },
     "/api/reports/old-debts": {
       "get": {
+        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
         "operationId": "old_debts_api_reports_old_debts_get",
         "parameters": [
           {

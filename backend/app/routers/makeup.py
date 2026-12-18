@@ -81,13 +81,13 @@ class ReasonIn(BaseModel):
 
 
 class CloseIn(BaseModel):
-    """סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב"אחר", לא חובה בפטור ובעבודה חלופית). החלטה 284."""
+    """סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב"אחר", לא חובה בפטור ובעבודה חלופית). החלטה 304."""
     kind: Literal["exemption", "alternative_work", "other"] = "other"
     reason: str | None = None
 
 
 @router.post("/duties/{did}/close")
-@router.post("/debts/{did}/close", deprecated=True)  # הנתיב הישן מאב הטיפוס, נשאר לתאימות (החלטה 285)
+@router.post("/debts/{did}/close", deprecated=True)  # הנתיב הישן מאב הטיפוס, נשאר לתאימות (החלטה 305)
 def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
     """רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2)."""
     d = db.get(Debt, did)

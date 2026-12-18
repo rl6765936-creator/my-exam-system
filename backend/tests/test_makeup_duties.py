@@ -59,6 +59,7 @@ def _approved_exam(db, statuses: list[AttStatus], coordinator=COORD) -> tuple[Ev
     for sid, st in zip(sids, statuses):
         if st != AttStatus.not_entered:
             ae.set_attendance(db, e, sid, st, coord, "manual")
+    ae.mark_list_pending(db, e)  # כמו בייבוא או בהזנה ידנית: הרשימה ממתינה לאישור (A1)
     ae.approve_list(db, e, coord)
     db.flush()
     return e, [db.get(Student, sid) for sid in sids]
@@ -123,7 +124,7 @@ def test_no_duties_before_the_list_is_approved(tx):
 # ---------------- 024: ביטול בתיקון סטטוס ----------------
 
 def test_att_status_is_the_single_reader_of_attendance_status(tx):
-    """החלטה 280: המודול קורא את הסטטוס של תוצאה רק דרך _att_status (מעבר עתידי ל-outcome של A1)."""
+    """החלטה 300: המודול קורא את הסטטוס של תוצאה רק דרך _att_status, שקוראת את outcome של A1."""
     e, _ = _approved_exam(tx, [AttStatus.failed])
     r = ae.results_for(tx, e)[0]
     assert mk._att_status(r) == AttStatus.failed
@@ -158,15 +159,17 @@ def test_correction_cancels_placement_and_call(tx):
     tx.flush()
     mk.pick_slot(tx, mr, slot, sara)
     mk.approve_assignment(tx, mr, sara)
+    tx.flush()  # SessionLocal בלי autoflush
     assert mr.status == MRStatus.placed
     assert tx.query(CallItem).filter_by(request_id=mr.id).count() == 1
+    call_id = tx.query(CallItem).filter_by(request_id=mr.id).one().call_id
     ae.set_attendance(tx, e, st.id, AttStatus.passed, coord, "manual")
     tx.flush()
     assert (d.status, mr.status) == (DebtStatus.cancelled, MRStatus.cancelled)
     assert tx.query(CallItem).filter_by(request_id=mr.id).count() == 0
     assert mr not in mk.slot_examinees(tx, slot, (MRStatus.placed, MRStatus.awaiting_placement))
-    assert not tx.query(Call).filter(Call.student_id == st.id, Call.status == "scheduled",
-                                     ~Call.items.any()).count()
+    tx.flush()
+    assert tx.get(Call, call_id) is None  # הצינתוק נשאר בלי פריטים – נמחק
 
 
 def test_correction_cancels_pending_exception_and_slot_change(tx):
@@ -224,7 +227,7 @@ def test_cancel_then_reverse_correction_gives_a_fresh_duty(tx):
 
 
 def test_absent_to_failed_keeps_the_duty_and_updates_reason(tx):
-    """החלטה 281: עדיין חייבת – אותה חובה (והבקשה שכבר נפתחה), רק העילה מתעדכנת."""
+    """החלטה 301: עדיין חייבת – אותה חובה (והבקשה שכבר נפתחה), רק העילה מתעדכנת."""
     e, (st,) = _approved_exam(tx, [AttStatus.absent])
     (d,) = _duties(tx, e)
     mr = mk.open_requests(tx, [d], _user(tx, SEC))[0]
@@ -248,7 +251,7 @@ def test_correction_does_not_reopen_or_cancel_a_closed_duty(tx):
 
 
 def test_cancellation_publishes_duty_closed_extension_point(tx):
-    """נקודת ההרחבה (החלטה 283): ביטול שולח DutyClosed עם status=cancelled."""
+    """נקודת ההרחבה (החלטה 303): ביטול שולח DutyClosed עם status=cancelled."""
     seen = []
 
     def listener(db, ev):
@@ -410,6 +413,16 @@ def test_coordinator_sees_only_her_subjects_in_old_duties(client, as_, db):
     other = d["foreign"].subject_id
     assert client.get(f"/api/reports/old-debts?subject_id={other}", headers=as_(COORD)).json()["rows"] == []
     assert client.get(f"/api/reports/old-debts?subject_id={other}", headers=as_(SEC)).json()["rows"]
+
+
+@pytest.mark.parametrize("who,code,sees_all", [(SEC, 200, True), (MGMT, 200, True), (STUDENT, 403, False)])
+def test_old_duties_report_permissions_per_role(client, as_, db, who, code, sees_all):
+    """הרשאות בשרת לכל תפקיד (§15.3): מזכירות והנהלה – כל המוסד; תלמידה – אסור."""
+    d = _aged_duties(db)
+    r = client.get("/api/reports/old-debts", headers=as_(who))
+    assert r.status_code == code
+    if sees_all:
+        assert {d["old"].id, d["foreign"].id} <= {row["id"] for row in r.json()["rows"]}
 
 
 def test_old_duties_filter_by_subject_and_home_class(client, as_, db):

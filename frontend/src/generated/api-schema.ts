@@ -448,7 +448,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close Debt */
+        /**
+         * Close Debt
+         * @deprecated
+         * @description רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2).
+         */
         post: operations["close_debt_api_debts__did__close_post"];
         delete?: never;
         options?: never;
@@ -504,6 +508,26 @@ export interface paths {
          * @description הרצה ידנית של המשימות היומיות והסיכום, דרך תשתית משימות הרקע (כל ריצה נרשמת ב-job_runs).
          */
         post: operations["demo_run_daily_api_demo_run_daily_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/duties/{did}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Debt
+         * @description רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2).
+         */
+        post: operations["close_debt_api_duties__did__close_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1848,7 +1872,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Old Debts */
+        /**
+         * Old Debts
+         * @description 049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
+         *     מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
+         */
         get: operations["old_debts_api_reports_old_debts_get"];
         put?: never;
         post?: never;
@@ -2419,6 +2447,20 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * CloseIn
+         * @description סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב"אחר", לא חובה בפטור ובעבודה חלופית). החלטה 304.
+         */
+        CloseIn: {
+            /**
+             * Kind
+             * @default other
+             * @enum {string}
+             */
+            kind: "exemption" | "alternative_work" | "other";
+            /** Reason */
+            reason?: string | null;
         };
         /** CommentIn */
         CommentIn: {
@@ -3866,7 +3908,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReasonIn"];
+                "application/json": components["schemas"]["CloseIn"];
             };
         };
         responses: {
@@ -3958,6 +4000,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    close_debt_api_duties__did__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

@@ -264,7 +264,7 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
               user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
               db: Session = Depends(get_db)):
     """049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-    מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 287)."""
+    מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
     months, cutoff = mk.old_duty_cutoff(db)
     q = (db.query(Debt).join(Debt.event).join(Debt.student)
          .filter(Debt.status.in_(list(mk.OPEN_DEBT)), Debt.created_at < cutoff))
