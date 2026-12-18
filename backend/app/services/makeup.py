@@ -136,9 +136,9 @@ def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> Non
 def _on_list_approved(db: Session, ev: bus.AttendanceListApproved) -> None:
     event, actor = ev.event, ev.actor
     for r in ev.results:
-        if r.status == AttStatus.absent:
+        if r.outcome == AttStatus.absent:
             create_debt(db, r.student, event, DebtReason.absent, actor)
-        elif r.status == AttStatus.failed:
+        elif r.outcome == AttStatus.failed:
             create_debt(db, r.student, event, DebtReason.failed, actor)
 
 
@@ -146,14 +146,14 @@ def _on_list_approved(db: Session, ev: bus.AttendanceListApproved) -> None:
 def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> None:
     event, result, old_status, actor = ev.event, ev.result, ev.old_status, ev.actor
     owes_old = old_status in (AttStatus.absent, AttStatus.failed)
-    owes_new = result.status in (AttStatus.absent, AttStatus.failed)
+    owes_new = result.outcome in (AttStatus.absent, AttStatus.failed)
     if owes_old and not owes_new:
         for debt in db.query(Debt).filter(Debt.student_id == result.student_id, Debt.event_id == event.id,
                                           Debt.status.in_(list(OPEN_DEBT))).all():
             cancel_debt(db, debt, actor, "תיקון סטטוס במבחן המקורי")
     elif owes_new and not owes_old:
         create_debt(db, result.student, event,
-                    DebtReason.absent if result.status == AttStatus.absent else DebtReason.failed, actor)
+                    DebtReason.absent if result.outcome == AttStatus.absent else DebtReason.failed, actor)
 
 
 # ---------------- סגירה ידנית (025) ----------------

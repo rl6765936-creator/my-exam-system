@@ -510,8 +510,6 @@ class Event(Base):
     moved: Mapped[bool] = mapped_column(Boolean, default=False)  # הוזז
     needs_attention: Mapped[str | None] = mapped_column(String(300))  # נפל על חג וכו'
     list_status: Mapped[ListStatus] = mapped_column(E(ListStatus), default=ListStatus.none)
-    list_approved_at: Mapped[datetime | None] = mapped_column(DateTime)
-    list_approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     list_pending_since: Mapped[date | None] = mapped_column(Date)
     list_secretary_reminded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
@@ -666,6 +664,8 @@ class PostponeRequest(Base):
 
 
 class AttStatus(str, enum.Enum):
+    """מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results
+    (attendance, result, status) דרך AttendanceResult.outcome (החלטה 200)."""
     not_entered = "not_entered"  # טרם הוזן
     present = "present"  # נכחה
     absent = "absent"  # נעדרה
@@ -674,17 +674,95 @@ class AttStatus(str, enum.Enum):
     postponed = "postponed"  # נדחה באישור
 
 
+class Attendance(str, enum.Enum):
+    """נוכחות (טכנולוגי §4.5)."""
+    present = "present"
+    absent = "absent"
+
+
+class ExamOutcome(str, enum.Enum):
+    """תוצאה (טכנולוגי §4.5): עברה / לא עברה."""
+    pass_ = "pass"
+    fail = "fail"
+
+
+class ResultStatus(str, enum.Enum):
+    """סטטוס השורה (טכנולוגי §4.5)."""
+    not_entered = "not_entered"  # טרם הוזן
+    entered = "entered"  # הוזן (נוכחות, ואולי תוצאה)
+    postponed_approved = "postponed_approved"  # נדחה באישור – רק מבקשת דחייה
+
+
+# מצב עסקי ← (status, attendance, result)
+OUTCOME_COLUMNS: dict[AttStatus, tuple[ResultStatus, Attendance | None, ExamOutcome | None]] = {
+    AttStatus.not_entered: (ResultStatus.not_entered, None, None),
+    AttStatus.present: (ResultStatus.entered, Attendance.present, None),
+    AttStatus.absent: (ResultStatus.entered, Attendance.absent, None),
+    AttStatus.passed: (ResultStatus.entered, Attendance.present, ExamOutcome.pass_),
+    AttStatus.failed: (ResultStatus.entered, Attendance.present, ExamOutcome.fail),
+    AttStatus.postponed: (ResultStatus.postponed_approved, None, None),
+}
+_COLUMNS_OUTCOME = {v: k for k, v in OUTCOME_COLUMNS.items()}
+
+
 class AttendanceResult(Base):
-    __tablename__ = "attendance_results"
-    __table_args__ = (UniqueConstraint("event_id", "student_id"),)
+    """נוכחות ותוצאה של תלמידה במבחן המקורי (טכנולוגי §4.5, הטבלה exam_results; משימות 019–021).
+
+    שם המחלקה נשאר מאב הטיפוס (כמו History ← audit_log), ו-ExamResult הוא שם נרדף. המצב העסקי (פרק 10)
+    הוא outcome, שמחושב משלוש העמודות ונכתב רק דרך set_outcome (החלטה 200)."""
+    __tablename__ = "exam_results"
+    __table_args__ = (
+        UniqueConstraint("event_id", "student_id", name="uq_exam_results_event_student"),
+        CheckConstraint(_in_values("status", ResultStatus), name="ck_exam_results_status"),
+        CheckConstraint("attendance IS NULL OR " + _in_values("attendance", Attendance), name="ck_exam_results_attendance"),
+        CheckConstraint("result IS NULL OR " + _in_values("result", ExamOutcome), name="ck_exam_results_result"),
+        # עקביות: תוצאה רק למי שנכחה; נוכחות רק בשורה שהוזנה; שורה שהוזנה – עם נוכחות
+        CheckConstraint("result IS NULL OR attendance = 'present'", name="ck_exam_results_result_needs_presence"),
+        CheckConstraint("(status = 'entered') = (attendance IS NOT NULL)", name="ck_exam_results_entered_has_attendance"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
-    status: Mapped[AttStatus] = mapped_column(E(AttStatus), default=AttStatus.not_entered)
-    grade: Mapped[float | None] = mapped_column()
+    attendance: Mapped[Attendance | None] = mapped_column(E(Attendance))
+    result: Mapped[ExamOutcome | None] = mapped_column(E(ExamOutcome))
+    score: Mapped[float | None] = mapped_column()  # רק אם results.store_score (⏳ שאלה 11)
+    status: Mapped[ResultStatus] = mapped_column(E(ResultStatus), default=ResultStatus.not_entered)
     source: Mapped[str] = mapped_column(String(20), default="manual")  # import / manual / postpone
+    import_row_id: Mapped[int | None] = mapped_column(ForeignKey("import_rows.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     student: Mapped[Student] = relationship()
+
+    def __init__(self, outcome: AttStatus | None = None, **kw: Any) -> None:
+        super().__init__(**kw)
+        if outcome is not None or "status" not in kw:
+            self.set_outcome(outcome or AttStatus.not_entered)
+
+    @property
+    def outcome(self) -> AttStatus:
+        key = (ResultStatus(self.status or ResultStatus.not_entered),
+               Attendance(self.attendance) if self.attendance else None,
+               ExamOutcome(self.result) if self.result else None)
+        return _COLUMNS_OUTCOME[key]
+
+    def set_outcome(self, outcome: AttStatus) -> None:
+        self.status, self.attendance, self.result = OUTCOME_COLUMNS[AttStatus(outcome)]
+
+
+ExamResult = AttendanceResult
+
+
+class ResultListApproval(Base):
+    """אישור רשימת הנעדרות ומי שלא עברו (טכנולוגי §4.5; משימה 021). שורה אחת לכל מבחן, נוצרת באישור."""
+    __tablename__ = "result_list_approvals"
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    approved_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    approved_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    absent_count: Mapped[int] = mapped_column(Integer, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0)
+    approved_by: Mapped[User] = relationship()
 
 
 class QuizRecord(Base):
