@@ -24,7 +24,7 @@ const ROWS: EligibilityRow[] = [
 ]
 
 function setup() {
-  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => json({ ok: true }))
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({ ok: true }))
   vi.stubGlobal('fetch', fetchMock)
   const onDone = vi.fn()
   render(<ToastProvider><EligibilityTable rows={ROWS} onDone={onDone} /></ToastProvider>)
