@@ -31,7 +31,7 @@ def approvals_tick(db):
 
 @job("lifecycle.daily", daily_at=daily_jobs_time)
 def lifecycle_daily(db):
-    """המשימות היומיות של אב הטיפוס: רשימות שלא אושרו, טופס חסר, תזכורות זכאות, צינתוקים, בוגרות.
+    """המשימות היומיות של אב הטיפוס: רשימות שלא אושרו, תזכורות זכאות, צינתוקים, בוגרות.
     יפוצלו למשימות של §6 (attendance.unapproved_lists, makeups.missing_forms וכו') במשימות של כל נושא."""
     return run_daily(db)
 
@@ -53,3 +53,11 @@ def digest_daily(db):
 def imports_process(db, import_id: int):
     """פענוח קובץ ייבוא גדול ברקע (אפיון טכנולוגי §6, §9). אידמפוטנטית: ייבוא שכבר פוענח מדולג."""
     return importer.process(db, import_id)
+
+
+@job("makeups.missing_forms", daily_at=daily_jobs_time)
+def makeups_missing_forms(db):
+    """מועד השלמה בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן בלי טופס ← התראה למרכזת
+    המבחן (טכנולוגי §6, עסקי §7.1.5). אידמפוטנטית: התראה אחת לכל מבחן, מועד ותאריך (החלטה 256)."""
+    from .services.makeup_sessions import notify_missing_forms
+    return notify_missing_forms(db)

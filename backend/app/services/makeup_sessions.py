@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, Event, EventStatus, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
+    EXAM_TYPES, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
     SlotStatus, StoredFile, Subject, User,
 )
 from ..security import bad
@@ -167,6 +167,8 @@ def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
     reason = (reason or "").strip()
     if not reason:
         bad("נימוק הוא שדה חובה")
+    if s.status == SlotStatus.cancelled:  # "בוטל" שוב אינו מעבר ב-set_session_status, אבל ביטול כפול אסור
+        raise InvalidMakeupTransition("makeup_session", s.status, SlotStatus.cancelled)
     released = slot_examinees(db, s, ASSIGNED)
     set_session_status(db, s, SlotStatus.cancelled, actor, reason)  # 409 אם המועד כבר התקיים או בוטל
     for mr in released:
@@ -203,9 +205,9 @@ def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[Ma
     replaced = form is not None
     old = {"file": form.file.name} if form else None
     if form:
-        form.file_id, form.uploaded_by_id, form.uploaded_at = f.id, actor.id, now()
+        form.file, form.uploaded_by, form.uploaded_at = f, actor, now()  # דרך היחסים, כדי שהתשובה תראה את החדש
     else:
-        form = MakeupForm(event_id=event.id, file_id=f.id, uploaded_by_id=actor.id)
+        form = MakeupForm(event_id=event.id, file=f, uploaded_by=actor)
         db.add(form)
     db.flush()
     record(db, "event", event.id, "החלפת טופס השלמה" if replaced else "העלאת טופס השלמה", actor=actor,

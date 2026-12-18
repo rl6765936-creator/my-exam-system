@@ -5,7 +5,7 @@ uploaded_by ו-uploaded_at. העמודה id והאילוץ הייחודי על e
 אחורה: הכול חוזר, כולל id (SERIAL) כמפתח ראשי והייחודיות על event_id.
 
 Revision ID: e7b2c4a91f30
-Revises: a52e0c9b4d11
+Revises: e2c1a5d7f146
 Create Date: 2026-12-17 20:00:00
 
 """
@@ -15,7 +15,7 @@ from alembic import op
 
 
 revision: str = 'e7b2c4a91f30'
-down_revision: Union[str, Sequence[str], None] = 'a52e0c9b4d11'
+down_revision: Union[str, Sequence[str], None] = 'e2c1a5d7f146'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
