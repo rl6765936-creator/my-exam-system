@@ -1,5 +1,5 @@
 """נוכחות, ייבוא, לוח המוסד, דוחות, מסכי בית, קבצים וכלי דמו."""
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -7,11 +7,9 @@ from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from ..clock import now
-from ..services import app_settings
 from ..db import get_db
 from ..models import (
-    AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
+    AttStatus, CallLog, Debt, EmailOutbox, Event, ImportJob, ImportRow,
     PostponeRequest, QuizRecord, Role, StoredFile, Student,
     StudentSpecialization, User,
 )
@@ -21,6 +19,7 @@ from ..security import (
 )
 from ..services import after_exam as ae
 from ..services import home as hm
+from ..services import makeup as mk
 from ..services import importer
 from ..services.digest import info_items
 from ..services import files
@@ -326,24 +325,26 @@ def missing_report(start: date | None = None, end: date | None = None, home_clas
 def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,
               user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
               db: Session = Depends(get_db)):
-    subj = _report_subjects(db, user)
-    months = app_settings.get("makeups.old_duty_months", db)
-    limit = now() - timedelta(days=30 * months)
-    q = db.query(Debt).filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]), Debt.created_at < limit)
+    """049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
+    מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 287)."""
+    months, cutoff = mk.old_duty_cutoff(db)
+    q = (db.query(Debt).join(Debt.event).join(Debt.student)
+         .filter(Debt.status.in_(list(mk.OPEN_DEBT)), Debt.created_at < cutoff))
+    q = scope_filter(db, user, q, subject_col=Debt.subject_id, owner_col=Event.owner_id)
+    if subject_id:
+        q = q.filter(Debt.subject_id == subject_id)
+    if home_class_id:
+        q = q.filter(Student.home_class_id == home_class_id)
     rows = []
-    for d in q.order_by(Debt.created_at).all():
-        if subj is not None and d.subject_id not in subj:
-            continue
-        if subject_id and d.subject_id != subject_id:
-            continue
-        if home_class_id and d.student.home_class_id != home_class_id:
-            continue
+    for d in q.order_by(Debt.created_at, Debt.id).all():
         rows.append({"id": d.id, "student": d.student.full_name, "home_class": d.student.home_class.name if d.student.home_class else "",
-                     "subject": d.subject.name if d.subject else d.event.title, "reason": DEBT_REASON_LABEL[d.reason.value],
+                     "subject": d.subject.name if d.subject else d.event.title, "event": d.event.title,
+                     "event_date": d.event.date.isoformat(), "reason": DEBT_REASON_LABEL[d.reason.value],
                      "date": d.created_at.date().isoformat(), "status": DEBT_STATUS_LABEL[d.status.value]})
     if export:
-        data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "עילה", "תאריך", "סטטוס"],
-                                      [[r["student"], r["home_class"], r["subject"], r["reason"], r["date"], r["status"]] for r in rows])
+        data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "מבחן", "תאריך המבחן", "עילה", "נוצרה", "סטטוס"],
+                                      [[r["student"], r["home_class"], r["subject"], r["event"], r["event_date"], r["reason"],
+                                        r["date"], r["status"]] for r in rows])
         return _xlsx(data, "old-debts.xlsx")
     return {"months": months, "rows": rows}
 
