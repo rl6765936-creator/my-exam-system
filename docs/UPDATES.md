@@ -1,3 +1,57 @@
+# עדכון: איחוד גל 14 ל-main (18.12.2026)
+
+## מה נכנס
+
+| ענף | Issue | PR | נושא | החלטות |
+|---|---|---|---|---|
+| `task/A1-attendance-results` | #144 | #175 | נוכחות ותוצאות של המבחן המקורי: ייבוא (019), מסך ותיקון ידני (020), אישור רשימה (021) ותצוגה לתלמידה (056) | 200–209 |
+
+## שינויים שמשפיעים על ענפים אחרים
+
+- **טבלה בשם חדש:** `attendance_results` היא עכשיו `exam_results` (טכנולוגי §4.5), עם `attendance` / `result` / `status` / `score` / `import_row_id`. שם המחלקה `AttendanceResult` נשאר, ו-`ExamResult` שם נרדף.
+- **`r.status` ← `r.outcome`:** המצב העסקי (שש האפשרויות של פרק 10) נקרא ב-`r.outcome` ונכתב רק דרך `r.set_outcome(...)`. `r.status` הוא עכשיו עמודת הסטטוס של §4.5 (`not_entered` / `entered` / `postponed_approved`). חשוב ל-M1 (#152), A2 (#162) ודוח החוסרים.
+- **אישור רשימה:** נשמר ב-`result_list_approvals`. העמודות `events.list_approved_at` / `list_approved_by_id` הוסרו (הנתונים הועברו במיגרציה). `events.list_status` נשאר.
+- **מודול `attendance`:** `services/attendance.py` ו-`routers/attendance.py`. `after_exam` עדיין מייצא את השמות הישנים. "נדחה באישור" נכתב רק דרך `attendance.mark_postponed` (גם מ-`after_exam.decide_postpone`).
+- **נתיבי API:** `/events/{id}/results...`, `PATCH /results/{id}`, `POST /events/{id}/results/approve`, `GET /me/results`. הנתיבים הישנים `/events/{id}/attendance...` ב-`ops.py` הוסרו.
+- **לקוח:** הלשונית "נוכחות ותוצאות" עברה מ-`EventPage.tsx` ל-`pages/EventAttendance.tsx`.
+- **משימה יומית חדשה:** `attendance.unapproved_lists` (פוצלה מ-`lifecycle.daily`). מי שמשנה את `lifecycle.run_daily` (M3) צריכה לשמור על הפיצול.
+- **רכיב הייבוא:** חסימת קובץ שכבר נקלט בודקת גם את ההקשר (החלטה 206), `save` מקבלת `_row_id`, ובתצוגה המקדימה יש קבוצה חדשה "אזהרות" (`warnings`, החלטה 207).
+- **אירועי מערכת:** השדות של `AttendanceListApproved` ו-`AttendanceStatusCorrected` לא השתנו.
+
+## התנגשויות שנפתרו
+
+- **ענף A1 מול main (95eed62):** נפתרו בענף עצמו לפני ה-PR (`ops.py`, `after_exam.py`, `importer.py`, `lifecycle.py`, `texts.ts`, פירוט ב-c96675a).
+- **`DECISIONS.md` מול גל 13 (E1):** נשמרו השורות של שני הצדדים (180–188 ו-200–209).
+- **מיגרציה:** `a1e5c0d14144` נשענה על `e2c1a5d7f146`, והועברה אל `d5f9a059e3c1` (E1, גל 13). אין בדיקת ירידה שמפנה אליה. השרשרת:
+  … ← `e2c1a5d7f146` ← `d5f9a059e3c1` ← `a1e5c0d14144`.
+- **E1 מול A1:** אין חפיפה. E1 לא משתמש ב-`list_approved_*`, ב-`attendance_results` או בנתיבי הנוכחות הישנים.
+
+## ❓ שאלות שמחכות למשתמשת
+
+נרשמו ב-`docs/open-questions.md`:
+
+| # | שאלה | מה מומש בינתיים |
+|---|---|---|
+| ח6 (עודכן) | התראה בפעמון אחרי ייבוא או שיוך – יותר מדי? | אחת ליום לכל מבחן (החלטה 205) |
+| ח24 | מזכירות מתקנות גם אחרי אישור הרשימה? | כן, כל תיקון בהיסטוריה ומעדכן חובות |
+| ח25 | אישור רשימה עם "טרם הוזן"? | מותר, עם מונה בחלון האישור (החלטה 209) |
+| ח26 | ציון (⏳ שאלה 11) | `results.store_score` עובד; התלמידה לא רואה ציון |
+
+## תוצאות בדיקה (מקומית, לפני המיזוג, מסד `exam_test_merge14`)
+
+__RESULTS__
+
+## ✅ סנכרון
+
+- `alembic upgrade head` משנה את שם הטבלה ומעביר את אישורי הרשימות (עם העברת נתונים בשני הכיוונים).
+- מיגרציה חדשה נשענת על `a1e5c0d14144`.
+
+## 🧹 אחרי המיזוג
+
+‏#144 ייסגר. M1 (#152) נפתח: הוא חיכה ל-A1 (המאזינים קוראים `r.outcome`).
+
+---
+
 # עדכון: איחוד גל 12 ל-main (18.12.2026)
 
 ## מה נכנס
