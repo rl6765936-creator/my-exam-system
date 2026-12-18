@@ -45,9 +45,9 @@ class EventIn(BaseModel):
     teacher_name: str | None = None
     description: str | None = None
     internal_notes: str | None = None
-    fixed: bool | None = False
-    blocked_before: int | None = 0
-    blocked_after: int | None = 0
+    fixed: bool | None = None  # חובה (חוץ ממבחן חיצוני, שהוא קבוע אוטומטית). נבדק ב-normalize_fields
+    blocked_before: int | None = None  # חובה במבחן
+    blocked_after: int | None = None  # ברירת מחדל 0
     postponable: bool = False
     max_postpone_days: int | None = None
     allow_advance: bool = False
@@ -117,10 +117,20 @@ def _analysis(db: Session, user: User, e: Event, findings) -> dict:
     }
 
 
+def _notify_on_behalf(db: Session, owner: User, typed_by: User | None, e: Event, created: bool) -> None:
+    """מזכירה (או מחליפה) יצרה או ערכה אירוע בשם המרכזת: המרכזת מקבלת הודעה בסיכום היומי (עסקי §5.1.6)."""
+    if typed_by is None:
+        return
+    what = "נוצר בשמך" if created else "עודכן בשמך"
+    notify(db, owner, "on_behalf", f"אירוע {what} על ידי {typed_by.full_name}: {e.title}",
+           body=fmt_date(e.date), link=f"/events/{e.id}", channels=("digest",))
+
+
 def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | None = None) -> dict:
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
     _validate_scope(db, owner, body)
+    svc.check_school_day(db, body.type, body.date)
     if existing is None:
         e = Event(owner_id=owner.id, typed_by_id=(typed_by or owner).id, status=EventStatus.draft)
         db.add(e)
@@ -136,6 +146,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     if body.draft:
         e.status = EventStatus.draft
         record(db, "event", e.id, "יצירה כמועד לא סופי" if existing is None else "עריכה", actor=owner, typed_by=typed_by)
+        _notify_on_behalf(db, owner, typed_by, e, existing is None)
         notify(db, owner, "draft_saved", f"קבעת מועד לא סופי ל{e.title}", body="כדאי לברר ולאשר",
                link=f"/events/{e.id}")
         db.commit()
@@ -152,9 +163,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
         return {"saved": False, "load_only": True, **a}
     record(db, "event", e.id, "יצירה" if existing is None else "עריכה לפני פרסום", actor=owner, typed_by=typed_by,
            new=svc.creation_snapshot(e))
-    if typed_by:
-        notify(db, owner, "on_behalf", f"אירוע נוצר בשמך על ידי {typed_by.full_name}: {e.title}",
-               body=fmt_date(e.date), link=f"/events/{e.id}", channels=("digest",))
+    _notify_on_behalf(db, owner, typed_by, e, existing is None)
     if other_approvers:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=owner,

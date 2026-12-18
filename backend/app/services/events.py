@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
@@ -27,9 +28,15 @@ POSTPONE_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.su
 
 
 # ---------------- אימות הטופס (059) ----------------
+# אילו שדות שייכים לכל סוג (עסקי §9.1, החלטה 181). הלקוח מחזיק עותק של אותה טבלה ב-frontend/src/eventForm.ts.
+PREP_START_TYPES = {EventType.project, EventType.submission}  # "תחילת תקופת הכנה: פרויקט ועבודה"
+BLOCKED_DAYS_TYPES = set(EXAM_TYPES)  # מנוע ההתנגשויות משתמש בימים החסומים רק בין מבחנים (טכנולוגי §5.2)
+POSTPONE_FIELD_TYPES = {EventType.internal_exam, EventType.submission, EventType.project}  # חיצוני: נעול
+NON_SCHOOL_DAY_TYPES_KEY = "events.non_school_day_types"  # ⏳ החלטה 182
+
 
 def normalize_fields(data: dict) -> dict:
-    """אוכף את כללי הטופס לפי סוג, גם בשרת."""
+    """אוכף את כללי הטופס לפי סוג, גם בשרת: שדות חובה, טווחים, ושדות שלא שייכים לסוג מתאפסים."""
     t = EventType(data["type"])
     if not (data.get("title") or "").strip():
         bad("שם או מקצוע הוא שדה חובה")
@@ -37,27 +44,48 @@ def normalize_fields(data: dict) -> dict:
         bad("תאריך ושעה הם שדות חובה")
     if data.get("group_type") is None:
         bad("קבוצה היא שדה חובה")
-    if t not in (EventType.project, EventType.submission):
+    if t not in PREP_START_TYPES:
         data["prep_start"] = None
+    elif data.get("prep_start") and data["prep_start"] > data["date"]:
+        bad("תחילת תקופת ההכנה צריכה להיות לפני מועד האירוע")
     if t == EventType.external_exam:
         data["fixed"] = True  # חיצוני = קבוע אוטומטית, ושדות הדחייה נעולים
+    if t not in POSTPONE_FIELD_TYPES:
         data["postponable"] = False
-        data["max_postpone_days"] = None
-        data["allow_advance"] = False
-    if t in (EventType.trip, EventType.activity):
-        data["postponable"] = False
-        data["max_postpone_days"] = None
         data["allow_advance"] = False
     if not data.get("postponable"):
         data["max_postpone_days"] = None
-    if t in EXAM_TYPES:
+    elif data.get("max_postpone_days") is not None and data["max_postpone_days"] < 1:
+        bad("מקסימום ימי דחייה הוא לפחות יום לימודים אחד")
+    if data.get("duration_minutes") is not None and data["duration_minutes"] < 1:
+        bad("משך האירוע הוא מספר דקות חיובי")
+    if t in BLOCKED_DAYS_TYPES:
         if data.get("blocked_before") is None:
             bad("ימים חסומים לפני הוא שדה חובה במבחן")
-    data["blocked_before"] = max(0, int(data.get("blocked_before") or 0))
-    data["blocked_after"] = max(0, int(data.get("blocked_after") or 0))
+        if data.get("blocked_after") is None:
+            data["blocked_after"] = 0  # "אחרי" ברירת מחדל 0
+        if data["blocked_before"] < 0 or data["blocked_after"] < 0:
+            bad("מספר הימים החסומים לא יכול להיות שלילי")
+    else:
+        data["blocked_before"] = data["blocked_after"] = 0
     if data.get("fixed") is None:
         bad("קבוע או גמיש הוא שדה חובה")
     return data
+
+
+def school_day_error(db: Session, event_type: EventType, d: date) -> str | None:
+    """אירוע לא חל ביום שאינו יום לימודים, חוץ מהסוגים שבהגדרה (טכנולוגי §5.1, החלטה 182)."""
+    if SchoolDays(db).is_school_day(d):
+        return None
+    if EventType(event_type).value in app_settings.get(NON_SCHOOL_DAY_TYPES_KEY, db):
+        return None
+    return f"{fmt_date(d)} אינו יום לימודים (שבת, חג או חופשה). אפשר לבחור יום לימודים אחר"
+
+
+def check_school_day(db: Session, event_type: EventType, d: date) -> None:
+    err = school_day_error(db, event_type, d)
+    if err:
+        raise HTTPException(400, {"code": "not_school_day", "message_he": err, "details": {"date": d.isoformat()}})
 
 
 # ---------------- עזרים ----------------
@@ -353,6 +381,9 @@ def expire_and_remind(db: Session) -> dict:
 # ---------------- שינוי תאריך (082, 083) ----------------
 
 def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
+    day_err = school_day_error(db, event.type, new_date)
+    if day_err:
+        return day_err
     if event.type not in POSTPONE_TYPES:
         return None
     if new_date > event.date:
