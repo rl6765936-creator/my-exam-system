@@ -67,7 +67,7 @@ def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
                 "approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {ev.title}",
                 (f"מול {', '.join(c['title'] for c in my_events)} · " if my_events else "")
                 + f"{fmt_date(date.fromisoformat(target))} · {affected} תלמידות מושפעות",
-                urgent=r.urgent, due=r.due_at, link=f"/events/{ev.id}", actions=["approve", "reject", "details"],
+                urgent=r.urgent, due=r.due_at, link=f"/approvals/{r.id}", actions=["approve", "reject", "details"],
                 data={"kind": r.kind.value, "requester_phone": r.requester.phone},
                 for_name=_for_name(db, user, d.approver_id), created=r.created_at))
             break

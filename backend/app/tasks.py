@@ -5,7 +5,7 @@ from .config import settings
 from .services import app_settings
 from .services.digest import run_digest
 from .services import importer
-from .services.events import expire_and_remind
+from .services.approvals import tick as approvals_tick_run
 from .services.jobs import job
 from .services.lifecycle import run_daily
 from .services.school_calendar import rebuild_school_days
@@ -26,7 +26,7 @@ def digest_time() -> time:
 @job("approvals.tick", every_minutes=settings.approvals_tick_minutes)
 def approvals_tick(db):
     """תזכורות ופקיעה של בקשות אישור. אידמפוטנטית: בקשה שפקעה או שקיבלה תזכורת לא מטופלת שוב."""
-    return expire_and_remind(db)
+    return approvals_tick_run(db)
 
 
 @job("lifecycle.daily", daily_at=daily_jobs_time)

@@ -113,7 +113,7 @@ def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
         r = db.get(ApprovalRequest, entity_id)
         if r is None:
             return False
-        return (r.requester_id in mine or any(d.approver_id in mine for d in r.decisions)
+        return (r.requester_id in mine or any(d.approver_id in mine or d.acting_id in mine for d in r.decisions)
                 or can_manage_event(db, user, r.event))
     if entity_type == "postpone":
         r = db.get(PostponeRequest, entity_id)

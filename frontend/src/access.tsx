@@ -55,6 +55,9 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // ניהול המערכת
   '/admin': ADMIN,
   '/admin/settings': ADMIN,
+  // בקשות אישור על התנגשות (E4)
+  '/approvals': WORKERS,
+  '/approvals/:id': WORKERS,
 }
 
 /** מסכים שנפתחים בלי התחברות (משימה 107). הם לא בטבלה, כי אין בהם מידע של אף משתמשת. */

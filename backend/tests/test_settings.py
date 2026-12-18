@@ -70,6 +70,7 @@ SETTINGS_MIGRATIONS = {
     "b7e1c0d5a012_student_idle_logout_setting.py": "NEW_SETTINGS",
     "c3a7f1e2d107_auth_security.py": "NEW_SETTINGS",
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
+    "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
 }
 
 
@@ -198,16 +199,22 @@ def test_nullable_number_accepts_empty(client, as_, restore):
 # ---------- ההגדרות משפיעות על המערכת ----------
 
 def test_approval_due_follows_settings(db, as_, client, restore):
-    from app.services.events import request_due
+    from app.services.approvals import deadline_after, response_due
+    from app.clock import frozen
 
-    far = today() + timedelta(days=30)
-    urgent, due = request_due(far, False)
-    assert not urgent and abs((due - now()) - timedelta(hours=48)) < timedelta(minutes=1)
-    urgent, due = request_due(today() + timedelta(days=1), False)  # פחות מ-3 ימים ← דחופה
-    assert urgent and abs((due - now()) - timedelta(hours=12)) < timedelta(minutes=1)
-    client.put("/api/settings/approval.response_hours.normal", json={"value": 24}, headers=as_("rivka"))
-    _, due = request_due(far, False)
-    assert abs((due - now()) - timedelta(hours=24)) < timedelta(minutes=1)
+    with frozen(now()):
+        far = today() + timedelta(days=30)
+        urgent, due = response_due(db, far, False)
+        assert not urgent and due == deadline_after(db, now(), 48)  # בשעות של ימי לימודים (F4, החלטה 503)
+        urgent, due = response_due(db, today() + timedelta(days=1), False)  # פחות מ-3 ימים ← דחופה
+        assert urgent and due == deadline_after(db, now(), 12)
+        client.put("/api/settings/approval.response_hours.normal", json={"value": 24}, headers=as_("rivka"))
+        db.expire_all()
+        _, due = response_due(db, far, False)
+        assert due == deadline_after(db, now(), 24)
+        client.put("/api/settings/approval.school_hours_only", json={"value": False}, headers=as_("rivka"))
+        _, due = response_due(db, far, False)
+        assert abs((due - now()) - timedelta(hours=24)) < timedelta(minutes=1)
 
 
 def test_default_call_pref_follows_voice_settings(client, as_, restore):

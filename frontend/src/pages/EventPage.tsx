@@ -131,6 +131,7 @@ function Details({ e }: { e: any; reload: () => void }) {
                 </span>
               </div>
               {r.reason && <div className="faint">סיבה: {r.reason}</div>}
+              <Link to={`/approvals/${r.id}`}>לדף הבקשה</Link>
               {r.approvers.map((a: any) => (
                 <div key={a.name} className="row" style={{ fontSize: 16 }}>
                   <span>{a.name}{a.substitute ? ` (מחליפה: ${a.substitute})` : ''}:</span>

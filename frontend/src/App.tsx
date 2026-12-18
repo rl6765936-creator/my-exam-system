@@ -38,6 +38,7 @@ import Demo from './pages/Demo'
 import StudentHome from './pages/student/StudentHome'
 import StudentMakeups from './pages/student/StudentMakeups'
 import { StudentMissing, StudentRequests, StudentResults } from './pages/student/StudentLists'
+import { ApprovalPage, ApprovalsList } from './pages/Approvals'
 import { HandledButton } from './components/HandledButton'
 
 export default function App() {
@@ -93,6 +94,8 @@ export default function App() {
             <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />
             <Route path="/settings" element={<RequireRole pattern="/settings"><Settings /></RequireRole>} />
             <Route path="/demo" element={<RequireRole pattern="/demo"><Demo /></RequireRole>} />
+            <Route path="/approvals" element={<RequireRole pattern="/approvals"><ApprovalsList /></RequireRole>} />
+            <Route path="/approvals/:id" element={<RequireRole pattern="/approvals/:id"><ApprovalPage /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Shell>
