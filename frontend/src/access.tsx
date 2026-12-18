@@ -41,6 +41,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/coordinator/debts': COORDINATOR,
   '/coordinator/calls': COORDINATOR,
   '/coordinator/missing': COORDINATOR,
+  '/coordinator/eligibility': COORDINATOR, // M3: אישור זכאות
   '/postpone': WORKERS, // הרשימה בשרת פתוחה גם למזכירות; ההחלטה עצמה רק למרכזת
   // מזכירות
   '/secretary/today': SECRETARY,

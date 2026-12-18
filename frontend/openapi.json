@@ -521,22 +521,6 @@
         "title": "DayType",
         "type": "string"
       },
-      "DebtIdsIn": {
-        "properties": {
-          "debt_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Debt Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "debt_ids"
-        ],
-        "title": "DebtIdsIn",
-        "type": "object"
-      },
       "DetailsIn": {
         "properties": {
           "description": {
@@ -615,7 +599,7 @@
         "title": "DetailsIn",
         "type": "object"
       },
-      "EligIn": {
+      "EligibilityIn": {
         "properties": {
           "approve": {
             "title": "Approve",
@@ -644,7 +628,7 @@
           "ids",
           "approve"
         ],
-        "title": "EligIn",
+        "title": "EligibilityIn",
         "type": "object"
       },
       "ErrorOut": {
@@ -1073,16 +1057,27 @@
       },
       "OpenIn": {
         "properties": {
-          "debt_ids": {
+          "duty_ids": {
             "items": {
               "type": "integer"
             },
-            "title": "Debt Ids",
+            "title": "Duty Ids",
             "type": "array"
+          },
+          "student_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Id"
           }
         },
         "required": [
-          "debt_ids"
+          "duty_ids"
         ],
         "title": "OpenIn",
         "type": "object"
@@ -3348,47 +3343,6 @@
         "summary": "Demo Run Daily"
       }
     },
-    "/api/eligibility/decide": {
-      "post": {
-        "operationId": "eligibility_decide_api_eligibility_decide_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EligIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Eligibility Decide"
-      }
-    },
     "/api/events": {
       "get": {
         "operationId": "list_events_api_events_get",
@@ -5516,6 +5470,120 @@
         "summary": "Load Month"
       }
     },
+    "/api/makeup-requests": {
+      "post": {
+        "description": "בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום.",
+        "operationId": "open_requests_api_makeup_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Requests"
+      }
+    },
+    "/api/makeup-requests/eligibility": {
+      "get": {
+        "description": "בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.",
+        "operationId": "eligibility_queue_api_makeup_requests_eligibility_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Eligibility Queue"
+      },
+      "post": {
+        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).",
+        "operationId": "eligibility_decide_api_makeup_requests_eligibility_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EligibilityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Eligibility Decide"
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "me_api_me_get",
@@ -5586,6 +5654,38 @@
           }
         ],
         "summary": "Set Availability"
+      }
+    },
+    "/api/me/duties": {
+      "get": {
+        "description": "רק חובות שעוד צריך להשלים, בלי חובות סגורות ובלי היסטוריית ניסיונות (עסקי §7.2.1).",
+        "operationId": "my_duties_api_me_duties_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Duties"
       }
     },
     "/api/me/events": {
@@ -5705,8 +5805,9 @@
     },
     "/api/me/makeups": {
       "get": {
-        "description": "רק חובות שעוד צריך להשלים. בלי היסטוריית ניסיונות ובלי חובות שנסגרו.",
-        "operationId": "my_makeups_api_me_makeups_get",
+        "deprecated": true,
+        "description": "השם של אב הטיפוס. נשאר זמנית לענפים מקבילים; קוד חדש משתמש ב-/me/duties (החלטה 261).",
+        "operationId": "my_makeups_legacy_api_me_makeups_get",
         "responses": {
           "200": {
             "content": {
@@ -5732,48 +5833,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "My Makeups"
-      }
-    },
-    "/api/me/makeups/request": {
-      "post": {
-        "operationId": "my_open_request_api_me_makeups_request_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DebtIdsIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "My Open Request"
+        "summary": "My Makeups Legacy"
       }
     },
     "/api/me/makeups/{did}/call-pref": {
@@ -7993,59 +8053,6 @@
           }
         ],
         "summary": "Student Note"
-      }
-    },
-    "/api/students/{sid}/requests": {
-      "post": {
-        "description": "המזכירות פותחת בקשת השלמה בשם תלמידה או בוגרת (030, 045).",
-        "operationId": "open_on_behalf_api_students__sid__requests_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sid",
-            "required": true,
-            "schema": {
-              "title": "Sid",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpenIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Open On Behalf"
       }
     },
     "/api/students/{sid}/reset-password": {

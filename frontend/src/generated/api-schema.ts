@@ -510,23 +510,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/eligibility/decide": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Eligibility Decide */
-        post: operations["eligibility_decide_api_eligibility_decide_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1308,6 +1291,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/makeup-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Requests
+         * @description בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום.
+         */
+        post: operations["open_requests_api_makeup_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/eligibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eligibility Queue
+         * @description בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.
+         */
+        get: operations["eligibility_queue_api_makeup_requests_eligibility_get"];
+        put?: never;
+        /**
+         * Eligibility Decide
+         * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
+         */
+        post: operations["eligibility_decide_api_makeup_requests_eligibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -1335,6 +1362,26 @@ export interface paths {
         get?: never;
         /** Set Availability */
         put: operations["set_availability_api_me_availability_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/duties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Duties
+         * @description רק חובות שעוד צריך להשלים, בלי חובות סגורות ובלי היסטוריית ניסיונות (עסקי §7.2.1).
+         */
+        get: operations["my_duties_api_me_duties_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1390,29 +1437,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * My Makeups
-         * @description רק חובות שעוד צריך להשלים. בלי היסטוריית ניסיונות ובלי חובות שנסגרו.
+         * My Makeups Legacy
+         * @deprecated
+         * @description השם של אב הטיפוס. נשאר זמנית לענפים מקבילים; קוד חדש משתמש ב-/me/duties (החלטה 261).
          */
-        get: operations["my_makeups_api_me_makeups_get"];
+        get: operations["my_makeups_legacy_api_me_makeups_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/me/makeups/request": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** My Open Request */
-        post: operations["my_open_request_api_me_makeups_request_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2134,26 +2165,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/students/{sid}/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open On Behalf
-         * @description המזכירות פותחת בקשת השלמה בשם תלמידה או בוגרת (030, 045).
-         */
-        post: operations["open_on_behalf_api_students__sid__requests_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/students/{sid}/reset-password": {
         parameters: {
             query?: never;
@@ -2397,11 +2408,6 @@ export interface components {
          * @enum {string}
          */
         DayType: "holiday" | "vacation";
-        /** DebtIdsIn */
-        DebtIdsIn: {
-            /** Debt Ids */
-            debt_ids: number[];
-        };
         /** DetailsIn */
         DetailsIn: {
             /** Description */
@@ -2422,8 +2428,8 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** EligIn */
-        EligIn: {
+        /** EligibilityIn */
+        EligibilityIn: {
             /** Approve */
             approve: boolean;
             /** Ids */
@@ -2603,8 +2609,10 @@ export interface components {
         };
         /** OpenIn */
         OpenIn: {
-            /** Debt Ids */
-            debt_ids: number[];
+            /** Duty Ids */
+            duty_ids: number[];
+            /** Student Id */
+            student_id?: number | null;
         };
         /** PeriodEditIn */
         PeriodEditIn: {
@@ -3888,39 +3896,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    eligibility_decide_api_eligibility_decide_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EligIn"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5488,6 +5463,101 @@ export interface operations {
             };
         };
     };
+    open_requests_api_makeup_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    eligibility_queue_api_makeup_requests_eligibility_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    eligibility_decide_api_makeup_requests_eligibility_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EligibilityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     me_api_me_get: {
         parameters: {
             query?: never;
@@ -5529,6 +5599,35 @@ export interface operations {
                 "application/json": components["schemas"]["AvailabilityIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    my_duties_api_me_duties_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5613,7 +5712,7 @@ export interface operations {
             };
         };
     };
-    my_makeups_api_me_makeups_get: {
+    my_makeups_legacy_api_me_makeups_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -5621,39 +5720,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    my_open_request_api_me_makeups_request_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DebtIdsIn"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7082,41 +7148,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NoteIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    open_on_behalf_api_students__sid__requests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OpenIn"];
             };
         };
         responses: {

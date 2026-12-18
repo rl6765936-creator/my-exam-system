@@ -2,47 +2,62 @@ import { useState } from 'react'
 import { post } from '../../api'
 import { long, short } from '../../dates'
 import { useApi } from '../../hooks'
+import { T } from '../../texts'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, useAct } from '../../ui'
+
+const M = T.makeups
+
+/** כרטיס חובה מ-GET /me/duties (השדות בשרת: services/makeup_requests.duty_card). */
+export type DutyCard = {
+  id: number; subject: string; event: string; event_date: string; reason: string; reason_code: string
+  status: string | null; status_label: string; next_action: 'request' | 'pick' | 'assigned' | null
+  attempts: number; request_opened_at: string | null; request_id: number | null
+  slot?: { date: string; time: string }; call_pref?: string; can_request_change?: boolean; change_request_pending?: boolean
+}
 
 export default function StudentMakeups() {
   const act = useAct()
-  const { data, error, reload } = useApi<any>('/me/makeups')
+  const { data, error, reload } = useApi<{ cards: DutyCard[]; call_options: { value: string; label: string }[] }>('/me/duties')
   const [sel, setSel] = useState<number[]>([])
-  const [pick, setPick] = useState<any>(null)
-  const [change, setChange] = useState<{ card: any; kind: string } | null>(null)
+  const [pick, setPick] = useState<DutyCard | null>(null)
+  const [change, setChange] = useState<{ card: DutyCard; kind: string } | null>(null)
   if (!data) return <Loading error={error} />
-  const requestable = data.cards.filter((c: any) => c.next_action === 'request')
+  const requestable = data.cards.filter((c) => c.next_action === 'request')
   return (
     <div className="stack">
-      <PageHead title="ההשלמות שלי" sub="רק מה שעוד צריך להשלים. סמני את החובות ושלחי בקשה אחת">
+      <PageHead title={M.mineTitle} sub={M.mineSub}>
         {requestable.length > 0 && (
           <button className="btn primary" disabled={!sel.length} onClick={async () => {
-            if (await act(() => post('/me/makeups/request', { debt_ids: sel }), 'הבקשה נשלחה למרכזת')) { setSel([]); reload() }
-          }}>שליחת בקשה ({sel.length})</button>
+            if (await act(() => post('/makeup-requests', { duty_ids: sel }), M.sent)) { setSel([]); reload() }
+          }}>{M.send(sel.length)}</button>
         )}
       </PageHead>
-      {!data.cards.length ? <Empty>אין לך השלמות פתוחות</Empty> : (
+      {!data.cards.length ? <Empty>{M.noDuties}</Empty> : (
         <div className="grid2">
-          {data.cards.map((c: any) => (
+          {data.cards.map((c) => (
             <div key={c.id} className="debt-card">
               <div className="side-check">
-                {c.next_action === 'request' && <input type="checkbox" checked={sel.includes(c.id)} onChange={(e) => setSel(e.target.checked ? [...sel, c.id] : sel.filter((x) => x !== c.id))} aria-label="סימון" />}
+                {c.next_action === 'request' && <input type="checkbox" checked={sel.includes(c.id)} onChange={(e) => setSel(e.target.checked ? [...sel, c.id] : sel.filter((x) => x !== c.id))} aria-label={M.select(c.subject)} />}
               </div>
               <div className="body stack-sm">
                 <div className="row spread top">
                   <div>
                     <h3>{c.subject}</h3>
-                    <div className="faint">{c.event} · {short(c.event_date)} · {c.reason}</div>
+                    <div className="faint">{c.event} · {M.originalDate} {short(c.event_date)} · {M.reason}: {c.reason}</div>
+                    <div className="faint">
+                      {M.attempts}: <span className="num">{c.attempts}</span>
+                      {c.request_opened_at && <> · {M.openedAt} {short(c.request_opened_at.slice(0, 10))}</>}
+                    </div>
                   </div>
                   <span className={'stamp'} style={{ color: c.next_action === 'pick' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
                 </div>
                 {c.slot && <div style={{ fontSize: 19 }}><Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span></div>}
-                {c.next_action === 'pick' && <button className="btn mark" onClick={() => setPick(c)}>בחירת מועד</button>}
+                {c.next_action === 'pick' && <button className="btn mark" onClick={() => setPick(c)}>{M.pick}</button>}
                 {c.next_action === 'assigned' && (
                   <div className="row wrap">
                     <Field label="צינתוק תזכורת">
                       <select value={c.call_pref} onChange={async (e) => { if (await act(() => post(`/me/makeups/${c.id}/call-pref`, { pref: e.target.value }), 'נשמר')) reload() }}>
-                        {data.call_options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        {data.call_options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                       </select>
                     </Field>
                     {c.change_request_pending ? <span className="tag mark">בקשת שינוי ממתינה למזכירות</span> : c.can_request_change && (
@@ -69,7 +84,7 @@ export default function StudentMakeups() {
   )
 }
 
-function PickSlot({ card, onClose }: { card: any; onClose: () => void }) {
+function PickSlot({ card, onClose }: { card: DutyCard; onClose: () => void }) {
   const act = useAct()
   const { data } = useApi<any[]>(`/me/makeups/${card.id}/slots`)
   return (

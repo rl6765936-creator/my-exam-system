@@ -49,7 +49,7 @@ def parse_route_roles() -> dict[str, set[str]]:
 # מסך ← (הקריאה הראשית בפתיחה, האם היא ייחודית למסך)
 MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/me": ("/api/me/events", True),
-    "/me/makeups": ("/api/me/makeups", True),
+    "/me/makeups": ("/api/me/duties", True),  # M3: הכרטיסים מ-/me/duties
     "/me/missing": ("/api/me/missing", True),
     "/me/requests": ("/api/me/requests", True),
     "/me/results": ("/api/me/results", True),
@@ -68,6 +68,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/debts": ("/api/debts?status=open", False),
     "/coordinator/calls": ("/api/calls", False),
     "/coordinator/missing": ("/api/reports/missing", False),
+    "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
     "/postpone": ("/api/postpone", False),
     "/secretary/today": ("/api/home/secretary", True),
     "/secretary/assignments": ("/api/assignments", True),
