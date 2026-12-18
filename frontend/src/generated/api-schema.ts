@@ -788,10 +788,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Form */
+        /**
+         * Get Form
+         * @description הטופס פתוח לצפייה לכל הצוות, כמו ההורדה שלו (security.can_download_file).
+         */
         get: operations["get_form_api_events__eid__makeup_form_get"];
         put?: never;
-        /** Upload Form */
+        /**
+         * Upload Form
+         * @description העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה.
+         */
         post: operations["upload_form_api_events__eid__makeup_form_post"];
         delete?: never;
         options?: never;
@@ -1302,6 +1308,120 @@ export interface paths {
          * @description לוח עומס צבוע: ציון עומס לכל יום לפי המשתתפות, וסימון ימים שאינם ימי לימודים (068).
          */
         post: operations["load_month_api_load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sessions
+         * @description רשימת מועדים עם סינון: קרובים (פורסם / שונה, מהיום), עברו, בוטלו או הכול; מקצוע; טווח תאריכים.
+         */
+        get: operations["list_sessions_api_makeup_sessions_get"];
+        put?: never;
+        /** Create Session */
+        post: operations["create_session_api_makeup_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-sessions/exam-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exam Options
+         * @description מבחנים מקוריים שאפשר לקבוע להם מועד: מבחנים שיש בהם חובות פתוחות (לבורר במסך היצירה).
+         */
+        get: operations["exam_options_api_makeup_sessions_exam_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-sessions/{sid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_session_api_makeup_sessions__sid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Session */
+        patch: operations["change_session_api_makeup_sessions__sid__patch"];
+        trace?: never;
+    };
+    "/api/makeup-sessions/{sid}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Session */
+        post: operations["cancel_session_api_makeup_sessions__sid__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-sessions/{sid}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Comment Session */
+        post: operations["comment_session_api_makeup_sessions__sid__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-sessions/{sid}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Change
+         * @description תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,
+         *     ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.
+         */
+        post: operations["preview_change_api_makeup_sessions__sid__preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1894,76 +2014,6 @@ export interface paths {
         put?: never;
         /** Slot Change Decide */
         post: operations["slot_change_decide_api_slot_changes__rid__decide_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/slots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Slots */
-        get: operations["list_slots_api_slots_get"];
-        put?: never;
-        /** Create Slot */
-        post: operations["create_slot_api_slots_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/slots/{sid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Slot */
-        get: operations["get_slot_api_slots__sid__get"];
-        /** Change Slot */
-        put: operations["change_slot_api_slots__sid__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/slots/{sid}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel Slot */
-        post: operations["cancel_slot_api_slots__sid__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/slots/{sid}/comments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Comment Slot */
-        post: operations["comment_slot_api_slots__sid__comments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2723,6 +2773,57 @@ export interface components {
             /** Result */
             result: string;
         };
+        /** SessionChangeIn */
+        SessionChangeIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Event Ids
+             * @default []
+             */
+            event_ids: number[];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Subject Ids
+             * @default []
+             */
+            subject_ids: number[];
+            /**
+             * Time
+             * Format: time
+             */
+            time: string;
+        };
+        /** SessionIn */
+        SessionIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Event Ids
+             * @default []
+             */
+            event_ids: number[];
+            /**
+             * Subject Ids
+             * @default []
+             */
+            subject_ids: number[];
+            /**
+             * Time
+             * Format: time
+             */
+            time: string;
+        };
         /** SettingIn */
         SettingIn: {
             /** Value */
@@ -2734,31 +2835,6 @@ export interface components {
             settings: {
                 [key: string]: unknown;
             };
-        };
-        /** SlotIn */
-        SlotIn: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /**
-             * Event Ids
-             * @default []
-             */
-            event_ids: number[];
-            /** Reason */
-            reason?: string | null;
-            /**
-             * Subject Ids
-             * @default []
-             */
-            subject_ids: number[];
-            /**
-             * Time
-             * Format: time
-             */
-            time: string;
         };
         /** SpecIn */
         SpecIn: {
@@ -5497,6 +5573,273 @@ export interface operations {
             };
         };
     };
+    list_sessions_api_makeup_sessions_get: {
+        parameters: {
+            query?: {
+                status?: "upcoming" | "all" | "cancelled" | "past";
+                subject_id?: number | null;
+                date_from?: string | null;
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    create_session_api_makeup_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    exam_options_api_makeup_sessions_exam_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    get_session_api_makeup_sessions__sid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    change_session_api_makeup_sessions__sid__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    cancel_session_api_makeup_sessions__sid__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    comment_session_api_makeup_sessions__sid__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preview_change_api_makeup_sessions__sid__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     me_api_me_get: {
         parameters: {
             query?: never;
@@ -6529,206 +6872,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["app__routers__makeup__DecideIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    list_slots_api_slots_get: {
-        parameters: {
-            query?: {
-                include_past?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    create_slot_api_slots_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SlotIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    get_slot_api_slots__sid__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    change_slot_api_slots__sid__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SlotIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    cancel_slot_api_slots__sid__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReasonIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    comment_slot_api_slots__sid__comments_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CommentIn"];
             };
         };
         responses: {
