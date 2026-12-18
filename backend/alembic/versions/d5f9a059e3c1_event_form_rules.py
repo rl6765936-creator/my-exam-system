@@ -7,7 +7,7 @@
 אחורה: האילוץ וההגדרה יורדים. התיקון של שורות קיימות לא מתבטל (הוא תואם את האפיון).
 
 Revision ID: d5f9a059e3c1
-Revises: d2a8f022c1e5
+Revises: e2c1a5d7f146
 Create Date: 2026-12-17 16:00:00
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'd5f9a059e3c1'
-down_revision: Union[str, Sequence[str], None] = 'd2a8f022c1e5'
+down_revision: Union[str, Sequence[str], None] = 'e2c1a5d7f146'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

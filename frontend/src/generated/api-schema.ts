@@ -1349,7 +1349,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My Events */
+        /**
+         * My Events
+         * @description הלוח שלי (089): כל מה שמופיע בלוח בטווח, בתוך שנת הלימודים הנוכחית. בלי טווח – כל השנה.
+         */
         get: operations["my_events_api_me_events_get"];
         put?: never;
         post?: never;
@@ -1366,7 +1369,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My Event */
+        /**
+         * My Event
+         * @description חלונית פרטי אירוע (093). אירוע שהיא לא משתתפת בו, או שלא פורסם: 404.
+         */
         get: operations["my_event_api_me_events__eid__get"];
         put?: never;
         post?: never;
@@ -1772,7 +1778,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Quiz Records */
+        /**
+         * Quiz Records
+         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+         *     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.
+         */
         get: operations["quiz_records_api_quiz_records_get"];
         put?: never;
         post?: never;
@@ -2208,6 +2218,85 @@ export interface components {
             substitute_id?: number | null;
             /** Until */
             until?: string | null;
+        };
+        /**
+         * BoardItemOut
+         * @description פריט בלוח של התלמידה (S1). רק שדות להצגה: בלי הערות פנימיות, קבצים ורשימת משתתפות (עסקי §5.2.2).
+         */
+        BoardItemOut: {
+            /** Date */
+            date: string;
+            /** Description */
+            description?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Group */
+            group?: string | null;
+            /** Group Id */
+            group_id?: number | null;
+            /** Group Type */
+            group_type?: string | null;
+            /** Id */
+            id: number | string;
+            /**
+             * Is New
+             * @default false
+             */
+            is_new: boolean;
+            /** Kind */
+            kind: string;
+            /**
+             * Moved
+             * @default false
+             */
+            moved: boolean;
+            /** Specialization */
+            specialization?: string | null;
+            /** Tab */
+            tab?: string | null;
+            /** Teacher Name */
+            teacher_name?: string | null;
+            /** Time */
+            time?: string | null;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /** Type Label */
+            type_label: string;
+            work_period?: components["schemas"]["WorkPeriodOut"] | null;
+        };
+        /** BoardOut */
+        BoardOut: {
+            /** Items */
+            items: components["schemas"]["BoardItemOut"][];
+            student: components["schemas"]["BoardStudentOut"];
+            /** Tabs */
+            tabs: components["schemas"]["BoardTabOut"][];
+            year: components["schemas"]["BoardYearOut"];
+        };
+        /** BoardStudentOut */
+        BoardStudentOut: {
+            /** Home Class */
+            home_class: string | null;
+            /** Name */
+            name: string;
+            /** Specializations */
+            specializations: string[];
+        };
+        /** BoardTabOut */
+        BoardTabOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** BoardYearOut */
+        BoardYearOut: {
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
         };
         /** Body_import_preview_api_imports_preview_post */
         Body_import_preview_api_imports_preview_post: {
@@ -2669,6 +2758,54 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** StudentEventOut */
+        StudentEventOut: {
+            /** Date */
+            date: string;
+            /** Description */
+            description?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Group */
+            group?: string | null;
+            /** Group Id */
+            group_id?: number | null;
+            /** Group Type */
+            group_type?: string | null;
+            /** Id */
+            id: number | string;
+            /**
+             * Is New
+             * @default false
+             */
+            is_new: boolean;
+            /** Kind */
+            kind: string;
+            /**
+             * Moved
+             * @default false
+             */
+            moved: boolean;
+            /** Postpone */
+            postpone?: {
+                [key: string]: unknown;
+            } | null;
+            /** Specialization */
+            specialization?: string | null;
+            /** Tab */
+            tab?: string | null;
+            /** Teacher Name */
+            teacher_name?: string | null;
+            /** Time */
+            time?: string | null;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /** Type Label */
+            type_label: string;
+            work_period?: components["schemas"]["WorkPeriodOut"] | null;
+        };
         /** StudentIn */
         StudentIn: {
             /** Email */
@@ -2734,6 +2871,13 @@ export interface components {
             specialization_ids: number[];
             /** Username */
             username: string;
+        };
+        /** WorkPeriodOut */
+        WorkPeriodOut: {
+            /** From */
+            from: string;
+            /** To */
+            to: string;
         };
         /** DecideIn */
         app__routers__events__DecideIn: {
@@ -5424,7 +5568,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["BoardOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */
@@ -5455,7 +5599,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StudentEventOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */
@@ -6166,6 +6310,13 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: string | null;
+                subject_id?: number | null;
+                student_id?: number | null;
+                q?: string | null;
+                start?: string | null;
+                end?: string | null;
+                present?: boolean | null;
+                limit?: number;
             };
             header?: never;
             path?: never;

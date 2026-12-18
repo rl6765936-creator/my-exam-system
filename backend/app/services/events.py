@@ -123,12 +123,8 @@ def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str) -> 
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
                 extra_exclude: set[int] | None = None, overrides=None) -> list[engine.Finding]:
-    return engine.check(
-        db, date=on_date or event.date,
-        student_ids=set(student_ids) if student_ids is not None else participant_ids(event),
-        event_type=event.type, blocked_before=event.blocked_before, blocked_after=event.blocked_after,
-        exclude_event_ids={event.id} | (extra_exclude or set()), overrides=overrides,
-    )
+    proposed = engine.ProposedEvent.from_event(event, on_date=on_date, student_ids=student_ids)
+    return engine.check(db, proposed, exclude_event_ids=extra_exclude, overrides=overrides)
 
 
 def findings_view(db: Session, viewer: User, findings: list[engine.Finding], my_student_ids: set[int]) -> list[dict]:
@@ -552,9 +548,7 @@ def chain_search(db: Session, event: Event, target: date, max_swaps: int | None 
     results: list[dict] = []
 
     def blockers(ev: Event, d: date, overrides: dict[int, date], moving: set[int]) -> list[engine.Finding] | None:
-        f = engine.check(db, date=d, student_ids=participant_ids(ev), event_type=ev.type,
-                         blocked_before=ev.blocked_before, blocked_after=ev.blocked_after,
-                         exclude_event_ids={ev.id}, overrides=overrides, sd=sd)
+        f = engine.check(db, engine.ProposedEvent.from_event(ev, on_date=d), overrides=overrides, sd=sd)
         return [x for x in f if x.kind == "clash"]
 
     def candidate_dates(ev: Event) -> list[date]:

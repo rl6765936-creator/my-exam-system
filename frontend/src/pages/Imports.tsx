@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, download, patch } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, short } from '../dates'
@@ -25,7 +26,6 @@ export function Imports() {
   const [report, setReport] = useState<any>(null)
   const jobs = useApi<any[]>(has('secretary') ? '/imports' : null)
   const hasRecords = kind === 'quiz' || kind === 'viewing'
-  const records = useApi<any[]>(hasRecords ? `/quiz-records?kind=${kind}` : null)
   return (
     <div className="stack">
       <PageHead title="ייבוא קבצים" sub="קובץ Excel ← תצוגה מקדימה ← שמירה. קובץ שכבר נקלט לא נשמר שוב" />
@@ -39,7 +39,7 @@ export function Imports() {
             onUploaded={(p) => { setReport(null); setPreview(p) }} />
         </div>
       </div>
-      {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setReport(r ?? null); jobs.reload(); records.reload() }} />}
+      {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setReport(r ?? null); jobs.reload() }} />}
       {report && (
         <div className="card stack-sm">
           <h3>תוצאת הייבוא</h3>
@@ -60,19 +60,7 @@ export function Imports() {
           ) : <div className="note ok">לא נמצאו התנגשויות בלוח שיובא</div>)}
         </div>
       )}
-      {hasRecords && records.data && (
-        <>
-          <h2>רשומות שנשמרו</h2>
-          {!records.data.length ? <Empty>אין רשומות</Empty> : (
-            <div className="t-wrap" style={{ maxHeight: 360 }}>
-              <table className="t">
-                <thead><tr><th>תלמידה</th><th>פריט</th><th>מקצוע</th><th>תאריך</th><th>נכחה</th></tr></thead>
-                <tbody>{records.data.map((r) => <tr key={r.id}><td>{r.student}</td><td>{r.item}</td><td>{r.subject}</td><td className="num">{short(r.date)}</td><td>{r.present ? 'כן' : <span className="tag bad">לא</span>}</td></tr>)}</tbody>
-              </table>
-            </div>
-          )}
-        </>
-      )}
+      {hasRecords && <Link to="/quiz-records">{T.quizzes.title}: {T.quizzes.subAll}</Link>}
       {jobs.data && (
         <>
           <h2>ייבואים אחרונים</h2>
