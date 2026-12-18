@@ -70,6 +70,7 @@ SETTINGS_MIGRATIONS = {
     "b7e1c0d5a012_student_idle_logout_setting.py": "NEW_SETTINGS",
     "c3a7f1e2d107_auth_security.py": "NEW_SETTINGS",
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
+    "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
 }
 
 
