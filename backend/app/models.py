@@ -582,6 +582,8 @@ class Clash(Base):
     source: Mapped[str] = mapped_column(String(20), default="import")  # import / calendar / join
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)  # "השאר כך" או הוזז
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # מאיזה ייבוא של לוח המבחנים (E8, דוח ההתנגשויות אחרי הייבוא; החלטה 558)
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id", ondelete="SET NULL"), index=True)
     event: Mapped["Event"] = relationship(foreign_keys=[event_id])
     existing_event: Mapped["Event | None"] = relationship(foreign_keys=[existing_event_id])
 

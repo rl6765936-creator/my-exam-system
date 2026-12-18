@@ -26,6 +26,7 @@ import Assignments from './pages/Assignments'
 import Calls from './pages/Calls'
 import Graduates from './pages/Graduates'
 import { ImportQueue, Imports } from './pages/Imports'
+import ImportClashes from './pages/ImportClashes'
 import { QuizRecords } from './pages/QuizRecords'
 import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
@@ -93,6 +94,7 @@ export default function App() {
             <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />
             <Route path="/settings" element={<RequireRole pattern="/settings"><Settings /></RequireRole>} />
             <Route path="/demo" element={<RequireRole pattern="/demo"><Demo /></RequireRole>} />
+            <Route path="/import-clashes" element={<RequireRole pattern="/import-clashes"><ImportClashes /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Shell>

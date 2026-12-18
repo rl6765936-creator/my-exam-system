@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from datetime import date, time, timedelta
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session, selectinload
 
@@ -12,20 +12,17 @@ from ..clock import today
 from ..config import settings
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, Clash, Debt, Event, EventParticipant, EventSource, ParticipantOrigin, EventStatus, EventType, GradReminder,
+    EXAM_TYPES, Clash, Debt, Event, EventParticipant, ParticipantOrigin, EventStatus, GradReminder,
     GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
-    Specialization, Student, StudentStatus, Subject, User,
+    Specialization, Student, StudentStatus, User,
 )
-from ..security import bad
 from . import bus
-from . import clash as engine
 from .events import check_event
 from .history import record
-from .importer import Template, register
 from .makeup import OPEN_DEBT, slot_examinees, subject_coordinator
-from .notify import notify, secretaries, users_with
+from .notify import notify, secretaries
 from .school_calendar import SchoolDays
-from .util import EVENT_TYPE_LABEL, fmt_date
+from .util import fmt_date
 
 
 # ---------------- שינוי שיוך (078, 097) ----------------
@@ -131,116 +128,8 @@ def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None
 
 
 # ---------------- ייבוא הלוח מ-Google Sheets (080, 081) ----------------
-
-TYPE_FROM_TEXT = {v: k for k, v in EVENT_TYPE_LABEL.items()}
-
-
-@register
-class BoardTemplate(Template):
-    kind = "board"
-    title = "לוח המבחנים (Google Sheets)"
-    columns = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]
-    last_report = None
-
-    def key(self, row):
-        return (row.get("שם או מקצוע"), row.get("קבוצה"), row.get("תאריך"))
-
-    def classify(self, db, row, ctx):
-        t = TYPE_FROM_TEXT.get((row.get("סוג") or "").strip())
-        if t is None:
-            return "error", "סוג אירוע לא מוכר"
-        try:
-            d = date.fromisoformat(row.get("תאריך")[:10])
-        except (TypeError, ValueError):
-            return "error", "תאריך לא תקין"
-        try:
-            hh, mm = (row.get("שעה") or "09:00").split(":")[:2]
-            tm = time(int(hh), int(mm))
-        except ValueError:
-            return "error", "שעה לא תקינה"
-        gname = (row.get("קבוצה") or "").strip()
-        from ..models import HomeClass
-        grp = db.query(Specialization).filter(Specialization.name == gname).first()
-        gt = GroupType.specialization
-        if grp is None:
-            grp = db.query(HomeClass).filter(HomeClass.name == gname).first()
-            gt = GroupType.home_class
-        if grp is None:
-            return "unknown", "קבוצה לא זוהתה"
-        title = (row.get("שם או מקצוע") or "").strip()
-        subj = db.query(Subject).filter(Subject.name == title).first()
-        owner_id = subj.coordinator_id if subj else None
-        if owner_id is None and gt == GroupType.specialization:
-            for u in users_with(db, "coordinator"):
-                if any(s.id == grp.id for s in u.specializations):
-                    owner_id = u.id
-                    break
-        if owner_id is None and gt == GroupType.home_class:
-            k = [u for u in users_with(db, "coordinator") if u.has_perm("kodesh")]
-            owner_id = k[0].id if k else None
-        if owner_id is None:
-            return "unknown", "לא נמצאה מרכזת למקצוע או להתמחות"
-        try:
-            bb = int(row.get("ימים חסומים לפני") or 0)
-        except ValueError:
-            bb = 0
-        return "ok", {"type": t, "title": title, "subject_id": subj.id if subj else None, "group_type": gt.value,
-                      "group_id": grp.id, "date": d.isoformat(), "time": tm.strftime("%H:%M"), "owner_id": owner_id,
-                      "teacher": row.get("מורה") or None, "blocked_before": bb}
-
-    def _create(self, db, it, user):
-        from .groups import build_participants
-        t = EventType(it["type"])
-        e = Event(type=t, title=it["title"], subject_id=it.get("subject_id"), group_type=GroupType(it["group_type"]),
-                  group_id=it["group_id"], date=date.fromisoformat(it["date"]),
-                  time=time.fromisoformat(it["time"]), teacher_name=it.get("teacher"),
-                  fixed=t == EventType.external_exam,  # ברירת מחדל: גמיש, חוץ ממבחן חיצוני
-                  postponable=t in (EventType.internal_exam, EventType.submission, EventType.project),
-                  blocked_before=it.get("blocked_before", 0), status=EventStatus.published,
-                  owner_id=it["owner_id"], typed_by_id=user.id, source=EventSource.import_)
-        db.add(e)
-        db.flush()
-        build_participants(db, e)
-        db.flush()
-        record(db, "event", e.id, "ייבוא מהלוח", actor=user)
-        return e
-
-    def save(self, db, items, ctx, user):
-        created = [self._create(db, it, user) for it in items]
-        db.flush()
-        report = []
-        seen = set()
-        for e in created:
-            if e.type not in EXAM_TYPES:
-                continue
-            for f in check_event(db, e):
-                if f.kind != "clash":
-                    continue
-                pair = tuple(sorted((e.id, f.event_id)))
-                if pair in seen:
-                    continue
-                seen.add(pair)
-                db.add(Clash(event_id=e.id, existing_event_id=f.event_id, kind="clash", subkind=f.subkind,
-                             student_ids=f.student_ids, source="import"))
-                report.append({"event": e.title, "other": f.title, "date": f.date.isoformat(),
-                               "students": len(f.student_ids), "subkind": engine.SUBKIND_LABEL[f.subkind]})
-                for uid in {e.owner_id, f.approver_id}:
-                    notify(db, db.get(User, uid), "import_clash", f"התנגשות בלוח המיובא: {e.title} מול {f.title}",
-                           body=f"{fmt_date(f.date)}, {len(f.student_ids)} תלמידות", channels=("digest",))
-        self.last_report = report
-        return len(created)
-
-    def resolve(self, db, row, target_id, ctx, user):
-        """המזכירה משייכת שורה שלא זוהתה למרכזת, והאירוע נוצר."""
-        st, data = self.classify(db, row.raw, ctx)
-        if st == "unknown" and data == "לא נמצאה מרכזת למקצוע או להתמחות":
-            bad("יש לבחור מרכזת")
-        if st != "ok":
-            bad(f"השורה לא תקינה: {data}")
-        if target_id:
-            data["owner_id"] = target_id
-        self._create(db, data, user)
-        return data
+# הועבר ל-services/board_import.py (E8, #157). הייבוא כאן רושם את התבנית "board" ואת המאזינים שלה.
+from .board_import import BoardTemplate  # noqa: E402,F401
 
 
 # ---------------- בוגרות (044–047) ----------------
