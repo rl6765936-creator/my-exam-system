@@ -9,7 +9,8 @@ import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
-import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
+import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
+import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 
@@ -68,6 +69,15 @@ export default function EventPage() {
       </PageHead>
 
       {e.needs_attention && <div className="banner"><Icon name="exception" /> {e.needs_attention}</div>}
+      {e.status === 'draft' && e.can_manage && sp.get('draft_saved') && (
+        <div className="banner" data-testid="draft-saved">
+          <Icon name="exception" /> {T.draft.saved(e.title)}
+          <span className="row" style={{ marginInlineStart: 12 }}>
+            <button className="btn primary sm" onClick={() => setModal('publish')}>{T.draft.publish}</button>
+            <button className="btn sm" onClick={async () => { if (await act(() => del(`/events/${e.id}`), T.draft.cancelled)) nav('/') }}>{T.draft.cancel}</button>
+          </span>
+        </div>
+      )}
       <Tabs value={tab} tabs={tabs} onChange={(t) => { setTab(t); setSp({ tab: t }) }} />
 
       {tab === 'details' && <Details e={e} reload={reload} />}
@@ -410,9 +420,7 @@ function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
                 {pv.adjacent?.length > 0 && <div style={{ marginTop: 6 }}>מרכזות עם מבחנים צמודים שיקבלו עדכון: {pv.adjacent.map((a: any) => `${a.coordinator} (${a.event}, ${short(a.date)}, ${a.common} משותפות)`).join(' · ')}</div>}
               </div>
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
-              {pv.alternatives?.length > 0 && (
-                <div className="row wrap"><b>חלופות פנויות:</b>{pv.alternatives.map((a: any) => <button key={a.date} className="btn sm" onClick={() => setD(a.date)}>{short(a.date)}</button>)}</div>
-              )}
+              <Alternatives a={pv} onPick={setD} />
               {pv.chains?.length > 0 && (
                 <div className="stack-sm">
                   <b>אפשר גם בשרשרת הזזות:</b>
@@ -440,7 +448,7 @@ function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
             </>
           )}
         </div>
-        <HeatPicker group={`${e.group_type}:${e.group_id ?? ''}`} value={d} onPick={setD} eventId={e.id} />
+        <LoadCalendar query={{ eventId: e.id }} value={d} onPick={setD} />
       </div>
     </Modal>
   )
@@ -492,6 +500,7 @@ function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
 
 function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
   const act = useAct()
+  const nav = useNavigate()
   const [a, setA] = useState<Analysis | null>(null)
   const [urgent, setUrgent] = useState(false)
   const run = async (extra: any = {}) => {
@@ -504,7 +513,7 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
   return (
     <Modal title="לאשר ולפרסם" onClose={onClose}>
       {!a ? <div className="empty">בודקת מול הלוח…</div> : (
-        <ClashPanel a={a} urgent={urgent} setUrgent={setUrgent} busy={false} onPick={() => {}}
+        <ClashPanel a={a} urgent={urgent} setUrgent={setUrgent} busy={false} onPick={(d) => nav(`/events/${e.id}/edit?date=${d}`)}
           onSend={() => run({ send_request: true, urgent })} onConfirmLoad={() => run({ confirm_load: true })} onBack={onClose} />
       )}
     </Modal>

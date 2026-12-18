@@ -261,6 +261,11 @@ table.t tr:hover td { background: #fbfbf3; }
 .heat button.l3 { background: var(--brick); color: #fff; }
 .heat button.off { background: #d4d8cd; color: var(--ink-3); cursor: not-allowed; border-style: dashed; }
 .heat button.sel { outline: 3px solid var(--ink); outline-offset: 1px; }
+/* התנגשות צפויה אם האירוע ייקבע ביום הזה (E3) */
+.heat button.x-clash { border: 2.5px solid var(--brick); font-weight: 700; }
+.heat button.x-clash span { color: var(--brick); }
+.heat button.l3.x-clash span { color: #fff; }
+.legend i.x-clash-key { border: 2.5px solid var(--brick); }
 
 /* ---------- כניסה ---------- */
 .login { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
