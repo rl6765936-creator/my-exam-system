@@ -133,7 +133,7 @@ def test_create_without_groups_publishes_nothing(client, as_, cleanup, captured)
 
 def test_membership_change_reaches_events_module(client, as_, db, cleanup):
     """המאזין של מודול האירועים (lifecycle) מקבל את האירוע: תלמידה שצורפה לכיתה נכנסת לאירועים העתידיים שלה."""
-    from app.services.lifecycle import _future_events
+    from app.services.auto_sync import future_events as _future_events
     from app.models import GroupType
     hc = next(c for c in db.query(HomeClass).all() if _future_events(db, GroupType.home_class, c.id).count())
     expected = {e.id for e in _future_events(db, GroupType.home_class, hc.id)}

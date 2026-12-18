@@ -1,0 +1,257 @@
+"""סנכרון אוטומטי של האירועים (E7 #156, משימות 078–079; מודול events/listeners).
+
+- 078: מאזין ל-`GroupMembershipChanged` (טכנולוגי §2.3). תלמידה שהצטרפה לקבוצה נכנסת לאירועים העתידיים
+  שלה, חוץ ממה שהוצאה ממנו ידנית (עסקי §5.1.4). עזיבה מוציאה מהאירועים העתידיים ומשאירה את ההיסטוריה
+  (UML F8). ההתנגשויות של התלמידה נבדקות מחדש במנוע, והמרכזות מקבלות הודעה בסיכום היומי (עסקי §8.1, §11).
+- 079: מאזין ל-`InstitutionCalendarChanged`. אירוע שנפל על חג או חופשה חדשים מסומן לטיפול (והסימון
+  יורד כשהיום חוזר להיות יום לימודים). הבדיקה מחדש של ההתנגשויות רצה במשימת הרקע `calendar.recompute`
+  (טכנולוגי §6) – רק על האירועים שהשינוי יכול להשפיע עליהם – והמרכזות שנוצרה אצלן התנגשות מקבלות הודעה
+  במערכת ובסיכום (עסקי §8.3, §11). החלטות 540–549.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import date, timedelta
+
+from sqlalchemy.orm import Session, selectinload
+
+from ..clock import today
+from ..models import (
+    EXAM_TYPES, Clash, Event, EventParticipant, EventStatus, GroupType, ParticipantOrigin,
+    Specialization, Student, StudentStatus, User,
+)
+from . import bus
+from . import clash as engine
+from .history import record
+from .notify import notify
+from .school_calendar import SATURDAY, SchoolDays
+from .util import fmt_date
+
+# אירועים שהרשימה שלהם מתעדכנת לבד: כל מה שעוד יכול להתקיים (טיוטה כוללת – היא של המרכזת עצמה)
+SYNCED = (EventStatus.published, EventStatus.pending_approval, EventStatus.draft)
+# הסימון שהמאזין מציב, כדי לדעת להוריד רק אותו
+HOLIDAY_MARK = "האירוע נופל על "
+
+
+# ====================== 078: שינוי שיוך ======================
+
+def future_events(db: Session, gt: GroupType | str, gid: int | None):
+    """האירועים העתידיים (מהיום והלאה) של קבוצה, שהרשימה שלהם מתעדכנת לבד."""
+    return db.query(Event).filter(Event.group_type == GroupType(gt), Event.group_id == gid, Event.date >= today(),
+                                  Event.status.in_(SYNCED))
+
+
+def _groups(home_class: int | None, specs: Iterable[int]) -> set[tuple[str, int]]:
+    out = {(GroupType.home_class.value, home_class)} if home_class else set()
+    return out | {(GroupType.specialization.value, s) for s in specs}
+
+
+def plan_membership(db: Session, student: Student, joined: Iterable[tuple[str, int]],
+                    left: Iterable[tuple[str, int]]) -> tuple[list[Event], list[EventParticipant]]:
+    """מה ישתנה: (אירועים שהתלמידה תיכנס אליהם, שורות משתתפות שיימחקו). לא כותבת כלום.
+
+    הצטרפות: כל אירוע עתידי של הקבוצה שאין בו שורה שלה (שורה קיימת – כולל הוצאה ידנית – נשארת כמו שהיא),
+    ובנוסף אירועים עתידיים של "כל המוסד" (החלטה 541). עזיבה: רק שורות שנכנסו מהקבוצה, בלי הוצאה ידנית
+    (סימון שלא תחזור) ובלי מי שנוספה ידנית (החלטה 542).
+    """
+    joined, left = list(joined), list(left)
+    add: list[Event] = []
+    if joined and student.status == StudentStatus.active:
+        groups = joined + [(GroupType.institution.value, None)]  # type: ignore[list-item]
+        seen: set[int] = set()
+        for gt, gid in groups:
+            for e in future_events(db, gt, gid).options(selectinload(Event.participants)).order_by(Event.date, Event.id):
+                if e.id in seen or any(p.student_id == student.id for p in e.participants):
+                    continue
+                seen.add(e.id)
+                add.append(e)
+    remove: list[EventParticipant] = []
+    for gt, gid in left:
+        for e in future_events(db, gt, gid).options(selectinload(Event.participants)):
+            remove += [p for p in e.participants if p.student_id == student.id
+                       and p.origin == ParticipantOrigin.group and not p.manually_excluded]
+    return add, remove
+
+
+def membership_impact(db: Session, student: Student, new_home_class: int | None, new_specs: set[int]) -> dict:
+    """הצגת השפעה לפני שמירת שיוך (אפיון הרשאות 4.4) – אותו חישוב כמו המאזין."""
+    old = _groups(student.home_class_id, (s.id for s in student.specializations))
+    new = _groups(new_home_class, new_specs)
+    add, remove = plan_membership(db, student, new - old, old - new)
+    return {"events_added": len(add), "events_removed": len({p.event_id for p in remove})}
+
+
+@bus.subscribe(bus.GroupMembershipChanged)
+def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
+    student = ev.student
+    added, removed = plan_membership(db, student, ev.joined, ev.left)
+    for e in added:
+        e.participants.append(EventParticipant(student_id=student.id, origin=ParticipantOrigin.group))
+        record(db, "event", e.id, "תלמידה נוספה לרשימה (הצטרפה לקבוצה)", actor=ev.actor,
+               new={"student_id": student.id, "student": student.full_name})
+    for p in removed:
+        record(db, "event", p.event_id, "תלמידה יצאה מהרשימה (עזבה את הקבוצה)", actor=ev.actor,
+               old={"student_id": student.id, "student": student.full_name})
+        db.delete(p)
+    db.flush()
+    if not added:
+        return
+    _join_clashes(db, student, added)
+    by_owner: dict[int, list[Event]] = {}
+    for e in added:
+        by_owner.setdefault(e.owner_id, []).append(e)
+    for owner_id, evs in by_owner.items():
+        notify(db, db.get(User, owner_id), "student_joined", f"{student.full_name} נוספה ל-{len(evs)} אירועים שלך",
+               body=", ".join(e.title for e in evs[:5]) + (" ועוד" if len(evs) > 5 else ""),
+               link=f"/events/{evs[0].id}", channels=("digest",))
+    # עסקי §11: "תלמידה צורפה להתמחות באמצע השנה" – לתלמידה, התראה אחת (החלטה 543)
+    names = [sp.name for gt, gid in ev.joined if gt == GroupType.specialization.value
+             and (sp := db.get(Specialization, gid)) is not None]
+    pub = [e for e in added if e.status == EventStatus.published]
+    if names and pub:
+        notify(db, student, "joined_group", f"צורפת להתמחות {', '.join(names)}",
+               body=f"{len(pub)} אירועים נוספו ללוח שלך", link="/me")
+
+
+def _join_clashes(db: Session, student: Student, added: list[Event]) -> None:
+    """בדיקת התנגשויות לתלמידה שנכנסה (עסקי §8.1 "רצה... בשינוי שיוך"), והודעה לבעלות ולמאשרות בסיכום.
+
+    זוג שני האירועים בו נכנסו עכשיו מאותה קבוצה כבר התנגש לכל הקבוצה (ואושר כשנקבע) – לא חדש (החלטה 544).
+    """
+    by_id = {e.id: e for e in added}
+    seen: set[frozenset[int]] = set()
+    for e in added:
+        if e.type not in EXAM_TYPES or e.status not in engine.ACTIVE:
+            continue
+        for f in engine.check(db, engine.ProposedEvent.from_event(e, student_ids={student.id})):
+            if f.kind != engine.CLASH or f.event_id is None:
+                continue
+            pair = frozenset((e.id, f.event_id))
+            other = by_id.get(f.event_id)
+            if pair in seen or (other is not None and (other.group_type, other.group_id) == (e.group_type, e.group_id)):
+                continue
+            seen.add(pair)
+            db.add(Clash(event_id=e.id, existing_event_id=f.event_id, kind=engine.CLASH, subkind=f.subkind,
+                         student_ids=[student.id], source="join"))
+            lo, hi = sorted(pair)
+            for uid in {e.owner_id, f.approver_id}:
+                notify(db, db.get(User, uid), "join_clash", f"התנגשות אחרי צירוף תלמידה: {student.full_name}",
+                       body=f"{e.title} ({fmt_date(e.date)}) מול {f.title} ({fmt_date(f.date)}) · "
+                            f"{engine.SUBKIND_LABEL[f.subkind]}",
+                       link=f"/events/{e.id}", channels=("digest",), group_key=f"join-clash-{student.id}-{lo}-{hi}")
+
+
+# ====================== 079: שינוי בלוח המוסד ======================
+
+@bus.subscribe(bus.InstitutionCalendarChanged)
+def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None:
+    """מיד, באותה טרנזקציה: סימון אירועים שנפלו על חג (והסרת סימון). הבדיקה מחדש – במשימת רקע."""
+    from .jobs import enqueue
+
+    off_now = {d: name for d, name in ev.added_off}
+    freed = [d for d in ev.dates if d not in off_now]
+    for e in _marked_candidates(db, list(off_now)):
+        name = off_now[e.date]
+        mark = f"{HOLIDAY_MARK}{name}"
+        if e.needs_attention == mark:
+            continue
+        e.needs_attention = mark
+        record(db, "event", e.id, "סומן לטיפול: נופל על יום שאינו יום לימודים", actor=ev.actor, new={"name": name})
+        notify(db, e.owner, "calendar_holiday", f"{e.title} נופל על {name}",
+               body=f"{fmt_date(e.date)} כבר אינו יום לימודים. יש לקבוע מועד אחר", link=f"/events/{e.id}",
+               channels=("in_app", "digest"), group_key=f"calendar-holiday-{e.id}")
+    for e in _marked_candidates(db, freed):
+        if e.needs_attention and e.needs_attention.startswith(HOLIDAY_MARK):
+            e.needs_attention = None
+    if ev.dates:
+        enqueue(db, "calendar.recompute", dates=[d.isoformat() for d in ev.dates],
+                was_off=[d.isoformat() for d in ev.was_off])
+
+
+def _marked_candidates(db: Session, days: list[date]) -> list[Event]:
+    """אירועים עתידיים בימים האלה, שעוד יכולים להתקיים (כל הסוגים: אירוע לא חל ביום שאינו יום לימודים, §5.1)."""
+    if not days:
+        return []
+    return db.query(Event).filter(Event.date.in_(days), Event.date >= today(), Event.status.in_(SYNCED)).all()
+
+
+class _CalendarAsBefore(SchoolDays):
+    """מחשבון ימי לימודים לפי קבוצת ימי חופש נתונה – הלוח כפי שהיה לפני השינוי. סופר יום-יום."""
+
+    def __init__(self, off: set[date]):  # noqa: D107 – בלי db: לא נטען מהמסד
+        self.off = {}
+        self._off_dates = off
+        self._dates = []
+        self._ordinal = {}
+
+    def is_school_day(self, d: date) -> bool:
+        return d.weekday() != SATURDAY and d not in self._off_dates
+
+
+def _affected(e: Event, changed: set[date], calendars: Iterable[SchoolDays]) -> bool:
+    """שינוי ביום c משנה את מצב החסימה בין שני מבחנים רק אם c בין שניהם ובתוך החסימה של אחד מהם,
+    לפי הלוח הישן או החדש. לכן נבדקים רק אירועים ש-c בתוך החסימה שלהם, או שחלים ביום c עצמו (החלטה 546)."""
+    if e.date in changed:
+        return True
+    for sd in calendars:
+        if e.blocked_before:
+            lo = sd.add(e.date, -e.blocked_before)
+            if any(lo <= c < e.date for c in changed):
+                return True
+        if e.blocked_after:
+            hi = sd.add(e.date, e.blocked_after)
+            if any(e.date < c <= hi for c in changed):
+                return True
+    return False
+
+
+def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
+    """גוף המשימה `calendar.recompute` אחרי שינוי בלוח: ההתנגשויות של האירועים המושפעים לפני ואחרי,
+    וכל זוג שהתחיל להתנגש נרשם (`clashes`, source="calendar") ומודיע לבעלות שני האירועים. אידמפוטנטית."""
+    changed = {date.fromisoformat(x) for x in dates}
+    if not changed:
+        return {"checked": 0, "new_clashes": 0, "notified": 0}
+    after_sd = SchoolDays(db)
+    before_sd = _CalendarAsBefore((set(after_sd.off) - changed) | {date.fromisoformat(x) for x in was_off})
+    span = timedelta(days=2 * engine.WINDOW)
+    cache = (db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner))
+             .filter(Event.status.in_(engine.ACTIVE), Event.date.between(min(changed) - span, max(changed) + span))
+             .all())
+    subjects = [e for e in cache if e.type in EXAM_TYPES and e.date >= today()
+                and _affected(e, changed, (before_sd, after_sd))]
+
+    def pairs(sd: SchoolDays) -> dict[frozenset[int], tuple[Event, engine.Finding]]:
+        out: dict[frozenset[int], tuple[Event, engine.Finding]] = {}
+        for e in subjects:
+            for f in engine.check(db, engine.ProposedEvent.from_event(e), sd=sd, events_cache=cache):
+                if f.kind == engine.CLASH and f.event_id is not None:
+                    out.setdefault(frozenset((e.id, f.event_id)), (e, f))
+        return out
+
+    before, after = pairs(before_sd), pairs(after_sd)
+    by_id = {e.id: e for e in cache}
+    new_clashes = notified = 0
+    for pair in sorted(after.keys() - before.keys(), key=sorted):
+        e, f = after[pair]
+        if _recorded(db, pair):
+            continue
+        db.add(Clash(event_id=e.id, existing_event_id=f.event_id, kind=engine.CLASH, subkind=f.subkind,
+                     student_ids=f.student_ids, source="calendar"))
+        new_clashes += 1
+        other = by_id[f.event_id]  # type: ignore[index]
+        lo, hi = sorted(pair)
+        for mine, theirs in ((e, other), (other, e)) if e.owner_id != other.owner_id else ((e, other),):
+            notify(db, mine.owner, "calendar_clash", f"שינוי בלוח המוסד יצר התנגשות: {mine.title}",
+                   body=f"{mine.title} ({fmt_date(mine.date)}) מול {theirs.title} ({fmt_date(theirs.date)}) · "
+                        f"{len(f.student_ids)} תלמידות",
+                   link=f"/events/{mine.id}", channels=("in_app", "digest"), group_key=f"calendar-clash-{lo}-{hi}")
+            notified += 1
+    return {"checked": len(subjects), "new_clashes": new_clashes, "notified": notified}
+
+
+def _recorded(db: Session, pair: frozenset[int]) -> bool:
+    a, b = sorted(pair)
+    return db.query(Clash).filter(
+        Clash.source == "calendar", Clash.resolved.is_(False),
+        ((Clash.event_id == a) & (Clash.existing_event_id == b)) |
+        ((Clash.event_id == b) & (Clash.existing_event_id == a))).first() is not None

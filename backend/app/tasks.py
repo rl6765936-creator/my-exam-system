@@ -5,6 +5,7 @@ from .config import settings
 from .services import app_settings
 from .services.digest import run_digest
 from .services import importer
+from .services import auto_sync
 from .services.events import expire_and_remind
 from .services.jobs import job
 from .services.lifecycle import run_daily
@@ -37,9 +38,15 @@ def lifecycle_daily(db):
 
 
 @job("calendar.recompute", daily_at=daily_jobs_time)
-def calendar_recompute(db):
-    """בניה מחדש של school_days (§6), כדי שחלון ימי הלימודים יזוז עם השנה. שינוי בלוח בונה מחדש מיד."""
-    return {"school_days": rebuild_school_days(db)}
+def calendar_recompute(db, dates: list[str] | None = None, was_off: list[str] | None = None):
+    """בניה מחדש של school_days (§6), כדי שחלון ימי הלימודים יזוז עם השנה. שינוי בלוח בונה מחדש מיד.
+
+    מהתור, אחרי שינוי בלוח (dates / was_off, E7): גם בדיקה מחדש של ההתנגשויות באירועים המושפעים.
+    """
+    res = {"school_days": rebuild_school_days(db)}
+    if dates:
+        res |= auto_sync.recompute(db, dates, was_off or [])
+    return res
 
 
 @job("digest.daily", daily_at=digest_time)
