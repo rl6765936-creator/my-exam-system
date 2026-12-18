@@ -477,11 +477,17 @@ def _in_values(column: str, enum_cls) -> str:
     return f"{column} IN ({', '.join(repr(m.value) for m in enum_cls)})"
 
 
+EXTERNAL_FIXED_SQL = ("type <> 'external_exam' OR (fixed AND NOT postponable AND NOT allow_advance "
+                      "AND max_postpone_days IS NULL)")
+
+
 class Event(Base):
     __tablename__ = "events"
     __table_args__ = (  # הסטטוס והמקור הם enum גם במסד (טכנולוגי §4: "סטטוסים: enum")
         CheckConstraint(_in_values("status", EventStatus), name="ck_events_status"),
         CheckConstraint(_in_values("source", EventSource), name="ck_events_source"),
+        # מבחן חיצוני: קבוע אוטומטית, ושדות הדחייה נעולים (עסקי §5.1.3, טכנולוגי §4.3, החלטה 180)
+        CheckConstraint(EXTERNAL_FIXED_SQL, name="ck_events_external_fixed"),
         Index("ix_events_date_status", "date", "status"),  # מנוע ההתנגשויות (טכנולוגי §5.2)
     )
     id: Mapped[int] = mapped_column(primary_key=True)
