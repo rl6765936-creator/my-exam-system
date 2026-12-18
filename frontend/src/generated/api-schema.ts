@@ -2455,16 +2455,10 @@ export interface components {
              * @default false
              */
             allow_advance: boolean;
-            /**
-             * Blocked After
-             * @default 0
-             */
-            blocked_after: number | null;
-            /**
-             * Blocked Before
-             * @default 0
-             */
-            blocked_before: number | null;
+            /** Blocked After */
+            blocked_after?: number | null;
+            /** Blocked Before */
+            blocked_before?: number | null;
             /**
              * Confirm Load
              * @default false
@@ -2489,11 +2483,8 @@ export interface components {
              * @default []
              */
             exclude_ids: number[];
-            /**
-             * Fixed
-             * @default false
-             */
-            fixed: boolean | null;
+            /** Fixed */
+            fixed?: boolean | null;
             /** Group Id */
             group_id?: number | null;
             group_type: components["schemas"]["GroupType"];

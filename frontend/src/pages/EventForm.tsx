@@ -4,21 +4,16 @@ import { api, post, put } from '../api'
 import { useAuth } from '../auth'
 import { addDays, dayName, iso, long, MONTHS, parse, short, todayIso, WD_SHORT } from '../dates'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
+import { emptyEventForm, eventFieldsFor, formToRequest, validateEventForm, type EventFormValues } from '../eventForm'
 import { savedEventMessage } from '../eventStatus'
 import { useApi } from '../hooks'
-import { EV_TYPES, EXAM_TYPES, Field, Icon, Loading, PageHead, useAct, useToast } from '../ui'
+import { EV_TYPES, EXAM_TYPES, Field, Icon, Loading, PageHead, Seg, useAct, useToast } from '../ui'
 
 export type Finding = {
   kind: string; subkind: string; subkind_label: string; title: string; date: string; group: string; owner_name: string
   approver_name: string; count: number; my_student_names: string[]; needs_approval_from_me: boolean; type?: string
 }
 export type Analysis = { findings: Finding[]; has_clash: boolean; needs_approval_from: string[]; alternatives: { date: string; level: number; load: number }[]; load_only?: boolean }
-
-const EMPTY = {
-  type: 'internal_exam', title: '', subject_id: '' as number | '', group: '', date: '', time: '09:00', prep_start: '',
-  duration_minutes: '' as number | '', teacher_name: '', description: '', internal_notes: '', fixed: false,
-  blocked_before: 1, blocked_after: 0, postponable: true, max_postpone_days: '' as number | '', allow_advance: false,
-}
 
 export default function EventForm() {
   const { id } = useParams()
@@ -28,7 +23,8 @@ export default function EventForm() {
   const toast = useToast()
   const act = useAct()
   const base = useApi<any>('/basedata')
-  const [f, setF] = useState({ ...EMPTY, date: sp.get('date') || '' })
+  const [f, setF] = useState<EventFormValues>({ ...emptyEventForm(), date: sp.get('date') || '' })
+  const [tried, setTried] = useState(false) // השגיאות מוצגות אחרי ניסיון שמירה ראשון
   const [onBehalf, setOnBehalf] = useState<number | ''>('')
   const [exclude, setExclude] = useState<number[]>([])
   const [add, setAdd] = useState<number[]>([])
@@ -38,7 +34,7 @@ export default function EventForm() {
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(!id)
-  const set = (k: string, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
+  const set = (k: keyof EventFormValues, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
 
   const isCoord = has('coordinator')
   const secretaryMode = has('secretary') && (!isCoord || onBehalf !== '')
@@ -102,24 +98,18 @@ export default function EventForm() {
     api(url).then(setCandidates).catch(() => setCandidates([]))
   }, [id, f.type, ownerId, secretaryMode])
 
-  const isExam = EXAM_TYPES.includes(f.type)
-  const external = f.type === 'external_exam'
-  const noPostpone = external || f.type === 'trip' || f.type === 'activity'
+  // השדות של הסוג שנבחר (עסקי §9.1). אותם כללים נבדקים גם בשרת
+  const fl = eventFieldsFor(f.type)
+  const errors = tried ? validateEventForm(f) : {}
+  const numIn = (v: string) => (v === '' ? '' : Number(v))
 
-  const body = (extra: any = {}) => {
-    const [gt, gid] = f.group.split(':')
-    return {
-      type: f.type, title: f.title.trim(), subject_id: f.subject_id || null, group_type: gt, group_id: gid ? Number(gid) : null,
-      date: f.date, time: f.time, prep_start: f.prep_start || null, duration_minutes: f.duration_minutes || null,
-      teacher_name: f.teacher_name || null, description: f.description || null, internal_notes: f.internal_notes || null,
-      fixed: external ? true : f.fixed, blocked_before: Number(f.blocked_before) || 0, blocked_after: Number(f.blocked_after) || 0,
-      postponable: noPostpone ? false : f.postponable, max_postpone_days: f.postponable && f.max_postpone_days ? Number(f.max_postpone_days) : null,
-      allow_advance: f.allow_advance, exclude_ids: exclude, add_ids: add, on_behalf_of: secretaryMode ? onBehalf || null : null, ...extra,
-    }
-  }
+  const body = (extra: any = {}) => ({
+    ...formToRequest(f), exclude_ids: exclude, add_ids: add, on_behalf_of: secretaryMode ? onBehalf || null : null, ...extra,
+  })
 
   const submit = async (extra: any = {}) => {
-    if (!f.group || !f.date || !f.title.trim()) { toast('חסרים שם, קבוצה או תאריך', true); return }
+    setTried(true)
+    if (Object.keys(validateEventForm(f)).length) { toast('יש שדות חובה שלא מולאו או שלא מולאו כמו שצריך', true); return }
     setBusy(true)
     const r = await act(() => (id ? put(`/events/${id}`, body(extra)) : post('/events', body(extra))))
     setBusy(false)
@@ -155,7 +145,7 @@ export default function EventForm() {
             </div>
           </div>
           <div className="form-grid">
-            {isExam || f.type === 'submission' || f.type === 'project' ? (
+            {fl.subject ? (
               <Field label="מקצוע">
                 <select value={f.subject_id} onChange={(e) => {
                   const sid = e.target.value ? Number(e.target.value) : ''
@@ -168,39 +158,51 @@ export default function EventForm() {
                 </select>
               </Field>
             ) : <div />}
-            <Field label="שם">
+            <Field label="שם" required error={errors.title}>
               <input type="text" value={f.title} onChange={(e) => set('title', e.target.value)} />
             </Field>
-            <Field label="קבוצה">
+            <Field label="קבוצה" required error={errors.group}>
               <select value={f.group} onChange={(e) => { set('group', e.target.value); setExclude([]); setAdd([]) }}>
                 <option value="">בחרי קבוצה</option>
                 {groups.map((g) => <option key={g.v} value={g.v}>{g.l}</option>)}
               </select>
             </Field>
-            <Field label="שעה"><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
-            <Field label="תאריך"><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
-            {(f.type === 'project' || f.type === 'submission') && (
-              <Field label="תחילת עבודה"><input type="date" value={f.prep_start} onChange={(e) => set('prep_start', e.target.value)} /></Field>
+            <Field label="שעה" required error={errors.time}><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
+            <Field label="תאריך" required error={errors.date} hint="רק ביום לימודים"><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            {fl.prepStart && (
+              <Field label="תחילת תקופת הכנה" error={errors.prep_start}><input type="date" value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
-            {isExam && (
+            <Field label="משך (דקות)" hint="מוצג לתלמידות רק אם מולא" error={errors.duration_minutes}><input type="number" min={1} value={f.duration_minutes} onChange={(e) => set('duration_minutes', numIn(e.target.value))} /></Field>
+            <Field label="שם המורה" hint="מוצג לתלמידות רק אם מולא"><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>
+            {fl.blockedDays && (
               <>
-                <Field label="משך (דקות)"><input type="number" min={0} value={f.duration_minutes} onChange={(e) => set('duration_minutes', e.target.value ? Number(e.target.value) : '')} /></Field>
-                <Field label="מורה"><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>
-                <Field label="ימים חסומים לפני" hint="ימי לימודים שבהם אין מבחן אחר לאותן תלמידות"><input type="number" min={0} max={5} value={f.blocked_before} onChange={(e) => set('blocked_before', e.target.value)} /></Field>
-                <Field label="ימים חסומים אחרי"><input type="number" min={0} max={5} value={f.blocked_after} onChange={(e) => set('blocked_after', e.target.value)} /></Field>
+                <Field label="ימים חסומים לפני" required error={errors.blocked_before} hint="ימי לימודים שבהם אין מבחן אחר לאותן תלמידות"><input type="number" min={0} value={f.blocked_before} onChange={(e) => set('blocked_before', numIn(e.target.value))} /></Field>
+                <Field label="ימים חסומים אחרי" error={errors.blocked_after} hint="בימי לימודים. ברירת מחדל 0"><input type="number" min={0} value={f.blocked_after} onChange={(e) => set('blocked_after', numIn(e.target.value))} /></Field>
               </>
             )}
-            <Field label="תיאור לתלמידות" className="full"><textarea value={f.description} onChange={(e) => set('description', e.target.value)} /></Field>
-            <Field label="הערות פנימיות" hint="לא מוצגות לתלמידות" className="full"><textarea value={f.internal_notes} onChange={(e) => set('internal_notes', e.target.value)} style={{ minHeight: 50 }} /></Field>
+            <Field label="תיאור לתלמידות" hint="מוצג לתלמידות רק אם מולא" className="full"><textarea value={f.description} onChange={(e) => set('description', e.target.value)} /></Field>
+            <Field label="הערות פנימיות" hint="לא מוצגות לתלמידות. קבצים מצרפים אחרי השמירה, בלשונית הקבצים של האירוע (גם הם לא מוצגים לתלמידות)" className="full"><textarea value={f.internal_notes} onChange={(e) => set('internal_notes', e.target.value)} style={{ minHeight: 50 }} /></Field>
           </div>
-          <div className="row wrap" style={{ gap: 22 }}>
-            <label className="check"><input type="checkbox" checked={external || f.fixed} disabled={external} onChange={(e) => set('fixed', e.target.checked)} /> מועד קבוע (לא ניתן להזזה)</label>
-            {!noPostpone && <label className="check"><input type="checkbox" checked={f.postponable} onChange={(e) => set('postponable', e.target.checked)} /> אפשר לבקש דחייה</label>}
-            {!noPostpone && f.postponable && (
-              <label className="check">עד <input type="number" min={1} style={{ width: 80 }} value={f.max_postpone_days} onChange={(e) => set('max_postpone_days', e.target.value ? Number(e.target.value) : '')} /> ימי לימודים</label>
+          <div className="stack-sm">
+            <div className="field"><span>קבוע או גמיש<b className="req" title="שדה חובה"> *</b></span></div>
+            {fl.fixedLocked ? (
+              <div className="faint" data-testid="fixed-locked">קבוע – מבחן חיצוני תמיד קבוע, ולא מוצע להזזה</div>
+            ) : (
+              <Seg value={f.fixed ? 1 : 0} onChange={(v) => set('fixed', v === 1)}
+                options={[[0, 'גמיש – אפשר להציע להזיז'], [1, 'קבוע – לא מוצע להזזה']]} />
             )}
-            {!noPostpone && <label className="check"><input type="checkbox" checked={f.allow_advance} onChange={(e) => set('allow_advance', e.target.checked)} /> מותר להקדים</label>}
           </div>
+          {fl.postpone !== 'hidden' && (
+            <div className="row wrap" style={{ gap: 22 }}>
+              <label className="check"><input type="checkbox" disabled={fl.postpone === 'locked'} checked={fl.postpone === 'editable' && f.postponable} onChange={(e) => set('postponable', e.target.checked)} /> ניתן לבקש דחייה</label>
+              {fl.postpone === 'editable' && f.postponable && (
+                <label className="check">עד <input type="number" min={1} style={{ width: 80 }} value={f.max_postpone_days} aria-label="מקסימום ימי דחייה" onChange={(e) => set('max_postpone_days', numIn(e.target.value))} /> ימי לימודים</label>
+              )}
+              <label className="check"><input type="checkbox" disabled={fl.postpone === 'locked'} checked={fl.postpone === 'editable' && f.allow_advance} onChange={(e) => set('allow_advance', e.target.checked)} /> מותר להקדים</label>
+              {fl.postpone === 'locked' && <span className="faint">שדות הדחייה נעולים במבחן חיצוני</span>}
+              {errors.max_postpone_days && <span className="err" role="alert">{errors.max_postpone_days}</span>}
+            </div>
+          )}
           {students && (
             <ParticipantsPicker groupStudents={students} candidates={candidates} exclude={exclude} add={add}
               onExclude={setExclude} onAdd={setAdd} />

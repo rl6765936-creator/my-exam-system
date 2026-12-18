@@ -116,12 +116,14 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
   )
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+export function Field({ label, hint, children, className, required, error }: {
+  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string
+}) {
   return (
-    <label className={'field ' + (className || '')}>
-      <span>{label}</span>
+    <label className={'field ' + (className || '') + (error ? ' has-error' : '')}>
+      <span>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
       {children}
-      {hint && <small>{hint}</small>}
+      {error ? <small className="err" role="alert">{error}</small> : hint && <small>{hint}</small>}
     </label>
   )
 }

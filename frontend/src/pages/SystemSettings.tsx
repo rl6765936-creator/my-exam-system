@@ -11,7 +11,7 @@ type Item = {
   label: string
   group: string
   source: string
-  kind: 'int' | 'bool' | 'time' | 'choice' | 'str_list' | 'day_month_list'
+  kind: 'int' | 'bool' | 'time' | 'choice' | 'choice_list' | 'str_list' | 'day_month_list'
   value: any
   default: any
   min: number | null
@@ -31,6 +31,7 @@ function show(it: Item, v: any): string {
   if (v === null || v === undefined) return 'ללא'
   if (it.kind === 'bool') return v ? 'כן' : 'לא'
   if (it.kind === 'choice') return it.choices.find((c) => c.value === v)?.label ?? String(v)
+  if (it.kind === 'choice_list') return v.length ? v.map((x: string) => it.choices.find((c) => c.value === x)?.label ?? x).join(' · ') : 'אין'
   if (it.kind === 'str_list') return v.join(' · ')
   if (it.kind === 'day_month_list') return dayMonthText(v)
   return String(v)
@@ -59,6 +60,17 @@ function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
   let input
   if (it.kind === 'bool') input = <Seg value={v ? 1 : 0} onChange={(x) => setV(x === 1)} options={[[1, 'כן'], [0, 'לא']]} />
   else if (it.kind === 'choice') input = <Seg value={v} onChange={setV} options={it.choices.map((c) => [c.value, c.label] as [string, string])} />
+  else if (it.kind === 'choice_list')
+    input = (
+      <span className="row wrap">
+        {it.choices.map((c) => (
+          <label key={c.value} className="check">
+            <input type="checkbox" checked={v.includes(c.value)}
+              onChange={(e) => setV(e.target.checked ? it.choices.map((x) => x.value).filter((x) => x === c.value || v.includes(x)) : v.filter((x: string) => x !== c.value))} /> {c.label}
+          </label>
+        ))}
+      </span>
+    )
   else if (it.kind === 'time') input = <input type="time" value={v} onChange={(e) => setV(e.target.value)} />
   else if (it.kind === 'str_list')
     input = <textarea rows={Math.max(3, text.split('\n').length)} value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`h-${it.key}`} />
