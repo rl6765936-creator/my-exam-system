@@ -460,3 +460,50 @@ def test_same_file_for_another_exam_is_not_a_duplicate_but_for_the_same_exam_it_
     p3 = upload(client, as_(SEC), e1, content).json()
     assert p3["already_imported"] is True
     assert client.post(f"/api/imports/{p3['import_id']}/commit", headers=as_(SEC)).status_code == 409
+
+
+# ================= 056: התלמידה – תוצאות ונוכחות =================
+
+def _username_of(db, student: Student) -> str:
+    return db.query(User).filter_by(student_id=student.id).one().username
+
+
+def _my(client, as_, db, st, eid):
+    r = client.get("/api/me/results", headers=as_(_username_of(db, st)))
+    assert r.status_code == 200, r.text
+    return [x for x in r.json() if x["event_id"] == eid]
+
+
+def test_student_sees_no_result_before_approval(client, as_, db):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    assert _my(client, as_, db, a, eid) == []
+    assert _my(client, as_, db, c, eid) == []
+
+
+def test_student_sees_passed_failed_absent_after_approval_without_score(client, as_, db, store_score):
+    eid = make_exam(db)
+    a, b, c, d, *_ = students_of(db, eid)
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה", "91"),
+                                        (b.national_id, b.full_name, "נכחה", "לא עברה", "40"),
+                                        (c.national_id, c.full_name, "נעדרה", "", "")],
+                header=("ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"))
+    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD)).status_code == 200
+    got = {s.id: _my(client, as_, db, s, eid) for s in (a, b, c, d)}
+    assert [x["result"] for x in got[a.id]] == ["עברה"]
+    assert [x["result"] for x in got[b.id]] == ["לא עברה"]
+    assert [x["result"] for x in got[c.id]] == ["נעדרה"]
+    assert got[d.id] == []  # "טרם הוזן" לא מוצג
+    for x in got[a.id] + got[b.id] + got[c.id]:
+        assert "score" not in x and "grade" not in x and "91" not in str(x) and "40" not in str(x)
+
+
+def test_student_sees_only_her_own_results(client, as_, db):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    mine = _my(client, as_, db, a, eid)
+    assert len(mine) == 1 and mine[0]["result"] == "עברה"
+
+
+@pytest.mark.parametrize("who", [COORD, SEC, SUPER, MGMT])
+def test_my_results_is_for_students_only(client, as_, who):
+    assert client.get("/api/me/results", headers=as_(who)).status_code == 403
