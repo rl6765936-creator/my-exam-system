@@ -317,3 +317,146 @@ def test_screen_and_correction_permissions(client, as_, db, who, expected):
 
 def test_missing_result_is_404(client, as_):
     assert client.patch("/api/results/999999999", headers=as_(SEC), json={"status": "present"}).status_code == 404
+
+
+# ================= 021: אישור הרשימה בידי המרכזת =================
+
+def _entered_exam(client, as_, db, owner=COORD):
+    """מבחן שיובאו לו: עברה, לא עברה, נעדרה, ושאר המשתתפות "טרם הוזן"."""
+    eid = make_exam(db, owner=owner)
+    a, b, c, *rest = students_of(db, eid)
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה"),
+                                        (b.national_id, b.full_name, "נכחה", "לא עברה"),
+                                        (c.national_id, c.full_name, "נעדרה", "")])
+    return eid, (a, b, c, rest)
+
+
+@pytest.fixture()
+def temp_listener():
+    added = []
+
+    def _add(event_type, fn):
+        bus.subscribe(event_type)(fn)
+        added.append((event_type, fn))
+    yield _add
+    for event_type, fn in added:
+        bus._subs[event_type].remove(fn)
+
+
+def test_approve_shows_counts_saves_approval_and_publishes_event(client, as_, db, temp_listener):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    v = results(client, as_(COORD), eid)
+    assert v["can_approve"] is True and v["counts"]["absent"] == 1 and v["counts"]["failed"] == 1
+    seen = []
+    temp_listener(bus.AttendanceListApproved,
+                  lambda s, ev: seen.append((ev.event.id, sorted((r.student_id, r.outcome.value) for r in ev.results),
+                                             ev.actor.username)))
+    r = client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"absent": 1, "failed": 1, "not_entered": len(rest)}
+    assert len(seen) == 1 and seen[0][0] == eid and seen[0][2] == COORD
+    assert (c.id, "absent") in seen[0][1] and (b.id, "failed") in seen[0][1] and len(seen[0][1]) == 3 + len(rest)
+    v = results(client, as_(SEC), eid)
+    assert v["list_status"] == "approved" and v["approved_by"] == _user(db, COORD).full_name and v["approved_at"]
+    assert v["can_approve"] is False
+    hist = client.get(f"/api/history/event/{eid}", headers=as_(COORD)).json()
+    assert any(h["action"] == "אישור רשימת נעדרות ולא-עברו" for h in hist)
+
+
+def test_cannot_approve_twice_or_before_anything_entered(client, as_, db):
+    eid, _ = _entered_exam(client, as_, db)
+    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD)).status_code == 200
+    r = client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    assert r.status_code == 400 and r.json()["message_he"] == "הרשימה כבר אושרה"
+    empty = make_exam(db)
+    r = client.post(f"/api/events/{empty}/results/approve", headers=as_(COORD))
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("who,expected", [(COORD, 200), (SEC, 403), (SUPER, 403), (OTHER, 403), (KODESH, 403),
+                                          (MGMT, 403), (STUDENT, 403)])
+def test_only_subject_coordinator_approves(client, as_, db, who, expected):
+    eid, _ = _entered_exam(client, as_, db)
+    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(who)).status_code == expected
+
+
+def test_correction_after_approval_publishes_status_corrected(client, as_, db, temp_listener):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    seen = []
+    temp_listener(bus.AttendanceStatusCorrected, lambda s, ev: seen.append((ev.result.student_id, ev.old_status.value,
+                                                                           ev.result.outcome.value)))
+    rid = by_student(results(client, as_(SEC), eid))[c.id]["id"]
+    assert client.patch(f"/api/results/{rid}", headers=as_(SEC), json={"status": "passed"}).status_code == 200
+    assert seen == [(c.id, "absent", "passed")]
+
+
+def test_pending_list_is_in_coordinator_pending_requests_and_digest(client, as_, db):
+    eid, _ = _entered_exam(client, as_, db)
+    home = client.get("/api/home/coordinator", headers=as_(COORD)).json()
+    item = [x for x in home["actions"] if x["type"] == "list" and x["link"] == f"/events/{eid}?tab=attendance"]
+    assert len(item) == 1 and "1 נעדרו" in item[0]["subtitle"] and "1 לא עברו" in item[0]["subtitle"]
+    from app.services import digest
+    titles = [it.title for it in digest.collect(db, _user(db, COORD))]
+    assert titles.count(item[0]["title"]) == 1  # פעם אחת: מהספק, ולא שוב מההתראה (החלטה 203)
+    assert not [x for x in client.get("/api/home/coordinator", headers=as_(OTHER)).json()["actions"]
+                if x["type"] == "list" and x["link"] == f"/events/{eid}?tab=attendance"]
+    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    home = client.get("/api/home/coordinator", headers=as_(COORD)).json()
+    assert not [x for x in home["actions"] if x["type"] == "list" and x["link"] == f"/events/{eid}?tab=attendance"]
+
+
+def _sec_reminders(client, as_, eid):
+    return [n for n in client.get("/api/me/notifications", headers=as_(SEC)).json()["items"]
+            if n["kind"] == "list_not_approved" and n["link"] == f"/events/{eid}?tab=attendance"]
+
+
+def test_secretaries_are_reminded_after_three_school_days_once(client, as_, db):
+    eid, _ = _entered_exam(client, as_, db)
+    since = db.get(Event, eid).list_pending_since
+    sd = SchoolDays(db)
+    days = app_settings.get("attendance.list_reminder_school_days", db)
+    before, due = sd.add(since, days - 1), sd.add(since, days)
+    r = jobs.run_job("attendance.unapproved_lists", at=datetime.combine(before, time(7)))
+    assert r.status == "ok", r.error
+    assert _sec_reminders(client, as_, eid) == []
+    r = jobs.run_job("attendance.unapproved_lists", at=datetime.combine(due, time(7)))
+    assert r.status == "ok", r.error
+    assert len(_sec_reminders(client, as_, eid)) == 1
+    r = jobs.run_job("attendance.unapproved_lists", at=datetime.combine(sd.add(due, 1), time(7)))
+    assert len(_sec_reminders(client, as_, eid)) == 1  # פעם אחת לרשימה
+
+
+def test_no_reminder_on_a_non_school_day(client, as_, db):
+    eid, _ = _entered_exam(client, as_, db)
+    since = db.get(Event, eid).list_pending_since
+    sd = SchoolDays(db)
+    d = sd.add(since, 5)
+    while sd.is_school_day(d):
+        d += timedelta(days=1)
+    r = jobs.run_job("attendance.unapproved_lists", at=datetime.combine(d, time(7)))
+    assert r.status == "ok" and r.result == {"reminded": 0}
+    assert _sec_reminders(client, as_, eid) == []
+
+
+def test_approved_list_gets_no_reminder(client, as_, db):
+    eid, _ = _entered_exam(client, as_, db)
+    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    sd = SchoolDays(db)
+    jobs.run_job("attendance.unapproved_lists", at=datetime.combine(sd.add(today(), 5), time(7)))
+    assert _sec_reminders(client, as_, eid) == []
+
+
+def test_same_file_for_another_exam_is_not_a_duplicate_but_for_the_same_exam_it_is(client, as_, db):
+    """חסימת קובץ שכבר נקלט (החלטה 130) – לפי הקשר: אותו קובץ למבחן אחר מותר (החלטה 206)."""
+    e1, e2 = make_exam(db), make_exam(db)
+    a = students_of(db, e1)[0]
+    content = xlsx([(a.national_id, a.full_name, "נעדרה", "")])
+    p1 = upload(client, as_(SEC), e1, content).json()
+    assert client.post(f"/api/imports/{p1['import_id']}/commit", headers=as_(SEC)).status_code == 200
+    p2 = upload(client, as_(SEC), e2, content).json()
+    assert p2["already_imported"] is False
+    assert client.post(f"/api/imports/{p2['import_id']}/commit", headers=as_(SEC)).status_code == 200
+    p3 = upload(client, as_(SEC), e1, content).json()
+    assert p3["already_imported"] is True
+    assert client.post(f"/api/imports/{p3['import_id']}/commit", headers=as_(SEC)).status_code == 409

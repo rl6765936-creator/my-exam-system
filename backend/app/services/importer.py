@@ -241,13 +241,15 @@ def parse_rows(db: Session, job: ImportJob, lines: list[tuple[int, dict]]) -> No
 
 
 def already_committed(db: Session, job: ImportJob) -> ImportJob | None:
-    """ייבוא קודם, שנשמר, של אותו קובץ בדיוק (file_hash) ומאותו סוג."""
+    """ייבוא קודם, שנשמר, של אותו קובץ בדיוק (file_hash), מאותו סוג ולאותו הקשר (context). אותו קובץ למבחן
+    אחר (נוכחות: context.event_id שונה) אינו כפילות (החלטה 206)."""
     if not template(job.kind).check_duplicate_file:
         return None
-    return (db.query(ImportJob)
+    same = (db.query(ImportJob)
             .filter(ImportJob.file_hash == job.file_hash, ImportJob.kind == job.kind, ImportJob.id != job.id,
                     ImportJob.status == ImportStatus.committed)
-            .order_by(ImportJob.id).first())
+            .order_by(ImportJob.id).all())
+    return next((j for j in same if (j.context or {}) == (job.context or {})), None)
 
 
 def view(db: Session, job: ImportJob) -> dict:
