@@ -93,40 +93,8 @@ def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get
     return [debt_out(d) for d in db.query(Debt).filter(Debt.student_id == sid).order_by(Debt.created_at.desc()).all()]
 
 
-class OpenIn(BaseModel):
-    debt_ids: list[int]
-
-
-@router.post("/students/{sid}/requests")
-def open_on_behalf(sid: int, body: OpenIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """המזכירות פותחת בקשת השלמה בשם תלמידה או בוגרת (030, 045)."""
-    debts = db.query(Debt).filter(Debt.id.in_(body.debt_ids), Debt.student_id == sid).all()
-    if len(debts) != len(body.debt_ids):
-        bad("חובה לא נמצאה")
-    mrs = mk.open_requests(db, debts, user)
-    db.commit()
-    return [mr_out(m) for m in mrs]
-
-
-# ---------------- זכאות (031) ----------------
-
-class EligIn(BaseModel):
-    ids: list[int]
-    approve: bool
-    note: str | None = None
-
-
-@router.post("/eligibility/decide")
-def eligibility_decide(body: EligIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    mrs = db.query(MakeupRequest).filter(MakeupRequest.id.in_(body.ids)).all()
-    for mr in mrs:
-        if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
-            forbid("הבקשה אינה במקצוע שלך")
-    if not body.approve and len(mrs) != 1:
-        bad("דחייה – אחת-אחת")
-    mk.decide_eligibility(db, mrs, user, body.approve, body.note)
-    db.commit()
-    return {"ok": True}
+# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,
+# GET/POST /makeup-requests/eligibility; M3).
 
 
 # ---------------- חריגות (034) ----------------

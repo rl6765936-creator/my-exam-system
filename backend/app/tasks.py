@@ -5,6 +5,7 @@ from .config import settings
 from .services import app_settings
 from .services.digest import run_digest
 from .services import importer
+from .services import makeup_requests
 from .services.events import expire_and_remind
 from .services.jobs import job
 from .services.lifecycle import run_daily
@@ -61,3 +62,10 @@ def makeups_missing_forms(db):
     המבחן (טכנולוגי §6, עסקי §7.1.5). אידמפוטנטית: התראה אחת לכל מבחן, מועד ותאריך (החלטה 256)."""
     from .services.makeup_sessions import notify_missing_forms
     return notify_missing_forms(db)
+
+
+@job("makeups.eligibility_reminders", daily_at=daily_jobs_time)
+def makeups_eligibility_reminders(db):
+    """בקשת זכאות שממתינה X ימי לימודים (makeups.eligibility_reminder_days) נכנסת שוב לסיכום היומי של
+    המרכזת, כתזכורת (§6, עסקי §7.1.3 #4). רצה לפני digest.daily; רק ביום לימודים; אידמפוטנטית."""
+    return makeup_requests.run_eligibility_reminders(db)
