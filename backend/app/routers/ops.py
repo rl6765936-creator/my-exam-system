@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..clock import now
@@ -15,8 +16,8 @@ from ..models import (
     StudentSpecialization, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, can_download_file, forbid, has_role, is_secretary,
-    my_subject_ids, require_roles,
+    STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary,
+    my_subject_ids, require_roles, scope_filter,
 )
 from ..services import after_exam as ae
 from ..services import home as hm
@@ -180,19 +181,43 @@ def import_row_resolve(rid: int, body: ResolveIn, user: User = Depends(SEC), db:
 
 
 @router.get("/quiz-records")
-def quiz_records(kind: str | None = None, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    q = db.query(QuizRecord)
+def quiz_records(kind: str | None = None, subject_id: int | None = None, student_id: int | None = None,
+                 q: str | None = None, start: date | None = None, end: date | None = None,
+                 present: bool | None = None, limit: int = 500,
+                 user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+    q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות."""
+    if kind is not None and kind not in ae.QUIZ_KIND_LABEL:
+        bad("סוג לא מוכר (quiz / viewing)")
+    query = (db.query(QuizRecord).join(Student, Student.id == QuizRecord.student_id)
+             .outerjoin(ImportJob, ImportJob.id == QuizRecord.import_id))
+    query = scope_filter(db, user, query, subject_col=QuizRecord.subject_id)
     if kind:
-        q = q.filter(QuizRecord.kind == kind)
-    subj = None if (is_secretary(user) or has_role(user, Role.management)) else my_subject_ids(db, user)
-    out = []
-    for r in q.order_by(QuizRecord.date.desc()).limit(1000).all():
-        if subj is not None and r.subject_id not in subj:
-            continue
-        out.append({"id": r.id, "kind": r.kind, "item": r.item, "date": r.date.isoformat(),
-                    "subject": r.subject.name if r.subject else None, "student": r.student.full_name,
-                    "present": r.present})
-    return out
+        query = query.filter(QuizRecord.kind == kind)
+    if subject_id:
+        query = query.filter(QuizRecord.subject_id == subject_id)
+    if student_id:
+        query = query.filter(QuizRecord.student_id == student_id)
+    if start:
+        query = query.filter(QuizRecord.date >= start)
+    if end:
+        query = query.filter(QuizRecord.date <= end)
+    if present is not None:
+        query = query.filter(QuizRecord.present.is_(present))
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        query = query.filter(or_(QuizRecord.item_name.ilike(like), Student.first_name.ilike(like),
+                                 Student.last_name.ilike(like),
+                                 (Student.first_name + " " + Student.last_name).ilike(like)))
+    total = query.count()
+    rows = (query.order_by(QuizRecord.date.desc(), QuizRecord.item_name, Student.last_name, Student.first_name)
+            .limit(max(1, min(limit, 2000))).all())
+    return {"total": total, "items": [
+        {"id": r.id, "kind": r.kind, "kind_label": ae.QUIZ_KIND_LABEL[r.kind], "item": r.item_name,
+         "date": r.date.isoformat(), "subject_id": r.subject_id, "subject": r.subject.name if r.subject else None,
+         "student_id": r.student_id, "student": r.student.full_name, "national_id": r.student.national_id,
+         "present": r.present, "import_id": r.import_id,
+         "filename": r.import_job.filename if r.import_job else None} for r in rows]}
 
 
 # לוח המוסד (014, 079): routers/calendar.py

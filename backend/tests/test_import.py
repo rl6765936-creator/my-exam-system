@@ -234,7 +234,7 @@ def test_commit_creates_import_record_with_counts(client, as_, db):
     assert job.status == ImportStatus.committed and job.committed_at is not None
     assert job.user_id == chana.id and job.kind == "quiz" and job.filename == "quiz.xlsx"
     assert job.counts == {"total": 6, "valid": 2, "unmatched": 2, "duplicate": 1, "error": 1, "saved": 2, "queued": 2}
-    assert db.query(QuizRecord).filter(QuizRecord.item == item).count() == 2
+    assert db.query(QuizRecord).filter(QuizRecord.item_name == item).count() == 2
     hist = db.query(History).filter(History.entity_type == "import", History.entity_id == job.id).all()
     assert [x.action for x in hist] == ["שמירת ייבוא"] and hist[0].new_value["saved"] == 2
 
@@ -263,7 +263,7 @@ def test_same_file_again_warns_and_is_blocked(client, as_, db):
     assert r.status_code == 409
     assert r.json()["code"] == "import_already_committed" and r.json()["message_he"] == "הקובץ כבר נקלט"
     db.expire_all()
-    assert db.query(QuizRecord).filter(QuizRecord.item == item).count() == 2
+    assert db.query(QuizRecord).filter(QuizRecord.item_name == item).count() == 2
     assert db.get(ImportJob, again["import_id"]).status == ImportStatus.preview
 
 
@@ -298,7 +298,7 @@ def test_commit_is_one_transaction(client, as_, db, monkeypatch):
     no_raise = TestClient(app, raise_server_exceptions=False)
     assert no_raise.post(f"/api/imports/{p['import_id']}/commit", headers=h).status_code == 500
     db.expire_all()
-    assert db.query(QuizRecord).filter(QuizRecord.item == item).count() == 0
+    assert db.query(QuizRecord).filter(QuizRecord.item_name == item).count() == 0
     assert db.get(ImportJob, p["import_id"]).status == ImportStatus.preview
     assert db.query(Notification).filter(Notification.kind == "import_queue").count() == notes
     monkeypatch.setattr(cls, "save", original)
@@ -332,7 +332,7 @@ def test_manual_assignment_saves_the_row(client, as_, db):
     r = client.patch(f"/api/import-rows/{row['id']}", headers=as_("sara"), json={"target_id": target.id})
     assert r.status_code == 200, r.text
     db.expire_all()
-    rec = db.query(QuizRecord).filter(QuizRecord.item == item, QuizRecord.student_id == target.id).one()
+    rec = db.query(QuizRecord).filter(QuizRecord.item_name == item, QuizRecord.student_id == target.id).one()
     assert rec.present is True
     ir = db.get(ImportRow, row["id"])
     sara = db.query(User).filter_by(username="sara").one()
@@ -346,12 +346,12 @@ def test_manual_assignment_saves_the_row(client, as_, db):
 
 def test_reject_row_removes_it_without_saving(client, as_, db):
     (row,), item = _committed_row(client, as_, db)
-    before = db.query(QuizRecord).filter(QuizRecord.item == item).count()
+    before = db.query(QuizRecord).filter(QuizRecord.item_name == item).count()
     r = client.patch(f"/api/import-rows/{row['id']}", headers=as_("rivka"), json={"reject": True})
     assert r.status_code == 200, r.text
     db.expire_all()
     assert db.get(ImportRow, row["id"]).resolution == "rejected"
-    assert db.query(QuizRecord).filter(QuizRecord.item == item).count() == before
+    assert db.query(QuizRecord).filter(QuizRecord.item_name == item).count() == before
     assert all(q["id"] != row["id"] for q in _queue(client, as_("sara")))
 
 
@@ -378,7 +378,7 @@ def test_cannot_assign_student_already_in_the_file(client, as_, db):
     r = client.patch(f"/api/import-rows/{row['id']}", headers=as_("sara"), json={"target_id": a.id})
     assert r.status_code == 400 and r.json()["message_he"] == "לתלמידה הזו כבר יש שורה בקובץ הזה"
     db.expire_all()
-    assert db.query(QuizRecord).filter(QuizRecord.item == item, QuizRecord.student_id == a.id).count() == 1
+    assert db.query(QuizRecord).filter(QuizRecord.item_name == item, QuizRecord.student_id == a.id).count() == 1
 
 
 def test_preview_rows_are_not_in_queue_and_cannot_be_resolved(client, as_, db):

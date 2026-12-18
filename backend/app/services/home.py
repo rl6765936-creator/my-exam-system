@@ -113,7 +113,7 @@ def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
 def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
     subj = my_subject_ids(db, user)
     rows = []
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_eligibility).all():
+    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
         d = mr.debt
         if not ((d.subject_id and d.subject_id in subj) or (not d.subject_id and d.event.owner_id in ids)):
             continue
@@ -149,8 +149,7 @@ def p_drafts(db: Session, user: User, ids: set[int]) -> list[dict]:
     out = []
     for e in db.query(Event).options(selectinload(Event.participants)).filter(
             Event.status == EventStatus.draft, Event.owner_id == user.id).all():
-        f = engine.check(db, date=e.date, student_ids=participant_ids(e), event_type=e.type,
-                         blocked_before=e.blocked_before, blocked_after=e.blocked_after, exclude_event_ids={e.id})
+        f = engine.check(db, engine.ProposedEvent.from_event(e))
         taken = any(x.kind == "clash" and x.subkind == "same_day" for x in f)
         out.append(_item("draft", e.id, f"מועד לא סופי: {e.title}", fmt_date(e.date), link=f"/events/{e.id}",
                          actions=["publish", "cancel"], tag="היום נתפס" if taken else None, created=e.created_at))
@@ -356,7 +355,7 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
                     for e in day_evs if e.status == EventStatus.published)
         slots = []
         for s in db.query(MakeupSlot).filter(MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled).all():
-            cnt = len([m for m in slot_examinees(db, s, (MRStatus.assigned, MRStatus.pending_assignment))
+            cnt = len([m for m in slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement))
                        if m.debt.subject_id in subj])
             if cnt:
                 slots.append({"id": s.id, "time": fmt_time(s.time), "count": cnt})
@@ -403,7 +402,7 @@ def counters(db: Session, user: User) -> list[dict]:
 
 def secretary_today(db: Session) -> list[dict]:
     from .lifecycle import missing_forms
-    assign = db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.pending_assignment).count()
+    assign = db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_placement).count()
     past = db.query(MakeupSlot).filter(MakeupSlot.status == SlotStatus.held).count()
     rows = queue_query(db).count()
     changes = db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").count()

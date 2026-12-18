@@ -2,7 +2,9 @@
 
 תבנית = מחלקה שיורשת מ-Template ונרשמת ב-@register:
     kind, title, columns (כותרות צפויות), key(row) לזיהוי כפולות (ברירת מחדל: ת"ז מנורמלת),
-    classify(db, row, ctx) -> ("ok", data) | ("unknown", reason) | ("error", reason)
+    classify(db, row, ctx) -> ("ok", data) | ("unknown", reason) | ("duplicate", reason) | ("error", reason)
+        ("duplicate": השורה כבר נשמרה בייבוא קודם, למשל אותו תוכן בקובץ אחר – משימה 052)
+    ctx: ההקשר שנשלח מהלקוח, ועוד שני מפתחות שהשרת קובע (job_ctx): import_id ו-uploader_id.
         data["warning"] (לא חובה): שורה תקינה שמוצגת בתצוגה המקדימה בקבוצת "אזהרות" (למשל "נדחה באישור"
         בנוכחות, ממצא F3). save מקבלת גם אותה ומחליטה מה לעשות בה.
     save מקבלת לכל שורה גם "_row_id" (המזהה ב-import_rows), כדי לקשר את הנתון העסקי לשורה שממנה נקלט.
@@ -141,6 +143,14 @@ def student_by_nid(db: Session, nid: str) -> Student | None:
     return None
 
 
+SERVER_CTX_KEYS = ("import_id", "uploader_id")
+
+
+def job_ctx(job: ImportJob) -> dict:
+    """ההקשר שתבנית מקבלת: מה שהלקוח שלח, ועוד מזהה הייבוא ומי שהעלתה – תמיד מהשרת, לא מהלקוח."""
+    return {**(job.context or {}), "import_id": job.id, "uploader_id": job.user_id}
+
+
 def template(kind: str) -> Template:
     t = TEMPLATES.get(kind)
     if t is None:
@@ -166,6 +176,7 @@ def create(db: Session, kind: str, content: bytes, filename: str, user: User, ct
     from . import jobs
 
     t = template(kind)
+    ctx = {k: v for k, v in (ctx or {}).items() if k not in SERVER_CTX_KEYS}  # הלקוח לא קובע אותם
     background = len(content) > settings.import_background_kb * 1024
     lines = None if background else _lines(t, content)  # קובץ שגוי נדחה לפני שנשמר משהו
     ext = os.path.splitext(filename)[1].lower() or ".xlsx"
@@ -215,7 +226,7 @@ def _link(job: ImportJob) -> str:
 def parse_rows(db: Session, job: ImportJob, lines: list[tuple[int, dict]]) -> None:
     """כל שורה בקובץ נרשמת ב-import_rows עם הסיווג שלה. לא נכתב שום נתון עסקי."""
     t = template(job.kind)
-    ctx = job.context or {}
+    ctx = job_ctx(job)
     seen = set()
     counts = {"total": len(lines), VALID: 0, UNMATCHED: 0, DUPLICATE: 0, ERROR: 0}
     for line, raw in lines:
@@ -232,6 +243,8 @@ def parse_rows(db: Session, job: ImportJob, lines: list[tuple[int, dict]]) -> No
                 row.student_id = data.get("student_id") if isinstance(data, dict) else None
             elif status == "unknown" and t.queue_unknown:
                 row.status, row.error = UNMATCHED, data
+            elif status == "duplicate":
+                row.status, row.error = DUPLICATE, data
             else:
                 row.status, row.error = ERROR, data
         counts[row.status] += 1
@@ -296,7 +309,7 @@ def commit(db: Session, import_id: int, user: User) -> dict:
         raise HTTPException(409, {"code": "import_already_committed", "message_he": ALREADY_COMMITTED, "details": None})
     rows = db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no).all()
     saved = t.save(db, [{**r.parsed, "_row_id": r.id} for r in rows if r.status == VALID and r.parsed is not None],
-                   job.context or {}, user)
+                   job_ctx(job), user)
     queued = sum(1 for r in rows if r.status == UNMATCHED)
     job.status = ImportStatus.committed
     job.committed_at = now()
@@ -359,7 +372,7 @@ def resolve_row(db: Session, row: ImportRow, target_id: int | None, user: User, 
         if not target_id:
             bad("יש לבחור למי לשייך את השורה")
         assert target_id is not None
-        row.parsed = TEMPLATES[job.kind].resolve(db, row, target_id, job.context or {}, user)
+        row.parsed = TEMPLATES[job.kind].resolve(db, row, target_id, job_ctx(job), user)
         row.resolution = "assigned"
         row.student_id = target_id if job.kind != "board" else None
         action = "שיוך ידני של שורה"

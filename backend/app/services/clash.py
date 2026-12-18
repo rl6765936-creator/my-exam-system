@@ -1,33 +1,124 @@
-"""מנוע התנגשויות ועומס (משימות 063, 064, 065, 067, 068). מודול טהור, בלי HTTP.
+"""מנוע התנגשויות ועומס (משימות 063–065 / Issue #146, ו-067–068). מודול טהור: בלי HTTP, ולא כותב למסד.
 
-check(db, date=..., student_ids=..., event_type=..., blocked_before=..., blocked_after=...)
-מחזיר רשימת ממצאים. כל ממצא:
-    kind: "clash" (דורש אישור) או "load" (אזהרה בלבד)
-    subkind: same_day / blocked_existing / blocked_new / load_event / load_makeup
-    event_id, title, date, type, group, student_ids, approver_id (המרכזת של האירוע הקיים)
-טיוטות, מבוטלים ונדחים לא נספרים. הבדיקה לפי השיוך בפועל (רשימת המשתתפות של כל אירוע).
+אפיון: עסקי §8.1 · טכנולוגי §5.2 · UML §12 (BR-02, BR-03, BR-07).
+
+ממשק
+----
+    proposed = ProposedEvent(date=d, student_ids={...}, type=EventType.internal_exam,
+                             blocked_before=2, blocked_after=1)
+    findings = check(db, proposed)            # רשימת Finding
+    has_clash(findings)                       # יש ממצא שדורש אישור?
+    load_score(db, d, student_ids)            # ציון עומס ליום ולקבוצת תלמידות
+    load_by_day(db, start, end, student_ids)  # ציון עומס לכל יום בטווח (הלוח הצבוע)
+    alternatives(db, ...)                     # מועדים חלופיים (§5.3)
+
+כללים (לכל אירוע קיים E בסטטוס published או pending_approval שיש לו משתתפת משותפת עם המוצע;
+טיוטות, נדחים, שפג תוקפם ומבוטלים לא נספרים):
+
+    | subkind          | מתי                                                          | kind  | מאשרת      |
+    |------------------|--------------------------------------------------------------|-------|------------|
+    | same_day         | שני מבחנים באותו יום                                          | clash | בעלת E     |
+    | blocked_existing | המבחן המוצע בימים החסומים (לפני/אחרי) של מבחן קיים E         | clash | בעלת E     |
+    | blocked_new      | הימים החסומים של המבחן המוצע מכסים מבחן קיים E               | clash | בעלת E     |
+    | load_event       | מבחן מול הגשה / פרויקט / טיול / פעילות באותו יום (בשני הכיוונים) | load  | – (אזהרה) |
+    | load_makeup      | מבחן מול מועד השלמה שהתלמידה שובצה אליו (בקשה placed)         | load  | – (אזהרה) |
+
+- הבדיקה לפי השיוך בפועל: רשימת המשתתפות של כל אירוע (event_participants, בלי הוצאה ידנית ובלי הוספה
+  שממתינה לאישור). כך תלמידה בכיתת אם ובהתמחות נבדקת מול האירועים של שתיהן.
+- ימים חסומים נספרים בימי לימודים (טבלת school_days, ordinal): "המוצע בתוך החסימה של E" הוא
+  E.ord - E.before ≤ d.ord ≤ E.ord + E.after, וההפוך d.ord - before ≤ E.ord ≤ d.ord + after.
+- מימוש (§5.2): שאילתת SQL אחת עם JOIN על event_participants ו-school_days מחזירה רק את האירועים
+  הרלוונטיים, והסיווג נעשה בפונקציה טהורה אחת (classify), שמשמשת גם את המסלול ה"יבש" (overrides /
+  events_cache) של השרשרת והמועדים החלופיים.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
+from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import Integer, and_, any_, bindparam, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
-from . import app_settings
 from ..models import (
-    EXAM_TYPES, Event, EventStatus, EventType, MakeupRequest, MakeupSlot, MRStatus, Debt, SlotStatus,
+    EXAM_TYPES, Debt, Event, EventParticipant, EventStatus, EventType, GroupType, MakeupRequest, MakeupSlot,
+    MRStatus, SchoolDay, SlotStatus, User,
 )
+from . import app_settings
 from .groups import group_name, participant_ids
 from .school_calendar import SchoolDays
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+# אירועים שנספרים (טכנולוגי §5.2). טיוטה, נדחה, עבר הזמן ובוטל – לא.
 ACTIVE = (EventStatus.published, EventStatus.pending_approval)
+# בקשות השלמה שנספרות כעומס: רק "שובצה" (עסקי §8.1 "מועד השלמה שהתלמידה שובצה אליו"; החלטה 232)
+PLACED = (MRStatus.placed,)
+# טווח בימים קלנדריים לאירועים שאין להם ordinal (מחוץ לחלון school_days או ביום שאינו יום לימודים),
+# ולמסלול ה"יבש" עם events_cache (החלטה 233)
 WINDOW = 45
+
+CLASH, LOAD = "clash", "load"
+
+SUBKIND_LABEL = {
+    "same_day": "מבחן נוסף באותו יום",
+    "blocked_existing": "בימים החסומים של מבחן אחר",
+    "blocked_new": "הימים החסומים של המבחן החדש מכסים מבחן קיים",
+    "load_event": "עומס: אירוע נוסף באותו יום",
+    "load_makeup": "עומס: מבחן השלמה באותו יום",
+}
+
+
+# ---------------- קלט ופלט ----------------
+
+@dataclass(frozen=True)
+class ProposedEvent:
+    """האירוע המוצע (טכנולוגי §5.2 "קלט"): תאריך, משתתפות, סוג וימים חסומים.
+
+    event_id – כשבודקים אירוע קיים (שינוי מועד, בדיקה חוזרת), כדי שלא יתנגש בעצמו.
+    """
+    date: date
+    student_ids: frozenset[int]
+    type: EventType
+    blocked_before: int = 0
+    blocked_after: int = 0
+    event_id: int | None = None
+
+    def __init__(self, date: date, student_ids: Iterable[int], type: EventType | str, blocked_before: int = 0,
+                 blocked_after: int = 0, event_id: int | None = None) -> None:
+        object.__setattr__(self, "date", date)
+        object.__setattr__(self, "student_ids", frozenset(student_ids))
+        object.__setattr__(self, "type", EventType(type))
+        object.__setattr__(self, "blocked_before", max(int(blocked_before or 0), 0))
+        object.__setattr__(self, "blocked_after", max(int(blocked_after or 0), 0))
+        object.__setattr__(self, "event_id", event_id)
+
+    @classmethod
+    def from_event(cls, event: Event, *, on_date: date | None = None,
+                   student_ids: Iterable[int] | None = None) -> ProposedEvent:
+        """אירוע קיים כאירוע מוצע (אפשר בתאריך אחר או עם רשימת משתתפות אחרת)."""
+        return cls(date=on_date or event.date,
+                   student_ids=participant_ids(event) if student_ids is None else student_ids,
+                   type=event.type, blocked_before=event.blocked_before or 0,
+                   blocked_after=event.blocked_after or 0, event_id=event.id)
+
+    @property
+    def is_exam(self) -> bool:
+        return self.type in EXAM_TYPES
 
 
 @dataclass
 class Finding:
+    """ממצא אחד. kind: "clash" (דורש אישור) או "load" (אזהרה בלבד).
+
+    event_id / title / date / type / group – האירוע הקיים (במועד השלמה: event_id=None ו-slot_id).
+    student_ids – התלמידות המושפעות (המשותפות). approver_id – מי צריכה לאשר: בעלת האירוע הקיים, שהיא גם
+    זו שהגדירה את החסימה (החלטה 7). בעומס אין מאשרת (None). owner_name – שם בעלת האירוע הקיים.
+    """
     kind: str
     subkind: str
     event_id: int | None
@@ -40,133 +131,275 @@ class Finding:
     owner_name: str | None = None
     slot_id: int | None = None
 
-    def as_dict(self):
+    @property
+    def requires_approval(self) -> bool:
+        return self.kind == CLASH
+
+    def as_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["date"] = self.date.isoformat()
         return d
 
 
-SUBKIND_LABEL = {
-    "same_day": "מבחן נוסף באותו יום",
-    "blocked_existing": "בימים החסומים של מבחן אחר",
-    "blocked_new": "הימים החסומים של המבחן החדש מכסים מבחן קיים",
-    "load_event": "עומס: אירוע נוסף באותו יום",
-    "load_makeup": "עומס: מבחן השלמה באותו יום",
-}
+@dataclass(frozen=True)
+class Existing:
+    """אירוע קיים כפי שהמנוע רואה אותו (שורה מהשאילתה, או Event במסלול ה"יבש")."""
+    id: int
+    title: str
+    type: EventType
+    date: date
+    blocked_before: int
+    blocked_after: int
+    group_type: GroupType
+    group_id: int | None
+    owner_id: int | None
+    owner_name: str | None
+    student_ids: frozenset[int]
+
+    @classmethod
+    def of(cls, e: Event, on_date: date | None = None) -> Existing:
+        return cls(id=e.id, title=e.title, type=e.type, date=on_date or e.date, blocked_before=e.blocked_before or 0,
+                   blocked_after=e.blocked_after or 0, group_type=e.group_type, group_id=e.group_id,
+                   owner_id=e.owner_id, owner_name=e.owner.full_name if e.owner else None,
+                   student_ids=frozenset(participant_ids(e)))
 
 
-def _load_events(db: Session, d: date, exclude: set[int], overrides: dict[int, date]) -> list[Event]:
-    lo, hi = d - timedelta(days=WINDOW), d + timedelta(days=WINDOW)
-    q = db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner)).filter(
-        Event.status.in_(ACTIVE))
-    evs = q.filter(Event.date.between(lo, hi)).all()
-    ids = {e.id for e in evs}
-    extra = [i for i in overrides if i not in ids]
-    if extra:
-        evs += q.filter(Event.id.in_(extra)).all()
-    return [e for e in evs if e.id not in exclude]
+def _among(col: Any, ids: Iterable[int]) -> Any:
+    """col = ANY(:מערך) – פרמטר אחד במקום אלף (IN עם 1,000 תלמידות מאט את השאילתה)."""
+    return col == any_(bindparam(None, sorted(ids), type_=ARRAY(Integer)))
 
 
-def check(db: Session, *, date: date, student_ids: set[int], event_type: EventType, blocked_before: int = 0,
-          blocked_after: int = 0, exclude_event_ids: set[int] | None = None,
-          overrides: dict[int, date] | None = None, sd: SchoolDays | None = None,
-          events_cache: list[Event] | None = None) -> list[Finding]:
-    sd = sd or SchoolDays(db)
-    overrides = overrides or {}
-    exclude = set(exclude_event_ids or ())
-    student_ids = set(student_ids)
-    if not student_ids:
-        return []
-    new_is_exam = event_type in EXAM_TYPES
-    events = events_cache if events_cache is not None else _load_events(db, date, exclude, overrides)
-    out: list[Finding] = []
-    d = date
-    for e in events:
-        if e.id in exclude:
-            continue
-        ed = overrides.get(e.id, e.date)
-        if abs((ed - d).days) > WINDOW:
-            continue
-        overlap = participant_ids(e) & student_ids
-        if not overlap:
-            continue
-        e_is_exam = e.type in EXAM_TYPES
+# ---------------- הסיווג (פונקציה טהורה) ----------------
 
-        def mk(kind, sub):
-            return Finding(kind=kind, subkind=sub, event_id=e.id, title=e.title, date=ed, type=e.type.value,
-                           group=group_name(db, e.group_type, e.group_id), student_ids=sorted(overlap),
-                           approver_id=e.owner_id, owner_name=e.owner.full_name if e.owner else None)
+def classify(p: ProposedEvent, e: Existing, sd: SchoolDays) -> str | None:
+    """הכלל של §5.2 לזוג (מוצע, קיים), בלי לבדוק משתתפות. מחזיר subkind או None.
 
-        if new_is_exam and e_is_exam:
-            if ed == d:
-                out.append(mk("clash", "same_day"))
-                continue
-            # בימים החסומים של המבחן הקיים
-            if d < ed and e.blocked_before and sd.between(d, ed) <= e.blocked_before:
-                out.append(mk("clash", "blocked_existing"))
-                continue
-            if d > ed and e.blocked_after and sd.between(ed + timedelta(days=1), d + timedelta(days=1)) <= e.blocked_after:
-                out.append(mk("clash", "blocked_existing"))
-                continue
-            # בדיקה הפוכה: הימים החסומים של המבחן החדש מכסים מבחן קיים
-            if ed < d and blocked_before and sd.between(ed, d) <= blocked_before:
-                out.append(mk("clash", "blocked_new"))
-                continue
-            if ed > d and blocked_after and sd.between(d + timedelta(days=1), ed + timedelta(days=1)) <= blocked_after:
-                out.append(mk("clash", "blocked_new"))
-                continue
-        elif (new_is_exam or e_is_exam) and ed == d:
-            out.append(mk("load", "load_event"))
-    if new_is_exam:
-        rows = (db.query(MakeupRequest, Debt, MakeupSlot)
-                .join(Debt, Debt.id == MakeupRequest.debt_id)
-                .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
-                .filter(MakeupRequest.status.in_([MRStatus.assigned, MRStatus.pending_assignment]),
-                        MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled,
-                        Debt.student_id.in_(student_ids)).all())
-        by_slot: dict[int, list[int]] = {}
-        for _r, debt, slot in rows:
-            by_slot.setdefault(slot.id, []).append(debt.student_id)
-        for slot_id, sids in by_slot.items():
-            out.append(Finding(kind="load", subkind="load_makeup", event_id=None, title="מועד השלמה", date=d,
-                               type="makeup", group="", student_ids=sorted(set(sids)), slot_id=slot_id))
+    החסימה בימי לימודים: sd.between סופרת ימי לימודים בטווח חצי-פתוח, כך שכשהתאריכים ימי לימודים
+    התוצאה שווה להפרש ה-ordinal.
+    """
+    d, ed = p.date, e.date
+    e_is_exam = e.type in EXAM_TYPES
+    if p.is_exam and e_is_exam:
+        if ed == d:
+            return "same_day"
+        # המוצע בתוך החסימה של E: E.ord - E.before ≤ d.ord ≤ E.ord + E.after
+        if d < ed and e.blocked_before and sd.between(d, ed) <= e.blocked_before:
+            return "blocked_existing"
+        if d > ed and e.blocked_after and sd.between(ed + timedelta(days=1), d + timedelta(days=1)) <= e.blocked_after:
+            return "blocked_existing"
+        # בדיקה הפוכה – E בתוך החסימה של המוצע: d.ord - before ≤ E.ord ≤ d.ord + after
+        if ed < d and p.blocked_before and sd.between(ed, d) <= p.blocked_before:
+            return "blocked_new"
+        if ed > d and p.blocked_after and sd.between(d + timedelta(days=1), ed + timedelta(days=1)) <= p.blocked_after:
+            return "blocked_new"
+        return None
+    if (p.is_exam or e_is_exam) and ed == d:
+        return "load_event"
+    return None
+
+
+def _finding(db: Session, sub: str, e: Existing, overlap: set[int]) -> Finding:
+    kind = LOAD if sub.startswith("load") else CLASH
+    return Finding(kind=kind, subkind=sub, event_id=e.id, title=e.title, date=e.date, type=e.type.value,
+                   group=group_name(db, e.group_type, e.group_id), student_ids=sorted(overlap),
+                   approver_id=e.owner_id if kind == CLASH else None, owner_name=e.owner_name)
+
+
+# ---------------- שליפת המועמדים ----------------
+
+def _ordinal_bounds(sd: SchoolDays, d: date) -> tuple[int, int] | None:
+    """(a, b): ה-ordinal של יום הלימודים הראשון מ-d והלאה, ושל האחרון עד d. ביום לימודים a = b = d.ord.
+
+    None אם d מחוץ לחלון של school_days.
+    """
+    o = sd.ordinal(d)
+    if o is not None:
+        return o, o
+    a, b = sd.ordinal(sd.add(d, 1)), sd.ordinal(sd.add(d, -1))
+    if a is None or b is None:
+        return None
+    return a, b
+
+
+def _query_existing(db: Session, p: ProposedEvent, exclude: set[int], sd: SchoolDays) -> list[Existing]:
+    """שאילתה אחת (טכנולוגי §5.2): events ⋈ event_participants ⋈ school_days (⟕ users לשם הבעלים).
+
+    התנאים ב-ordinal מחזירים בדיוק את האירועים שעשויים להתנגש או ליצור עומס; אירוע בלי ordinal נשלף
+    לפי טווח קלנדרי ונבדק אחר כך ב-classify.
+    """
+    d = p.date
+    o = SchoolDay.ordinal
+    conds = [Event.date == d]  # אותו יום: התנגשות בין מבחנים, או עומס מול אירוע מסוג אחר
+    if p.is_exam:
+        near = Event.date.between(d - timedelta(days=WINDOW), d + timedelta(days=WINDOW))
+        bounds = _ordinal_bounds(sd, d)
+        if bounds is None:
+            blocked = near
+        else:
+            a, b = bounds
+            parts = [
+                and_(Event.date > d, Event.blocked_before > 0, o - a <= Event.blocked_before),
+                and_(Event.date < d, Event.blocked_after > 0, b - o <= Event.blocked_after),
+                and_(o.is_(None), near),
+            ]
+            if p.blocked_before:
+                parts.append(and_(Event.date < d, o >= a - p.blocked_before))
+            if p.blocked_after:
+                parts.append(and_(Event.date > d, o <= b + p.blocked_after))
+            blocked = or_(*parts)
+        conds.append(and_(Event.type.in_(EXAM_TYPES), blocked))
+    # קודם האירועים הרלוונטיים (events ⋈ school_days, כמה עשרות שורות), ורק אז המשתתפות שלהם. MATERIALIZED
+    # מבטיח את הסדר הזה גם כשלמתכנן אין סטטיסטיקה עדכנית, כך שלא נסרקות כל שורות המשתתפות בשנה
+    ev = select(Event.id).outerjoin(SchoolDay, SchoolDay.date == Event.date).where(
+        Event.status.in_(ACTIVE), or_(*conds))
+    if exclude:
+        ev = ev.where(Event.id.not_in(exclude))
+    cand = ev.cte("candidates").prefix_with("MATERIALIZED")
+    stmt = (
+        select(Event.id, Event.title, Event.type, Event.date, Event.blocked_before, Event.blocked_after,
+               Event.group_type, Event.group_id, Event.owner_id, User.full_name, EventParticipant.student_id)
+        .select_from(cand)
+        .join(Event, Event.id == cand.c.id)
+        .join(EventParticipant, EventParticipant.event_id == Event.id)
+        .outerjoin(User, User.id == Event.owner_id)
+        .where(_among(EventParticipant.student_id, p.student_ids),
+               EventParticipant.manually_excluded.is_(False),
+               EventParticipant.pending_add.is_(False))
+    )
+    rows: dict[int, dict[str, Any]] = {}
+    for r in db.execute(stmt):
+        cur = rows.get(r.id)
+        if cur is None:
+            cur = rows[r.id] = {
+                "id": r.id, "title": r.title, "type": EventType(r.type), "date": r.date,
+                "blocked_before": r.blocked_before or 0, "blocked_after": r.blocked_after or 0,
+                "group_type": GroupType(r.group_type), "group_id": r.group_id, "owner_id": r.owner_id,
+                "owner_name": r.full_name, "student_ids": set()}
+        cur["student_ids"].add(r.student_id)
+    out = []
+    for v in sorted(rows.values(), key=lambda x: (x["date"], x["id"])):
+        v["student_ids"] = frozenset(v["student_ids"])
+        out.append(Existing(**v))
     return out
 
 
-def has_clash(findings: list[Finding]) -> bool:
-    return any(f.kind == "clash" for f in findings)
+def _makeup_findings(db: Session, p: ProposedEvent) -> list[Finding]:
+    """מבחן רגיל מול מועד השלמה שהתלמידה שובצה אליו – עומס (§8.1)."""
+    rows = db.execute(
+        select(MakeupSlot.id, Debt.student_id)
+        .join(MakeupRequest, MakeupRequest.slot_id == MakeupSlot.id)
+        .join(Debt, Debt.id == MakeupRequest.debt_id)
+        .where(MakeupRequest.status.in_(PLACED), MakeupSlot.date == p.date,
+               MakeupSlot.status != SlotStatus.cancelled, _among(Debt.student_id, p.student_ids))).all()
+    by_slot: dict[int, set[int]] = {}
+    for slot_id, sid in rows:
+        by_slot.setdefault(slot_id, set()).add(sid)
+    return [Finding(kind=LOAD, subkind="load_makeup", event_id=None, title="מועד השלמה", date=p.date, type="makeup",
+                    group="", student_ids=sorted(sids), slot_id=slot_id) for slot_id, sids in sorted(by_slot.items())]
+
+
+# ---------------- הבדיקה ----------------
+
+def check(db: Session, proposed: ProposedEvent | None = None, *, exclude_event_ids: set[int] | None = None,
+          overrides: dict[int, date] | None = None, sd: SchoolDays | None = None,
+          events_cache: list[Event] | None = None, **legacy: Any) -> list[Finding]:
+    """בודק אירוע מוצע מול כל האירועים הפעילים ומועדי ההשלמה, ומחזיר רשימת ממצאים (התנגשויות ועומסים).
+
+    proposed – האירוע המוצע (ProposedEvent). לא כותבת כלום למסד.
+    exclude_event_ids – אירועים שלא נבדקים מולם (בנוסף ל-proposed.event_id).
+    overrides – {event_id: תאריך}: תחזית "על יבש" – אירועים קיימים נבדקים כאילו הוזזו (שרשרת החלפות).
+    sd – מחשבון ימי לימודים קיים (כדי לא לטעון את הלוח שוב בלולאה).
+    events_cache – אירועים שכבר נטענו (מועדים חלופיים: אותה רשימה לכל התאריכים בחלון).
+
+    תאימות: הקריאה הישנה עם מילות מפתח (date=, student_ids=, event_type=, blocked_before=, blocked_after=)
+    עדיין נתמכת (החלטה 230).
+    """
+    if proposed is None:
+        proposed = ProposedEvent(date=legacy.pop("date"), student_ids=legacy.pop("student_ids"),
+                                 type=legacy.pop("event_type"), blocked_before=legacy.pop("blocked_before", 0),
+                                 blocked_after=legacy.pop("blocked_after", 0))
+    if legacy:
+        raise TypeError(f"check() got unexpected arguments: {sorted(legacy)}")
+    if not proposed.student_ids:
+        return []
+    sd = sd or SchoolDays(db)
+    overrides = overrides or {}
+    exclude = set(exclude_event_ids or ())
+    if proposed.event_id is not None:
+        exclude.add(proposed.event_id)
+    students = set(proposed.student_ids)
+
+    existing: list[Existing]
+    if events_cache is not None:
+        # המסלול ה"יבש" עם רשימה שכבר נטענה (מועדים חלופיים)
+        existing = [x for x in (Existing.of(e, overrides.get(e.id, e.date)) for e in events_cache
+                                if e.id not in exclude)
+                    if abs((x.date - proposed.date).days) <= WINDOW]
+    elif overrides:
+        # השאילתה לכל מה שלא זז, ואת האירועים שזזו בודקים בתאריך החדש (שרשרת החלפות)
+        moved = (db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner))
+                 .filter(Event.id.in_(list(overrides)), Event.status.in_(ACTIVE)).all())
+        existing = _query_existing(db, proposed, exclude | set(overrides), sd)
+        existing += [Existing.of(e, overrides[e.id]) for e in moved if e.id not in exclude]
+    else:
+        existing = _query_existing(db, proposed, exclude, sd)
+
+    out: list[Finding] = []
+    for e in existing:
+        overlap = set(e.student_ids) & students
+        if not overlap:
+            continue
+        sub = classify(proposed, e, sd)
+        if sub:
+            out.append(_finding(db, sub, e, overlap))
+    if proposed.is_exam:
+        out += _makeup_findings(db, proposed)
+    return out
+
+
+def has_clash(findings: Iterable[Finding]) -> bool:
+    """יש ממצא שדורש אישור (התנגשות, לא עומס)."""
+    return any(f.kind == CLASH for f in findings)
 
 
 # ---------------- ציון עומס ----------------
 
+EXAM_POINTS, OTHER_POINTS, MAKEUP_POINTS = 2, 1, 1  # החלטה 5
+
+
 def load_by_day(db: Session, start: date, end: date, student_ids: set[int],
                 exclude_event_ids: set[int] | None = None) -> dict[date, int]:
-    """ציון עומס לכל יום ולקבוצת תלמידות: מבחן = 2 לכל תלמידה, אירוע אחר או מבחן השלמה = 1."""
+    """ציון עומס לכל יום בטווח ולקבוצת תלמידות (החלטה 5): מבחן = 2 לכל תלמידה משתתפת, אירוע אחר = 1,
+    מבחן השלמה שהתלמידה שובצה אליו = 1. ימים בלי עומס לא מופיעים. אירועים פעילים בלבד.
+    """
     exclude = set(exclude_event_ids or ())
     scores: dict[date, int] = {}
-    if not student_ids:
+    if not student_ids or start > end:
         return scores
-    evs = db.query(Event).options(selectinload(Event.participants)).filter(
-        Event.status.in_(ACTIVE), Event.date.between(start, end)).all()
-    for e in evs:
-        if e.id in exclude:
-            continue
-        n = len(participant_ids(e) & student_ids)
-        if n:
-            scores[e.date] = scores.get(e.date, 0) + n * (2 if e.type in EXAM_TYPES else 1)
-    rows = (db.query(MakeupSlot.date, Debt.student_id)
-            .join(MakeupRequest, MakeupRequest.slot_id == MakeupSlot.id)
-            .join(Debt, Debt.id == MakeupRequest.debt_id)
-            .filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled,
-                    MakeupRequest.status.in_([MRStatus.assigned, MRStatus.pending_assignment]),
-                    Debt.student_id.in_(student_ids)).all())
+    stmt = (
+        select(Event.date, Event.type, EventParticipant.student_id)
+        .join(EventParticipant, EventParticipant.event_id == Event.id)
+        .where(Event.status.in_(ACTIVE), Event.date.between(start, end),
+               _among(EventParticipant.student_id, student_ids),
+               EventParticipant.manually_excluded.is_(False), EventParticipant.pending_add.is_(False))
+    )
+    if exclude:
+        stmt = stmt.where(Event.id.not_in(exclude))
+    for d, typ, _sid in db.execute(stmt):
+        scores[d] = scores.get(d, 0) + (EXAM_POINTS if EventType(typ) in EXAM_TYPES else OTHER_POINTS)
+    rows = db.execute(
+        select(MakeupSlot.date, Debt.student_id)
+        .join(MakeupRequest, MakeupRequest.slot_id == MakeupSlot.id)
+        .join(Debt, Debt.id == MakeupRequest.debt_id)
+        .where(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled,
+               MakeupRequest.status.in_(PLACED), _among(Debt.student_id, student_ids))).all()
     for d, _sid in rows:
-        scores[d] = scores.get(d, 0) + 1
+        scores[d] = scores.get(d, 0) + MAKEUP_POINTS
     return scores
 
 
 def load_level(score: int, n_students: int) -> int:
-    """0 = פנוי, 1 = עומס קל, 2 = בינוני, 3 = כבד."""
+    """0 = פנוי, 1 = עומס קל, 2 = בינוני, 3 = כבד (החלטה 5: ניקוד חלקי מספר התלמידות)."""
     if score <= 0 or n_students <= 0:
         return 0
     ratio = score / n_students
@@ -177,15 +410,16 @@ def load_level(score: int, n_students: int) -> int:
     return 3
 
 
-def load_score(db: Session, d: date, student_ids: set[int]) -> int:
-    return load_by_day(db, d, d, student_ids).get(d, 0)
+def load_score(db: Session, d: date, student_ids: set[int], exclude_event_ids: set[int] | None = None) -> int:
+    """ציון העומס של יום אחד לקבוצת תלמידות (ללוח הצבוע ולמיון המועדים החלופיים)."""
+    return load_by_day(db, d, d, student_ids, exclude_event_ids).get(d, 0)
 
 
 # ---------------- מועדים חלופיים ----------------
 
 def alternatives(db: Session, *, target: date, student_ids: set[int], event_type: EventType, blocked_before: int = 0,
-                 blocked_after: int = 0, exclude_event_ids: set[int] | None = None, allowed=None,
-                 count: int | None = None) -> list[dict]:
+                 blocked_after: int = 0, exclude_event_ids: set[int] | None = None,
+                 allowed: Callable[[date], bool] | None = None, count: int | None = None) -> list[dict]:
     """alternatives.count תאריכים קרובים בלי התנגשות ובלי ימים חסומים, ממוינים לפי עומס.
 
     החיפוש עד alternatives.window_school_days ימי לימודים לכל כיוון. allowed(d) -> bool לסינון נוסף.
@@ -208,9 +442,9 @@ def alternatives(db: Session, *, target: date, student_ids: set[int], event_type
                 continue
             if allowed and not allowed(d):
                 continue
-            f = check(db, date=d, student_ids=student_ids, event_type=event_type, blocked_before=blocked_before,
-                      blocked_after=blocked_after, exclude_event_ids=exclude, sd=sd, events_cache=events)
-            if not has_clash(f):
+            p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
+                              blocked_after=blocked_after)
+            if not has_clash(check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)):
                 found.append(d)
         if len(found) >= count:
             break

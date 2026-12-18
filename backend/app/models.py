@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time,
-    UniqueConstraint, false,
+    UniqueConstraint, false, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym, validates
 
@@ -482,6 +482,7 @@ class Event(Base):
     __table_args__ = (  # הסטטוס והמקור הם enum גם במסד (טכנולוגי §4: "סטטוסים: enum")
         CheckConstraint(_in_values("status", EventStatus), name="ck_events_status"),
         CheckConstraint(_in_values("source", EventSource), name="ck_events_source"),
+        Index("ix_events_date_status", "date", "status"),  # מנוע ההתנגשויות (טכנולוגי §5.2)
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     type: Mapped[EventType] = mapped_column(E(EventType))
@@ -765,26 +766,37 @@ class ResultListApproval(Base):
 
 
 class QuizRecord(Base):
-    """בוחן או נוכחות בצפייה (פריט, תאריך, מקצוע, תלמידה, נכחה / חסרה)."""
+    """בוחן או נוכחות בצפייה (פריט, תאריך, מקצוע, תלמידה, נכחה / חסרה). אפיון טכנולוגי §4.5, משימה 052.
+
+    רשומה אחת לכל (סוג, תלמידה, מקצוע, פריט, תאריך): אותה שורה מקובץ אחר מזוהה ככפולה (החלטה 191).
+    """
     __tablename__ = "quiz_records"
+    __table_args__ = (
+        UniqueConstraint("kind", "student_id", "subject_id", "item_name", "date", name="uq_quiz_records_fact"),
+        CheckConstraint("kind IN ('quiz', 'viewing')", name="ck_quiz_records_kind"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # quiz / viewing
-    item: Mapped[str] = mapped_column(String(200))
+    item_name: Mapped[str] = mapped_column(String(200))
     date: Mapped[date] = mapped_column(Date)
-    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
-    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
     present: Mapped[bool] = mapped_column(Boolean)
-    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"))
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"), index=True)
     student: Mapped[Student] = relationship()
     subject: Mapped[Subject | None] = relationship()
+    import_job: Mapped["ImportJob | None"] = relationship()
 
 
 # ---------------- נושא 3: השלמות ובוגרות ----------------
+# משימה 022 (טכנולוגי §4.6, UML §10.4–10.5, החלטות 170–179). שמות הטבלאות, העמודות והסטטוסים לפי §4.6.
+# שמות המחלקות והתכונות בפייתון נשארו כמו באב הטיפוס (Debt = חובת השלמה, MakeupSlot = מועד השלמה),
+# כמו ב-History (החלטה 170).
 
 class DebtReason(str, enum.Enum):
     absent = "absent"  # נעדרה
     failed = "failed"  # לא עברה
-    postponed = "postponed"  # דחייה מאושרת
+    postponement_approved = "postponement_approved"  # דחייה מאושרת
 
 
 class DebtStatus(str, enum.Enum):
@@ -795,61 +807,25 @@ class DebtStatus(str, enum.Enum):
     cancelled = "cancelled"  # בוטלה
 
 
-class Debt(Base):
-    __tablename__ = "debts"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
-    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"))
-    reason: Mapped[DebtReason] = mapped_column(E(DebtReason))
-    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
-    specialization_id: Mapped[int | None] = mapped_column(ForeignKey("specializations.id"))
-    teacher_name: Mapped[str | None] = mapped_column(String(200))
-    status: Mapped[DebtStatus] = mapped_column(E(DebtStatus), default=DebtStatus.open)
-    close_reason: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    student: Mapped[Student] = relationship()
-    event: Mapped[Event] = relationship()
-    subject: Mapped[Subject | None] = relationship()
-    requests: Mapped[list["MakeupRequest"]] = relationship(back_populates="debt", order_by="MakeupRequest.attempt_no")
-
-
 class MRStatus(str, enum.Enum):
-    pending_eligibility = "pending_eligibility"  # ממתינה לזכאות
-    rejected = "rejected"  # נדחתה
-    eligible = "eligible"  # זכאות אושרה (אפשר לבחור מועד)
-    pending_assignment = "pending_assignment"  # ממתינה לאישור שיבוץ
-    assigned = "assigned"  # שובצה
+    """סטטוס בקשת השלמה (ניסיון). §4.6, ועוד awaiting_exception מתרשים UML §10.5 (החלטה 172)."""
+    awaiting_eligibility = "awaiting_eligibility"  # ממתינה לזכאות
+    eligibility_rejected = "eligibility_rejected"  # נדחתה
+    awaiting_session_choice = "awaiting_session_choice"  # זכאות אושרה – לבחור מועד
+    awaiting_exception = "awaiting_exception"  # ממתינה לאישור חריגה (מבחן שלישי ביום)
+    awaiting_placement = "awaiting_placement"  # ממתינה לאישור שיבוץ
+    placed = "placed"  # שובצה
     passed = "passed"  # עברה
     failed = "failed"  # לא עברה
     no_show = "no_show"  # לא הגיעה
     cancelled = "cancelled"  # בוטלה
 
 
-class CallPref(str, enum.Enum):
-    two_days = "two_days"
-    one_day = "one_day"
-    morning = "morning"
-    none = "none"
-
-
-class MakeupRequest(Base):
-    __tablename__ = "makeup_requests"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    debt_id: Mapped[int] = mapped_column(ForeignKey("debts.id"), index=True)
-    attempt_no: Mapped[int] = mapped_column(Integer)
-    opened_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    status: Mapped[MRStatus] = mapped_column(E(MRStatus))
-    eligibility_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    eligibility_note: Mapped[str | None] = mapped_column(Text)
-    slot_id: Mapped[int | None] = mapped_column(ForeignKey("makeup_slots.id"))
-    assignment_approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    result_note: Mapped[str | None] = mapped_column(Text)  # סיבת אי-הגעה
-    grade: Mapped[float | None] = mapped_column()
-    call_pref: Mapped[CallPref] = mapped_column(E(CallPref), default=CallPref.one_day)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    debt: Mapped[Debt] = relationship(back_populates="requests")
-    slot: Mapped["MakeupSlot | None"] = relationship()
-    opened_by: Mapped[User | None] = relationship(foreign_keys=[opened_by_id])
+class MRResult(str, enum.Enum):
+    """תוצאת ניסיון (עסקי §9.2 "תוצאה"). נשמרת גם כשהבקשה חוזרת לבחירת מועד אחרי "לא הגיעה"."""
+    passed = "passed"
+    failed = "failed"
+    no_show = "no_show"
 
 
 class SlotStatus(str, enum.Enum):
@@ -857,39 +833,213 @@ class SlotStatus(str, enum.Enum):
     changed = "changed"  # שונה
     cancelled = "cancelled"  # בוטל
     held = "held"  # התקיים – ממתין לתוצאות
-    done = "done"  # הושלם
+    completed = "completed"  # הושלם
+
+
+class CallPref(str, enum.Enum):
+    """voice_timing (§4.6): מתי יוצא הצינתוק."""
+    two_days = "2_days"
+    one_day = "1_day"
+    morning = "morning"
+    none = "none"
+
+
+# מכונות המצבים (UML §10.4, §10.5; עסקי §10). כל מעבר שלא מופיע כאן אסור. None = יצירה.
+# הבדיקה רצה בכל השמה ל-status (@validates), כך שאי אפשר לעקוף אותה. השמה של אותו סטטוס אינה מעבר.
+# הפונקציות שמבצעות מעבר ורושמות היסטוריה: services/makeup.set_debt_status / set_mr_status / set_session_status.
+DUTY_TRANSITIONS: dict[DebtStatus | None, frozenset[DebtStatus]] = {
+    None: frozenset({DebtStatus.open}),
+    DebtStatus.open: frozenset({DebtStatus.in_progress, DebtStatus.closed_manual, DebtStatus.cancelled}),
+    # בתהליך ← פתוחה: לא עברה, הזכאות נדחתה או בקשת ביטול אושרה – צריך בקשה חדשה (החלטה 173)
+    DebtStatus.in_progress: frozenset({DebtStatus.open, DebtStatus.closed_passed, DebtStatus.closed_manual,
+                                       DebtStatus.cancelled}),
+    DebtStatus.closed_passed: frozenset(),
+    DebtStatus.closed_manual: frozenset(),
+    DebtStatus.cancelled: frozenset(),
+}
+# חובה שבוטלה או נסגרה ידנית מבטלת את הבקשה הפעילה, בכל שלב (עסקי §7.1.2, BR-15; החלטה 173)
+_CANCEL = frozenset({MRStatus.cancelled})
+REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
+    # דחייה מאושרת נולדת ישר ב"לבחור מועד" (§5.6), וכל השאר ב"ממתינה לזכאות"
+    None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice}),
+    MRStatus.awaiting_eligibility: frozenset({MRStatus.eligibility_rejected, MRStatus.awaiting_session_choice}) | _CANCEL,
+    MRStatus.awaiting_session_choice: frozenset({MRStatus.awaiting_placement, MRStatus.awaiting_exception}) | _CANCEL,
+    MRStatus.awaiting_exception: frozenset({MRStatus.awaiting_placement, MRStatus.awaiting_session_choice}) | _CANCEL,
+    # ← לבחור מועד: המועד בוטל או שונה לפני אישור השיבוץ (החלטה 174)
+    MRStatus.awaiting_placement: frozenset({MRStatus.placed, MRStatus.awaiting_session_choice}) | _CANCEL,
+    # ← לבחור מועד: בקשת שינוי אושרה או המועד בוטל
+    MRStatus.placed: frozenset({MRStatus.passed, MRStatus.failed, MRStatus.no_show,
+                                MRStatus.awaiting_session_choice}) | _CANCEL,
+    MRStatus.no_show: frozenset({MRStatus.awaiting_session_choice}),  # הזכאות בתוקף (BR-17)
+    MRStatus.eligibility_rejected: frozenset(),
+    MRStatus.passed: frozenset(),
+    MRStatus.failed: frozenset(),  # ניסיון חדש = בקשה חדשה
+    MRStatus.cancelled: frozenset(),
+}
+SESSION_TRANSITIONS: dict[SlotStatus | None, frozenset[SlotStatus]] = {
+    None: frozenset({SlotStatus.published}),  # פרסום מיידי בלי אישור (עסקי §7.1.1)
+    # ← הושלם ישר: מועד שעבר בלי אף נבחנת משובצת (החלטה 175)
+    SlotStatus.published: frozenset({SlotStatus.changed, SlotStatus.cancelled, SlotStatus.held,
+                                     SlotStatus.completed}),
+    SlotStatus.changed: frozenset({SlotStatus.cancelled, SlotStatus.held, SlotStatus.completed}),
+    SlotStatus.held: frozenset({SlotStatus.completed}),
+    SlotStatus.cancelled: frozenset(),
+    SlotStatus.completed: frozenset(),
+}
+ACTIVE_MR = frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.awaiting_exception,
+                       MRStatus.awaiting_placement, MRStatus.placed})
+OPEN_DEBT = frozenset({DebtStatus.open, DebtStatus.in_progress})
+
+
+def _can(table: dict, enum_cls, old, new) -> bool:
+    old_s = enum_cls(old) if old is not None else None
+    new_s = enum_cls(new)
+    return new_s == old_s or new_s in table[old_s]
+
+
+def can_transition_duty(old: DebtStatus | str | None, new: DebtStatus | str) -> bool:
+    return _can(DUTY_TRANSITIONS, DebtStatus, old, new)
+
+
+def can_transition_request(old: MRStatus | str | None, new: MRStatus | str) -> bool:
+    return _can(REQUEST_TRANSITIONS, MRStatus, old, new)
+
+
+def can_transition_session(old: SlotStatus | str | None, new: SlotStatus | str) -> bool:
+    return _can(SESSION_TRANSITIONS, SlotStatus, old, new)
+
+
+class InvalidMakeupTransition(ValueError):
+    """מעבר סטטוס שאינו במכונת המצבים של חובה, בקשה או מועד השלמה. מוחזר ללקוח כ-409 (errors.py)."""
+
+    def __init__(self, entity: str, old: enum.Enum | None, new: enum.Enum):
+        self.entity, self.old, self.new = entity, old, new
+        super().__init__(f"invalid {entity} status transition: {old} -> {new}")
+
+
+def _checked(entity: str, enum_cls, table: dict, old, new):
+    new_s = enum_cls(new)
+    if not _can(table, enum_cls, old, new_s):
+        raise InvalidMakeupTransition(entity, enum_cls(old) if old is not None else None, new_s)
+    return new_s
+
+
+class Debt(Base):
+    """חובת השלמה (טבלה makeup_duties). ישות הציר של ההשלמות (UML §9.1)."""
+    __tablename__ = "makeup_duties"
+    __table_args__ = (
+        CheckConstraint(_in_values("status", DebtStatus), name="ck_makeup_duties_status"),
+        CheckConstraint(_in_values("reason", DebtReason), name="ck_makeup_duties_reason"),
+        # §4.6: חובה אחת לא מבוטלת לכל תלמידה ומבחן מקורי
+        Index("uq_makeup_duties_student_event_active", "student_id", "original_event_id", unique=True,
+              postgresql_where=text("status <> 'cancelled'")),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id"))
+    reason: Mapped[DebtReason] = mapped_column(E(DebtReason))
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"))
+    specialization_id: Mapped[int | None] = mapped_column(ForeignKey("specializations.id"))  # class_id ב-§4.6
+    teacher_name: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[DebtStatus] = mapped_column(E(DebtStatus), default=DebtStatus.open)
+    close_reason: Mapped[str | None] = mapped_column(Text)  # סיבת סגירה או ביטול
+    closed_by_id: Mapped[int | None] = mapped_column("closed_by", ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    student: Mapped[Student] = relationship()
+    event: Mapped[Event] = relationship()
+    subject: Mapped[Subject | None] = relationship()
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    requests: Mapped[list["MakeupRequest"]] = relationship(back_populates="debt", order_by="MakeupRequest.attempt_no")
+
+    def __init__(self, **kw: Any) -> None:
+        kw.setdefault("status", DebtStatus.open)  # כך גם יצירה בלי סטטוס מפורש עוברת את בדיקת המעבר
+        super().__init__(**kw)
+
+    @validates("status")
+    def _check_status(self, _key: str, new: DebtStatus | str) -> DebtStatus:
+        return _checked("makeup_duty", DebtStatus, DUTY_TRANSITIONS, self.status, new)
+
+
+class MakeupRequest(Base):
+    """בקשת השלמה – ניסיון אחד של חובה (טבלה makeup_requests)."""
+    __tablename__ = "makeup_requests"
+    __table_args__ = (
+        CheckConstraint(_in_values("status", MRStatus), name="ck_makeup_requests_status"),
+        CheckConstraint(f"result IS NULL OR {_in_values('result', MRResult)}", name="ck_makeup_requests_result"),
+        CheckConstraint(_in_values("voice_timing", CallPref), name="ck_makeup_requests_voice_timing"),
+        UniqueConstraint("duty_id", "attempt_no", name="uq_makeup_requests_duty_attempt"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    debt_id: Mapped[int] = mapped_column("duty_id", ForeignKey("makeup_duties.id"), index=True)
+    attempt_no: Mapped[int] = mapped_column(Integer)
+    opened_by_id: Mapped[int | None] = mapped_column("opened_by_user_id", ForeignKey("users.id"))
+    batch_id: Mapped[str | None] = mapped_column(String(36), index=True)  # כמה חובות שנשלחו יחד (§7.2.1 #4)
+    status: Mapped[MRStatus] = mapped_column(E(MRStatus))
+    eligibility_by_id: Mapped[int | None] = mapped_column("eligibility_by", ForeignKey("users.id"))
+    eligibility_at: Mapped[datetime | None] = mapped_column(DateTime)
+    eligibility_note: Mapped[str | None] = mapped_column(Text)
+    slot_id: Mapped[int | None] = mapped_column("session_id", ForeignKey("makeup_sessions.id"))
+    placement_approved_by_id: Mapped[int | None] = mapped_column("placement_approved_by", ForeignKey("users.id"))
+    placement_approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    result: Mapped[MRResult | None] = mapped_column(E(MRResult))
+    no_show_reason: Mapped[str | None] = mapped_column(Text)  # סיבת אי-הגעה
+    grade: Mapped[float | None] = mapped_column()
+    call_pref: Mapped[CallPref] = mapped_column("voice_timing", E(CallPref), default=CallPref.one_day)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    debt: Mapped[Debt] = relationship(back_populates="requests")
+    slot: Mapped["MakeupSlot | None"] = relationship()
+    opened_by: Mapped[User | None] = relationship(foreign_keys=[opened_by_id])
+
+    @validates("status")
+    def _check_status(self, _key: str, new: MRStatus | str) -> MRStatus:
+        return _checked("makeup_request", MRStatus, REQUEST_TRANSITIONS, self.status, new)
 
 
 class MakeupSlot(Base):
-    __tablename__ = "makeup_slots"
+    """מועד השלמה (טבלה makeup_sessions)."""
+    __tablename__ = "makeup_sessions"
+    __table_args__ = (CheckConstraint(_in_values("status", SlotStatus), name="ck_makeup_sessions_status"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     date: Mapped[date] = mapped_column(Date, index=True)
-    time: Mapped[time] = mapped_column(Time)
+    time: Mapped[time] = mapped_column("start_time", Time)
     status: Mapped[SlotStatus] = mapped_column(E(SlotStatus), default=SlotStatus.published)
-    reason: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column("change_reason", Text)  # נימוק שינוי או ביטול
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    subjects: Mapped[list[Subject]] = relationship(secondary="slot_subjects")
-    events: Mapped[list[Event]] = relationship(secondary="slot_events")
+    subjects: Mapped[list[Subject]] = relationship(secondary="makeup_session_subjects")
+    events: Mapped[list[Event]] = relationship(secondary="makeup_session_exams")
     comments: Mapped[list["SlotComment"]] = relationship(cascade="all, delete-orphan")
+
+    def __init__(self, **kw: Any) -> None:
+        kw.setdefault("status", SlotStatus.published)
+        super().__init__(**kw)
+
+    @validates("status")
+    def _check_status(self, _key: str, new: SlotStatus | str) -> SlotStatus:
+        return _checked("makeup_session", SlotStatus, SESSION_TRANSITIONS, self.status, new)
 
 
 class SlotSubject(Base):
-    __tablename__ = "slot_subjects"
-    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_slots.id", ondelete="CASCADE"), primary_key=True)
+    """אילו מקצועות נבחנים במועד (עסקי §7.1.1: "מקצועות או מבחנים מקוריים")."""
+    __tablename__ = "makeup_session_subjects"
+    slot_id: Mapped[int] = mapped_column("session_id", ForeignKey("makeup_sessions.id", ondelete="CASCADE"),
+                                         primary_key=True)
     subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), primary_key=True)
 
 
 class SlotEvent(Base):
-    __tablename__ = "slot_events"
-    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_slots.id", ondelete="CASCADE"), primary_key=True)
-    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    """אילו מבחנים מקוריים נבחנים במועד (טבלה makeup_session_exams)."""
+    __tablename__ = "makeup_session_exams"
+    slot_id: Mapped[int] = mapped_column("session_id", ForeignKey("makeup_sessions.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id", ondelete="CASCADE"),
+                                          primary_key=True)
 
 
 class SlotComment(Base):
     __tablename__ = "slot_comments"
     id: Mapped[int] = mapped_column(primary_key=True)
-    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_slots.id", ondelete="CASCADE"))
+    slot_id: Mapped[int] = mapped_column(ForeignKey("makeup_sessions.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

@@ -13,7 +13,7 @@ from openpyxl import Workbook, load_workbook
 
 from app.clock import today
 from app.models import (
-    Event, EventStatus, EventType, GroupType, PostponeRequest, PostponeStatus, Student, Subject, User,
+    Event, EventStatus, EventType, GroupType, Student, Subject, User,
 )
 from app.services import app_settings, bus, jobs
 from app.services.groups import build_participants, participant_ids

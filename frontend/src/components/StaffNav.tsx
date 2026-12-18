@@ -29,6 +29,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/coordinator/events', T.nav.coordinator.events)}
           {L('/coordinator/debts', T.nav.coordinator.debts)}
           {L('/coordinator/missing', T.nav.coordinator.missing)}
+          {L('/quiz-records', T.quizzes.nav)}
           {L('/postpone', T.nav.coordinator.postpones)}
         </>
       )}
@@ -42,6 +43,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/secretary/calls', T.nav.secretary.calls)}
           {L('/secretary/imports', T.nav.secretary.imports)}
           {L('/secretary/queue', T.nav.secretary.queue)}
+          {!has('coordinator') && L('/quiz-records', T.quizzes.nav)}
           {L('/secretary/students', T.nav.secretary.students)}
           {L('/secretary/graduates', T.nav.secretary.graduates)}
           {L('/secretary/calendar', T.nav.secretary.calendar)}
@@ -53,6 +55,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
         <>
           <div className="nav-sec">{T.nav.sections.management}</div>
           {L('/reports/missing', T.nav.management.missingReport)}
+          {!has('coordinator', 'secretary') && L('/quiz-records', T.quizzes.nav)}
           {L('/debts', T.nav.management.openDebts)}
         </>
       )}
