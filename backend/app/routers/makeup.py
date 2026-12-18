@@ -1,5 +1,6 @@
 """השלמות ובוגרות – צד המרכזות והמזכירות (משימות 022–050)."""
 from datetime import timedelta
+from typing import Literal
 from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -79,14 +80,22 @@ class ReasonIn(BaseModel):
     reason: str
 
 
-@router.post("/debts/{did}/close")
-def close_debt(did: int, body: ReasonIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
+class CloseIn(BaseModel):
+    """סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב"אחר", לא חובה בפטור ובעבודה חלופית). החלטה 284."""
+    kind: Literal["exemption", "alternative_work", "other"] = "other"
+    reason: str | None = None
+
+
+@router.post("/duties/{did}/close")
+@router.post("/debts/{did}/close", deprecated=True)  # הנתיב הישן מאב הטיפוס, נשאר לתאימות (החלטה 285)
+def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
+    """רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2)."""
     d = db.get(Debt, did)
     if d is None:
         raise HTTPException(404, "לא נמצא")
     if not in_coordinator_scope(db, user, d.subject_id, d.event.owner_id):
         forbid("רק מרכזת המקצוע יכולה לסגור חובה")
-    mk.close_manually(db, d, user, body.reason)
+    mk.close_manually(db, d, user, body.reason, body.kind)
     db.commit()
     return debt_out(d)
 
