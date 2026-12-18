@@ -399,7 +399,7 @@ def test_upload_and_replace_form(client, as_, db):
     db.expire_all()
     form = db.get(MakeupForm, exam.id)  # טופס אחד למבחן (PK original_event_id)
     assert form.file.name == "ב.pdf" and form.uploaded_by_id == _user(db, SEC).id
-    h = db.query(History).filter_by(entity_type="event", entity_id=exam.id, action="החלפת טופס השלמה").all()
+    h = db.query(History).filter_by(entity_type="event", entity_id=exam.id, action="החלפת טופס השלמה").order_by(History.id).all()
     assert h and h[-1].old_value == {"file": "א.pdf"}
     g = client.get(f"/api/events/{exam.id}/makeup-form", headers=as_(MGMT))
     assert g.status_code == 200 and g.json()["file"]["name"] == "ב.pdf" and g.json()["can_upload"] is False
