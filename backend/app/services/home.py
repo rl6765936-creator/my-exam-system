@@ -145,8 +145,7 @@ def p_drafts(db: Session, user: User, ids: set[int]) -> list[dict]:
     out = []
     for e in db.query(Event).options(selectinload(Event.participants)).filter(
             Event.status == EventStatus.draft, Event.owner_id == user.id).all():
-        f = engine.check(db, date=e.date, student_ids=participant_ids(e), event_type=e.type,
-                         blocked_before=e.blocked_before, blocked_after=e.blocked_after, exclude_event_ids={e.id})
+        f = engine.check(db, engine.ProposedEvent.from_event(e))
         taken = any(x.kind == "clash" and x.subkind == "same_day" for x in f)
         out.append(_item("draft", e.id, f"מועד לא סופי: {e.title}", fmt_date(e.date), link=f"/events/{e.id}",
                          actions=["publish", "cancel"], tag="היום נתפס" if taken else None, created=e.created_at))
