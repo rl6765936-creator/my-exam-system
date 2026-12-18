@@ -570,58 +570,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/events/{eid}/attendance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Attendance */
-        get: operations["attendance_api_events__eid__attendance_get"];
-        put?: never;
-        /** Set Att */
-        post: operations["set_att_api_events__eid__attendance_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/events/{eid}/attendance/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Approve Att */
-        post: operations["approve_att_api_events__eid__attendance_approve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/events/{eid}/attendance/template.xlsx": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Attendance Template */
-        get: operations["attendance_template_api_events__eid__attendance_template_xlsx_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/events/{eid}/cancel": {
         parameters: {
             query?: never;
@@ -850,6 +798,87 @@ export interface paths {
          * @description "לאשר ולפרסם" מועד לא סופי: בדיקה רגילה.
          */
         post: operations["publish_draft_api_events__eid__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{eid}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Results
+         * @description טבלת המשתתפות (020): נוכחות ותוצאה לכל אחת, מונים וסטטוס הרשימה. status=not_entered – רק "טרם הוזן".
+         */
+        get: operations["results_api_events__eid__results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{eid}/results/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Results
+         * @description אישור רשימת הנעדרות ומי שלא עברו (021): רק מרכזת המקצוע או המחליפה שלה.
+         */
+        post: operations["approve_results_api_events__eid__results_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{eid}/results/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Results Import
+         * @description העלאת הקובץ של המורה: תצוגה מקדימה דרך רכיב הייבוא המשותף (kind=attendance). שמירה:
+         *     POST /api/imports/{id}/commit, כמו בכל ייבוא.
+         */
+        post: operations["results_import_api_events__eid__results_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{eid}/results/template.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Results Template
+         * @description תבנית אקסל ריקה למבחן, עם שם ות"ז של כל משתתפת (019).
+         */
+        get: operations["results_template_api_events__eid__results_template_xlsx_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1829,6 +1858,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/results/{rid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Result
+         * @description תיקון ידני של שורה אחת (020). נרשם בהיסטוריה; אחרי אישור הרשימה – גם עדכון למודול ההשלמות.
+         */
+        patch: operations["patch_result_api_results__rid__patch"];
+        trace?: never;
+    };
     "/api/school-days": {
         parameters: {
             query?: never;
@@ -2201,14 +2250,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AttIn */
-        AttIn: {
-            status: components["schemas"]["AttStatus"];
-            /** Student Id */
-            student_id: number;
-        };
         /**
          * AttStatus
+         * @description מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results
+         *     (attendance, result, status) דרך AttendanceResult.outcome (החלטה 200).
          * @enum {string}
          */
         AttStatus: "not_entered" | "present" | "absent" | "passed" | "failed" | "postponed";
@@ -2312,6 +2357,14 @@ export interface components {
             file: string;
             /** Kind */
             kind: string;
+        };
+        /** Body_results_import_api_events__eid__results_import_post */
+        Body_results_import_api_events__eid__results_import_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** Body_upload_event_file_api_events__eid__files_post */
         Body_upload_event_file_api_events__eid__files_post: {
@@ -2713,6 +2766,14 @@ export interface components {
             request_id: number;
             /** Result */
             result: string;
+        };
+        /** ResultPatch */
+        ResultPatch: {
+            /** Reason */
+            reason?: string | null;
+            /** Score */
+            score?: number | null;
+            status: components["schemas"]["AttStatus"];
         };
         /** SettingIn */
         SettingIn: {
@@ -4104,134 +4165,6 @@ export interface operations {
             };
         };
     };
-    attendance_api_events__eid__attendance_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                eid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    set_att_api_events__eid__attendance_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                eid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AttIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    approve_att_api_events__eid__attendance_approve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                eid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    attendance_template_api_events__eid__attendance_template_xlsx_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                eid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     cancel_api_events__eid__cancel_post: {
         parameters: {
             query?: never;
@@ -4685,6 +4618,136 @@ export interface operations {
                 "application/json": components["schemas"]["PublishDraftIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    results_api_events__eid__results_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["AttStatus"] | null;
+            };
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    approve_results_api_events__eid__results_approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    results_import_api_events__eid__results_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_results_import_api_events__eid__results_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    results_template_api_events__eid__results_template_xlsx_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -6391,6 +6454,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    patch_result_api_results__rid__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultPatch"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

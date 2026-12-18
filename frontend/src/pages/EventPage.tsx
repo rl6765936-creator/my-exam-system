@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, del, download, downloadFile, post, ApiError } from '../api'
+import { api, del, downloadFile, post, ApiError } from '../api'
 import FileUpload from '../components/FileUpload'
-import { ImportPreview } from '../components/ImportPreview'
 import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
@@ -12,6 +11,7 @@ import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, Reason
 import { ClashPanel, FindingList, HeatPicker, type Analysis } from './EventForm'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
+import { EventAttendance } from './EventAttendance'
 
 type Tab = 'details' | 'students' | 'attendance' | 'files' | 'history'
 
@@ -72,7 +72,7 @@ export default function EventPage() {
 
       {tab === 'details' && <Details e={e} reload={reload} />}
       {tab === 'students' && <Students e={e} reload={reload} />}
-      {tab === 'attendance' && <Attendance e={e} />}
+      {tab === 'attendance' && <EventAttendance eventId={e.id} />}
       {tab === 'files' && <Files e={e} reload={reload} />}
       {tab === 'history' && <History id={e.id} />}
 
@@ -234,70 +234,6 @@ function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSe
         {sel.length > 0 && <ReasonBox label={`סיבת ההוספה של ${sel.length} תלמידות (חובה)`} sendText="הוספה" onCancel={onClose} onSend={(t) => onSend(sel, t)} />}
       </div>
     </Modal>
-  )
-}
-
-function Attendance({ e }: { e: any }) {
-  const act = useAct()
-  const { data, error, reload } = useApi<any>(`/events/${e.id}/attendance`)
-  const [file, setFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<any>(null)
-  if (!data) return <Loading error={error} />
-  const set = async (sid: number, status: string) => {
-    if (await act(() => post(`/events/${e.id}/attendance`, { student_id: sid, status }))) reload()
-  }
-  const doPreview = async () => {
-    if (!file) return
-    const fd = new FormData()
-    fd.append('kind', 'attendance')
-    fd.append('context', JSON.stringify({ event_id: e.id }))
-    fd.append('file', file)
-    setPreview(await act(() => api('/imports/preview', { form: fd })))
-  }
-  const L: Record<string, string> = { not_entered: 'טרם הוזן', present: 'נכחה', absent: 'נעדרה', passed: 'עברה', failed: 'לא עברה', postponed: 'נדחה באישור' }
-  return (
-    <div className="stack">
-      <div className="row wrap">
-        {Object.entries(data.counts).map(([k, v]) => <span key={k} className={'tag ' + (k === 'absent' || k === 'failed' ? 'bad' : k === 'passed' ? 'ok' : '')}>{L[k]}: <b className="num">{String(v)}</b></span>)}
-        <span className="grow" />
-        <span className={'tag ' + (data.list_status === 'approved' ? 'ok' : data.list_status === 'pending' ? 'mark' : '')}>
-          רשימה: {{ none: 'לא הוזנה', pending: 'ממתינה לאישור', approved: 'אושרה' }[data.list_status as string]}
-        </span>
-        {data.can_approve && data.list_status === 'pending' && (
-          <button className="btn primary" onClick={async () => { const r = await act(() => post(`/events/${e.id}/attendance/approve`)); if (r) { reload() } }}>אישור הרשימה</button>
-        )}
-      </div>
-      {data.list_status === 'approved' && <div className="note plain">הרשימה אושרה. כל תיקון נרשם בהיסטוריה ומעדכן את החובות מיד.</div>}
-      <div className="card flat row wrap">
-        <b>ייבוא מקובץ:</b>
-        <button className="btn sm" onClick={() => act(() => download(`/events/${e.id}/attendance/template.xlsx`, `נוכחות-${e.id}.xlsx`))}>הורדת תבנית</button>
-        <input type="file" accept=".xlsx" onChange={(x) => { setFile(x.target.files?.[0] || null); setPreview(null) }} />
-        <button className="btn sm" disabled={!file} onClick={doPreview}>תצוגה מקדימה</button>
-      </div>
-      {preview && <ImportPreview p={preview} onDone={() => { setPreview(null); setFile(null); reload() }} />}
-      <div className="t-wrap">
-        <table className="t">
-          <thead><tr><th>שם</th><th>ת"ז</th><th>מצב</th><th>מקור</th><th>עדכון ידני</th></tr></thead>
-          <tbody>
-            {data.rows.map((r: any) => (
-              <tr key={r.student_id}>
-                <td>{r.name}</td>
-                <td className="num">{maskNationalId(r.national_id)}</td>
-                <td><span className={'tag ' + (['absent', 'failed'].includes(r.status) ? 'bad' : r.status === 'passed' ? 'ok' : '')}>{r.status_label}</span></td>
-                <td className="faint">{{ import: 'ייבוא', manual: 'ידני', postpone: 'בקשת דחייה' }[r.source as string] || r.source || ''}</td>
-                <td>
-                  {r.status !== 'postponed' && (
-                    <select value={r.status} onChange={(x) => set(r.student_id, x.target.value)}>
-                      {['not_entered', 'present', 'absent', 'passed', 'failed'].map((s) => <option key={s} value={s}>{L[s]}</option>)}
-                    </select>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
   )
 }
 
