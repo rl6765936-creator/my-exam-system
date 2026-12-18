@@ -1,0 +1,333 @@
+"""E6 (#155): תיקון פרטים אחרי הפרסום (077) ומסך היסטוריה לאירוע (088).
+
+עסקי §5.1.5, §5.2.3 סעיף 6, §8.6, §12 #4 ו-#8 · טכנולוגי §4.3 (notify_students_on_edit), §4.4 (event_changes),
+§10.2 (GET /audit) · החלטות 525–539.
+"""
+from datetime import timedelta
+
+import pytest
+
+from app.clock import today
+from app.models import Event, EventChange, History, Notification, Specialization, Subject, User
+from app.services.school_calendar import SchoolDays
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+def _day(db, offset: int):
+    return SchoolDays(db).next_school_day(today() + timedelta(days=offset))
+
+
+def _user(db, username) -> User:
+    return db.query(User).filter_by(username=username).one()
+
+
+def _body(db, d, **kw) -> dict:
+    subj = db.query(Subject).filter_by(name="לקויות למידה").one()
+    spec = db.query(Specialization).filter_by(name="חינוך מיוחד").one()
+    body = {"type": "internal_exam", "title": "E6 – מבחן", "subject_id": subj.id, "group_type": "specialization",
+            "group_id": spec.id, "date": d.isoformat(), "time": "09:00", "fixed": False, "blocked_before": 0,
+            "duration_minutes": 90, "teacher_name": "המורה לאה", "description": "חומר: פרקים 1–3",
+            "internal_notes": "לצוות בלבד", "confirm_load": True, "send_request": True}
+    body.update(kw)
+    return body
+
+
+def _event(client, as_, db, offset, who="miriam", **kw) -> int:
+    r = client.post("/api/events", headers=as_(who), json=_body(db, _day(db, offset), **kw))
+    assert r.status_code == 200 and r.json()["saved"], r.text
+    return r.json()["event"]["id"]
+
+
+def _published(client, as_, db, offset, **kw) -> int:
+    eid = _event(client, as_, db, offset, **kw)
+    db.expire_all()
+    if db.get(Event, eid).status.value != "published":
+        pytest.skip("האירוע לא פורסם מיד (התנגשות בנתוני הדמו)")
+    return eid
+
+
+def _patch(client, as_, eid, who="miriam", **body):
+    return client.patch(f"/api/events/{eid}/details", headers=as_(who), json=body)
+
+
+def _student_notes(db, eid) -> list[Notification]:
+    return (db.query(Notification)
+            .filter(Notification.kind == "event_details", Notification.ref_type == "event", Notification.ref_id == eid)
+            .all())
+
+
+# ---------------- 077: רק השדות המותרים ----------------
+
+@pytest.mark.parametrize("field,value", [
+    ("date", "2030-01-01"), ("type", "trip"), ("group_type", "home_class"), ("group_id", 1), ("subject_id", 1),
+    ("fixed", True), ("blocked_before", 3), ("postponable", True), ("status", "cancelled"), ("owner_id", 1),
+    ("exclude_ids", [1]),
+])
+def test_fields_outside_the_allowed_list_are_rejected_by_the_server(client, as_, db, field, value):
+    eid = _published(client, as_, db, 400)
+    before = client.get(f"/api/events/{eid}", headers=as_("miriam")).json()
+    r = _patch(client, as_, eid, title="שם חדש", **{field: value})
+    assert r.status_code == 400, r.text
+    assert r.json()["code"] == "field_not_editable"
+    assert field in r.json()["details"]["fields"]
+    after = client.get(f"/api/events/{eid}", headers=as_("miriam")).json()
+    assert after["title"] == before["title"] and after["date"] == before["date"]
+
+
+def test_owner_fixes_allowed_details_after_publish(client, as_, db):
+    eid = _published(client, as_, db, 402)
+    old_date = db.get(Event, eid).date
+    r = _patch(client, as_, eid, title="מבחן מתוקן", description="פרקים 1–4", duration_minutes=120,
+               teacher_name="המורה רחל", internal_notes="הערה חדשה", time="11:30")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["title"], out["description"], out["duration_minutes"], out["teacher_name"], out["internal_notes"],
+            out["time"]) == ("מבחן מתוקן", "פרקים 1–4", 120, "המורה רחל", "הערה חדשה", "11:30")
+    db.expire_all()
+    assert db.get(Event, eid).date == old_date  # שעה באותו יום: התאריך לא זז
+    assert db.get(Event, eid).status.value == "published"
+
+
+def test_optional_details_can_be_cleared(client, as_, db):
+    eid = _published(client, as_, db, 404)
+    r = _patch(client, as_, eid, teacher_name="", description=None, duration_minutes=None)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    e = db.get(Event, eid)
+    assert (e.teacher_name, e.description, e.duration_minutes) == (None, None, None)
+
+
+@pytest.mark.parametrize("body", [{"title": "  "}, {"title": None}, {"time": None}, {"duration_minutes": 0}])
+def test_required_details_stay_valid(client, as_, db, body):
+    eid = _published(client, as_, db, 406)
+    r = _patch(client, as_, eid, **body)
+    assert r.status_code == 400, r.text
+
+
+def test_details_fix_is_only_after_publish(client, as_, db):
+    eid = _event(client, as_, db, 408, draft=True)
+    r = _patch(client, as_, eid, title="טיוטה")
+    assert r.status_code == 400
+    assert "לפני הפרסום" in r.json()["message_he"]
+
+
+def test_cancelled_event_cannot_be_fixed(client, as_, db):
+    eid = _published(client, as_, db, 410)
+    assert client.post(f"/api/events/{eid}/cancel", headers=as_("miriam"), json={"reason": "בדיקה"}).status_code == 200
+    assert _patch(client, as_, eid, title="אחרי ביטול").status_code == 400
+
+
+def test_time_change_on_a_busy_day_needs_no_new_approval(client, as_, db):
+    """מנוע ההתנגשויות עובד לפי ימים (BR-02): שינוי שעה באותו יום לא משנה ממצאים ולא שולח בקשת אישור."""
+    eid = _published(client, as_, db, 412)
+    r = _patch(client, as_, eid, time="13:00")
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(Event, eid).status.value == "published"
+
+
+# ---------------- 077: תיבת "לעדכן את התלמידות" ----------------
+
+def test_students_are_notified_by_default(client, as_, db):
+    eid = _published(client, as_, db, 414)
+    assert _patch(client, as_, eid, time="10:15").status_code == 200
+    db.expire_all()
+    notes = _student_notes(db, eid)
+    assert notes and all(n.user_id or n.student_id for n in notes)
+    assert "10:15" in notes[0].body
+    assert db.get(Event, eid).notify_students_on_edit is True
+
+
+def test_unchecked_box_sends_no_student_notification(client, as_, db):
+    eid = _published(client, as_, db, 416)
+    assert _patch(client, as_, eid, time="10:45", notify_students=False).status_code == 200
+    db.expire_all()
+    assert _student_notes(db, eid) == []
+    assert db.get(Event, eid).notify_students_on_edit is False
+
+
+def test_internal_notes_only_never_reach_students(client, as_, db):
+    eid = _published(client, as_, db, 418)
+    assert _patch(client, as_, eid, internal_notes="רק לצוות").status_code == 200
+    db.expire_all()
+    assert _student_notes(db, eid) == []
+
+
+def test_student_notification_names_what_changed(client, as_, db):
+    eid = _published(client, as_, db, 420)
+    assert _patch(client, as_, eid, teacher_name="המורה דבורה").status_code == 200
+    db.expire_all()
+    n = _student_notes(db, eid)[0]
+    assert "מורה" in n.body and "לצוות" not in n.body
+
+
+# ---------------- 077: היסטוריה ----------------
+
+def test_details_fix_is_recorded_in_history_and_event_changes(client, as_, db):
+    eid = _published(client, as_, db, 422)
+    assert _patch(client, as_, eid, title="שם מתוקן", time="12:00", internal_notes="x").status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="event", entity_id=eid, action="תיקון פרטים").one()
+    assert h.old_value["title"] == "E6 – מבחן" and h.new_value["title"] == "שם מתוקן"
+    assert h.new_value["time"] == "12:00:00"
+    assert h.actor_id == _user(db, "miriam").id
+    ch = db.query(EventChange).filter_by(event_id=eid).one()
+    assert ch.change_type == "details"
+    assert ch.old_value["title"] == "E6 – מבחן" and ch.new_value["title"] == "שם מתוקן"
+    assert ch.notify_students is True
+    assert ch.actor_id == _user(db, "miriam").id
+
+
+def test_nothing_changed_records_nothing(client, as_, db):
+    eid = _published(client, as_, db, 424)
+    assert _patch(client, as_, eid, title="E6 – מבחן").status_code == 200
+    db.expire_all()
+    assert db.query(EventChange).filter_by(event_id=eid).count() == 0
+    assert _student_notes(db, eid) == []
+
+
+def test_secretary_fix_on_behalf_records_who_typed(client, as_, db):
+    miriam = _user(db, "miriam")
+    eid = _published(client, as_, db, 426, who="sara", on_behalf_of=miriam.id)
+    assert _patch(client, as_, eid, who="sara", time="08:30").status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="event", entity_id=eid, action="תיקון פרטים").one()
+    assert h.actor_id == miriam.id and h.typed_by_id == _user(db, "sara").id
+    ch = db.query(EventChange).filter_by(event_id=eid).one()
+    assert ch.actor_id == miriam.id and ch.typed_by_id == _user(db, "sara").id
+
+
+# ---------------- 077: קבצים ----------------
+
+def test_owner_removes_an_attached_file_and_it_is_recorded(client, as_, db):
+    eid = _published(client, as_, db, 428)
+    up = client.post(f"/api/events/{eid}/files", headers=as_("miriam"),
+                     files={"file": ("דף.pdf", PDF, "application/pdf")})
+    fid = up.json()["id"]
+    r = client.delete(f"/api/events/{eid}/files/{fid}", headers=as_("miriam"))
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/events/{eid}", headers=as_("miriam")).json()["files"] == []
+    db.expire_all()
+    assert db.query(History).filter_by(entity_type="event", entity_id=eid, action="הסרת קובץ").one().old_value == {
+        "file": "דף.pdf"}
+    assert client.delete(f"/api/events/{eid}/files/{fid}", headers=as_("miriam")).status_code == 404
+
+
+# ---------------- 077: הרשאות לכל תפקיד ----------------
+
+ROLES = [("miriam", 200), ("chana", 403), ("bracha", 403), ("sara", 403), ("rivka", 403), ("hanhala", 403),
+         ("talmida", 403)]
+
+
+@pytest.mark.parametrize("who,code", ROLES)
+def test_details_fix_permissions_per_role(client, as_, db, who, code):
+    eid = _published(client, as_, db, 430)
+    r = _patch(client, as_, eid, who=who, teacher_name=f"מורה של {who}")
+    assert r.status_code == code, r.text
+
+
+@pytest.mark.parametrize("who,code", [("sara", 200), ("rivka", 200), ("miriam", 200), ("chana", 403), ("hanhala", 403)])
+def test_details_fix_on_event_created_on_behalf(client, as_, db, who, code):
+    """אירוע שמזכירה הקלידה בשם מרכזת: המרכזת והמזכירות (can_manage_event, created_on_behalf) – כן; אחרות – לא."""
+    eid = _published(client, as_, db, 432, who="sara", on_behalf_of=_user(db, "miriam").id)
+    assert _patch(client, as_, eid, who=who, teacher_name="x").status_code == code
+
+
+@pytest.mark.parametrize("who,code", ROLES)
+def test_remove_file_permissions_per_role(client, as_, db, who, code):
+    eid = _published(client, as_, db, 434)
+    fid = client.post(f"/api/events/{eid}/files", headers=as_("miriam"),
+                      files={"file": ("x.pdf", PDF, "application/pdf")}).json()["id"]
+    assert client.delete(f"/api/events/{eid}/files/{fid}", headers=as_(who)).status_code == code
+
+
+def test_unauthenticated_details_fix_is_401(client, db):
+    assert client.patch("/api/events/1/details", json={"title": "x"}).status_code == 401
+
+
+# ---------------- 088: מסך היסטוריה – GET /audit?entity=&entity_id= ----------------
+
+def _audit(client, as_, eid, who="miriam", entity="event"):
+    return client.get(f"/api/audit?entity={entity}&entity_id={eid}", headers=as_(who))
+
+
+def test_audit_lists_every_change_in_time_order_with_who_and_when(client, as_, db):
+    eid = _published(client, as_, db, 440)
+    assert _patch(client, as_, eid, time="12:30", teacher_name="המורה חיה").status_code == 200
+    r = _audit(client, as_, eid)
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    actions = [h["action"] for h in rows]
+    assert actions[0] == "יצירה" and actions[-1] == "תיקון פרטים"
+    assert [h["at"] for h in rows] == sorted(h["at"] for h in rows)
+    last = rows[-1]
+    assert last["actor"] == "מרים דהן" and last["typed_by"] is None
+    for key in ("at", "action", "actor", "typed_by", "approver", "reason", "changes"):
+        assert key in last
+
+
+def test_audit_fields_are_readable_hebrew(client, as_, db):
+    eid = _published(client, as_, db, 442)
+    assert _patch(client, as_, eid, time="12:45", duration_minutes=60, internal_notes="").status_code == 200
+    rows = _audit(client, as_, eid).json()
+    fix = {c["field"]: c for c in rows[-1]["changes"]}
+    assert fix["time"]["label"] == "שעה" and (fix["time"]["old"], fix["time"]["new"]) == ("09:00", "12:45")
+    assert fix["duration_minutes"]["label"] == "משך" and fix["duration_minutes"]["new"] == "60 דקות"
+    assert fix["internal_notes"]["label"] == "הערות פנימיות" and fix["internal_notes"]["new"] == "—"
+    created = {c["field"]: c for c in rows[0]["changes"]}
+    assert created["type"]["label"] == "סוג" and created["type"]["new"] == "מבחן פנימי"
+    assert created["owner_id"]["label"] == "מרכזת" and created["owner_id"]["new"] == "מרים דהן"
+    assert created["group_id"]["label"] == "קבוצה" and created["group_id"]["new"] == "חינוך מיוחד"
+    assert created["subject_id"]["new"] == "לקויות למידה"
+    assert created["group_type"]["new"] == "התמחות"
+    assert created["date"]["new"].startswith("יום ")
+    # אף תווית לא נשארת כשם שדה באנגלית
+    for h in rows:
+        for c in h["changes"]:
+            assert not c["label"].isascii(), c
+
+
+def test_audit_shows_typed_by_and_reason(client, as_, db):
+    miriam = _user(db, "miriam")
+    eid = _published(client, as_, db, 444, who="sara", on_behalf_of=miriam.id)
+    assert client.post(f"/api/events/{eid}/cancel", headers=as_("sara"), json={"reason": "הכיתה בטיול"}).status_code == 200
+    last = _audit(client, as_, eid).json()[-1]
+    assert last["action"] == "ביטול" and last["reason"] == "הכיתה בטיול"
+    assert last["actor"] == "מרים דהן"
+    assert last["typed_by"] == _user(db, "sara").full_name
+    status = {c["field"]: c for c in last["changes"]}["status"]
+    assert (status["label"], status["old"], status["new"]) == ("סטטוס", "מפורסם", "בוטל")
+
+
+def test_audit_unknown_entity_is_404(client, as_, db):
+    assert _audit(client, as_, 1, entity="nothing").status_code == 404
+
+
+@pytest.mark.parametrize("who,code", [("miriam", 200), ("chana", 403), ("bracha", 403), ("sara", 200),
+                                      ("rivka", 200), ("hanhala", 200), ("talmida", 403)])
+def test_audit_permissions_per_role(client, as_, db, who, code):
+    eid = _published(client, as_, db, 446)
+    assert _audit(client, as_, eid, who=who).status_code == code
+
+
+def test_audit_secretary_view_follows_the_setting(client, as_, db):
+    from app.models import Setting
+    from app.services import app_settings
+    eid = _published(client, as_, db, 448)
+    row = db.get(Setting, "history.secretary_view")
+    old = row.value
+    try:
+        row.value = "none"
+        db.commit()
+        app_settings.invalidate()
+        assert _audit(client, as_, eid, who="sara").status_code == 403
+    finally:
+        row.value = old
+        db.commit()
+        app_settings.invalidate()
+    assert _audit(client, as_, eid, who="sara").status_code == 200
+
+
+def test_audit_unauthenticated_is_401(client):
+    assert client.get("/api/audit?entity=event&entity_id=1").status_code == 401

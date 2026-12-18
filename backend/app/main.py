@@ -55,6 +55,9 @@ def health(db: Session = Depends(get_db)):
 for r in (core.router, calendar.router, events.router, makeup.router, ops.router, student.router):
     app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 
+from .routers import event_edit  # noqa: E402  E6 (#155): תיקון פרטים, קבצים והיסטוריה לפי ישות
+app.include_router(event_edit.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
 
 @app.on_event("startup")
 def _start_scheduler():

@@ -36,6 +36,8 @@ MATRIX = [
     # רשימת משתתפות (018): /api/participant-candidates, /api/events/{id}/candidates ו-/api/events/{id}/participants
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
+    # E6 (#155): PATCH /api/events/{id}/details, DELETE /api/events/{id}/files/{fid} ו-GET /api/audit?entity=&entity_id=
+    # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
     ("/api/admin/users", {SUPER}),

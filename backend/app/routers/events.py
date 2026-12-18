@@ -3,9 +3,9 @@ from datetime import date, timedelta
 from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from ..clock import today
 from ..db import get_db
@@ -19,11 +19,13 @@ from ..security import (
 from ..serializers import event_out
 from ..services import clash as engine
 from ..services import events as svc
+from ..services import event_edit
 from ..services.files import save_upload
 from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
+from ..services.history_view import changes as history_changes
 from ..services.makeup import slot_examinees
 from ..services.notify import notify
 from ..services.school_calendar import SchoolDays
@@ -286,32 +288,22 @@ class DetailsIn(BaseModel):
     teacher_name: str | None = None
     internal_notes: str | None = None
     time: Time | None = None
-    notify_students: bool = True
+    notify_students: bool = True  # התיבה "לעדכן את התלמידות", מסומנת כברירת מחדל (עסקי §12 #8)
+    model_config = ConfigDict(extra="allow")  # שדה אחר (תאריך, קבוצה...) – 400 עם field_not_editable (החלטה 525)
 
 
 @router.patch("/events/{eid}/details")
 def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
-    """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077)."""
+    """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit)."""
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
-    changes_old, changes_new = {}, {}
-    for f in ("title", "description", "duration_minutes", "teacher_name", "internal_notes", "time"):
-        v = getattr(body, f)
-        if v is not None and v != getattr(e, f):
-            changes_old[f], changes_new[f] = getattr(e, f), v
-            setattr(e, f, v)
-    if not changes_new:
-        return event_out(db, user, e)
-    record(db, "event", e.id, "תיקון פרטים", actor=e.owner if typed_by else user, typed_by=typed_by,
-           old=changes_old, new=changes_new)
-    visible = set(changes_new) - {"internal_notes"}
-    if body.notify_students and visible and e.status == EventStatus.published:
-        for s in svc.students_of(db, participant_ids(e)):
-            notify(db, s, "event_details", f"עודכנו פרטים ב{e.title}",
-                   body=f"{fmt_date(e.date)} בשעה {e.time.strftime('%H:%M')}", link=svc.student_event_link(e),
-                   group_key=f"event-change-{e.id}")
-    svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
-    db.commit()
+    if body.model_extra:
+        event_edit.not_editable_error(body.model_extra)
+    sent = {f: getattr(body, f) for f in body.model_fields_set if f != "notify_students"}
+    res = event_edit.fix_details(db, e, sent, actor=e.owner, typed_by=typed_by, notify_students=body.notify_students)
+    if res["new"]:
+        svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
+        db.commit()
     return event_out(db, user, e)
 
 
@@ -473,7 +465,8 @@ def history_out(h: History) -> dict:
             "actor": h.actor.full_name if h.actor else "המערכת",
             "typed_by": h.typed_by.full_name if h.typed_by and h.typed_by_id != h.actor_id else None,
             "approver": h.approver.full_name if h.approver else None, "old": _readable(h.old_value),
-            "new": _readable(h.new_value), "reason": h.reason}
+            "new": _readable(h.new_value), "reason": h.reason,
+            "changes": history_changes(object_session(h), h)}  # E6: כל שדה בעברית קריאה (services/history_view)
 
 
 @router.get("/history/{etype}/{eid}")
@@ -493,7 +486,7 @@ async def upload_event_file(eid: int, file: UploadFile = File(...), user: User =
     _manage(db, user, e)
     f = await save_upload(db, file, user)
     db.add(EventFile(event_id=e.id, file_id=f.id))
-    record(db, "event", e.id, "צירוף קובץ", actor=user, new={"file": f.name})
+    event_edit.record_file(db, e, user, new={"file": f.name})
     db.commit()
     return {"id": f.id, "name": f.name}
 

@@ -1,0 +1,120 @@
+"""שינויים באירוע שפורסם: תיקון פרטים (077) ורישום שינוי אחד ל-event_changes ול-audit_log (E6, #155).
+
+עסקי §5.1.5, §5.2.3 סעיף 6, §12 #4 ו-#8 · טכנולוגי §4.3, §4.4 · החלטות 525–533.
+
+- record_change – נקודת רישום אחת לכל שינוי באירוע שפורסם (פרטים, תאריך, ביטול, רשימה): שורה ב-event_changes
+  ורשומה ב-audit_log (services/history.record), באותה טרנזקציה ובלי commit.
+- fix_details – תיקון פרטים: רק השדות ב-EDITABLE, ושעה באותו יום. התלמידות מקבלות עדכון רק אם התיבה
+  "לעדכן את התלמידות" נשארה מסומנת, ורק על שדות שהן רואות.
+"""
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from ..models import ChangeType, Event, EventChange, EventStatus, User
+from ..security import bad
+from .groups import participant_ids
+from .history import _jsonable, record
+from .notify import notify
+from .util import fmt_date, fmt_time
+
+# מה מותר לשנות אחרי הפרסום (עסקי §5.1.5). קבצים – בנקודות הקצה של הקבצים. תאריך, ביטול ורשימה – במסלולי "שינוי"
+EDITABLE: dict[str, str] = {
+    "title": "שם",
+    "description": "תיאור",
+    "duration_minutes": "משך",
+    "teacher_name": "מורה",
+    "internal_notes": "הערות פנימיות",
+    "time": "שעה",
+}
+REQUIRED = {"title", "time"}
+STAFF_ONLY = {"internal_notes"}  # התלמידות לא רואות הערות פנימיות (עסקי §5.2.2), ולכן לא מקבלות עליהן עדכון
+
+
+def record_change(db: Session, event: Event, change_type: ChangeType | str, action: str, *, actor: User | None,
+                  typed_by: User | None = None, old=None, new=None, reason: str | None = None,
+                  approver: User | None = None, approval_request_id: int | None = None,
+                  notify_students: bool | None = None) -> EventChange:
+    """רושמת שינוי באירוע: event_changes (טכנולוגי §4.4) ו-audit_log (מסך ההיסטוריה). בלי commit."""
+    record(db, "event", event.id, action, actor=actor, typed_by=typed_by, old=old, new=new, reason=reason,
+           approver=approver)
+    typed = typed_by or actor
+    ch = EventChange(event_id=event.id, change_type=ChangeType(change_type), old_value=_jsonable(old),
+                     new_value=_jsonable(new), reason=reason, approval_request_id=approval_request_id,
+                     notify_students=notify_students, actor_id=actor.id if actor else None,
+                     typed_by_id=typed.id if typed else None)
+    db.add(ch)
+    return ch
+
+
+def not_editable_error(fields) -> None:
+    from fastapi import HTTPException
+    names = sorted(fields)
+    raise HTTPException(400, {
+        "code": "field_not_editable",
+        "message_he": ("אחרי הפרסום אפשר לתקן רק שם, תיאור, משך, מורה, קבצים, הערות ושעה באותו יום. "
+                       "תאריך, ביטול ורשימת נבחנות משנים במסלול \"שינוי\""),
+        "details": {"fields": names},
+    })
+
+
+def _clean(field: str, v):
+    if isinstance(v, str):
+        v = v.strip() or None
+    if field in REQUIRED and v is None:
+        bad(f"{EDITABLE[field]} הוא שדה חובה")
+    if field == "duration_minutes" and v is not None and v < 1:
+        bad("משך האירוע הוא מספר דקות חיובי")
+    return v
+
+
+def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by: User | None,
+                notify_students: bool) -> dict:
+    """מחילה תיקון פרטים על אירוע שפורסם. sent – רק השדות שנשלחו (מתוך EDITABLE); None או "" מנקה שדה רשות.
+
+    מחזירה {"old": ..., "new": ...} של מה שהשתנה בפועל (ריק – לא נרשם ולא נשלח כלום).
+    """
+    if event.status in (EventStatus.draft, EventStatus.pending_approval, EventStatus.rejected, EventStatus.expired):
+        bad("לפני הפרסום עורכים את האירוע כולו (כפתור \"עריכה\")")
+    if event.status != EventStatus.published:
+        bad("אפשר לתקן פרטים רק באירוע שפורסם")
+    extra = set(sent) - set(EDITABLE)
+    if extra:
+        not_editable_error(extra)
+    old, new = {}, {}
+    for f, raw in sent.items():
+        v = _clean(f, raw)
+        if v != getattr(event, f):
+            old[f], new[f] = getattr(event, f), v
+    if not new:
+        return {"old": old, "new": new}
+    for f, v in new.items():
+        setattr(event, f, v)
+    event.notify_students_on_edit = notify_students
+    record_change(db, event, ChangeType.details, "תיקון פרטים", actor=actor, typed_by=typed_by, old=old, new=new,
+                  notify_students=notify_students)
+    visible = [f for f in new if f not in STAFF_ONLY]
+    if notify_students and visible:
+        from .events import student_event_link, students_of
+        what = ", ".join(EDITABLE[f] for f in visible)
+        for s in students_of(db, participant_ids(event)):
+            notify(db, s, "event_details", f"עודכנו פרטים ב{event.title}",
+                   body=f"מה עודכן: {what}. {fmt_date(event.date)} בשעה {fmt_time(event.time)}",
+                   link=student_event_link(event), group_key=f"event-change-{event.id}",
+                   ref_type="event", ref_id=event.id)
+    if typed_by is not None and typed_by.id != event.owner_id:
+        notify(db, event.owner, "on_behalf", f"פרטים תוקנו בשמך על ידי {typed_by.full_name}: {event.title}",
+               body=", ".join(EDITABLE[f] for f in new), link=f"/events/{event.id}", channels=("digest",))
+    return {"old": old, "new": new}
+
+
+def record_file(db: Session, event: Event, user: User, *, old=None, new=None) -> None:
+    """צירוף או הסרה של קובץ (קבצים הם חלק מתיקון הפרטים, עסקי §5.1.5). התלמידות לא רואות קבצים, ולכן אין להן
+    עדכון. באירוע שפורסם – גם שורה ב-event_changes; לפני הפרסום – רק היסטוריה."""
+    action = "צירוף קובץ" if new else "הסרת קובץ"
+    typed_by = user if user.id != event.owner_id else None
+    if event.status == EventStatus.published:
+        record_change(db, event, ChangeType.details, action, actor=event.owner, typed_by=typed_by, old=old, new=new,
+                      notify_students=False)
+    else:
+        record(db, "event", event.id, action, actor=event.owner, typed_by=typed_by, old=old, new=new)
