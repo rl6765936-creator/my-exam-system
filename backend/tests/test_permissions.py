@@ -18,7 +18,9 @@ MATRIX = [
     ("/api/me/events", {STUDENT}),
     ("/api/me/events?start=2026-09-01&end=2026-09-07", {STUDENT}),  # הלוח שלי בטווח (S1)
     # GET /api/me/events/{id} (S1, חלונית פרטים) צריכה אירוע של התלמידה; נבדקת לכל תפקיד ב-test_student_calendar.py
-    ("/api/me/makeups", {STUDENT}),
+    ("/api/me/makeups", {STUDENT}),  # השם הישן של /me/duties (החלטה 261)
+    ("/api/me/duties", {STUDENT}),  # M3: כרטיסי החובות
+    ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
     (BOARD, {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/events?scope=mine", {COORD, KODESH, SEC, SUPER, MGMT}),
@@ -115,7 +117,7 @@ def test_eligibility_other_subject_is_403(client, as_, db):
     subj_ids = [s.id for s in db.query(Subject).filter_by(coordinator_id=_user(db, "chana").id)]
     mr = db.query(MakeupRequest).join(MakeupRequest.debt).filter(Debt.subject_id.in_(subj_ids)).first()
     assert mr is not None
-    r = client.post("/api/eligibility/decide", headers=as_(COORD), json={"ids": [mr.id], "approve": True})
+    r = client.post("/api/makeup-requests/eligibility", headers=as_(COORD), json={"ids": [mr.id], "approve": True})
     assert r.status_code == 403
 
 

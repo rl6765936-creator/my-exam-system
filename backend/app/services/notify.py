@@ -268,3 +268,18 @@ def secretaries(db: Session) -> list[User]:
 
 def coordinators(db: Session) -> list[User]:
     return users_with(db, Role.coordinator)
+
+
+def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None) -> int:
+    """מסמנת "טופל" התראות שדורשות טיפול על פריט שהטיפול בו הסתיים (למשל תזכורת זכאות אחרי החלטה).
+    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו."""
+    q = db.query(Notification).filter(Notification.ref_type == ref_type, Notification.ref_id == ref_id,
+                                      Notification.needs_action.is_(True), Notification.handled_at.is_(None))
+    if kind is not None:
+        q = q.filter(Notification.kind == kind)
+    rows = q.all()
+    for n in rows:
+        n.handled_at = now()
+        n.handled_by_id = by.id if by else None
+    db.flush()
+    return len(rows)
