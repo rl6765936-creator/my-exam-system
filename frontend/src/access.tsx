@@ -26,6 +26,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/board': STAFF,
   '/events/:id': STAFF,
   '/slots/:id': STAFF,
+  '/makeup-sessions': STAFF, // מועדי השלמה (M2): צפייה והערות לכל הצוות, יצירה ושינוי רק למזכירות
   '/debts': STAFF,
   '/reports/missing': STAFF,
   '/reports/old-debts': STAFF,
@@ -45,7 +46,6 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // מזכירות
   '/secretary/today': SECRETARY,
   '/secretary/assignments': SECRETARY,
-  '/secretary/slots': SECRETARY,
   '/secretary/queue': SECRETARY,
   '/secretary/imports': SECRETARY,
   '/secretary/graduates': SECRETARY,

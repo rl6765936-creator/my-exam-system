@@ -975,13 +975,15 @@ class SlotComment(Base):
 
 
 class MakeupForm(Base):
+    """טופס מבחן השלמה: אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה (החלטה 255)."""
     __tablename__ = "makeup_forms"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), unique=True)
+    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id"),
+                                          primary_key=True)
     file_id: Mapped[int] = mapped_column(ForeignKey("files.id"))
-    uploaded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    uploaded_by_id: Mapped[int] = mapped_column("uploaded_by", ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     file: Mapped[StoredFile] = relationship()
+    uploaded_by: Mapped[User] = relationship()
 
 
 class ExceptionRequest(Base):

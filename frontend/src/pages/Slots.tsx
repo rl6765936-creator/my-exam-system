@@ -1,26 +1,65 @@
+// מועדי השלמה (M2, #147): רשימה עם סינון, יצירה ופרסום, שינוי עם תצוגת השפעה, ביטול, הערות וטופסי מבחן.
+// השרת: /api/makeup-sessions (routers/makeup_sessions.py). תוצאות והפקות המועד עדיין תחת /api/slots/{id}/…
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { download, post, put } from '../api'
+import { api, download, patch, post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, long, short } from '../dates'
+import { dateTime, long } from '../dates'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import FileUpload from '../components/FileUpload'
 import { ImportPreview } from '../components/ImportPreview'
-import { api } from '../api'
 import { maskNationalId } from '../nationalId'
+
+const S = T.sessions
+type Status = 'upcoming' | 'past' | 'cancelled' | 'all'
+
+export type Who = { request_id: number; student: string; event: string; status_label: string }
+export type Impact = { date_changed: boolean; targets_changed: boolean; notified: Who[]; released: Who[]; over_limit: Who[] }
+
+/** הכתובת של רשימת המועדים לפי הסינון (מיוצא לבדיקה). */
+export function sessionsQuery(f: { status: Status; subject: string; from: string; to: string }) {
+  const q = new URLSearchParams({ status: f.status })
+  if (f.subject) q.set('subject_id', f.subject)
+  if (f.from) q.set('date_from', f.from)
+  if (f.to) q.set('date_to', f.to)
+  return `/makeup-sessions?${q}`
+}
+
+/** שורות הסיכום של תצוגת ההשפעה לפני שינוי (מיוצא לבדיקה). */
+export function impactLines(i: Impact): string[] {
+  const out: string[] = []
+  if (i.notified.length) out.push(S.impact.notified(i.notified.length))
+  if (i.released.length) out.push(S.impact.released(i.released.length))
+  if (i.over_limit.length) out.push(S.impact.overLimit(i.over_limit.length))
+  return out.length ? out : [S.impact.none]
+}
+
+const statusTag = (s: string) => (s === 'cancelled' ? 'bad' : s === 'held' ? 'mark' : s === 'changed' ? 'warn' : 'ok')
 
 export function Slots() {
   const { has } = useAuth()
-  const [past, setPast] = useState(false)
-  const { data, error, reload } = useApi<any[]>(`/slots?include_past=${past}`)
+  const base = useApi<any>('/basedata')
+  const [f, setF] = useState({ status: 'upcoming' as Status, subject: '', from: '', to: '' })
+  const { data, error, reload } = useApi<any[]>(sessionsQuery(f))
   const [creating, setCreating] = useState(false)
   return (
     <div>
-      <PageHead title="מועדי השלמה" sub="כל מועד מיועד למקצועות או למבחנים מסוימים. תלמידה בוחרת רק מועד שמתאים לחוב שלה">
-        <Seg value={past ? 'all' : 'near'} onChange={(v) => setPast(v === 'all')} options={[['near', 'קרובים'], ['all', 'הכול']]} />
-        {has('secretary') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> מועד חדש</button>}
+      <PageHead title={S.title} sub={S.sub}>
+        {has('secretary') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> {S.create}</button>}
       </PageHead>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>אין מועדים</Empty> : (
+      <div className="row wrap" style={{ gap: 10, marginBottom: 16 }}>
+        <Seg value={f.status} onChange={(status) => setF({ ...f, status })}
+          options={[['upcoming', S.filters.upcoming], ['past', S.filters.past], ['cancelled', S.filters.cancelled], ['all', S.filters.all]]} />
+        <select aria-label={S.filters.subject} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>
+          <option value="">{S.filters.allSubjects}</option>
+          {base.data?.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <label className="row" style={{ gap: 6 }}>{S.filters.from}<input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
+        <label className="row" style={{ gap: 6 }}>{S.filters.to}<input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+      </div>
+      {!data ? <Loading error={error} /> : !data.length ? <Empty>{S.empty}</Empty> : (
         <div className="grid3">
           {data.map((s) => (
             <Link key={s.id} to={`/slots/${s.id}`} className="card" style={{ textDecoration: 'none', color: 'inherit', opacity: s.status === 'cancelled' ? 0.5 : 1 }}>
@@ -33,49 +72,120 @@ export function Slots() {
                 {s.events.map((x: any) => <span key={x.id} className="tag dashed">{x.title}</span>)}
               </div>
               <div className="row spread">
-                <span className={'tag ' + (s.status === 'cancelled' ? 'bad' : s.status === 'held' ? 'mark' : 'ok')}>{s.status_label}</span>
-                <span><b className="num">{s.count}</b> משובצות{s.pending ? <> · <b className="num">{s.pending}</b> ממתינות</> : null}</span>
+                <span className={'tag ' + statusTag(s.status)}>{s.status_label}</span>
+                <span><b className="num">{s.count}</b> {S.placed}{s.pending ? <> · <b className="num">{s.pending}</b> {S.waiting}</> : null}</span>
               </div>
             </Link>
           ))}
         </div>
       )}
-      {creating && <SlotForm onClose={() => { setCreating(false); reload() }} />}
+      {creating && <SessionForm onClose={(saved) => { setCreating(false); if (saved) reload() }} />}
     </div>
   )
 }
 
-function SlotForm({ slot, onClose }: { slot?: any; onClose: () => void }) {
+function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boolean) => void }) {
   const act = useAct()
   const base = useApi<any>('/basedata')
-  const [date, setDate] = useState(slot?.date || '')
-  const [time, setTime] = useState(slot?.time || '14:30')
-  const [subs, setSubs] = useState<number[]>(slot?.subjects.map((s: any) => s.id) || [])
+  const exams = useApi<any[]>('/makeup-sessions/exam-options')
+  const [date, setDate] = useState(session?.date || '')
+  const [time, setTime] = useState(session?.time || '14:30')
+  const [subs, setSubs] = useState<number[]>(session?.subjects.map((s: any) => s.id) || [])
+  const [evs, setEvs] = useState<number[]>(session?.events.map((e: any) => e.id) || [])
   const [reason, setReason] = useState('')
+  const [impact, setImpact] = useState<Impact | null>(null)
+  const body = { date, time, subject_ids: subs, event_ids: evs }
+  const toggle = (list: number[], set: (v: number[]) => void, id: number, on: boolean) => { set(on ? [...list, id] : list.filter((x) => x !== id)); setImpact(null) }
+  // מבחנים שכבר במועד מוצגים גם אם אין להם עוד חובות פתוחות
+  const examRows = [...(exams.data || []), ...(session?.events || []).filter((e: any) => !(exams.data || []).some((x) => x.id === e.id))]
   const save = async () => {
-    const body = { date, time, subject_ids: subs, event_ids: slot?.events.map((e: any) => e.id) || [], reason }
-    if (await act(() => (slot ? put(`/slots/${slot.id}`, body) : post('/slots', body)), slot ? 'המועד עודכן והנבחנות קיבלו הודעה' : 'המועד פורסם')) onClose()
+    const ok = session
+      ? await act(() => patch(`/makeup-sessions/${session.id}`, { ...body, reason }), S.changed)
+      : await act(() => post('/makeup-sessions', body), S.published)
+    if (ok) onClose(true)
+  }
+  const preview = async () => {
+    const r = await act(() => post<Impact>(`/makeup-sessions/${session.id}/preview`, body))
+    if (r) setImpact(r)
   }
   return (
-    <Modal title={slot ? 'שינוי מועד השלמה' : 'מועד השלמה חדש'} onClose={onClose}>
+    <Modal title={session ? S.editTitle : S.createTitle} onClose={() => onClose(false)} wide>
       <div className="stack">
         <div className="form-grid">
-          <Field label="תאריך"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label="שעה"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+          <Field label={S.date}><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setImpact(null) }} /></Field>
+          <Field label={S.time}><input type="time" value={time} onChange={(e) => { setTime(e.target.value); setImpact(null) }} /></Field>
         </div>
-        <Field label="מקצועות">
+        <Field label={S.subjects} hint={S.examsHint}>
           <div style={{ columns: 2 }}>
             {base.data?.subjects.map((s: any) => (
               <label key={s.id} className="check" style={{ display: 'flex' }}>
-                <input type="checkbox" checked={subs.includes(s.id)} onChange={(e) => setSubs(e.target.checked ? [...subs, s.id] : subs.filter((x) => x !== s.id))} /> {s.name}
+                <input type="checkbox" checked={subs.includes(s.id)} onChange={(e) => toggle(subs, setSubs, s.id, e.target.checked)} /> {s.name}
               </label>
             ))}
           </div>
         </Field>
-        {slot && <Field label="נימוק לשינוי (חובה)"><textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
-        <button className="btn primary" disabled={!date || !subs.length || (slot && !reason.trim())} onClick={save}>{slot ? 'שמירה ושליחת הודעות' : 'פרסום המועד'}</button>
+        <Field label={S.exams}>
+          {!examRows.length ? <div className="faint">{S.noExams}</div> : (
+            <div style={{ maxHeight: 180, overflow: 'auto' }}>
+              {examRows.map((e: any) => (
+                <label key={e.id} className="check" style={{ display: 'flex' }}>
+                  <input type="checkbox" checked={evs.includes(e.id)} onChange={(x) => toggle(evs, setEvs, e.id, x.target.checked)} />
+                  {e.title} <span className="faint">· {long(e.date)}{e.subject ? ` · ${e.subject}` : ''}{e.open_duties ? ` · ${e.open_duties}` : ''}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </Field>
+        {session && (
+          <>
+            <Field label={S.reason}><textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+            <div className="row wrap">
+              <button className="btn" disabled={!date || (!subs.length && !evs.length)} onClick={preview}>{S.preview}</button>
+            </div>
+            {impact && (
+              <div className="note" role="status">
+                <b>{S.impact.title}</b>
+                <ul>{impactLines(impact).map((l) => <li key={l}>{l}</li>)}</ul>
+                {[...impact.released, ...impact.over_limit].map((w) => <div key={w.request_id} className="faint">{w.student} · {w.event}</div>)}
+              </div>
+            )}
+          </>
+        )}
+        <button className="btn primary" disabled={!date || (!subs.length && !evs.length) || (session && !reason.trim())} onClick={save}>
+          {session ? S.saveChange : S.publish}
+        </button>
       </div>
     </Modal>
+  )
+}
+
+function FormsCard({ s, reload }: { s: any; reload: () => void }) {
+  return (
+    <div className="card stack-sm">
+      <h3>{S.forms}</h3>
+      <div className="faint">{S.formsHint}</div>
+      {!s.forms.length && <div className="faint">{S.noForms}</div>}
+      {s.forms.map((f: any) => (
+        <div key={f.event_id} className="note plain">
+          <div className="row spread">
+            <Link to={`/events/${f.event_id}`}><b>{f.event}</b></Link>
+            <span className="faint">{S.examineesCount(f.examinees)}</span>
+          </div>
+          {f.form ? (
+            <div>
+              <span className="tag ok">{f.form.file.name}</span>
+              <div className="faint">{S.formBy(f.form.uploaded_by, dateTime(f.form.uploaded_at))}</div>
+            </div>
+          ) : <span className="tag bad">{S.formMissing}</span>}
+          {f.can_upload && (
+            <div style={{ marginTop: 6 }}>
+              <FileUpload path={`/events/${f.event_id}/makeup-form`} extensions={['.pdf', '.docx']}
+                label={f.form ? S.replace : S.upload} done={S.uploaded} onUploaded={reload} />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -83,7 +193,7 @@ export function SlotPage() {
   const { id } = useParams()
   const { has } = useAuth()
   const act = useAct()
-  const { data: s, error, reload } = useApi<any>(`/slots/${id}`)
+  const { data: s, error, reload } = useApi<any>(`/makeup-sessions/${id}`)
   const [edit, setEdit] = useState(false)
   const [cancel, setCancel] = useState(false)
   const [comment, setComment] = useState('')
@@ -103,29 +213,30 @@ export function SlotPage() {
   const sec = has('secretary')
   return (
     <div>
-      <PageHead title={`מועד השלמה · ${long(s.date)} · ${s.time}`} sub={<span className="row wrap" style={{ gap: 6 }}>
-        <span className="tag">{s.status_label}</span>
+      <PageHead title={`${S.title} · ${long(s.date)} · ${s.time}`} sub={<span className="row wrap" style={{ gap: 6 }}>
+        <span className={'tag ' + statusTag(s.status)}>{s.status_label}</span>
         {s.subjects.map((x: any) => <span key={x.id} className="tag">{x.name}</span>)}
-        {s.reason && <span className="faint">נימוק אחרון: {s.reason}</span>}
+        {s.events.map((x: any) => <span key={x.id} className="tag dashed">{x.title}</span>)}
+        {s.reason && <span className="faint">{S.lastReason} {s.reason}</span>}
       </span>}>
-        <button className="btn" onClick={() => act(() => download(`/slots/${s.id}/kit.pdf`, `ערכת-מבחן-${s.date}.pdf`))}><Icon name="print" /> ערכת מבחן (PDF)</button>
-        <button className="btn" onClick={() => act(() => download(`/slots/${s.id}/examinees.xlsx`, `נבחנות-${s.date}.xlsx`))}>רשימת נבחנות (Excel)</button>
-        {sec && s.status !== 'cancelled' && <button className="btn" onClick={() => setEdit(true)}>שינוי</button>}
-        {sec && s.status !== 'cancelled' && <button className="btn danger" onClick={() => setCancel(true)}>ביטול המועד</button>}
+        {has('coordinator', 'secretary') && <button className="btn" onClick={() => act(() => download(`/slots/${s.id}/kit.pdf`, `ערכת-מבחן-${s.date}.pdf`))}><Icon name="print" /> ערכת מבחן (PDF)</button>}
+        {has('coordinator', 'secretary') && <button className="btn" onClick={() => act(() => download(`/slots/${s.id}/examinees.xlsx`, `נבחנות-${s.date}.xlsx`))}>רשימת נבחנות (Excel)</button>}
+        {sec && s.editable && <button className="btn" onClick={() => setEdit(true)}>{S.change}</button>}
+        {sec && s.editable && <button className="btn danger" onClick={() => setCancel(true)}>{S.cancel}</button>}
       </PageHead>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 22, alignItems: 'start' }}>
         <div className="stack">
-          {!s.examinees.length ? <Empty>אין נבחנות במועד הזה</Empty> : (
+          {!s.examinees.length ? <Empty>{S.noExaminees}</Empty> : (
             <div className="t-wrap">
               <table className="t">
-                <thead><tr><th>נבחנת</th><th>מבחן</th><th>מורה</th><th>טופס</th><th>מצב</th>{sec && <th>תוצאה</th>}</tr></thead>
+                <thead><tr><th>{S.cols.student}</th><th>{S.cols.exam}</th><th>{S.cols.teacher}</th><th>{S.cols.form}</th><th>{S.cols.status}</th>{sec && <th>{S.cols.result}</th>}</tr></thead>
                 <tbody>
                   {s.examinees.map((x: any) => (
                     <tr key={x.request_id}>
                       <td>{x.student}<div className="faint num">{maskNationalId(x.national_id)}</div></td>
                       <td><Link to={`/events/${x.event_id}`}>{x.event}</Link></td>
                       <td>{x.teacher}</td>
-                      <td>{x.has_form ? <span className="tag ok">יש</span> : <span className="tag bad">חסר</span>}</td>
+                      <td>{x.has_form ? <span className="tag ok">{S.hasForm}</span> : <span className="tag bad">{S.noForm}</span>}</td>
                       <td>{x.status_label}{x.result_note && <div className="faint">{x.result_note}</div>}</td>
                       {sec && (
                         <td style={{ whiteSpace: 'nowrap' }}>
@@ -154,24 +265,27 @@ export function SlotPage() {
           )}
           {preview && <ImportPreview p={preview} onDone={() => { setPreview(null); reload() }} />}
         </div>
-        <div className="card stack-sm">
-          <h3>הערות על המועד</h3>
-          {!s.comments.length && <div className="faint">אין הערות</div>}
-          {s.comments.map((c: any, i: number) => <div key={i} className="note plain"><b>{c.user}</b> <span className="faint">{dateTime(c.at)}</span><div>{c.text}</div></div>)}
-          {has('coordinator', 'secretary') && (
-            <>
-              <textarea placeholder="הערה (למשל: צריך חדר שקט)" value={comment} onChange={(e) => setComment(e.target.value)} />
-              <button className="btn sm primary" disabled={!comment.trim()} onClick={async () => { if (await act(() => post(`/slots/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } }}>הוספה</button>
-            </>
-          )}
+        <div className="stack">
+          <FormsCard s={s} reload={reload} />
+          <div className="card stack-sm">
+            <h3>{S.comments}</h3>
+            {!s.comments.length && <div className="faint">{S.noComments}</div>}
+            {s.comments.map((c: any) => <div key={c.id} className="note plain"><b>{c.user}</b> <span className="faint">{dateTime(c.at)}</span><div>{c.text}</div></div>)}
+            {has('coordinator', 'secretary') && (
+              <>
+                <textarea placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />
+                <button className="btn sm primary" disabled={!comment.trim()} onClick={async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } }}>{S.addComment}</button>
+              </>
+            )}
+          </div>
         </div>
       </div>
-      {edit && <SlotForm slot={s} onClose={() => { setEdit(false); reload() }} />}
+      {edit && <SessionForm session={s} onClose={(saved) => { setEdit(false); if (saved) reload() }} />}
       {cancel && (
-        <Modal title="ביטול מועד השלמה" onClose={() => setCancel(false)}>
-          <div className="note">המשובצות יחזרו למצב "אפשר לבחור מועד" ויקבלו הודעה.</div>
-          <ReasonBox label="נימוק (חובה)" danger sendText="ביטול המועד" onCancel={() => setCancel(false)}
-            onSend={async (t) => { if (await act(() => post(`/slots/${s.id}/cancel`, { reason: t }), 'המועד בוטל')) { setCancel(false); reload() } }} />
+        <Modal title={S.cancelTitle} onClose={() => setCancel(false)}>
+          <div className="note">{S.cancelNote}</div>
+          <ReasonBox label={S.reason} danger sendText={S.cancel} onCancel={() => setCancel(false)}
+            onSend={async (t) => { if (await act(() => post(`/makeup-sessions/${s.id}/cancel`, { reason: t }), S.cancelled)) { setCancel(false); reload() } }} />
         </Modal>
       )}
     </div>
