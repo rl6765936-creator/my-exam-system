@@ -3,8 +3,9 @@
 - 078: מאזין ל-`GroupMembershipChanged` (טכנולוגי §2.3). תלמידה שהצטרפה לקבוצה נכנסת לאירועים העתידיים
   שלה, חוץ ממה שהוצאה ממנו ידנית (עסקי §5.1.4). עזיבה מוציאה מהאירועים העתידיים ומשאירה את ההיסטוריה
   (UML F8). ההתנגשויות של התלמידה נבדקות מחדש במנוע, והמרכזות מקבלות הודעה בסיכום היומי (עסקי §8.1, §11).
-- 079: מאזין ל-`InstitutionCalendarChanged`. אירוע שנפל על חג או חופשה חדשים מסומן לטיפול (והסימון
-  יורד כשהיום חוזר להיות יום לימודים). הבדיקה מחדש של ההתנגשויות רצה במשימת הרקע `calendar.recompute`
+- 079: מאזין ל-`InstitutionCalendarChanged`. מבחן פנימי שפורסם ונפל על חג או חופשה חדשים **זז אוטומטית**
+  ליום הלימודים הקרוב אחריו שאין בו התנגשות, והמרכזת מקבלת מייל (עדכון 19.12, הצעת אפיון 18.12 §6.1,
+  החלטות 550–554). שאר האירועים מסומנים לטיפול (והסימון יורד כשהיום חוזר להיות יום לימודים). הבדיקה מחדש של ההתנגשויות רצה במשימת הרקע `calendar.recompute`
   (טכנולוגי §6) – רק על האירועים שהשינוי יכול להשפיע עליהם – והמרכזות שנוצרה אצלן התנגשות מקבלות הודעה
   במערכת ובסיכום (עסקי §8.3, §11). החלטות 540–549.
 """
@@ -17,11 +18,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..models import (
-    EXAM_TYPES, Clash, Event, EventParticipant, EventStatus, GroupType, ParticipantOrigin,
+    EXAM_TYPES, Clash, Event, EventParticipant, EventStatus, EventType, GroupType, ParticipantOrigin,
     Specialization, Student, StudentStatus, User,
 )
 from . import bus
+from . import app_settings
 from . import clash as engine
+from .groups import participant_ids
 from .history import record
 from .notify import notify
 from .school_calendar import SATURDAY, SchoolDays
@@ -31,6 +34,8 @@ from .util import fmt_date
 SYNCED = (EventStatus.published, EventStatus.pending_approval, EventStatus.draft)
 # הסימון שהמאזין מציב, כדי לדעת להוריד רק אותו
 HOLIDAY_MARK = "האירוע נופל על "
+# מה זז לבד כשנוסף חג: רק מבחן פנימי שפורסם (החלטה 550). מבחן חיצוני – התאריך של הגוף החיצוני
+AUTO_MOVE_TYPES = {EventType.internal_exam}
 
 
 # ====================== 078: שינוי שיוך ======================
@@ -150,22 +155,70 @@ def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None
 
     off_now = {d: name for d, name in ev.added_off}
     freed = [d for d in ev.dates if d not in off_now]
-    for e in _marked_candidates(db, list(off_now)):
+    # לפי סדר התאריכים: כל הזזה נכתבת למסד לפני שבודקות את הבאה, כדי ששני מבחנים לא יזוזו לאותו יום (החלטה 552)
+    for e in sorted(_marked_candidates(db, list(off_now)), key=lambda x: (x.date, x.id)):
         name = off_now[e.date]
-        mark = f"{HOLIDAY_MARK}{name}"
-        if e.needs_attention == mark:
-            continue
-        e.needs_attention = mark
-        record(db, "event", e.id, "סומן לטיפול: נופל על יום שאינו יום לימודים", actor=ev.actor, new={"name": name})
-        notify(db, e.owner, "calendar_holiday", f"{e.title} נופל על {name}",
-               body=f"{fmt_date(e.date)} כבר אינו יום לימודים. יש לקבוע מועד אחר", link=f"/events/{e.id}",
-               channels=("in_app", "digest"), group_key=f"calendar-holiday-{e.id}")
+        if _auto_movable(e) and ev.actor is not None:
+            new_date = next_free_day(db, e)
+            if new_date is not None:
+                _auto_move(db, e, new_date, name, ev.actor)
+                continue
+        _mark(db, e, name, ev.actor, no_free_day=_auto_movable(e))
     for e in _marked_candidates(db, freed):
         if e.needs_attention and e.needs_attention.startswith(HOLIDAY_MARK):
             e.needs_attention = None
     if ev.dates:
         enqueue(db, "calendar.recompute", dates=[d.isoformat() for d in ev.dates],
                 was_off=[d.isoformat() for d in ev.was_off])
+
+
+def _auto_movable(e: Event) -> bool:
+    """מבחן פנימי שפורסם. טיוטה ובקשה ממתינה עוד לא נקבעו סופית, ולכן רק מסומנות (החלטה 550)."""
+    return e.type in AUTO_MOVE_TYPES and e.status == EventStatus.published
+
+
+def next_free_day(db: Session, e: Event) -> date | None:
+    """יום הלימודים הקרוב **אחרי** התאריך המקורי שאין בו התנגשות לתלמידות (כולל ימים חסומים), בחלון
+    `alternatives.window_school_days`. חג הוא כוח עליון, ולכן "לא ניתן לדחייה" ומקסימום ימי הדחייה
+    לא חוסמים את ההזזה (החלטה 551). None = אין יום פנוי בחלון."""
+    window = app_settings.get("alternatives.window_school_days", db)
+    found = engine.alternatives(db, target=e.date, student_ids=participant_ids(e), event_type=e.type,
+                                blocked_before=e.blocked_before, blocked_after=e.blocked_after,
+                                exclude_event_ids={e.id}, allowed=lambda d: d > e.date,
+                                count=2 * window + 1, window=window)
+    return min((date.fromisoformat(a["date"]) for a in found), default=None)
+
+
+def _auto_move(db: Session, e: Event, new_date: date, name: str, actor: User) -> None:
+    """הזזה דרך השירות הרגיל של שינוי תאריך: היסטוריה, הודעה לתלמידות ולמרכזות הסמוכות,
+    ו-`EventDateChanged` לשאר המודולים (החלטה 552). ובנוסף מייל למרכזת."""
+    from .events import apply_date_change
+
+    old = e.date
+    apply_date_change(db, e, new_date, f"{name} – {fmt_date(old)} אינו יום לימודים (הזזה אוטומטית)", actor)
+    if e.needs_attention and e.needs_attention.startswith(HOLIDAY_MARK):
+        e.needs_attention = None
+    notify(db, e.owner, "calendar_auto_moved", f"{e.title} הוזז אוטומטית בגלל {name}",
+           body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)} – יום הלימודים הפנוי הקרוב. "
+                "התלמידות קיבלו עדכון. אפשר לשנות את התאריך מדף האירוע",
+           link=f"/events/{e.id}", channels=("in_app", "email"), group_key=f"calendar-moved-{e.id}")
+
+
+def _mark(db: Session, e: Event, name: str, actor: User | None, *, no_free_day: bool) -> None:
+    """סימון לטיפול והודעה לבעלת האירוע. מבחן שהיה אמור לזוז ולא נמצא לו יום – הודעה דחופה (החלטה 553)."""
+    mark = f"{HOLIDAY_MARK}{name}"
+    if e.needs_attention == mark:
+        return
+    e.needs_attention = mark
+    record(db, "event", e.id, "סומן לטיפול: נופל על יום שאינו יום לימודים", actor=actor, new={"name": name})
+    body = f"{fmt_date(e.date)} כבר אינו יום לימודים. יש לקבוע מועד אחר"
+    if no_free_day:
+        body = f"{fmt_date(e.date)} כבר אינו יום לימודים, ולא נמצא יום פנוי בלי התנגשות. יש לקבוע מועד אחר"
+    elif e.type == EventType.external_exam:
+        body += " בתיאום עם הגוף החיצוני"
+    notify(db, e.owner, "calendar_holiday", f"{e.title} נופל על {name}", body=body, link=f"/events/{e.id}",
+           channels=("in_app", "email") if no_free_day else ("in_app", "digest"), urgent=no_free_day,
+           group_key=f"calendar-holiday-{e.id}")
 
 
 def _marked_candidates(db: Session, days: list[date]) -> list[Event]:

@@ -65,6 +65,7 @@ class World:
     def event(self, title: str, d: date, group: Specialization | None, owner: User, *, kind=EventType.internal_exam,
               status=EventStatus.published, before=0, after=0, students=(), excluded=(), manual=()) -> Event:
         e = Event(type=kind, title=f"{title}-{self.tag}", date=d, time=time(9, 0),
+                  fixed=kind == EventType.external_exam,  # מבחן חיצוני תמיד קבוע (CHECK במסד)
                   group_type=GroupType.specialization if group else GroupType.institution,
                   group_id=group.id if group else None, owner_id=owner.id,
                   status=EventStatus.published if status == EventStatus.cancelled else status,
@@ -277,14 +278,15 @@ def _recompute_runs() -> list[JobRun]:
 @pytest.fixture()
 def calendar_case(world):
     """A: מבחן ביום ראשון שחוסם 2 ימי לימודים אחריו. B: מבחן ביום רביעי (3 ימי לימודים אחריו, בלי התנגשות).
-    חג ביום שני מקרב את B ל-2 ימי לימודים – התנגשות חדשה. D: מבחן ביום שני עצמו. C: מבחן רחוק."""
+    חג ביום שני מקרב את B ל-2 ימי לימודים – התנגשות חדשה. D: מבחן חיצוני ביום שני עצמו (חיצוני לא זז
+    אוטומטית, ולכן נשאר על החג ומסומן – החלטה 550). C: מבחן רחוק."""
     x, y = world.spec("לוח-X"), world.spec("לוח-Y")
     s = world.student([x, y])
     case = {
         "s": s,
         "A": world.event("A", BASE, x, world.miriam, after=2, students=[s]),
         "B": world.event("B", BASE + timedelta(days=3), y, world.chana, students=[s]),
-        "D": world.event("D", BASE + timedelta(days=1), x, world.miriam, students=[s]),
+        "D": world.event("D", BASE + timedelta(days=1), x, world.miriam, kind=EventType.external_exam, students=[s]),
         "C": world.event("C", BASE + timedelta(days=28), x, world.miriam, before=1, students=[s]),
     }
     world.db.commit()
@@ -366,3 +368,139 @@ def test_keep_a_calendar_clash_only_by_an_involved_coordinator(client, as_, worl
     c = world.db.query(Clash).filter(Clash.source == "calendar", Clash.event_id.in_(world.events)).one()
     r = client.post(f"/api/clashes/{c.id}/keep", headers=as_(who))
     assert r.status_code == (200 if who == COORD else 403)
+
+
+# ====================== חג שנוסף: מבחן פנימי זז אוטומטית (עדכון 19.12, החלטות 550–554) ======================
+
+MONDAY, TUESDAY, WEDNESDAY = BASE + timedelta(days=1), BASE + timedelta(days=2), BASE + timedelta(days=3)
+
+
+@pytest.fixture()
+def holiday_case(world):
+    """מבחן פנימי שפורסם ביום שני, לתלמידה אחת, בהתמחות חדשה."""
+    x = world.spec("חג-X")
+    s = world.student([x])
+    case = {"s": s, "x": x, "E": world.event("E", MONDAY, x, world.miriam, students=[s])}
+    world.db.commit()
+    return case
+
+
+def _history(world, e: Event) -> list[History]:
+    world.db.expire_all()
+    return world.db.query(History).filter_by(entity_type="event", entity_id=e.id).order_by(History.id).all()
+
+
+def test_internal_exam_on_new_holiday_moves_to_next_free_school_day(client, as_, world, holiday_case):
+    e = holiday_case["E"]
+    assert _holiday(client, as_, world, MONDAY).status_code == 200
+
+    world.db.expire_all()
+    moved = world.db.get(Event, e.id)
+    assert moved.date == TUESDAY
+    assert moved.moved is True
+    assert moved.needs_attention is None
+    h = _history(world, e)[-1]
+    assert h.action == "שינוי תאריך"
+    assert h.old_value == {"date": MONDAY.isoformat()} and h.new_value == {"date": TUESDAY.isoformat()}
+    assert "הזזה אוטומטית" in h.reason
+
+
+def test_coordinator_gets_an_email_and_students_are_told(client, as_, world, holiday_case):
+    s = holiday_case["s"]
+    _holiday(client, as_, world, MONDAY)
+
+    notes = world.notes("calendar_auto_moved", world.miriam)
+    assert len(notes) == 1
+    assert notes[0].delivery.value == "immediate"  # מייל מיד, לא רק בסיכום
+    assert world.notes("calendar_holiday", world.miriam) == []  # לא גם "יש לקבוע מועד אחר"
+    world.db.expire_all()
+    assert world.db.query(Notification).filter_by(student_id=s.id, kind="event_moved").count() == 1
+
+
+def test_auto_move_skips_a_day_with_a_clash(client, as_, world, holiday_case):
+    s = holiday_case["s"]
+    other = world.event("אחר", TUESDAY, world.spec("חג-Y"), world.chana, students=[s])
+    world.db.commit()
+    _holiday(client, as_, world, MONDAY)
+
+    world.db.expire_all()
+    assert world.db.get(Event, holiday_case["E"].id).date == WEDNESDAY
+    assert world.db.get(Event, other.id).date == TUESDAY  # המבחן האחר לא זז
+
+
+def test_two_exams_on_the_holiday_do_not_move_to_the_same_day(client, as_, world, holiday_case):
+    s = holiday_case["s"]
+    second = world.event("שני", MONDAY, world.spec("חג-Z"), world.chana, students=[s])
+    world.db.commit()
+    _holiday(client, as_, world, MONDAY)
+
+    world.db.expire_all()
+    days = {world.db.get(Event, holiday_case["E"].id).date, world.db.get(Event, second.id).date}
+    assert days == {TUESDAY, WEDNESDAY}
+
+
+def test_moves_even_when_not_postponable(client, as_, world, holiday_case):
+    e = holiday_case["E"]
+    world.db.query(Event).filter_by(id=e.id).update({"postponable": False, "max_postpone_days": None})
+    world.db.commit()
+    _holiday(client, as_, world, MONDAY)
+
+    world.db.expire_all()
+    assert world.db.get(Event, e.id).date == TUESDAY  # חג = כוח עליון (החלטה 551)
+
+
+@pytest.mark.parametrize("kind,status", [
+    (EventType.external_exam, EventStatus.published),  # התאריך של הגוף החיצוני
+    (EventType.internal_exam, EventStatus.draft),  # מועד לא סופי
+    (EventType.internal_exam, EventStatus.pending_approval),  # בקשה ממתינה על התאריך הזה
+    (EventType.trip, EventStatus.published),  # לא מבחן
+])
+def test_other_events_on_the_holiday_are_marked_not_moved(client, as_, world, kind, status):
+    x = world.spec("חג-M")
+    s = world.student([x])
+    e = world.event("M", MONDAY, x, world.miriam, kind=kind, status=status, students=[s])
+    world.db.commit()
+    _holiday(client, as_, world, MONDAY)
+
+    world.db.expire_all()
+    got = world.db.get(Event, e.id)
+    assert got.date == MONDAY
+    assert got.needs_attention == f"האירוע נופל על חג-{world.tag}"
+    assert len(world.notes("calendar_holiday", world.miriam)) == 1
+    assert world.notes("calendar_auto_moved", world.miriam) == []
+
+
+def test_no_free_day_in_window_marks_and_sends_urgent_email(client, as_, world, holiday_case, monkeypatch):
+    from app.services import app_settings
+    real = app_settings.get
+    monkeypatch.setattr(app_settings, "get",
+                        lambda key, db=None: 1 if key == "alternatives.window_school_days" else real(key, db))
+    s = holiday_case["s"]
+    world.event("חוסם", TUESDAY, world.spec("חג-B"), world.chana, students=[s])  # היום היחיד בחלון תפוס
+    world.db.commit()
+    _holiday(client, as_, world, MONDAY)
+
+    world.db.expire_all()
+    e = world.db.get(Event, holiday_case["E"].id)
+    assert e.date == MONDAY
+    assert e.needs_attention == f"האירוע נופל על חג-{world.tag}"
+    notes = world.notes("calendar_holiday", world.miriam)
+    assert len(notes) == 1 and notes[0].urgent and notes[0].delivery.value == "immediate"
+    assert "לא נמצא יום פנוי" in notes[0].body
+
+
+def test_removing_the_holiday_does_not_move_the_exam_back(client, as_, world, holiday_case):
+    _holiday(client, as_, world, MONDAY)
+    r = client.delete(f"/api/calendar/period?start={MONDAY}&end={MONDAY}", headers=as_(SEC))
+    assert r.status_code == 200
+
+    world.db.expire_all()
+    assert world.db.get(Event, holiday_case["E"].id).date == TUESDAY  # החלטה 554
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_only_secretaries_trigger_the_auto_move(client, as_, world, holiday_case, who):
+    r = _holiday(client, as_, world, MONDAY, who=who)
+    assert r.status_code == (200 if who in WRITERS else 403)
+    world.db.expire_all()
+    assert (world.db.get(Event, holiday_case["E"].id).date == TUESDAY) == (who in WRITERS)

@@ -122,8 +122,11 @@ def test_changes_are_recorded_in_history(client, as_, clean):
 
 
 def test_vacation_on_existing_event_marks_it_for_attention(client, as_, db):
-    """שינוי בלוח מגיע למאזין של ההתנגשויות (משימה 079) באותה טרנזקציה."""
-    e = db.query(Event).filter(Event.status == EventStatus.published).order_by(Event.date.desc()).first()
+    """שינוי בלוח מגיע למאזין של ההתנגשויות (משימה 079) באותה טרנזקציה. אירוע שאינו מבחן פנימי – כי מבחן פנימי
+    לא מסומן אלא זז אוטומטית (E7, החלטה 550; נבדק ב-test_auto_sync)."""
+    from app.models import EventType
+    e = (db.query(Event).filter(Event.status == EventStatus.published, Event.type != EventType.internal_exam)
+         .order_by(Event.date.desc()).first())
     day = e.date.isoformat()
     try:
         r = client.post("/api/calendar", json={"start": day, "type": "vacation", "name": "יום חירום"},
