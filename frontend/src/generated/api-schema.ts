@@ -422,6 +422,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conflicts/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conflicts Check
+         * @description בדיקת התנגשויות ועומס לאירוע מוצע, בלי לשמור דבר.
+         */
+        post: operations["conflicts_check_api_conflicts_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conflicts/load-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Load Map
+         * @description לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
+         *     (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
+         *     בכל יום מה יקרה אם האירוע ייקבע בו (expected).
+         */
+        get: operations["load_map_api_conflicts_load_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/debts": {
         parameters: {
             query?: never;
@@ -1311,26 +1353,6 @@ export interface paths {
         put?: never;
         /** Import Commit */
         post: operations["import_commit_api_imports__iid__commit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/load": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Load Month
-         * @description לוח עומס צבוע: ציון עומס לכל יום לפי המשתתפות, וסימון ימים שאינם ימי לימודים (068).
-         */
-        post: operations["load_month_api_load_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2420,6 +2442,89 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /** CheckIn */
+        CheckIn: {
+            /**
+             * Add Ids
+             * @default []
+             */
+            add_ids: number[];
+            /**
+             * Allow Advance
+             * @default false
+             */
+            allow_advance: boolean;
+            /** Blocked After */
+            blocked_after?: number | null;
+            /** Blocked Before */
+            blocked_before?: number | null;
+            /**
+             * Confirm Load
+             * @default false
+             */
+            confirm_load: boolean;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Draft
+             * @default false
+             */
+            draft: boolean;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Event Id */
+            event_id?: number | null;
+            /**
+             * Exclude Ids
+             * @default []
+             */
+            exclude_ids: number[];
+            /** Fixed */
+            fixed?: boolean | null;
+            /** Group Id */
+            group_id?: number | null;
+            group_type: components["schemas"]["GroupType"];
+            /** Internal Notes */
+            internal_notes?: string | null;
+            /** Max Postpone Days */
+            max_postpone_days?: number | null;
+            /** On Behalf Of */
+            on_behalf_of?: number | null;
+            /**
+             * Postponable
+             * @default false
+             */
+            postponable: boolean;
+            /** Prep Start */
+            prep_start?: string | null;
+            /**
+             * Send Request
+             * @default false
+             */
+            send_request: boolean;
+            /** Subject Id */
+            subject_id?: number | null;
+            /** Teacher Name */
+            teacher_name?: string | null;
+            /**
+             * Time
+             * Format: time
+             */
+            time: string;
+            /** Title */
+            title: string;
+            type: components["schemas"]["EventType"];
+            /**
+             * Urgent
+             * @default false
+             */
+            urgent: boolean;
+        };
         /** CommentIn */
         CommentIn: {
             /** Text */
@@ -2508,16 +2613,10 @@ export interface components {
              * @default false
              */
             allow_advance: boolean;
-            /**
-             * Blocked After
-             * @default 0
-             */
-            blocked_after: number | null;
-            /**
-             * Blocked Before
-             * @default 0
-             */
-            blocked_before: number | null;
+            /** Blocked After */
+            blocked_after?: number | null;
+            /** Blocked Before */
+            blocked_before?: number | null;
             /**
              * Confirm Load
              * @default false
@@ -2542,11 +2641,8 @@ export interface components {
              * @default []
              */
             exclude_ids: number[];
-            /**
-             * Fixed
-             * @default false
-             */
-            fixed: boolean | null;
+            /** Fixed */
+            fixed?: boolean | null;
             /** Group Id */
             group_id?: number | null;
             group_type: components["schemas"]["GroupType"];
@@ -2628,28 +2724,6 @@ export interface components {
              * @default false
              */
             urgent: boolean;
-        };
-        /** LoadIn */
-        LoadIn: {
-            /**
-             * End
-             * Format: date
-             */
-            end: string;
-            /** Event Id */
-            event_id?: number | null;
-            /** Exclude Event Id */
-            exclude_event_id?: number | null;
-            /** Group Id */
-            group_id?: number | null;
-            group_type?: components["schemas"]["GroupType"] | null;
-            /**
-             * Start
-             * Format: date
-             */
-            start: string;
-            /** Student Ids */
-            student_ids?: number[] | null;
         };
         /** LoginIn */
         LoginIn: {
@@ -3798,6 +3872,79 @@ export interface operations {
             path: {
                 cid: number;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    conflicts_check_api_conflicts_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    load_map_api_conflicts_load_map_get: {
+        parameters: {
+            query: {
+                month: string;
+                group_type?: components["schemas"]["GroupType"] | null;
+                group_id?: number | null;
+                exclude_ids?: number[];
+                add_ids?: number[];
+                participants?: string | null;
+                event_id?: number | null;
+                type?: components["schemas"]["EventType"] | null;
+                blocked_before?: number;
+                blocked_after?: number;
+            };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -5506,39 +5653,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    load_month_api_load_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoadIn"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {

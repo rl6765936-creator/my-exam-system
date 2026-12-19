@@ -1,0 +1,88 @@
+"""התנגשויות בטופס האירוע (Issue #150, E3; טכנולוגי §10.2 "conflicts").
+
+- POST /conflicts/check – בדיקה בלי לשמור (תצוגת השפעה, טכנולוגי §10.1): אותו קלט כמו POST /events, ואותה
+  "תצוגת התנגשות" (services/create_flow.report). משמש את הבדיקה החוזרת אחרי בחירת מועד חלופי.
+- GET /conflicts/load-map – הלוח הצבוע לחודש, למשתתפות שבטופס או לאירוע קיים (גם שינוי תאריך).
+
+הרשאות: מרכזות ומזכירות (WORKERS). הבדיקה – כמו יצירה: בעלת האירוע ותחום האחריות שלה. הלוח הצבוע מחזיר
+רק ניקוד ומספרים, בלי שמות; עם event_id – רק מי שמנהלת את האירוע.
+"""
+import re
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import EventType, GroupType, User
+from ..security import WORKERS, bad, require_roles
+from ..services import clash as engine
+from ..services import create_flow
+from ..services import events as svc
+from ..services.groups import participant_ids
+from .events import EventIn, _get_event, _manage, _resolve_owner, _validate_scope, _visible
+
+router = APIRouter()
+
+
+class CheckIn(EventIn):
+    event_id: int | None = None  # עריכה של אירוע קיים: לא מתנגש בעצמו, והבעלות שלו
+
+
+@router.post("/conflicts/check")
+def conflicts_check(body: CheckIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """בדיקת התנגשויות ועומס לאירוע מוצע, בלי לשמור דבר."""
+    if body.event_id:
+        e = _get_event(db, body.event_id)
+        _visible(db, user, e)
+        _manage(db, user, e)
+        owner = e.owner
+    else:
+        owner, _ = _resolve_owner(db, user, body)
+    data = svc.normalize_fields(body.model_dump())
+    _validate_scope(db, owner, body)
+    svc.check_school_day(db, body.type, body.date)
+    ids = create_flow.form_participants(db, body.group_type, body.group_id, body.exclude_ids, body.add_ids)
+    p = engine.ProposedEvent(date=body.date, student_ids=ids, type=body.type, blocked_before=data["blocked_before"],
+                             blocked_after=data["blocked_after"], event_id=body.event_id)
+    return create_flow.report(db, owner, p, engine.check(db, p))
+
+
+MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+
+@router.get("/conflicts/load-map")
+def load_map(month: str, group_type: GroupType | None = None, group_id: int | None = None,
+             exclude_ids: list[int] = Query(default=[]), add_ids: list[int] = Query(default=[]),
+             participants: str | None = None, event_id: int | None = None, type: EventType | None = None,
+             blocked_before: int = 0, blocked_after: int = 0,
+             user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    """לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
+    (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
+    בכל יום מה יקרה אם האירוע ייקבע בו (expected)."""
+    m = MONTH.match(month)
+    if not m:
+        bad("חודש לא תקין (YYYY-MM)")
+    start = date(int(m.group(1)), int(m.group(2)), 1)
+    end = (start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    exclude_events: set[int] = set()
+    if participants:
+        try:
+            ids = {int(x) for x in participants.split(",") if x.strip()}
+        except ValueError:
+            bad("רשימת משתתפות לא תקינה")
+    elif event_id:
+        e = _get_event(db, event_id)
+        _visible(db, user, e)
+        _manage(db, user, e)
+        ids = participant_ids(e)
+        exclude_events = {e.id}
+        if type is None:
+            type, blocked_before, blocked_after = e.type, e.blocked_before, e.blocked_after
+    elif group_type:
+        ids = create_flow.form_participants(db, group_type, group_id, exclude_ids, add_ids)
+    else:
+        ids = set()
+    days = create_flow.load_map(db, start, end, ids, event_type=type, blocked_before=max(blocked_before, 0),
+                                blocked_after=max(blocked_after, 0), exclude_event_ids=exclude_events)
+    return {"month": month, "students": len(ids), "days": days}
