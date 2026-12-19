@@ -217,7 +217,7 @@ def _link(job: ImportJob) -> str:
     if ctx.get("event_id"):
         return f"/events/{ctx['event_id']}?tab=attendance"
     if ctx.get("slot_id"):
-        return "/secretary/slots"
+        return f"/slots/{ctx['slot_id']}"
     return "/secretary/imports"
 
 

@@ -532,7 +532,7 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
     elif filter == "missing_form":
-        from ..services.lifecycle import missing_forms
+        from ..services.makeup_sessions import missing_forms
         ids = {e.id for _, e, _ in missing_forms(db)}
         evs = [e for e in evs if e.id in ids]
     return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]

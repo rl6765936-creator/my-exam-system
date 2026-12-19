@@ -1,17 +1,15 @@
 """השלמות ובוגרות – צד המרכזות והמזכירות (משימות 022–050)."""
-from datetime import timedelta
-from datetime import date as Date, time as Time
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
+from ..clock import today
 from ..db import get_db
 from ..models import (
     Call, CallItem, Debt, DebtStatus, Event, ExceptionRequest, GradReminder, GradReminderRecipient, GradStatus,
-    MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotChangeRequest, SlotComment, SlotStatus, Student,
+    MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotChangeRequest, Student,
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
@@ -19,15 +17,14 @@ from ..security import (
     require_roles, scope_filter,
 )
 from ..services import makeup as mk
-from ..services.files import save_upload
+from .makeup_sessions import session_out
 from ..services.history import record
 from ..services.importer import template_xlsx
 from ..services.kit import build_kit
 from ..services.lifecycle import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
-from ..services.notify import coordinators, notify
+from ..services.notify import notify
 from ..services.util import (
-    DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL,
-    fmt_date, fmt_time,
+    DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, fmt_time,
 )
 
 router = APIRouter()
@@ -117,126 +114,9 @@ def exception_decide(xid: int, body: DecideIn, user: User = Depends(COORD), db: 
     return {"ok": True}
 
 
-# ---------------- מועדי השלמה (026, 027) ----------------
-
-def slot_out(db: Session, s: MakeupSlot, full=False) -> dict:
-    d = {"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time), "status": s.status.value,
-         "status_label": SLOT_STATUS_LABEL[s.status.value], "reason": s.reason,
-         "subjects": [{"id": x.id, "name": x.name} for x in s.subjects],
-         "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
-         "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
-         "pending": len(mk.slot_examinees(db, s, (MRStatus.awaiting_placement,)))}
-    if full:
-        # מי שלא הגיעה חזרה לבחירת מועד (§5.6), אבל נשארת ברשימת המועד שהחמיצה עד שתבחר מועד חדש
-        exs = mk.slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.passed,
-                                        MRStatus.failed, MRStatus.no_show, MRStatus.awaiting_session_choice))
-        d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name, "national_id": m.debt.student.national_id,
-                           "event": m.debt.event.title, "event_id": m.debt.event_id, "status": mk.shown_status(m).value,
-                           "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": m.debt.teacher_name,
-                           "result_note": m.no_show_reason,
-                           "has_form": db.query(MakeupForm).filter_by(event_id=m.debt.event_id).first() is not None}
-                          for m in exs]
-        d["comments"] = [{"user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()} for c in s.comments]
-    return d
-
-
-@router.get("/slots")
-def list_slots(include_past: bool = False, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    q = db.query(MakeupSlot)
-    if not include_past:
-        q = q.filter((MakeupSlot.date >= today() - timedelta(days=30)))
-    return [slot_out(db, s) for s in q.order_by(MakeupSlot.date).all()]
-
-
-@router.get("/slots/{sid}")
-def get_slot(sid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    if s is None:
-        raise HTTPException(404, "לא נמצא")
-    return slot_out(db, s, full=True)
-
-
-class SlotIn(BaseModel):
-    date: Date
-    time: Time
-    subject_ids: list[int] = []
-    event_ids: list[int] = []
-    reason: str | None = None
-
-
-@router.post("/slots")
-def create_slot(body: SlotIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    if not body.subject_ids and not body.event_ids:
-        bad("יש לבחור מקצועות או מבחנים")
-    s = MakeupSlot(date=body.date, time=body.time, created_by_id=user.id)
-    s.subjects = db.query(Subject).filter(Subject.id.in_(body.subject_ids)).all()
-    s.events = db.query(Event).filter(Event.id.in_(body.event_ids)).all()
-    db.add(s)
-    db.flush()
-    record(db, "slot", s.id, "מועד השלמה פורסם", actor=user)
-    names = ", ".join([x.name for x in s.subjects] + [x.title for x in s.events])
-    for c in coordinators(db):
-        notify(db, c, "slot_published", f"פורסם מועד השלמה: {fmt_date(s.date)} {fmt_time(s.time)}", body=names,
-               link=f"/slots/{s.id}")
-    db.commit()
-    return slot_out(db, s)
-
-
-@router.put("/slots/{sid}")
-def change_slot(sid: int, body: SlotIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    if not (body.reason or "").strip():
-        bad("נימוק הוא שדה חובה")
-    old = {"date": s.date, "time": s.time}
-    s.date, s.time = body.date, body.time
-    if body.subject_ids or body.event_ids:
-        s.subjects = db.query(Subject).filter(Subject.id.in_(body.subject_ids)).all()
-        s.events = db.query(Event).filter(Event.id.in_(body.event_ids)).all()
-    mk.set_session_status(db, s, SlotStatus.changed, user, body.reason)
-    record(db, "slot", s.id, "שינוי מועד השלמה", actor=user, old=old, new={"date": s.date, "time": s.time},
-           reason=body.reason)
-    for mr in mk.slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement)):
-        notify(db, mr.debt.student, "slot_changed", f"מועד ההשלמה ב{mr.debt.event.title} שונה",
-               body=f"המועד החדש: {fmt_date(s.date)} בשעה {fmt_time(s.time)}. {body.reason}", link="/me/makeups")
-        mk.cancel_calls_for(db, mr)
-        mk.schedule_call(db, mr)
-    for c in coordinators(db):
-        notify(db, c, "slot_changed", f"מועד השלמה שונה: {fmt_date(s.date)} {fmt_time(s.time)}", body=body.reason,
-               link=f"/slots/{s.id}")
-    db.commit()
-    return slot_out(db, s)
-
-
-@router.post("/slots/{sid}/cancel")
-def cancel_slot(sid: int, body: ReasonIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    if not body.reason.strip():
-        bad("נימוק הוא שדה חובה")
-    mk.set_session_status(db, s, SlotStatus.cancelled, user, body.reason)
-    mk.release_slot_assignments(db, s, user, body.reason)
-    for c in coordinators(db):
-        notify(db, c, "slot_cancelled", f"מועד השלמה בוטל: {fmt_date(s.date)}", body=body.reason)
-    db.commit()
-    return {"ok": True}
-
-
-class CommentIn(BaseModel):
-    text: str
-
-
-@router.post("/slots/{sid}/comments")
-def comment_slot(sid: int, body: CommentIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
-                 db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    s.comments.append(SlotComment(user_id=user.id, text=body.text))
-    if has_role(user, Role.coordinator):
-        from ..services.notify import secretaries
-        for sec in secretaries(db):
-            notify(db, sec, "slot_comment", f"הערה של {user.full_name} על מועד {fmt_date(s.date)}", body=body.text,
-                   link=f"/slots/{s.id}")
-    db.commit()
-    return {"ok": True}
-
+# ---------------- מועדי השלמה ----------------
+# יצירה, צפייה, שינוי, ביטול, הערות וטופס מבחן: routers/makeup_sessions.py (/makeup-sessions, M2 #147).
+# כאן נשארו רק התוצאות וההפקות של מועד (משימות 037–038).
 
 class ResultIn(BaseModel):
     request_id: int
@@ -252,7 +132,7 @@ def slot_result(sid: int, body: ResultIn, user: User = Depends(SEC), db: Session
         bad("הנבחנת לא שייכת למועד")
     mk.set_result(db, mr, body.result, user, body.reason)
     db.commit()
-    return slot_out(db, db.get(MakeupSlot, sid), full=True)
+    return session_out(db, db.get(MakeupSlot, sid), user, full=True)
 
 
 @router.get("/slots/{sid}/kit.pdf")
@@ -287,33 +167,6 @@ def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(
     data = template_xlsx(["ת\"ז", "שם", "מבחן", "תוצאה", "סיבה"], rows)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": "attachment; filename=results-template.xlsx"})
-
-
-# ---------------- טופס השלמה (036) ----------------
-
-@router.post("/events/{eid}/makeup-form")
-async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
-                      db: Session = Depends(get_db)):
-    e = db.get(Event, eid)
-    if not is_secretary(user) and e.subject_id not in my_subject_ids(db, user) and e.owner_id not in acting_ids(db, user):
-        forbid("רק מרכזת המקצוע או מזכירה")
-    f = await save_upload(db, file, user, (".pdf", ".docx"), "PDF או Word (DOCX)")
-    form = db.query(MakeupForm).filter_by(event_id=eid).first()
-    if form:
-        form.file_id, form.uploaded_by_id, form.created_at = f.id, user.id, now()
-    else:
-        db.add(MakeupForm(event_id=eid, file_id=f.id, uploaded_by_id=user.id))
-    record(db, "event", eid, "העלאת טופס השלמה", actor=user, new={"file": f.name})
-    db.commit()
-    return {"ok": True, "file": {"id": f.id, "name": f.name}}
-
-
-@router.get("/events/{eid}/makeup-form")
-def get_form(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    form = db.query(MakeupForm).filter_by(event_id=eid).first()
-    if not form:
-        return None
-    return {"file": {"id": form.file.id, "name": form.file.name}, "uploaded_at": form.created_at.isoformat()}
 
 
 # ---------------- שיבוצים (033, 035) ----------------

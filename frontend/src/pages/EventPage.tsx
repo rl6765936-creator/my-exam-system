@@ -269,9 +269,9 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
               <h3>טופס מבחן להשלמה</h3>
               <p className="faint" style={{ marginTop: 0 }}>הטופס נכנס לערכת המבחן של מועדי ההשלמה.</p>
               {form.data ? (
-                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}</span></div>
+                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
               ) : <div className="note">עדיין לא הועלה טופס</div>}
-              {has('coordinator', 'secretary') && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
+              {has('coordinator', 'secretary') && form.data?.can_upload !== false && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
           )}
         </div>

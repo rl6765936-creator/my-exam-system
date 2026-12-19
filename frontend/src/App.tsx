@@ -79,7 +79,7 @@ export default function App() {
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
             <Route path="/secretary/today" element={<RequireRole pattern="/secretary/today"><SecretaryToday /></RequireRole>} />
             <Route path="/secretary/assignments" element={<RequireRole pattern="/secretary/assignments"><Assignments /></RequireRole>} />
-            <Route path="/secretary/slots" element={<RequireRole pattern="/secretary/slots"><Slots /></RequireRole>} />
+            <Route path="/makeup-sessions" element={<RequireRole pattern="/makeup-sessions"><Slots /></RequireRole>} />
             <Route path="/slots/:id" element={<RequireRole pattern="/slots/:id"><SlotPage /></RequireRole>} />
             <Route path="/secretary/queue" element={<RequireRole pattern="/secretary/queue"><ImportQueue /></RequireRole>} />
             <Route path="/secretary/imports" element={<RequireRole pattern="/secretary/imports"><Imports /></RequireRole>} />
