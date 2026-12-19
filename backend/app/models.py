@@ -216,6 +216,19 @@ class Setting(Base):
     updated_by: Mapped[User | None] = relationship()
 
 
+class CoordinatorPreference(Base):
+    """הגדרה אישית של מרכזת (U2, הצעת האפיון 18.12 §5): שורה לכל מרכזת ומפתח.
+
+    המפתחות, הסוגים וברירות המחדל: services/coordinator_prefs.REGISTRY. אין שורה = ברירת המחדל.
+    """
+    __tablename__ = "coordinator_preferences"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[object | None] = mapped_column(JSON(none_as_null=False))
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class Channel(str, enum.Enum):
     in_app = "in_app"
     email = "email"

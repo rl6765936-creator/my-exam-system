@@ -1605,6 +1605,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/coordinator-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Coordinator Settings */
+        get: operations["my_coordinator_settings_api_me_coordinator_settings_get"];
+        /** Save My Coordinator Settings */
+        put: operations["save_my_coordinator_settings_api_me_coordinator_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/duties": {
         parameters: {
             query?: never;
@@ -1923,6 +1941,26 @@ export interface paths {
         get?: never;
         /** Save Settings */
         put: operations["save_settings_api_me_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/subject-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Subject Messages
+         * @description המסרים הקבועים של מרכזות המקצועות שלי (U2, הגדרה אישית של המרכזת).
+         */
+        get: operations["my_subject_messages_api_me_subject_messages_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2673,6 +2711,13 @@ export interface components {
         CommentIn: {
             /** Text */
             text: string;
+        };
+        /** CoordinatorPrefsIn */
+        CoordinatorPrefsIn: {
+            /** Values */
+            values: {
+                [key: string]: unknown;
+            };
         };
         /** DateIn */
         DateIn: {
@@ -6330,6 +6375,68 @@ export interface operations {
             };
         };
     };
+    my_coordinator_settings_api_me_coordinator_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    save_my_coordinator_settings_api_me_coordinator_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoordinatorPrefsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     my_duties_api_me_duties_get: {
         parameters: {
             query?: never;
@@ -6873,6 +6980,35 @@ export interface operations {
                 "application/json": components["schemas"]["SettingsIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    my_subject_messages_api_me_subject_messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

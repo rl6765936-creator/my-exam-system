@@ -41,6 +41,7 @@ import StudentMakeups from './pages/student/StudentMakeups'
 import { StudentMissing, StudentRequests, StudentResults } from './pages/student/StudentLists'
 import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
+import MySettings from './pages/MySettings'
 
 export default function App() {
   const { me, loading } = useAuth()
@@ -75,6 +76,7 @@ export default function App() {
             <Route path="/coordinator/events" element={<RequireRole pattern="/coordinator/events"><MyEvents /></RequireRole>} />
             <Route path="/coordinator/debts" element={<RequireRole pattern="/coordinator/debts"><Debts mine /></RequireRole>} />
             <Route path="/coordinator/eligibility" element={<RequireRole pattern="/coordinator/eligibility"><Eligibility /></RequireRole>} />
+            <Route path="/coordinator/settings" element={<RequireRole pattern="/coordinator/settings"><MySettings /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
             <Route path="/coordinator/missing" element={<RequireRole pattern="/coordinator/missing"><MissingReport /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />

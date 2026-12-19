@@ -50,10 +50,10 @@ def test_real_tasks_registered_with_spec_schedule():
     from app.config import settings
     r = jobs.registry()
     assert r["approvals.tick"].every_minutes == settings.approvals_tick_minutes == 5
-    # השעה מגיעה מההגדרה digest.send_time (טבלת settings, ברירת מחדל 07:00)
+    # השעה מגיעה מההגדרה jobs.daily_time (טבלת settings, ברירת מחדל 07:00; החלטה 566)
     assert r["lifecycle.daily"].daily_time == time(7, 0)
-    # הסיכום רץ אחרי המשימות היומיות, כדי לכלול את מה שהן יצרו
-    assert r["digest.daily"].daily_time > r["lifecycle.daily"].daily_time
+    # הסיכום בודק כל כמה דקות למי הגיעה השעה שלה (U2, החלטה 565)
+    assert r["digest.daily"].every_minutes == settings.digest_tick_minutes
 
 
 def test_every_run_is_recorded_with_result_and_fake_clock(reg, db):
@@ -177,7 +177,7 @@ def test_demo_run_daily_permissions(client, as_):
 def test_demo_run_daily_goes_through_jobs(client, as_, db, monkeypatch, username):
     monkeypatch.setattr(jobs, "_registry", {})
     jobs.job("lifecycle.daily", daily_at=time(7, 0))(lambda db: {"approvals": {"expired": 0}})
-    jobs.job("digest.daily", daily_at=time(7, 5))(lambda db: {"sent": 4})
+    jobs.job("digest.daily", every_minutes=5)(lambda db, force=False: {"sent": 4 if force else 0})
     before = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).count()
     r = client.post("/api/demo/run-daily", headers=as_(username))
     assert r.status_code == 200, r.text
@@ -189,7 +189,7 @@ def test_demo_run_daily_goes_through_jobs(client, as_, db, monkeypatch, username
 def test_demo_run_daily_failure_is_reported(client, as_, monkeypatch):
     monkeypatch.setattr(jobs, "_registry", {})
     jobs.job("lifecycle.daily")(lambda db: 1 / 0)
-    jobs.job("digest.daily")(lambda db: {"sent": 0})
+    jobs.job("digest.daily")(lambda db, force=False: {"sent": 0})
     r = client.post("/api/demo/run-daily", headers=as_("miriam"))
     assert r.status_code == 500 and "נכשלה" in r.json()["detail"]
 
@@ -208,27 +208,27 @@ def test_job_runs_migration_down_and_up():
     assert "job_runs" in inspect(engine).get_table_names()
 
 
-def test_daily_jobs_follow_digest_send_time_setting(db, monkeypatch):
-    """104 + 106: שעת המשימות היומיות מגיעה מ-digest.send_time, ושינוי שלה מתזמן מחדש את ה-Worker."""
+def test_daily_jobs_follow_jobs_daily_time_setting(db, monkeypatch):
+    """104 + 106 + U2: שעת המשימות היומיות מגיעה מ-jobs.daily_time (החלטה 566), ושינוי שלה מתזמן מחדש את
+    ה-Worker. digest.send_time כבר לא מזיז אותן."""
     from apscheduler.schedulers.background import BackgroundScheduler
 
     from app import tasks, worker  # noqa: F401
     from app.services import app_settings
 
-    current = {"v": "07:00"}
+    current = {"jobs.daily_time": "07:00", "digest.send_time": "22:00"}
     real_get = app_settings.get
-    monkeypatch.setattr(app_settings, "get",
-                        lambda key, db=None: current["v"] if key == "digest.send_time" else real_get(key, db))
+    monkeypatch.setattr(app_settings, "get", lambda key, db=None: current.get(key) or real_get(key, db))
     r = jobs.registry()
     assert r["lifecycle.daily"].daily_time == time(7, 0)
-    assert r["digest.daily"].daily_time == time(7, 5)
 
     sched = worker.build_scheduler(BackgroundScheduler)
-    current["v"] = "06:30"
+    current["digest.send_time"] = "15:00"
+    assert r["lifecycle.daily"].daily_time == time(7, 0)
+    current["jobs.daily_time"] = "06:30"
     assert r["lifecycle.daily"].daily_time == time(6, 30)
-    assert r["digest.daily"].daily_time == time(6, 35)
     assert "06:30" in r["lifecycle.daily"].schedule_text
     worker.reschedule_daily(sched)
-    trig = sched.get_job("digest.daily").trigger
+    trig = sched.get_job("lifecycle.daily").trigger
     fields = {f.name: str(f) for f in trig.fields}
-    assert fields["hour"] == "6" and fields["minute"] == "35"
+    assert fields["hour"] == "6" and fields["minute"] == "30"

@@ -40,7 +40,7 @@ def build_scheduler(scheduler_cls):
 
 
 def reschedule_daily(sched) -> None:
-    """תזמון מחדש של המשימות היומיות לפי השעה הנוכחית (למשל אחרי שינוי digest.send_time)."""
+    """תזמון מחדש של המשימות היומיות לפי השעה הנוכחית (למשל אחרי שינוי jobs.daily_time)."""
     for spec in jobs.registry().values():
         t = spec.daily_time
         if t is not None and sched.get_job(spec.name) is not None:
@@ -48,12 +48,13 @@ def reschedule_daily(sched) -> None:
 
 
 def watch_settings(sched) -> None:
-    """שינוי שעת הסיכום חל בלי להפעיל מחדש.
+    """שינוי שעת המשימות היומיות חל בלי להפעיל מחדש. (שעת הסיכום של כל מרכזת נקראת בכל ריצה
+    של digest.daily, ולכן לא צריך לתזמן אותה מחדש – החלטה 565.)
 
     באותו תהליך (ENABLE_SCHEDULER=1) – מיד, דרך app_settings.on_change. ב-Worker נפרד השינוי נשמר
     בתהליך ה-API, ולכן ה-Worker בודק כל כמה דקות אם השעה השתנתה (אחרי פקיעת המטמון של app_settings).
     """
-    app_settings.on_change("digest.send_time", lambda _v: reschedule_daily(sched))
+    app_settings.on_change("jobs.daily_time", lambda _v: reschedule_daily(sched))
     last = {s.name: s.daily_time for s in jobs.registry().values() if s.daily_at}
 
     def check() -> None:

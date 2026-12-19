@@ -43,6 +43,7 @@ export const T = {
       debts: 'חובות השלמה',
       missing: 'מה חסר',
       postpones: 'בקשות דחייה',
+      mySettings: 'ההגדרות שלי',
     },
     secretary: {
       today: 'מה מחכה לי היום',
@@ -445,6 +446,26 @@ export const T = {
     urgent: 'דחוף',
     saveDraft: 'שמירה כמועד לא סופי',
     back: 'חזרה לעריכה',
+  },
+  // ההגדרות האישיות של המרכזת (U2 #185, הצעת האפיון 18.12 §5)
+  mySettings: {
+    title: 'ההגדרות שלי',
+    sub: 'רק את רואה ומשנה אותן. השינוי חל מיד, ונרשם בהיסטוריה',
+    save: 'שמירה',
+    saved: 'ההגדרות נשמרו',
+    reset: 'ביטול השינויים',
+    defaultTime: (t: string) => `ברירת מחדל: ${t}`,
+    useDefault: 'כמו ברירת המחדל',
+    on: 'דלוק',
+    off: 'כבוי',
+    notSet: 'לא צוין',
+    chars: (n: number, max: number) => `${n} / ${max} תווים`,
+    inPersonHint: 'תלמידה שמבקשת השלמה תתבקש לגשת אלייך. אפשר יהיה לקבוע פגישה דרך המערכת',
+  },
+  // המסרים הקבועים של המרכזות, במסך הבית של התלמידה (U2)
+  subjectMessages: {
+    title: 'הודעות מהמרכזות',
+    from: (name: string, subjects: string[]) => `${name} · ${subjects.join(', ')}`,
   },
   // מועד לא סופי (E3 #150, עסקי §5.1.2)
   draft: {
