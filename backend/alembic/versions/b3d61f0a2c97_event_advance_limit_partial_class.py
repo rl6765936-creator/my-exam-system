@@ -6,7 +6,7 @@
 אחורה: העמודות נמחקות והאילוץ חוזר לגרסה הקודמת.
 
 Revision ID: b3d61f0a2c97
-Revises: e7b2c4a91f30
+Revises: b2c6d185a7e1
 Create Date: 2026-12-20 01:00:00
 
 """
@@ -17,7 +17,7 @@ from alembic import op
 
 
 revision: str = 'b3d61f0a2c97'
-down_revision: Union[str, Sequence[str], None] = 'e7b2c4a91f30'
+down_revision: Union[str, Sequence[str], None] = 'b2c6d185a7e1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
