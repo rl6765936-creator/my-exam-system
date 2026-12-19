@@ -5642,6 +5642,66 @@
         "summary": "Secretary Home"
       }
     },
+    "/api/import-clashes": {
+      "get": {
+        "description": "המסך שמרכז את ההתנגשויות מהלוח המיובא (F12): כברירת מחדל רק \"לא מטופלות\". מזכירות – הכול;\nמרכזת – רק התנגשויות שאחד משני האירועים בהן שלה (או של מי שהיא מחליפה).",
+        "operationId": "import_clashes_api_import_clashes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "import_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Import Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_resolved",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Resolved",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Clashes"
+      }
+    },
     "/api/import-rows/{rid}": {
       "patch": {
         "description": "טיפול ידני בשורה מהתור: שיוך (השורה נשמרת) או דחייה.",
@@ -5925,6 +5985,49 @@
           }
         ],
         "summary": "Import Cancel"
+      }
+    },
+    "/api/imports/{iid}/clash-report": {
+      "get": {
+        "description": "דוח ההתנגשויות של ייבוא לוח אחד (עסקי §5.1.7.4): למזכירות.",
+        "operationId": "clash_report_api_imports__iid__clash_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clash Report"
       }
     },
     "/api/imports/{iid}/commit": {

@@ -9,7 +9,7 @@
 אחורה: jobs.daily_time יורדת, digest.send_time חוזרת ל-07:00 (אם היא 22:00), והטבלה יורדת.
 
 Revision ID: b2c6d185a7e1
-Revises: e7b2c4a91f30
+Revises: e8b157c0a1d2
 Create Date: 2026-12-19 10:00:00
 
 """
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'b2c6d185a7e1'
-down_revision: Union[str, Sequence[str], None] = 'e7b2c4a91f30'
+down_revision: Union[str, Sequence[str], None] = 'e8b157c0a1d2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -27,6 +27,7 @@ MIME = {
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+    ".csv": "text/csv",  # רק לייבוא לוח המבחנים (E8, החלטה 555); לא ב-upload_extensions
 }
 KEY_RE = re.compile(r"^[0-9a-f]{32}\.[a-z]{2,5}$")
 SIGNED_PATH = "/api/files/signed/"
@@ -56,7 +57,19 @@ def content_matches(ext: str, data: bytes) -> bool:
         return data[:6] in (b"GIF87a", b"GIF89a")
     if ext == ".webp":
         return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if ext == ".csv":  # טקסט: בלי בתים אפסיים, ומתפענח כ-UTF-8 או כ-Windows-1255 (E8)
+        return b"\x00" not in data[:4096] and decode_text(data) is not None
     return False
+
+
+def decode_text(data: bytes) -> str | None:
+    """פענוח קובץ טקסט (CSV): UTF-8 (עם BOM או בלי), ואחרת Windows-1255 של Excel בעברית."""
+    for enc in ("utf-8-sig", "cp1255"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return None
 
 
 class Storage(Protocol):
