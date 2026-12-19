@@ -36,7 +36,7 @@ def event_out(db: Session, viewer: User, e: Event) -> dict:
         "status": e.status.value, "status_label": EVENT_STATUS_LABEL[e.status.value],
         "owner": {"id": e.owner.id, "name": e.owner.full_name, "phone": e.owner.phone},
         "full": full, "can_manage": can_manage_event(db, viewer, e), "moved": e.moved,
-        "source": e.source.value,
+        "source": e.source.value, "partial_class": e.partial_class,
     }
     if full:
         d.update({
@@ -44,6 +44,7 @@ def event_out(db: Session, viewer: User, e: Event) -> dict:
             "duration_minutes": e.duration_minutes, "teacher_name": e.teacher_name, "description": e.description,
             "internal_notes": e.internal_notes, "postponable": e.postponable,
             "max_postpone_days": e.max_postpone_days, "allow_advance": e.allow_advance,
+            "max_advance_days": e.max_advance_days,
             "typed_by": e.typed_by.full_name if e.typed_by and e.typed_by_id != e.owner_id else None,
             "needs_attention": e.needs_attention, "list_status": e.list_status.value,
             "files": [{"id": f.id, "name": f.name, "size": f.size} for f in e.files],

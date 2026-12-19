@@ -19,12 +19,16 @@
 
     | subkind          | מתי                                                          | kind  | מאשרת      |
     |------------------|--------------------------------------------------------------|-------|------------|
-    | same_day         | שני מבחנים באותו יום                                          | clash | בעלת E     |
+    | same_day         | שני מבחנים באותו יום (השעות חופפות, או שלאחד מהם אין שעה ומשך) | clash | בעלת E     |
+    | same_day_ok      | שני מבחנים באותו יום שהשעות שלהם לא חופפות (U3 #186)          | load  | – (אזהרה) |
     | blocked_existing | המבחן המוצע בימים החסומים (לפני/אחרי) של מבחן קיים E         | clash | בעלת E     |
     | blocked_new      | הימים החסומים של המבחן המוצע מכסים מבחן קיים E               | clash | בעלת E     |
     | load_event       | מבחן מול הגשה / פרויקט / טיול / פעילות באותו יום (בשני הכיוונים) | load  | – (אזהרה) |
     | load_makeup      | מבחן מול מועד השלמה שהתלמידה שובצה אליו (בקשה placed)         | load  | – (אזהרה) |
 
+- שני מבחנים באותו יום (U3, הצעת אפיון 18.12 §2): אם לשניהם יש שעת התחלה ומשך משוער, והטווחים
+  [שעה, שעה + משך) לא חופפים – תלמידה יכולה לעשות את שניהם, וזו אזהרת עומס בלבד. בלי משך לאחד מהם –
+  התנגשות, כמו קודם (החלטה 611).
 - הבדיקה לפי השיוך בפועל: רשימת המשתתפות של כל אירוע (event_participants, בלי הוצאה ידנית ובלי הוספה
   שממתינה לאישור). כך תלמידה בכיתת אם ובהתמחות נבדקת מול האירועים של שתיהן.
 - ימים חסומים נספרים בימי לימודים (טבלת school_days, ordinal): "המוצע בתוך החסימה של E" הוא
@@ -37,7 +41,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as Time
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Integer, and_, any_, bindparam, distinct, func, or_, select
@@ -68,6 +73,7 @@ CLASH, LOAD = "clash", "load"
 
 SUBKIND_LABEL = {
     "same_day": "מבחן נוסף באותו יום",
+    "same_day_ok": "מבחן נוסף באותו יום, בשעות אחרות",
     "blocked_existing": "בימים החסומים של מבחן אחר",
     "blocked_new": "הימים החסומים של המבחן החדש מכסים מבחן קיים",
     "load_event": "עומס: אירוע נוסף באותו יום",
@@ -82,6 +88,7 @@ class ProposedEvent:
     """האירוע המוצע (טכנולוגי §5.2 "קלט"): תאריך, משתתפות, סוג וימים חסומים.
 
     event_id – כשבודקים אירוע קיים (שינוי מועד, בדיקה חוזרת), כדי שלא יתנגש בעצמו.
+    time / duration_minutes – שעת ההתחלה והמשך המשוער (U3): שני מבחנים באותו יום בשעות שלא חופפות מותרים.
     """
     date: date
     student_ids: frozenset[int]
@@ -89,15 +96,20 @@ class ProposedEvent:
     blocked_before: int = 0
     blocked_after: int = 0
     event_id: int | None = None
+    time: Time | None = None
+    duration_minutes: int | None = None
 
     def __init__(self, date: date, student_ids: Iterable[int], type: EventType | str, blocked_before: int = 0,
-                 blocked_after: int = 0, event_id: int | None = None) -> None:
+                 blocked_after: int = 0, event_id: int | None = None, time: Time | None = None,
+                 duration_minutes: int | None = None) -> None:
         object.__setattr__(self, "date", date)
         object.__setattr__(self, "student_ids", frozenset(student_ids))
         object.__setattr__(self, "type", EventType(type))
         object.__setattr__(self, "blocked_before", max(int(blocked_before or 0), 0))
         object.__setattr__(self, "blocked_after", max(int(blocked_after or 0), 0))
         object.__setattr__(self, "event_id", event_id)
+        object.__setattr__(self, "time", time)
+        object.__setattr__(self, "duration_minutes", duration_minutes or None)
 
     @classmethod
     def from_event(cls, event: Event, *, on_date: date | None = None,
@@ -106,7 +118,8 @@ class ProposedEvent:
         return cls(date=on_date or event.date,
                    student_ids=participant_ids(event) if student_ids is None else student_ids,
                    type=event.type, blocked_before=event.blocked_before or 0,
-                   blocked_after=event.blocked_after or 0, event_id=event.id)
+                   blocked_after=event.blocked_after or 0, event_id=event.id, time=event.time,
+                   duration_minutes=event.duration_minutes)
 
     @property
     def is_exam(self) -> bool:
@@ -157,13 +170,15 @@ class Existing:
     owner_id: int | None
     owner_name: str | None
     student_ids: frozenset[int]
+    time: Time | None = None
+    duration_minutes: int | None = None
 
     @classmethod
     def of(cls, e: Event, on_date: date | None = None) -> Existing:
         return cls(id=e.id, title=e.title, type=e.type, date=on_date or e.date, blocked_before=e.blocked_before or 0,
                    blocked_after=e.blocked_after or 0, group_type=e.group_type, group_id=e.group_id,
                    owner_id=e.owner_id, owner_name=e.owner.full_name if e.owner else None,
-                   student_ids=frozenset(participant_ids(e)))
+                   student_ids=frozenset(participant_ids(e)), time=e.time, duration_minutes=e.duration_minutes)
 
 
 def _among(col: Any, ids: Iterable[int]) -> Any:
@@ -172,6 +187,18 @@ def _among(col: Any, ids: Iterable[int]) -> Any:
 
 
 # ---------------- הסיווג (פונקציה טהורה) ----------------
+
+def hours_overlap(t1: Time | None, dur1: int | None, t2: Time | None, dur2: int | None) -> bool:
+    """האם שני מבחנים באותו יום חופפים בשעות (U3). בלי שעה או בלי משך לאחד מהם – נחשב חופף (החלטה 611).
+
+    הטווחים חצי-פתוחים: מבחן שמסתיים ב-10:00 לא חופף למבחן שמתחיל ב-10:00.
+    """
+    if not (t1 and t2 and dur1 and dur2):
+        return True
+    base = date(2000, 1, 1)
+    s1, s2 = datetime.combine(base, t1), datetime.combine(base, t2)
+    return s1 < s2 + timedelta(minutes=dur2) and s2 < s1 + timedelta(minutes=dur1)
+
 
 def classify(p: ProposedEvent, e: Existing, sd: SchoolDays) -> str | None:
     """הכלל של §5.2 לזוג (מוצע, קיים), בלי לבדוק משתתפות. מחזיר subkind או None.
@@ -183,7 +210,9 @@ def classify(p: ProposedEvent, e: Existing, sd: SchoolDays) -> str | None:
     e_is_exam = e.type in EXAM_TYPES
     if p.is_exam and e_is_exam:
         if ed == d:
-            return "same_day"
+            if hours_overlap(p.time, p.duration_minutes, e.time, e.duration_minutes):
+                return "same_day"
+            return "same_day_ok"
         # המוצע בתוך החסימה של E: E.ord - E.before ≤ d.ord ≤ E.ord + E.after
         if d < ed and e.blocked_before and sd.between(d, ed) <= e.blocked_before:
             return "blocked_existing"
@@ -201,7 +230,7 @@ def classify(p: ProposedEvent, e: Existing, sd: SchoolDays) -> str | None:
 
 
 def _finding(db: Session, sub: str, e: Existing, overlap: set[int]) -> Finding:
-    kind = LOAD if sub.startswith("load") else CLASH
+    kind = LOAD if sub.startswith("load") or sub == "same_day_ok" else CLASH
     return Finding(kind=kind, subkind=sub, event_id=e.id, title=e.title, date=e.date, type=e.type.value,
                    group=group_name(db, e.group_type, e.group_id), student_ids=sorted(overlap),
                    approver_id=e.owner_id if kind == CLASH else None, owner_name=e.owner_name)
@@ -259,7 +288,8 @@ def _query_existing(db: Session, p: ProposedEvent, exclude: set[int], sd: School
     cand = ev.cte("candidates").prefix_with("MATERIALIZED")
     stmt = (
         select(Event.id, Event.title, Event.type, Event.date, Event.blocked_before, Event.blocked_after,
-               Event.group_type, Event.group_id, Event.owner_id, User.full_name, EventParticipant.student_id)
+               Event.time, Event.duration_minutes, Event.group_type, Event.group_id, Event.owner_id, User.full_name,
+               EventParticipant.student_id)
         .select_from(cand)
         .join(Event, Event.id == cand.c.id)
         .join(EventParticipant, EventParticipant.event_id == Event.id)
@@ -276,7 +306,8 @@ def _query_existing(db: Session, p: ProposedEvent, exclude: set[int], sd: School
                 "id": r.id, "title": r.title, "type": EventType(r.type), "date": r.date,
                 "blocked_before": r.blocked_before or 0, "blocked_after": r.blocked_after or 0,
                 "group_type": GroupType(r.group_type), "group_id": r.group_id, "owner_id": r.owner_id,
-                "owner_name": r.full_name, "student_ids": set()}
+                "owner_name": r.full_name, "student_ids": set(), "time": r.time,
+                "duration_minutes": r.duration_minutes}
         cur["student_ids"].add(r.student_id)
     out = []
     for v in sorted(rows.values(), key=lambda x: (x["date"], x["id"])):
@@ -450,7 +481,8 @@ def _events_around(db: Session, first: date, last: date, exclude: set[int]) -> l
 
 def expected_by_day(db: Session, days: Iterable[date], *, student_ids: set[int], event_type: EventType,
                     blocked_before: int = 0, blocked_after: int = 0, exclude_event_ids: set[int] | None = None,
-                    sd: SchoolDays | None = None) -> dict[date, str | None]:
+                    sd: SchoolDays | None = None, time: Time | None = None,
+                    duration_minutes: int | None = None) -> dict[date, str | None]:
     """לכל יום: מה יקרה אם האירוע המוצע ייקבע בו – "clash" (דורש אישור), "load" (אזהרה) או None.
 
     "סוג ההתנגשות הצפוי" של הלוח הצבוע (טכנולוגי §5.2). אותו סיווג כמו check, במסלול ה"יבש".
@@ -464,7 +496,7 @@ def expected_by_day(db: Session, days: Iterable[date], *, student_ids: set[int],
     out: dict[date, str | None] = {}
     for d in days:
         p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
-                          blocked_after=blocked_after)
+                          blocked_after=blocked_after, time=time, duration_minutes=duration_minutes)
         found = check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)
         out[d] = CLASH if has_clash(found) else (LOAD if found else None)
     return out
@@ -475,7 +507,8 @@ def expected_by_day(db: Session, days: Iterable[date], *, student_ids: set[int],
 def alternatives(db: Session, *, target: date, student_ids: set[int], event_type: EventType, blocked_before: int = 0,
                  blocked_after: int = 0, exclude_event_ids: set[int] | None = None,
                  allowed: Callable[[date], bool] | None = None, count: int | None = None,
-                 window: int | None = None) -> list[dict]:
+                 window: int | None = None, time: Time | None = None,
+                 duration_minutes: int | None = None) -> list[dict]:
     """מועדים חלופיים (טכנולוגי §5.3): סורקים את כל ימי הלימודים בחלון של ±window ימי לימודים סביב target,
     מסננים ימים עם התנגשות (כולל ימים חסומים) או ש-allowed(d) פוסלת, ממיינים לפי עומס ואז לפי מרחק,
     ומחזירים count. רשימה ריקה = "אין תאריך פנוי בטווח".
@@ -497,7 +530,7 @@ def alternatives(db: Session, *, target: date, student_ids: set[int], event_type
     while d <= last:
         if d != target and sd.is_school_day(d) and (allowed is None or allowed(d)):
             p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
-                              blocked_after=blocked_after)
+                              blocked_after=blocked_after, time=time, duration_minutes=duration_minutes)
             if not has_clash(check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)):
                 found.append(d)
         d += timedelta(days=1)

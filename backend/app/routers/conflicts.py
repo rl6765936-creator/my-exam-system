@@ -9,6 +9,7 @@
 """
 import re
 from datetime import date, timedelta
+from datetime import time as Time
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -44,7 +45,8 @@ def conflicts_check(body: CheckIn, user: User = Depends(require_roles(*WORKERS))
     svc.check_school_day(db, body.type, body.date)
     ids = create_flow.form_participants(db, body.group_type, body.group_id, body.exclude_ids, body.add_ids)
     p = engine.ProposedEvent(date=body.date, student_ids=ids, type=body.type, blocked_before=data["blocked_before"],
-                             blocked_after=data["blocked_after"], event_id=body.event_id)
+                             blocked_after=data["blocked_after"], event_id=body.event_id, time=body.time,
+                             duration_minutes=data.get("duration_minutes"))
     return create_flow.report(db, owner, p, engine.check(db, p))
 
 
@@ -55,7 +57,8 @@ MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 def load_map(month: str, group_type: GroupType | None = None, group_id: int | None = None,
              exclude_ids: list[int] = Query(default=[]), add_ids: list[int] = Query(default=[]),
              participants: str | None = None, event_id: int | None = None, type: EventType | None = None,
-             blocked_before: int = 0, blocked_after: int = 0,
+             blocked_before: int = 0, blocked_after: int = 0, time: Time | None = None,
+             duration_minutes: int | None = None,
              user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
     (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
@@ -79,10 +82,12 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
         exclude_events = {e.id}
         if type is None:
             type, blocked_before, blocked_after = e.type, e.blocked_before, e.blocked_after
+            time, duration_minutes = e.time, e.duration_minutes
     elif group_type:
         ids = create_flow.form_participants(db, group_type, group_id, exclude_ids, add_ids)
     else:
         ids = set()
     days = create_flow.load_map(db, start, end, ids, event_type=type, blocked_before=max(blocked_before, 0),
-                                blocked_after=max(blocked_after, 0), exclude_event_ids=exclude_events)
+                                blocked_after=max(blocked_after, 0), exclude_event_ids=exclude_events, time=time,
+                                duration_minutes=duration_minutes if duration_minutes and duration_minutes > 0 else None)
     return {"month": month, "students": len(ids), "days": days}

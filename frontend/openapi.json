@@ -593,6 +593,17 @@
             ],
             "title": "Internal Notes"
           },
+          "max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Advance Days"
+          },
           "max_postpone_days": {
             "anyOf": [
               {
@@ -614,6 +625,11 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "partial_class": {
+            "default": false,
+            "title": "Partial Class",
+            "type": "boolean"
           },
           "postponable": {
             "default": false,
@@ -1021,6 +1037,17 @@
             ],
             "title": "Internal Notes"
           },
+          "max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Advance Days"
+          },
           "max_postpone_days": {
             "anyOf": [
               {
@@ -1042,6 +1069,11 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "partial_class": {
+            "default": false,
+            "title": "Partial Class",
+            "type": "boolean"
           },
           "postponable": {
             "default": false,
@@ -3528,6 +3560,39 @@
               "default": 0,
               "title": "Blocked After",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "duration_minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Minutes"
             }
           }
         ],
