@@ -728,6 +728,20 @@
         "title": "CommentIn",
         "type": "object"
       },
+      "CoordinatorPrefsIn": {
+        "properties": {
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "CoordinatorPrefsIn",
+        "type": "object"
+      },
       "DateIn": {
         "properties": {
           "date": {
@@ -6561,6 +6575,76 @@
         "summary": "Set Availability"
       }
     },
+    "/api/me/coordinator-settings": {
+      "get": {
+        "operationId": "my_coordinator_settings_api_me_coordinator_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Coordinator Settings"
+      },
+      "put": {
+        "operationId": "save_my_coordinator_settings_api_me_coordinator_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoordinatorPrefsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save My Coordinator Settings"
+      }
+    },
     "/api/me/duties": {
       "get": {
         "description": "רק חובות שעוד צריך להשלים, בלי חובות סגורות ובלי היסטוריית ניסיונות (עסקי §7.2.1).",
@@ -7324,6 +7408,38 @@
           }
         ],
         "summary": "Save Settings"
+      }
+    },
+    "/api/me/subject-messages": {
+      "get": {
+        "description": "המסרים הקבועים של מרכזות המקצועות שלי (U2, הגדרה אישית של המרכזת).",
+        "operationId": "my_subject_messages_api_me_subject_messages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Subject Messages"
       }
     },
     "/api/notifications": {

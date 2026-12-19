@@ -12,6 +12,7 @@ from ..models import (
     Student, User,
 )
 from ..security import bad, forbid, require_roles
+from ..services import coordinator_prefs
 from ..services import makeup as mk
 from ..services import student_calendar as cal
 from ..services.after_exam import (
@@ -234,3 +235,9 @@ def my_missing(user: User = Depends(require_roles(Role.student)), db: Session = 
 @router.get("/results")
 def my_results_api(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
     return my_results(db, user.student_id)
+
+
+@router.get("/subject-messages")
+def my_subject_messages(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    """המסרים הקבועים של מרכזות המקצועות שלי (U2, הגדרה אישית של המרכזת)."""
+    return coordinator_prefs.messages_for_student(db, user.student)

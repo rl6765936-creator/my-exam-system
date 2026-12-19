@@ -340,7 +340,7 @@ exam-system/
 | משימה | תזמון (שעון ישראל) | מה עושה |
 |---|---|---|
 | `approvals.tick` | כל 5 דקות | תזכורות ופקיעה של בקשות אישור |
-| `digest.daily` | כל יום ב-07:00 (הגדרה) | סיכום יומי במייל לכל מרכזת, דחוף ראשון |
+| `digest.daily` | כל 5 דקות; לכל מרכזת בשעה שלה לאותו יום (ברירת מחדל 22:00, U2 – החלטה 565) | סיכום יומי במייל לכל מרכזת, דחוף ראשון |
 | `attendance.unapproved_lists` | כל יום | רשימות שלא אושרו 3 ימי לימודים ← תזכורת למזכירות |
 | `absences.threshold_check` | כל יום | אזהרה מוקדמת והגעה לסף (⏳) |
 | `makeups.eligibility_reminders` | כל יום | בקשות זכאות ממתינות יותר מ-X ימים (⏳) |
@@ -563,7 +563,8 @@ exam-system/
 | `voice.default_timing` | `1_day` | עסקי §7.2.3 |
 | `results.store_score` | false | ⏳ שאלה 11 |
 | `postponement.secretary_review` | false | ⏳ שאלה 7 |
-| `digest.send_time` | 07:00 | 💬 |
+| `digest.send_time` | 22:00 (הצעת האפיון 18.12 §5; כל מרכזת יכולה לקבוע שעה לכל יום) | 💬 |
+| `jobs.daily_time` | 07:00 (שעת המשימות היומיות, החלטה 566) | 💬 |
 | `graduates.reminder_dates` | 1.9, 1.3 | 💬 |
 | `payments.enabled` | false | ⏳ שאלה 21 |
 
