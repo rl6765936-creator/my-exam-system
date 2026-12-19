@@ -1,6 +1,6 @@
 """שינויים באירוע שפורסם: תיקון פרטים (077) ורישום שינוי אחד ל-event_changes ול-audit_log (E6, #155).
 
-עסקי §5.1.5, §5.2.3 סעיף 6, §12 #4 ו-#8 · טכנולוגי §4.3, §4.4 · החלטות 525–533.
+עסקי §5.1.5, §5.2.3 סעיף 6, §12 #4 ו-#8 · טכנולוגי §4.3, §4.4 · החלטות 525–534.
 
 - record_change – נקודת רישום אחת לכל שינוי באירוע שפורסם (פרטים, תאריך, ביטול, רשימה): שורה ב-event_changes
   ורשומה ב-audit_log (services/history.record), באותה טרנזקציה ובלי commit.
@@ -12,7 +12,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..models import ChangeType, Event, EventChange, EventStatus, User
-from ..security import bad
+from ..security import bad, is_kodesh, is_kodesh_domain
 from .groups import participant_ids
 from .history import _jsonable, record
 from .notify import notify
@@ -102,7 +102,9 @@ def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by:
                    body=f"מה עודכן: {what}. {fmt_date(event.date)} בשעה {fmt_time(event.time)}",
                    link=student_event_link(event), group_key=f"event-change-{event.id}",
                    ref_type="event", ref_id=event.id)
-    if typed_by is not None and typed_by.id != event.owner_id:
+    # השותפה לקודש (ברכה / פסי) שתיקנה: הבעלים מקבלת "kodesh_partner" מנקודת הקצה, בלי הודעה שנייה "בשמך"
+    partner = typed_by is not None and is_kodesh(typed_by) and is_kodesh_domain(event)
+    if typed_by is not None and typed_by.id != event.owner_id and not partner:
         notify(db, event.owner, "on_behalf", f"פרטים תוקנו בשמך על ידי {typed_by.full_name}: {event.title}",
                body=", ".join(EDITABLE[f] for f in new), link=f"/events/{event.id}", channels=("digest",))
     return {"old": old, "new": new}

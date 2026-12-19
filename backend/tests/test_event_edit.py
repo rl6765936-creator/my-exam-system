@@ -1,7 +1,7 @@
 """E6 (#155): תיקון פרטים אחרי הפרסום (077) ומסך היסטוריה לאירוע (088).
 
 עסקי §5.1.5, §5.2.3 סעיף 6, §8.6, §12 #4 ו-#8 · טכנולוגי §4.3 (notify_students_on_edit), §4.4 (event_changes),
-§10.2 (GET /audit) · החלטות 525–539.
+§10.2 (GET /audit) · החלטות 525–534.
 """
 from datetime import timedelta
 
@@ -198,6 +198,29 @@ def test_secretary_fix_on_behalf_records_who_typed(client, as_, db):
     assert ch.actor_id == miriam.id and ch.typed_by_id == _user(db, "sara").id
 
 
+def _owner_notices(db, username, eid) -> list[str]:
+    """סוגי ההודעות שבעלת האירוע קיבלה עליו ממי שפעלה במקומה, לפי סדר."""
+    db.expire_all()
+    rows = (db.query(Notification).filter_by(user_id=_user(db, username).id, link=f"/events/{eid}")
+            .filter(Notification.kind.in_(["on_behalf", "kodesh_partner"])).order_by(Notification.id))
+    return [n.kind for n in rows]
+
+
+def test_coordinator_gets_one_notice_when_the_secretary_fixed_in_her_name(client, as_, db):
+    eid = _published(client, as_, db, 436, who="sara", on_behalf_of=_user(db, "miriam").id)
+    before = _owner_notices(db, "miriam", eid)
+    assert _patch(client, as_, eid, who="sara", time="08:45").status_code == 200
+    assert _owner_notices(db, "miriam", eid) == before + ["on_behalf"]
+
+
+def test_kodesh_partner_fix_sends_the_owner_one_notice(client, as_, db):
+    """פסי מתקנת אירוע של ברכה (כל המוסד): ברכה מקבלת הודעה אחת, בלי "תוקנו בשמך" נוסף."""
+    eid = _published(client, as_, db, 438, who="bracha", type="activity", group_type="institution", group_id=None,
+                     subject_id=None)
+    assert _patch(client, as_, eid, who="pessi", time="08:15").status_code == 200
+    assert _owner_notices(db, "bracha", eid) == ["kodesh_partner"]
+
+
 # ---------------- 077: קבצים ----------------
 
 def test_owner_removes_an_attached_file_and_it_is_recorded(client, as_, db):
@@ -288,6 +311,35 @@ def test_audit_fields_are_readable_hebrew(client, as_, db):
             assert not c["label"].isascii(), c
 
 
+def test_audit_attendance_rows_are_readable(client, as_, db):
+    """רשומות שמודול הנוכחות (A1) כותב להיסטוריה של המבחן: בלי "פרט" ובלי שם התלמידה פעמיים."""
+    from app.services import history
+    eid = _published(client, as_, db, 450)
+    sid = db.get(Event, eid).participants[0].student_id
+    name = db.get(Event, eid).participants[0].student.full_name
+    history.record(db, "event", eid, "תיקון נוכחות/תוצאה", actor=_user(db, "miriam"),
+                   old={"student_id": sid, "student": name, "status": "טרם הוזן"},
+                   new={"student_id": sid, "student": name, "status": "נעדרה"})
+    history.record(db, "event", eid, "אישור רשימת נעדרות ולא-עברו", actor=_user(db, "miriam"),
+                   new={"absent": 1, "failed": 0, "not_entered": 2})
+    db.commit()
+    fix, approve = _audit(client, as_, eid).json()[-2:]
+    assert [(c["label"], c["old"], c["new"]) for c in fix["changes"]] == [
+        ("תלמידה", name, name), ("סטטוס", "טרם הוזן", "נעדרה")]
+    assert [(c["label"], c["new"]) for c in approve["changes"]] == [
+        ("נעדרו", "1"), ("לא עברו", "0"), ("טרם הוזן", "2")]
+
+
+@pytest.mark.parametrize("kind,label", [("create", "יצירה"), ("date", "שינוי תאריך"), ("list", "שינוי רשימה"),
+                                        ("chain", "שרשרת החלפות")])
+def test_audit_action_names_are_hebrew(client, as_, db, kind, label):
+    from app.services import history
+    eid = _published(client, as_, db, 452)
+    history.record(db, "event", eid, f"נשלחה בקשת אישור ({kind})", actor=_user(db, "miriam"))
+    db.commit()
+    assert _audit(client, as_, eid).json()[-1]["action"] == f"נשלחה בקשת אישור ({label})"
+
+
 def test_audit_shows_typed_by_and_reason(client, as_, db):
     miriam = _user(db, "miriam")
     eid = _published(client, as_, db, 444, who="sara", on_behalf_of=miriam.id)
@@ -327,6 +379,21 @@ def test_audit_secretary_view_follows_the_setting(client, as_, db):
         db.commit()
         app_settings.invalidate()
     assert _audit(client, as_, eid, who="sara").status_code == 200
+
+
+@pytest.mark.parametrize("offset,path", [(454, "/api/audit?entity=event&entity_id={}"), (456, "/api/history/event/{}"),
+                                         (458, "/api/events/{}/history")])
+def test_draft_history_is_private_like_the_draft(client, as_, db, offset, path):
+    """מועד לא סופי (החלטות 405, 534): ההיסטוריה רק לבעלת האירוע ולמי שהקלידה אותו. אחרי הפרסום – כרגיל."""
+    eid = _event(client, as_, db, offset, who="sara", on_behalf_of=_user(db, "miriam").id, draft=True)
+    codes = {w: client.get(path.format(eid), headers=as_(w)).status_code
+             for w in ("miriam", "sara", "rivka", "hanhala", "chana", "bracha", "talmida")}
+    assert codes == {"miriam": 200, "sara": 200, "rivka": 404, "hanhala": 404, "chana": 404, "bracha": 404,
+                     "talmida": 403}
+    r = client.post(f"/api/events/{eid}/publish", headers=as_("miriam"), json={"confirm_load": True})
+    assert r.status_code == 200 and r.json()["status"] == "published", r.text
+    assert client.get(path.format(eid), headers=as_("rivka")).status_code == 200
+    assert client.get(path.format(eid), headers=as_("hanhala")).status_code == 200
 
 
 def test_audit_unauthenticated_is_401(client):

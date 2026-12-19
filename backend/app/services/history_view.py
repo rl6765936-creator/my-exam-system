@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..models import History, Student, Subject, User
 from .util import (
     ATT_LABEL, DEBT_STATUS_LABEL, EVENT_STATUS_LABEL, EVENT_TYPE_LABEL, MR_STATUS_LABEL, POSTPONE_STATUS_LABEL,
-    REQ_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date,
+    REQ_KIND_LABEL, REQ_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date,
 )
 
 LABELS: dict[str, str] = {
@@ -27,6 +27,8 @@ LABELS: dict[str, str] = {
     "typed_by_id": "הוקלד על ידי", "source": "מקור", "status": "סטטוס", "file": "קובץ",
     # רשימת נבחנות
     "added": "נוספו", "removed": "הוסרו", "pending": "ממתינות לאישור", "add": "הוספה",
+    # נוכחות ותוצאות (A1)
+    "student": "תלמידה", "not_entered": "טרם הוזן",
     # כללי
     "student_id": "תלמידה", "coordinator_id": "מרכזת", "substitute": "מחליפה", "until": "עד", "reason": "סיבה",
     "request_id": "בקשה", "target_id": "שיוך", "row_no": "שורה", "key": "הגדרה", "value": "ערך", "roles": "תפקידים",
@@ -45,6 +47,12 @@ STATUS_LABELS = {
 }
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME = re.compile(r"^\d{2}:\d{2}(:\d{2})?$")
+_KIND = re.compile(r"\((%s)\)" % "|".join(REQ_KIND_LABEL))
+
+
+def action(h: History) -> str:
+    """שם הפעולה להצגה. סוג הבקשה נשמר ברשומה באנגלית ("נשלחה בקשת אישור (create)") ומוצג בעברית, גם ברשומות ישנות."""
+    return _KIND.sub(lambda m: f"({REQ_KIND_LABEL[m[1]]})", h.action)
 
 
 def _status(entity_type: str, v: str) -> str:
@@ -105,6 +113,8 @@ def changes(db: Session, h: History) -> list[dict]:
         old, new = {"value": old}, {"value": new}
     old, new = old or {}, new or {}
     keys = list(old) + [k for k in new if k not in old]
+    if "student_id" in keys and "student" in keys:
+        keys.remove("student")  # אותה תלמידה, כבר מוצגת בשמה לפי student_id
     return [{"field": k, "label": LABELS.get(k, OTHER_LABEL),
              "old": _scalar(db, h.entity_type, k, old[k], old) if k in old else None,
              "new": _scalar(db, h.entity_type, k, new[k], new) if k in new else None} for k in keys]

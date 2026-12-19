@@ -26,6 +26,7 @@ from ..services.groups import addable_ids, addable_students, build_participants,
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
+from ..services.history_view import action as history_action
 from ..services.history_view import changes as history_changes
 from ..services.makeup import slot_examinees
 from ..services.notify import notify
@@ -442,6 +443,7 @@ def event_candidates(eid: int, user: User = Depends(require_roles(*WORKERS)), db
 @router.get("/events/{eid}/history")
 def event_history(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
+    _visible(db, user, e)
     if not full_event_view(db, user, e):
         forbid()
     return [history_out(h) for h in history_entries(db, "event", eid)]
@@ -461,7 +463,7 @@ def _readable(v):
 
 def history_out(h: History) -> dict:
     """actor – בשם מי; typed_by – מי הקלידה, רק כשזו מישהי אחרת (למשל מזכירה בשם מרכזת)."""
-    return {"id": h.id, "action": h.action, "at": h.created_at.isoformat(),
+    return {"id": h.id, "action": history_action(h), "at": h.created_at.isoformat(),
             "actor": h.actor.full_name if h.actor else "המערכת",
             "typed_by": h.typed_by.full_name if h.typed_by and h.typed_by_id != h.actor_id else None,
             "approver": h.approver.full_name if h.approver else None, "old": _readable(h.old_value),
@@ -474,6 +476,8 @@ def generic_history(etype: str, eid: int, user: User = Depends(require_roles(*ST
     """ההיסטוריה של ישות, מהישנה לחדשה (משימה 006). ההרשאה לפי סוג הישות: services/history.can_view."""
     if etype not in ENTITY_TYPES:
         raise HTTPException(404, "סוג ישות לא מוכר")
+    if etype == "event" and (e := db.get(Event, eid)) is not None:
+        _visible(db, user, e)  # מועד לא סופי הוא טיוטה פרטית, גם בהיסטוריה (החלטה 534)
     if not can_view_history(db, user, etype, eid):
         forbid()
     return [history_out(h) for h in history_entries(db, etype, eid)]
