@@ -184,8 +184,6 @@ def _describe(rows: list[InstitutionDay]) -> list[dict]:
 def _change(db: Session, actor: User | None, action: str, *, remove: list[date],
             add: list[date], type_: DayType | None = None, name: str | None = None) -> list[date]:
     """השינוי עצמו: מסירה את remove, מוסיפה (או מעדכנת) את add, ורושמת, בונה מחדש ושולחת אירוע."""
-    from .lifecycle import calendar_snapshot  # lifecycle (התנגשויות) נשענת על המודול הזה
-
     if add:
         name = (name or "").strip()
         if not name:
@@ -193,7 +191,6 @@ def _change(db: Session, actor: User | None, action: str, *, remove: list[date],
         if type_ is None:
             bad("חובה לבחור סוג: חג או חופשה")
     dates = sorted(set(remove) | set(add))
-    before = calendar_snapshot(db, dates)
     old_rows = _rows(db, dates)
     old = _describe(old_rows)
     by_date = {r.date: r for r in old_rows}
@@ -210,7 +207,8 @@ def _change(db: Session, actor: User | None, action: str, *, remove: list[date],
     new = {"start": min(add), "end": max(add), "type": type_, "name": name} if add else None
     record(db, "calendar", 0, action, actor=actor, old={"days": old} if old else None, new=new)
     bus.publish(db, bus.InstitutionCalendarChanged(
-        dates=dates, before=before, added_off=[(d, name or "") for d in add], actor=actor))
+        dates=dates, added_off=[(d, name or "") for d in add], actor=actor,
+        was_off=[r.date for r in old_rows]))
     return dates
 
 

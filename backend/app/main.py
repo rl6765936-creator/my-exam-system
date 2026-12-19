@@ -12,6 +12,7 @@ from .db import get_db
 from .monitoring import HTTPSOnlyMiddleware, init_sentry
 from .routers import attendance, calendar, conflicts, core, events, makeup, makeup_requests, makeup_sessions, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
+from .services import auto_sync as _sync  # noqa: F401  (E7: מאזיני הסנכרון האוטומטי)
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
 
 logging.basicConfig(level=logging.INFO)
