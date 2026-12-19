@@ -64,8 +64,9 @@ def test_subscribe_and_publish_only_typed():
         bus.publish(None, "list_approved")
 
 
-def test_publish_calls_only_matching_listeners(temp_listener, monkeypatch):
-    # בלי המאזינים האמיתיים (למשל board_import מאזין לביטול ולהזזה, E8): כאן נבדק רק הניתוב לפי סוג
+def test_publish_calls_only_matching_listeners(monkeypatch, temp_listener):
+    # בלי המאזינים האמיתיים (למשל board_import מאזין לביטול ולהזזה, E8): כאן נבדק רק הניתוב לפי סוג.
+    # monkeypatch ראשון, כדי שיוחזר אחרון – אחרי ש-temp_listener הסיר את המאזינים הזמניים
     monkeypatch.setattr(bus, "_subs", defaultdict(list))
     got = []
     temp_listener(bus.EventCancelled, lambda db, ev: got.append(("cancelled", ev.reason)))
