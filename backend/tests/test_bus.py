@@ -89,6 +89,9 @@ def _pending_list_event(db):
     return (db.query(Event).filter(Event.list_status != ListStatus.approved)
             .join(AttendanceResult, AttendanceResult.event_id == Event.id)
             .filter((AttendanceResult.attendance == Attendance.absent) | (AttendanceResult.result == ExamOutcome.fail))
+            # U1: בשלב השני מסמנים "לא עברה" רק למי שנכחה, ולכן צריך אירוע עם משתתפת אחת לפחות שנכחה
+            .filter(Event.id.in_(db.query(AttendanceResult.event_id)
+                                 .filter(AttendanceResult.attendance == Attendance.present)))
             .first())
 
 
