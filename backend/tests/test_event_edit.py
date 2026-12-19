@@ -312,7 +312,7 @@ def test_audit_fields_are_readable_hebrew(client, as_, db):
 
 
 def test_audit_attendance_rows_are_readable(client, as_, db):
-    """רשומות שמודול הנוכחות (A1) כותב להיסטוריה של המבחן: בלי "פרט" ובלי שם התלמידה פעמיים."""
+    """רשומות שמודול הנוכחות (A1) והסנכרון (E7) כותבים להיסטוריה של המבחן: בלי "פרט" ובלי שם התלמידה פעמיים."""
     from app.services import history
     eid = _published(client, as_, db, 450)
     sid = db.get(Event, eid).participants[0].student_id
@@ -322,8 +322,10 @@ def test_audit_attendance_rows_are_readable(client, as_, db):
                    new={"student_id": sid, "student": name, "status": "נעדרה"})
     history.record(db, "event", eid, "אישור רשימת נעדרות ולא-עברו", actor=_user(db, "miriam"),
                    new={"absent": 1, "failed": 0, "not_entered": 2})
+    history.record(db, "event", eid, "סומן לטיפול: נופל על יום שאינו יום לימודים", new={"name": "חנוכה"})  # E7
     db.commit()
-    fix, approve = _audit(client, as_, eid).json()[-2:]
+    fix, approve, holiday = _audit(client, as_, eid).json()[-3:]
+    assert [(c["label"], c["new"]) for c in holiday["changes"]] == [("שם", "חנוכה")]
     assert [(c["label"], c["old"], c["new"]) for c in fix["changes"]] == [
         ("תלמידה", name, name), ("סטטוס", "טרם הוזן", "נעדרה")]
     assert [(c["label"], c["new"]) for c in approve["changes"]] == [

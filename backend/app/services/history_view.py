@@ -29,6 +29,8 @@ LABELS: dict[str, str] = {
     "added": "נוספו", "removed": "הוסרו", "pending": "ממתינות לאישור", "add": "הוספה",
     # נוכחות ותוצאות (A1)
     "student": "תלמידה", "not_entered": "טרם הוזן",
+    # סנכרון אוטומטי (E7): שם החג או החופשה
+    "name": "שם",
     # כללי
     "student_id": "תלמידה", "coordinator_id": "מרכזת", "substitute": "מחליפה", "until": "עד", "reason": "סיבה",
     "request_id": "בקשה", "target_id": "שיוך", "row_no": "שורה", "key": "הגדרה", "value": "ערך", "roles": "תפקידים",
