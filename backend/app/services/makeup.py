@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import calendar
-import uuid
 from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -237,56 +236,17 @@ def old_duty_cutoff(db: Session) -> tuple[int, datetime]:
     return months, months_before(now(), months)
 
 
-# ---------------- בקשות (029, 030, 031) ----------------
+# ---------------- בקשות וזכאות (029–031) ----------------
+# פתיחת בקשה ואישור זכאות: services/makeup_requests.py. השמות כאן נשארים לקוד קיים ולענפים מקבילים (החלטה 261).
 
 def open_requests(db: Session, debts: list[Debt], actor: User) -> list[MakeupRequest]:
-    """בקשה נפרדת (ניסיון חדש) לכל חובה. batch_id מקשר את הבקשות שנשלחו יחד (§4.6, עסקי §7.2.1 #4)."""
-    out = []
-    batch = str(uuid.uuid4())
-    for debt in debts:
-        if debt.status not in OPEN_DEBT:
-            bad("החובה כבר סגורה")
-        if active_request(debt):
-            bad(f"יש כבר בקשה פעילה ל{debt.event.title}")
-        max_attempts = app_settings.get("makeups.max_attempts", db)
-        if max_attempts and len(debt.requests) >= max_attempts:
-            bad("הגעת למספר הניסיונות המרבי")
-        mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id,
-                           batch_id=batch, status=MRStatus.awaiting_eligibility, call_pref=default_call_pref())
-        db.add(mr)
-        db.flush()
-        debt.requests.append(mr)
-        if debt.status == DebtStatus.open:
-            set_debt_status(db, debt, DebtStatus.in_progress, actor)
-        record(db, "makeup_request", mr.id, "נפתחה בקשה", actor=actor, new={"status": mr.status})
-        coord = subject_coordinator(db, debt)
-        if coord:
-            notify(db, coord, "eligibility_new", f"בקשת זכאות להשלמה: {debt.student.full_name}", body=debt.event.title,
-                   link="/", channels=("in_app",), group_key=f"elig-new-{coord.id}-{today().isoformat()}")
-        out.append(mr)
-    return out
+    from .makeup_requests import open_requests as _open
+    return _open(db, debts, actor)
 
 
 def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
-    if not approve and not (note or "").strip():
-        bad("דחייה מחייבת נימוק")
-    for mr in mrs:
-        if mr.status != MRStatus.awaiting_eligibility:
-            bad("הבקשה כבר טופלה")
-        mr.eligibility_by_id = actor.id
-        mr.eligibility_at = now()
-        mr.eligibility_note = note
-        if approve:
-            set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor)
-            notify(db, mr.debt.student, "eligibility", f"הזכאות להשלמה ב{mr.debt.event.title} אושרה",
-                   body="אפשר לבחור מועד", link="/me/makeups", action_label="לבחירת מועד")
-        else:
-            set_mr_status(db, mr, MRStatus.eligibility_rejected, actor, note)
-            if mr.debt.status == DebtStatus.in_progress:
-                set_debt_status(db, mr.debt, DebtStatus.open, actor)
-            # הנימוק נשמר במערכת אבל לא מוצג לתלמידה
-            notify(db, mr.debt.student, "eligibility", f"בקשת ההשלמה ב{mr.debt.event.title} לא אושרה",
-                   body="לפרטים אפשר לפנות למזכירות", link="/me/makeups")
+    from .makeup_requests import decide_eligibility as _decide
+    _decide(db, mrs, actor, approve, note)
 
 
 # ---------------- מועדים (026, 027) ----------------

@@ -10,7 +10,7 @@
 created_by_id, updated_by_id, import_row_id ו-absent_count / failed_count לא משוחזרים (לא היו קודם).
 
 Revision ID: a1e5c0d14144
-Revises: e2c1a5d7f146
+Revises: e3a7c150d4b2
 Create Date: 2026-12-17 18:00:00
 
 """
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'a1e5c0d14144'
-down_revision: Union[str, Sequence[str], None] = 'e2c1a5d7f146'
+down_revision: Union[str, Sequence[str], None] = 'e3a7c150d4b2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, DebtStatus, Event, EventStatus, MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role,
-    SlotChangeRequest, Student, User,
+    CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role,
+    Student, User,
 )
 from ..security import bad, forbid, require_roles
 from ..services import makeup as mk
@@ -18,7 +18,7 @@ from ..services.after_exam import (
     cancel_postpone, missing_for_student, my_results, postpone_state, submit_postpone,
 )
 from ..services.school_calendar import school_year_bounds
-from ..services.util import CALL_PREF_LABEL, DEBT_REASON_STUDENT, POSTPONE_STATUS_LABEL, fmt_time
+from ..services.util import POSTPONE_STATUS_LABEL, fmt_time
 
 router = APIRouter(prefix="/me")
 STUDENT = require_roles(Role.student, Role.secretary)
@@ -160,58 +160,7 @@ def my_requests(user: User = Depends(require_roles(Role.student)), db: Session =
 
 # ---------------- ההשלמות שלי (028–035, 040, 043) ----------------
 
-def student_status_label(debt: Debt) -> tuple[str, str | None]:
-    """מיפוי אחד מהסטטוסים הפנימיים לניסוח לתלמידה, והפעולה הבאה."""
-    a = mk.active_request(debt)
-    if a is None:
-        return "טרם הוגשה בקשה", "request"
-    return {
-        MRStatus.awaiting_eligibility: ("ממתינה לאישור המרכזת", None),
-        MRStatus.awaiting_session_choice: ("אפשר לבחור מועד", "pick"),
-        MRStatus.awaiting_exception: ("ממתינה לאישור המרכזת", None),  # מבחן שלישי ביום (BR-16)
-        MRStatus.awaiting_placement: ("ממתינה לאישור המזכירות", None),
-        MRStatus.placed: ("שובצת", "assigned"),
-    }[a.status]
-
-
-def debt_card(db: Session, d: Debt) -> dict:
-    label, action = student_status_label(d)
-    a = mk.active_request(d)
-    card = {"id": d.id, "subject": d.subject.name if d.subject else d.event.title, "event": d.event.title,
-            "event_date": d.event.date.isoformat(), "reason": DEBT_REASON_STUDENT[d.reason.value],
-            "status_label": label, "next_action": action, "attempts": len(d.requests),
-            "request_opened_at": a.created_at.isoformat() if a else None, "request_id": a.id if a else None}
-    if a and a.status == MRStatus.placed and a.slot:
-        card["slot"] = {"date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time)}
-        card["call_pref"] = a.call_pref.value
-        card["can_request_change"] = (a.slot.date - today()).days >= 1
-        card["change_request_pending"] = db.query(SlotChangeRequest).filter_by(request_id=a.id, status="pending").first() is not None
-    if a and a.status == MRStatus.awaiting_placement and a.slot:
-        card["slot"] = {"date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time)}
-    return card
-
-
-@router.get("/makeups")
-def my_makeups(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    """רק חובות שעוד צריך להשלים. בלי היסטוריית ניסיונות ובלי חובות שנסגרו."""
-    debts = db.query(Debt).filter(Debt.student_id == user.student_id,
-                                  Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).order_by(Debt.created_at).all()
-    return {"cards": [debt_card(db, d) for d in debts],
-            "call_options": [{"value": k, "label": v} for k, v in CALL_PREF_LABEL.items()]}
-
-
-class DebtIdsIn(BaseModel):
-    debt_ids: list[int]
-
-
-@router.post("/makeups/request")
-def my_open_request(body: DebtIdsIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    debts = db.query(Debt).filter(Debt.id.in_(body.debt_ids), Debt.student_id == user.student_id).all()
-    if not debts or len(debts) != len(body.debt_ids):
-        bad("יש לסמן חובות")
-    mk.open_requests(db, debts, user)
-    db.commit()
-    return {"ok": True}
+# כרטיסי החובות (GET /me/duties) ופתיחת בקשה (POST /makeup-requests): routers/makeup_requests.py (M3).
 
 
 @router.get("/makeups/{did}/slots")

@@ -132,6 +132,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field > span { font-size: 15px; font-weight: 600; }
 .field small { color: var(--ink-3); font-size: 14px; }
+.field .req { color: var(--brick); }
+.field small.err, .err { color: var(--brick); font-weight: 600; font-size: 14px; }
+.field.has-error input, .field.has-error select { border-color: var(--brick); }
 input[type=text], input[type=password], input[type=date], input[type=time], input[type=number], input[type=search], select, textarea {
   border: 2px solid var(--ink); background: #fbfbf6; padding: 7px 10px; font-size: 17px; border-radius: 0; min-width: 0;
 }
@@ -258,6 +261,11 @@ table.t tr:hover td { background: #fbfbf3; }
 .heat button.l3 { background: var(--brick); color: #fff; }
 .heat button.off { background: #d4d8cd; color: var(--ink-3); cursor: not-allowed; border-style: dashed; }
 .heat button.sel { outline: 3px solid var(--ink); outline-offset: 1px; }
+/* התנגשות צפויה אם האירוע ייקבע ביום הזה (E3) */
+.heat button.x-clash { border: 2.5px solid var(--brick); font-weight: 700; }
+.heat button.x-clash span { color: var(--brick); }
+.heat button.l3.x-clash span { color: #fff; }
+.legend i.x-clash-key { border: 2.5px solid var(--brick); }
 
 /* ---------- כניסה ---------- */
 .login { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }

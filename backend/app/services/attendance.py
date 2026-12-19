@@ -234,7 +234,7 @@ def remind_unapproved_lists(db: Session) -> int:
     n = 0
     for e in db.query(Event).filter(Event.list_status == ListStatus.pending,
                                     Event.list_secretary_reminded.is_(False)).all():
-        if e.list_pending_since is None or sd.between(e.list_pending_since, today()) < days:
+        if e.list_pending_since is None or sd.add(e.list_pending_since, days) > today():
             continue
         appr = approver_for_list(db, e)
         for s in secretaries(db):
