@@ -1,24 +1,8 @@
 {
   "components": {
     "schemas": {
-      "AttIn": {
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/AttStatus"
-          },
-          "student_id": {
-            "title": "Student Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "student_id",
-          "status"
-        ],
-        "title": "AttIn",
-        "type": "object"
-      },
       "AttStatus": {
+        "description": "מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results\n(attendance, result, status) דרך AttendanceResult.outcome (החלטה 200).",
         "enum": [
           "not_entered",
           "present",
@@ -347,6 +331,21 @@
           "file"
         ],
         "title": "Body_import_preview_api_imports_preview_post",
+        "type": "object"
+      },
+      "Body_results_import_api_events__eid__results_import_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_results_import_api_events__eid__results_import_post",
         "type": "object"
       },
       "Body_upload_event_file_api_events__eid__files_post": {
@@ -1487,6 +1486,40 @@
           "result"
         ],
         "title": "ResultIn",
+        "type": "object"
+      },
+      "ResultPatch": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AttStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ResultPatch",
         "type": "object"
       },
       "SettingIn": {
@@ -3978,182 +4011,6 @@
         "summary": "Edit Before Publish"
       }
     },
-    "/api/events/{eid}/attendance": {
-      "get": {
-        "operationId": "attendance_api_events__eid__attendance_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "eid",
-            "required": true,
-            "schema": {
-              "title": "Eid",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Attendance"
-      },
-      "post": {
-        "operationId": "set_att_api_events__eid__attendance_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "eid",
-            "required": true,
-            "schema": {
-              "title": "Eid",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AttIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Set Att"
-      }
-    },
-    "/api/events/{eid}/attendance/approve": {
-      "post": {
-        "operationId": "approve_att_api_events__eid__attendance_approve_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "eid",
-            "required": true,
-            "schema": {
-              "title": "Eid",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Approve Att"
-      }
-    },
-    "/api/events/{eid}/attendance/template.xlsx": {
-      "get": {
-        "operationId": "attendance_template_api_events__eid__attendance_template_xlsx_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "eid",
-            "required": true,
-            "schema": {
-              "title": "Eid",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Attendance Template"
-      }
-    },
     "/api/events/{eid}/cancel": {
       "post": {
         "operationId": "cancel_api_events__eid__cancel_post",
@@ -4842,6 +4699,204 @@
           }
         ],
         "summary": "Publish Draft"
+      }
+    },
+    "/api/events/{eid}/results": {
+      "get": {
+        "description": "טבלת המשתתפות (020): נוכחות ותוצאה לכל אחת, מונים וסטטוס הרשימה. status=not_entered – רק \"טרם הוזן\".",
+        "operationId": "results_api_events__eid__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AttStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Results"
+      }
+    },
+    "/api/events/{eid}/results/approve": {
+      "post": {
+        "description": "אישור רשימת הנעדרות ומי שלא עברו (021): רק מרכזת המקצוע או המחליפה שלה.",
+        "operationId": "approve_results_api_events__eid__results_approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Results"
+      }
+    },
+    "/api/events/{eid}/results/import": {
+      "post": {
+        "description": "העלאת הקובץ של המורה: תצוגה מקדימה דרך רכיב הייבוא המשותף (kind=attendance). שמירה:\nPOST /api/imports/{id}/commit, כמו בכל ייבוא.",
+        "operationId": "results_import_api_events__eid__results_import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_results_import_api_events__eid__results_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Results Import"
+      }
+    },
+    "/api/events/{eid}/results/template.xlsx": {
+      "get": {
+        "description": "תבנית אקסל ריקה למבחן, עם שם ות\"ז של כל משתתפת (019).",
+        "operationId": "results_template_api_events__eid__results_template_xlsx_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Results Template"
       }
     },
     "/api/exceptions/{xid}/decide": {
@@ -7285,6 +7340,59 @@
           }
         ],
         "summary": "Old Debts"
+      }
+    },
+    "/api/results/{rid}": {
+      "patch": {
+        "description": "תיקון ידני של שורה אחת (020). נרשם בהיסטוריה; אחרי אישור הרשימה – גם עדכון למודול ההשלמות.",
+        "operationId": "patch_result_api_results__rid__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Result"
       }
     },
     "/api/school-days": {

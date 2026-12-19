@@ -35,6 +35,8 @@ MATRIX = [
     ("/api/quiz-records", {COORD, KODESH, SEC, SUPER, MGMT}),  # צפייה ברשומות; מרכזת – המקצועות שלה
     # רשימת משתתפות (018): /api/participant-candidates, /api/events/{id}/candidates ו-/api/events/{id}/participants
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
+    # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
+    # ו-/api/me/results נבדקות לכל תפקיד ב-test_attendance.py (צריכות מבחן חדש ושורות)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
@@ -125,9 +127,9 @@ def test_coordinator_attendance_of_foreign_event_is_403(client, as_, db):
     chana = _user(db, "chana")
     e = db.query(Event).filter(Event.owner_id == chana.id, Event.subject_id.isnot(None)).first()
     assert e is not None
-    assert client.get(f"/api/events/{e.id}/attendance", headers=as_(COORD)).status_code == 403
-    assert client.get(f"/api/events/{e.id}/attendance", headers=as_("chana")).status_code == 200
-    assert client.get(f"/api/events/{e.id}/attendance", headers=as_(SEC)).status_code == 200
+    assert client.get(f"/api/events/{e.id}/results", headers=as_(COORD)).status_code == 403
+    assert client.get(f"/api/events/{e.id}/results", headers=as_("chana")).status_code == 200
+    assert client.get(f"/api/events/{e.id}/results", headers=as_(SEC)).status_code == 200
 
 
 def test_substitute_sees_scope_of_the_coordinator_she_replaces(client, as_, db):
