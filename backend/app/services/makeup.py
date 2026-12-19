@@ -4,8 +4,8 @@
 """
 from __future__ import annotations
 
-import uuid
-from datetime import date, timedelta
+import calendar
+from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -13,14 +13,14 @@ from ..clock import now, today
 from . import app_settings
 from ..models import (
     AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, ExceptionRequest, GradStatus,
-    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotStatus, Student, StudentStatus, User,
+    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
 )
-from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition  # noqa: F401 (מיוצאים למודולים אחרים)
+from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad
 from . import bus
 from .history import record
 from .notify import notify, secretaries
-from .util import DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date, fmt_time
+from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date, fmt_time
 
 
 # מכונות המצבים עצמן (טבלאות המעברים ו-@validates) נמצאות ב-models: DUTY_TRANSITIONS, REQUEST_TRANSITIONS,
@@ -29,8 +29,11 @@ from .util import DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_ST
 CLOSED_DEBT = frozenset({DebtStatus.closed_passed, DebtStatus.closed_manual, DebtStatus.cancelled})
 
 
-def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None, reason: str | None = None) -> None:
-    """המעבר היחיד של חובת השלמה (UML §10.4). סגירה וביטול שומרים מי סגרה ולמה."""
+def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None, reason: str | None = None,
+                    details: dict | None = None) -> None:
+    """המעבר היחיד של חובת השלמה (UML §10.4). סגירה וביטול שומרים מי סגרה ולמה.
+
+    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית)."""
     old = debt.status
     debt.status = new  # @validates בודק את המעבר
     if new in CLOSED_DEBT:
@@ -38,7 +41,7 @@ def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None
         if reason:
             debt.close_reason = reason
     record(db, "debt", debt.id, f"סטטוס חובה: {DEBT_STATUS_LABEL[new.value]}", actor=actor, old={"status": old},
-           new={"status": new}, reason=reason)
+           new={"status": new, **(details or {})}, reason=reason)
     db.flush()
     if new in CLOSED_DEBT:
         bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
@@ -118,106 +121,132 @@ def create_debt(db: Session, student: Student, event: Event, reason: DebtReason,
     return debt
 
 
-def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> None:
-    """ביטול חובה וכל מה שתלוי בה: בקשה פעילה, שיבוץ וצינתוק (נקודת ההרחבה: cancel_calls_for)."""
+def _att_status(r) -> AttStatus:
+    """הסטטוס העסקי של תוצאת נוכחות במבחן המקורי (outcome של A1). המקום היחיד במודול ההשלמות שקורא אותו
+    (החלטה 300). r.status הוא עמודת §4.5 (לא הוזן / הוזן / דחייה מאושרת), לא הסטטוס העסקי."""
+    return AttStatus(r.outcome)
+
+
+# סטטוס במבחן המקורי שמחייב השלמה, והעילה של החובה (עסקי §7.1.2)
+OWING: dict[AttStatus, DebtReason] = {AttStatus.absent: DebtReason.absent, AttStatus.failed: DebtReason.failed}
+
+
+def _cancel_dependents(db: Session, debt: Debt, actor: User | None, reason: str) -> None:
+    """ביטול מדורג של מה שתלוי בחובה (BR-15, עסקי §7.1.2): הבקשה הפעילה (כולל שיבוץ או בחירת מועד),
+    בקשת חריגה ובקשת שינוי שממתינות, והצינתוק. הבקשה נשארת עם המועד שלה לתיעוד, בסטטוס "בוטלה" (החלטה 302)."""
     for r in debt.requests:
-        if r.status in ACTIVE_MR:
-            set_mr_status(db, r, MRStatus.cancelled, actor, reason)
-            cancel_calls_for(db, r)
+        if r.status not in ACTIVE_MR:
+            continue
+        ex = pending_exception(db, r)
+        if ex and ex.status == "pending":
+            ex.status = "cancelled"
+        for sc in db.query(SlotChangeRequest).filter_by(request_id=r.id, status="pending").all():
+            sc.status = "cancelled"
+        # נקודת ההרחבה לצינתוק (041–043): כל צינתוק מתוכנן של הבקשה מתבטל כאן (cancel_calls_for). מודול
+        # אחר שצריך לדעת על הביטול מאזין ל-bus.DutyClosed, שנשלח גם בביטול (debt.status == cancelled) – החלטה 303
+        cancel_calls_for(db, r)
+        set_mr_status(db, r, MRStatus.cancelled, actor, reason)
+
+
+def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> None:
+    """ביטול חובה וכל מה שתלוי בה, עם סיבת ביטול. התלמידה והמרכזת מקבלות התראה (024)."""
+    _cancel_dependents(db, debt, actor, reason)
     set_debt_status(db, debt, DebtStatus.cancelled, actor, reason)
     notify(db, debt.student, "debt_cancelled", f"חובת ההשלמה ב{debt.event.title} בוטלה", body=reason, link="/me/makeups")
     coord = subject_coordinator(db, debt)
     if coord:
         notify(db, coord, "debt_cancelled", f"חובת השלמה בוטלה: {debt.student.full_name}, {debt.event.title}",
-               body=reason, channels=("digest",))
+               body=reason, link="/coordinator/debts", channels=("digest",))
 
 
 @bus.subscribe(bus.AttendanceListApproved)
 def _on_list_approved(db: Session, ev: bus.AttendanceListApproved) -> None:
-    event, actor = ev.event, ev.actor
+    """023: חובה פתוחה לכל "נעדרה" ו"לא עברה". אידמפוטנטי – create_debt לא יוצרת חובה כפולה."""
     for r in ev.results:
-        if r.status == AttStatus.absent:
-            create_debt(db, r.student, event, DebtReason.absent, actor)
-        elif r.status == AttStatus.failed:
-            create_debt(db, r.student, event, DebtReason.failed, actor)
+        reason = OWING.get(_att_status(r))
+        if reason:
+            create_debt(db, r.student, ev.event, reason, ev.actor)
+
+
+def correction_reason(old: AttStatus, new: AttStatus) -> str:
+    return f"תיקון סטטוס במבחן המקורי: {ATT_LABEL[old.value]} ← {ATT_LABEL[new.value]}"
 
 
 @bus.subscribe(bus.AttendanceStatusCorrected)
 def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> None:
-    event, result, old_status, actor = ev.event, ev.result, ev.old_status, ev.actor
-    owes_old = old_status in (AttStatus.absent, AttStatus.failed)
-    owes_new = result.status in (AttStatus.absent, AttStatus.failed)
-    if owes_old and not owes_new:
-        for debt in db.query(Debt).filter(Debt.student_id == result.student_id, Debt.event_id == event.id,
-                                          Debt.status.in_(list(OPEN_DEBT))).all():
-            cancel_debt(db, debt, actor, "תיקון סטטוס במבחן המקורי")
-    elif owes_new and not owes_old:
-        create_debt(db, result.student, event,
-                    DebtReason.absent if result.status == AttStatus.absent else DebtReason.failed, actor)
+    """024: תיקון אחרי אישור הרשימה. כבר לא חייבת – ביטול החובה הפתוחה וכל מה שתלוי בה.
+    עכשיו חייבת – חובה חדשה. נעדרה ↔ לא עברה – אותה חובה, רק העילה מתעדכנת (החלטה 301)."""
+    event, result, actor = ev.event, ev.result, ev.actor
+    old_status, new_status = AttStatus(ev.old_status), _att_status(result)
+    old_reason, new_reason = OWING.get(old_status), OWING.get(new_status)
+    why = correction_reason(old_status, new_status)
+    open_duties = (db.query(Debt).filter(Debt.student_id == result.student_id, Debt.event_id == event.id,
+                                         Debt.status.in_(list(OPEN_DEBT))).all())
+    if old_reason and not new_reason:
+        for debt in open_duties:
+            cancel_debt(db, debt, actor, why)
+    elif new_reason and not old_reason:
+        created = create_debt(db, result.student, event, new_reason, actor)
+        coord = subject_coordinator(db, created) if created else None
+        if created and coord:
+            notify(db, coord, "debt_new", f"נוצרה חובת השלמה: {created.student.full_name}, {event.title}",
+                   body=why, link="/coordinator/debts", channels=("digest",))
+    elif new_reason and old_reason and new_reason != old_reason:
+        for debt in open_duties:
+            if debt.reason in OWING.values():
+                record(db, "debt", debt.id, f"עילת החובה עודכנה: {DEBT_REASON_LABEL[new_reason.value]}", actor=actor,
+                       old={"reason": debt.reason}, new={"reason": new_reason}, reason=why)
+                debt.reason = new_reason
 
 
 # ---------------- סגירה ידנית (025) ----------------
 
-def close_manually(db: Session, debt: Debt, actor: User, reason: str) -> None:
-    if not (reason or "").strip():
+# סוגי הנימוק לסגירה ידנית (עסקי §7.1.2: "פטור, עבודה חלופית"), ועוד טקסט חופשי – החלטה 304
+CLOSE_KINDS: dict[str, str] = {"exemption": "פטור", "alternative_work": "עבודה חלופית", "other": "אחר"}
+
+
+def close_manually(db: Session, debt: Debt, actor: User, reason: str | None, kind: str = "other") -> None:
+    """המרכזת סוגרת חובה פתוחה עם נימוק חובה: פטור, עבודה חלופית (פירוט לא חובה) או טקסט חופשי.
+    הנימוק נשמר ב-close_reason, הסוגרת ב-closed_by, והבקשה הפעילה וכל מה שתלוי בה מתבטלים."""
+    if kind not in CLOSE_KINDS:
+        bad("סוג סגירה לא מוכר")
+    note = (reason or "").strip()
+    if kind == "other" and not note:
         bad("נימוק הוא שדה חובה")
-    for r in debt.requests:
-        if r.status in ACTIVE_MR:
-            set_mr_status(db, r, MRStatus.cancelled, actor, "החובה נסגרה ידנית")
-            cancel_calls_for(db, r)
-    set_debt_status(db, debt, DebtStatus.closed_manual, actor, reason)
+    # רק חובה פתוחה או בתהליך. can_transition_duty מתירה מעבר לאותו מצב (no-op), ולכן סגירה שנייה נבדקת כאן
+    if debt.status not in OPEN_DEBT or not can_transition_duty(debt.status, DebtStatus.closed_manual):
+        raise InvalidMakeupTransition("makeup_duty", debt.status, DebtStatus.closed_manual)
+    text = note if kind == "other" else CLOSE_KINDS[kind] + (f": {note}" if note else "")
+    _cancel_dependents(db, debt, actor, "החובה נסגרה ידנית")
+    set_debt_status(db, debt, DebtStatus.closed_manual, actor, text, details={"close_kind": kind})
 
 
-# ---------------- בקשות (029, 030, 031) ----------------
+# ---------------- דוח חובות ותיקות (049) ----------------
+
+def months_before(dt: datetime, months: int) -> datetime:
+    """אותו רגע, months חודשים קלנדריים אחורה (31.5 פחות 3 חודשים = 28/29.2) – החלטה 306."""
+    y, m = divmod(dt.year * 12 + dt.month - 1 - months, 12)
+    m += 1
+    return dt.replace(year=y, month=m, day=min(dt.day, calendar.monthrange(y, m)[1]))
+
+
+def old_duty_cutoff(db: Session) -> tuple[int, datetime]:
+    """חובה פתוחה שנוצרה לפני הרגע הזה נחשבת ותיקה (makeups.old_duty_months, ⏳ שאלה 25)."""
+    months = app_settings.get("makeups.old_duty_months", db) or 0
+    return months, months_before(now(), months)
+
+
+# ---------------- בקשות וזכאות (029–031) ----------------
+# פתיחת בקשה ואישור זכאות: services/makeup_requests.py. השמות כאן נשארים לקוד קיים ולענפים מקבילים (החלטה 261).
 
 def open_requests(db: Session, debts: list[Debt], actor: User) -> list[MakeupRequest]:
-    """בקשה נפרדת (ניסיון חדש) לכל חובה. batch_id מקשר את הבקשות שנשלחו יחד (§4.6, עסקי §7.2.1 #4)."""
-    out = []
-    batch = str(uuid.uuid4())
-    for debt in debts:
-        if debt.status not in OPEN_DEBT:
-            bad("החובה כבר סגורה")
-        if active_request(debt):
-            bad(f"יש כבר בקשה פעילה ל{debt.event.title}")
-        max_attempts = app_settings.get("makeups.max_attempts", db)
-        if max_attempts and len(debt.requests) >= max_attempts:
-            bad("הגעת למספר הניסיונות המרבי")
-        mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id,
-                           batch_id=batch, status=MRStatus.awaiting_eligibility, call_pref=default_call_pref())
-        db.add(mr)
-        db.flush()
-        debt.requests.append(mr)
-        if debt.status == DebtStatus.open:
-            set_debt_status(db, debt, DebtStatus.in_progress, actor)
-        record(db, "makeup_request", mr.id, "נפתחה בקשה", actor=actor, new={"status": mr.status})
-        coord = subject_coordinator(db, debt)
-        if coord:
-            notify(db, coord, "eligibility_new", f"בקשת זכאות להשלמה: {debt.student.full_name}", body=debt.event.title,
-                   link="/", channels=("in_app",), group_key=f"elig-new-{coord.id}-{today().isoformat()}")
-        out.append(mr)
-    return out
+    from .makeup_requests import open_requests as _open
+    return _open(db, debts, actor)
 
 
 def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
-    if not approve and not (note or "").strip():
-        bad("דחייה מחייבת נימוק")
-    for mr in mrs:
-        if mr.status != MRStatus.awaiting_eligibility:
-            bad("הבקשה כבר טופלה")
-        mr.eligibility_by_id = actor.id
-        mr.eligibility_at = now()
-        mr.eligibility_note = note
-        if approve:
-            set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor)
-            notify(db, mr.debt.student, "eligibility", f"הזכאות להשלמה ב{mr.debt.event.title} אושרה",
-                   body="אפשר לבחור מועד", link="/me/makeups", action_label="לבחירת מועד")
-        else:
-            set_mr_status(db, mr, MRStatus.eligibility_rejected, actor, note)
-            if mr.debt.status == DebtStatus.in_progress:
-                set_debt_status(db, mr.debt, DebtStatus.open, actor)
-            # הנימוק נשמר במערכת אבל לא מוצג לתלמידה
-            notify(db, mr.debt.student, "eligibility", f"בקשת ההשלמה ב{mr.debt.event.title} לא אושרה",
-                   body="לפרטים אפשר לפנות למזכירות", link="/me/makeups")
+    from .makeup_requests import decide_eligibility as _decide
+    _decide(db, mrs, actor, approve, note)
 
 
 # ---------------- מועדים (026, 027) ----------------
@@ -450,14 +479,19 @@ def schedule_call(db: Session, mr: MakeupRequest) -> None:
 
 
 def cancel_calls_for(db: Session, mr: MakeupRequest) -> None:
-    """נקודת ההרחבה לביטול צינתוק כשחובה, בקשה או שיבוץ מתבטלים."""
+    """נקודת ההרחבה לביטול צינתוק כשחובה, בקשה או שיבוץ מתבטלים. צינתוק מתוכנן שלא נשאר בו פריט נמחק.
+    הבדיקה אם נשאר פריט היא בשאילתה: call.items שכבר נטען בסשן (בלי autoflush) עדיין מכיל את הפריט שנמחק."""
+    calls = set()
     for item in db.query(CallItem).filter(CallItem.request_id == mr.id, CallItem.cancelled.is_(False)).all():
         if item.call.status == "scheduled":
+            calls.add(item.call)
             db.delete(item)
     db.flush()
-    for call in db.query(Call).filter(Call.status == "scheduled").all():
-        if not call.items:
+    for call in calls:
+        if not db.query(CallItem).filter(CallItem.call_id == call.id).count():
             db.delete(call)
+        else:
+            db.expire(call, ["items"])
 
 
 def set_call_pref(db: Session, mr: MakeupRequest, pref: CallPref) -> None:

@@ -39,6 +39,7 @@ import StudentHome from './pages/student/StudentHome'
 import StudentMakeups from './pages/student/StudentMakeups'
 import { StudentMissing, StudentRequests, StudentResults } from './pages/student/StudentLists'
 import { HandledButton } from './components/HandledButton'
+import Eligibility from './pages/Eligibility'
 
 export default function App() {
   const { me, loading } = useAuth()
@@ -72,12 +73,13 @@ export default function App() {
             <Route path="/events/:id/edit" element={<RequireRole pattern="/events/:id/edit"><EventForm /></RequireRole>} />
             <Route path="/coordinator/events" element={<RequireRole pattern="/coordinator/events"><MyEvents /></RequireRole>} />
             <Route path="/coordinator/debts" element={<RequireRole pattern="/coordinator/debts"><Debts mine /></RequireRole>} />
+            <Route path="/coordinator/eligibility" element={<RequireRole pattern="/coordinator/eligibility"><Eligibility /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
             <Route path="/coordinator/missing" element={<RequireRole pattern="/coordinator/missing"><MissingReport /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
             <Route path="/secretary/today" element={<RequireRole pattern="/secretary/today"><SecretaryToday /></RequireRole>} />
             <Route path="/secretary/assignments" element={<RequireRole pattern="/secretary/assignments"><Assignments /></RequireRole>} />
-            <Route path="/secretary/slots" element={<RequireRole pattern="/secretary/slots"><Slots /></RequireRole>} />
+            <Route path="/makeup-sessions" element={<RequireRole pattern="/makeup-sessions"><Slots /></RequireRole>} />
             <Route path="/slots/:id" element={<RequireRole pattern="/slots/:id"><SlotPage /></RequireRole>} />
             <Route path="/secretary/queue" element={<RequireRole pattern="/secretary/queue"><ImportQueue /></RequireRole>} />
             <Route path="/secretary/imports" element={<RequireRole pattern="/secretary/imports"><Imports /></RequireRole>} />

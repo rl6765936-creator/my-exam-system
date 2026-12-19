@@ -4,6 +4,7 @@ import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
+import { OpenRequestModal } from '../components/OpenRequestModal'
 
 export default function Students() {
   const [q, setQ] = useState('')
@@ -11,6 +12,7 @@ export default function Students() {
   const base = useApi<any>('/basedata')
   const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}${hc ? `&home_class_id=${hc}` : ''}`)
   const [edit, setEdit] = useState<any>(null)
+  const [onBehalf, setOnBehalf] = useState<{ id: number; name: string } | null>(null)
   const [temp, setTemp] = useState<{ name: string; password: string; login: string } | null>(null)
   const act = useAct()
   // איפוס סיסמה לתלמידה (משימה 107): הסיסמה הזמנית מוצגת פעם אחת בלבד
@@ -41,6 +43,7 @@ export default function Students() {
                 <td className="row">
                   <button className="btn sm" onClick={() => setEdit(s)}>עריכה</button>
                   {s.status !== 'graduate' && <button className="btn sm" onClick={() => resetPassword(s)}>{T.auth.resetStudent}</button>}
+                  <button className="btn sm" onClick={() => setOnBehalf({ id: s.id, name: s.full_name })}>{T.makeups.onBehalf}</button>
                 </td>
               </tr>
             ))}</tbody>
@@ -57,6 +60,7 @@ export default function Students() {
           </div>
         </Modal>
       )}
+      {onBehalf && <OpenRequestModal student={onBehalf} onClose={() => setOnBehalf(null)} />}
       {edit && base.data && <StudentForm s={edit} base={base.data} onClose={() => { setEdit(null); reload() }} />}
     </div>
   )
