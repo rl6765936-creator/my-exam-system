@@ -1,5 +1,5 @@
 """אירועים, לוח מרכזי, לוח עומס, בקשות אישור (משימות 017–018, 059–087)."""
-from datetime import date, timedelta
+from datetime import date
 from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -18,6 +18,7 @@ from ..security import (
 )
 from ..serializers import event_out
 from ..services import clash as engine
+from ..services import create_flow
 from ..services import events as svc
 from ..services.files import save_upload
 from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
@@ -26,7 +27,6 @@ from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
 from ..services.makeup import slot_examinees
 from ..services.notify import notify
-from ..services.school_calendar import SchoolDays
 from ..services.util import ATT_LABEL, fmt_date
 
 router = APIRouter()
@@ -45,9 +45,9 @@ class EventIn(BaseModel):
     teacher_name: str | None = None
     description: str | None = None
     internal_notes: str | None = None
-    fixed: bool | None = False
-    blocked_before: int | None = 0
-    blocked_after: int | None = 0
+    fixed: bool | None = None  # חובה (חוץ ממבחן חיצוני, שהוא קבוע אוטומטית). נבדק ב-normalize_fields
+    blocked_before: int | None = None  # חובה במבחן
+    blocked_after: int | None = None  # ברירת מחדל 0
     postponable: bool = False
     max_postpone_days: int | None = None
     allow_advance: bool = False
@@ -107,20 +107,26 @@ def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
         forbid(ADD_OUT_OF_SCOPE)
 
 
-def _analysis(db: Session, user: User, e: Event, findings) -> dict:
-    mine = _my_students(db, user)
-    return {
-        "findings": svc.findings_view(db, user, findings, mine),
-        "has_clash": any(f.kind == "clash" for f in findings),
-        "needs_approval_from": sorted({f.owner_name for f in findings if f.kind == "clash" and f.approver_id != e.owner_id}),
-        "alternatives": svc.alternatives_for(db, e) if any(f.kind == "clash" for f in findings) else [],
-    }
+def _analysis(db: Session, user: User, e: Event, findings, on_date: Date | None = None, allowed=None) -> dict:
+    """תצוגת ההתנגשות (create_flow.report): שמות רק של התלמידות של בעלת האירוע, גם כשמזכירה מקלידה."""
+    p = engine.ProposedEvent.from_event(e, on_date=on_date)
+    return create_flow.report(db, e.owner, p, findings, allowed=allowed)
+
+
+def _notify_on_behalf(db: Session, owner: User, typed_by: User | None, e: Event, created: bool) -> None:
+    """מזכירה (או מחליפה) יצרה או ערכה אירוע בשם המרכזת: המרכזת מקבלת הודעה בסיכום היומי (עסקי §5.1.6)."""
+    if typed_by is None:
+        return
+    what = "נוצר בשמך" if created else "עודכן בשמך"
+    notify(db, owner, "on_behalf", f"אירוע {what} על ידי {typed_by.full_name}: {e.title}",
+           body=fmt_date(e.date), link=f"/events/{e.id}", channels=("digest",))
 
 
 def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | None = None) -> dict:
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
     _validate_scope(db, owner, body)
+    svc.check_school_day(db, body.type, body.date)
     if existing is None:
         e = Event(owner_id=owner.id, typed_by_id=(typed_by or owner).id, status=EventStatus.draft)
         db.add(e)
@@ -136,6 +142,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     if body.draft:
         e.status = EventStatus.draft
         record(db, "event", e.id, "יצירה כמועד לא סופי" if existing is None else "עריכה", actor=owner, typed_by=typed_by)
+        _notify_on_behalf(db, owner, typed_by, e, existing is None)
         notify(db, owner, "draft_saved", f"קבעת מועד לא סופי ל{e.title}", body="כדאי לברר ולאשר",
                link=f"/events/{e.id}")
         db.commit()
@@ -143,27 +150,27 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     findings = svc.check_event(db, e)
     a = _analysis(db, user, e, findings)
     other_approvers = svc.approvers_needed(findings, owner)
-    if other_approvers and not body.send_request:
+    # E3: התנגשות (גם עם אירוע של המרכזת עצמה) – לא נשמר, ומוחזרת תצוגת ההתנגשות. send_request הוא
+    # נקודת החיבור של בקשת האישור (#154, E4)
+    if a["has_clash"] and not body.send_request:
         db.rollback()
         return {"saved": False, **a}
-    loads = [f for f in findings if f.kind == "load"]
-    if loads and not other_approvers and not body.confirm_load:
+    if a["load_only"] and not body.confirm_load:
         db.rollback()
-        return {"saved": False, "load_only": True, **a}
+        return {"saved": False, **a}
     record(db, "event", e.id, "יצירה" if existing is None else "עריכה לפני פרסום", actor=owner, typed_by=typed_by,
            new=svc.creation_snapshot(e))
-    if typed_by:
-        notify(db, owner, "on_behalf", f"אירוע נוצר בשמך על ידי {typed_by.full_name}: {e.title}",
-               body=fmt_date(e.date), link=f"/events/{e.id}", channels=("digest",))
+    _notify_on_behalf(db, owner, typed_by, e, existing is None)
     if other_approvers:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=owner,
                                  reason=None, urgent_flag=body.urgent)
+        svc.notify_draft_owners(db, e)  # ממתין לאישור כבר נספר במנוע – "תופס את היום"
         db.commit()
-        return {"saved": True, "status": "pending_approval", "request_id": req.id, "event": event_out(db, user, e), **a}
+        return {**a, "saved": True, "status": "pending_approval", "request_id": req.id, "event": event_out(db, user, e)}
     svc.publish(db, e, owner)
     db.commit()
-    return {"saved": True, "status": "published", "event": event_out(db, user, e), **a}
+    return {**a, "saved": True, "status": "published", "event": event_out(db, user, e)}
 
 
 @router.post("/events")
@@ -179,7 +186,8 @@ def _get_event(db: Session, eid: int) -> Event:
 
 
 def _visible(db: Session, user: User, e: Event) -> None:
-    if e.status == EventStatus.draft and e.owner_id != user.id and not can_manage_event(db, user, e):
+    """מועד לא סופי הוא טיוטה פרטית (עסקי §5.1.2): רק בעלת האירוע, ומי שהקלידה אותו בשמה (החלטה 405)."""
+    if e.status == EventStatus.draft and user.id not in (e.owner_id, e.typed_by_id):
         raise HTTPException(404, "האירוע לא נמצא")
 
 
@@ -249,25 +257,27 @@ class PublishDraftIn(BaseModel):
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
     e = _get_event(db, eid)
+    _visible(db, user, e)
     _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
     findings = svc.check_event(db, e)
     a = _analysis(db, user, e, findings)
     others = svc.approvers_needed(findings, e.owner)
-    if others and not body.send_request:
+    if a["has_clash"] and not body.send_request:  # כמו ביצירה (נקודת החיבור ל-E4)
         return {"saved": False, **a}
-    if [f for f in findings if f.kind == "load"] and not others and not body.confirm_load:
-        return {"saved": False, "load_only": True, **a}
+    if a["load_only"] and not body.confirm_load:
+        return {"saved": False, **a}
     if others:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=e.owner,
                                  reason=None, urgent_flag=body.urgent)
+        svc.notify_draft_owners(db, e)
         db.commit()
-        return {"saved": True, "status": "pending_approval", "request_id": req.id, **a}
+        return {**a, "saved": True, "status": "pending_approval", "request_id": req.id}
     svc.publish(db, e, e.owner)
     db.commit()
-    return {"saved": True, "status": "published", **a}
+    return {**a, "saved": True, "status": "published"}
 
 
 class DetailsIn(BaseModel):
@@ -321,8 +331,7 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     _manage(db, user, e)
     imp = svc.change_date_impact(db, e, body.date)
     findings = imp.pop("findings")
-    a = _analysis(db, user, e, findings)
-    a["alternatives"] = svc.alternatives_for(db, e, body.date, allowed=svc.date_rules_checker(db, e)) if a["has_clash"] else []
+    a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
     chains = svc.chain_search(db, e, body.date) if a["has_clash"] and e.type in EXAM_TYPES else []
     return {**imp, **a, "chains": chains}
 
@@ -343,7 +352,7 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
     others = svc.approvers_needed(findings, requester)
     if others:
         if not body.send_request:
-            a = _analysis(db, user, e, findings)
+            a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
             return {"saved": False, **a}
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
@@ -574,40 +583,6 @@ def board(start: date, end: date, group_type: str | None = None, group_id: int |
         scores = engine.load_by_day(db, start, end, ids)
         load = {d.isoformat(): engine.load_level(v, len(ids)) for d, v in scores.items()}
     return {"events": out, "makeup_slots": slots, "holidays": holidays, "load": load}
-
-
-class LoadIn(BaseModel):
-    start: Date
-    end: date
-    group_type: GroupType | None = None
-    group_id: int | None = None
-    student_ids: list[int] | None = None
-    exclude_event_id: int | None = None
-    event_id: int | None = None
-
-
-@router.post("/load")
-def load_month(body: LoadIn, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    """לוח עומס צבוע: ציון עומס לכל יום לפי המשתתפות, וסימון ימים שאינם ימי לימודים (068)."""
-    if body.event_id:
-        ids = participant_ids(_get_event(db, body.event_id))
-    elif body.student_ids is not None:
-        ids = set(body.student_ids)
-    elif body.group_type:
-        ids = {s.id for s in group_students(db, body.group_type, body.group_id)}
-    else:
-        ids = set()
-    scores = engine.load_by_day(db, body.start, body.end, ids, {body.exclude_event_id or body.event_id} - {None})
-    sd = SchoolDays(db)
-    days = []
-    cur = body.start
-    while cur <= body.end:
-        off = sd.off.get(cur)
-        days.append({"date": cur.isoformat(), "school_day": sd.is_school_day(cur),
-                     "holiday": off.name if off else ("שבת" if cur.weekday() == 5 else None),
-                     "score": scores.get(cur, 0), "level": engine.load_level(scores.get(cur, 0), len(ids))})
-        cur += timedelta(days=1)
-    return {"days": days, "students": len(ids)}
 
 
 # ---------------- בקשות אישור ----------------

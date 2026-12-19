@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from app.clock import today
-from app.models import ApprovalRequest, Event, Notification, Specialization, Subject, User
+from app.models import ApprovalRequest, Event, EventStatus, Notification, Specialization, Subject, User
 from app.services.school_calendar import SchoolDays
 
 
@@ -10,7 +10,7 @@ def _body(db, coord_username, subject_name, spec_name, d, **kw):
     spec = db.query(Specialization).filter_by(name=spec_name).one()
     b = {"type": "internal_exam", "title": f"בדיקה – {subject_name}", "subject_id": subj.id,
          "group_type": "specialization", "group_id": spec.id, "date": d.isoformat(), "time": "09:00",
-         "blocked_before": 0, "postponable": True}
+         "blocked_before": 0, "fixed": False, "postponable": True}
     b.update(kw)
     return b
 
@@ -59,7 +59,8 @@ def test_seeded_pending_request_can_be_rejected_with_reason(client, as_, db):
 
 
 def test_other_coordinator_sees_planning_only(client, as_, db):
-    e = db.query(Event).join(User, Event.owner_id == User.id).filter(User.username == "miriam").first()
+    e = (db.query(Event).join(User, Event.owner_id == User.id)
+         .filter(User.username == "miriam", Event.status != EventStatus.draft).first())  # טיוטה רק לבעלת האירוע
     r = client.get(f"/api/events/{e.id}", headers=as_("chana"))
     assert r.status_code == 200
     assert r.json()["full"] is False

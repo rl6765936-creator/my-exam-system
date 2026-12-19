@@ -28,6 +28,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           <div className="nav-sec">{T.nav.sections.coordinator}</div>
           {L('/coordinator/events', T.nav.coordinator.events)}
           {L('/coordinator/debts', T.nav.coordinator.debts)}
+          {L('/coordinator/eligibility', T.makeups.eligTitle)}
           {L('/coordinator/missing', T.nav.coordinator.missing)}
           {L('/quiz-records', T.quizzes.nav)}
           {L('/postpone', T.nav.coordinator.postpones)}

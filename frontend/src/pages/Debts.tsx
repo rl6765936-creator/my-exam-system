@@ -51,7 +51,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
-                      <button className="btn sm" onClick={async () => { if (await act(() => post(`/students/${d.student_id}/requests`, { debt_ids: [d.id] }), 'נפתחה בקשה בשם התלמידה')) reload() }}>פתיחת בקשה בשמה</button>
+                      <button className="btn sm" onClick={async () => { if (await act(() => post('/makeup-requests', { duty_ids: [d.id], student_id: d.student_id }), 'נפתחה בקשה בשם התלמידה')) reload() }}>פתיחת בקשה בשמה</button>
                     )}
                     {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
                       <button className="btn sm mark" onClick={() => setAssign(d)}>שיבוץ בוגרת</button>

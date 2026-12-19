@@ -11,12 +11,12 @@ from ..clock import now
 from ..services import app_settings
 from ..db import get_db
 from ..models import (
-    AttStatus, CallLog, Debt, DebtStatus, EmailOutbox, Event, ImportJob, ImportRow,
+    CallLog, Debt, DebtStatus, EmailOutbox, ImportJob, ImportRow,
     PostponeRequest, QuizRecord, Role, StoredFile, Student,
     StudentSpecialization, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_download_file, can_manage_event, forbid, has_role, is_secretary,
+    STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary,
     my_subject_ids, require_roles, scope_filter,
 )
 from ..services import after_exam as ae
@@ -24,9 +24,8 @@ from ..services import home as hm
 from ..services import importer
 from ..services.digest import info_items
 from ..services import files
-from ..services.groups import participant_ids
 from ..services.jobs import run_job
-from ..services.util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL
+from ..services.util import DEBT_REASON_LABEL, DEBT_STATUS_LABEL
 
 router = APIRouter()
 SEC = require_roles(Role.secretary)
@@ -37,70 +36,7 @@ def _xlsx(data: bytes, name: str) -> Response:
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
-# ---------------- נוכחות ותוצאות (019–021, 024) ----------------
-
-def _event_for_results(db: Session, user: User, eid: int) -> Event:
-    e = db.get(Event, eid)
-    if e is None:
-        raise HTTPException(404, "לא נמצא")
-    if not (is_secretary(user) or can_manage_event(db, user, e) or e.subject_id in my_subject_ids(db, user)):
-        forbid("מרכזת רואה רק מבחנים שלה")
-    return e
-
-
-@router.get("/events/{eid}/attendance")
-def attendance(eid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    e = _event_for_results(db, user, eid)
-    res = ae.results_for(db, e)
-    db.commit()
-    appr = ae.approver_for_list(db, e)
-    return {
-        "list_status": e.list_status.value, "can_approve": appr is not None and appr.id in acting_ids(db, user),
-        "counts": ae.list_counts(db, e),
-        "rows": [{"student_id": r.student_id, "name": r.student.full_name, "national_id": r.student.national_id,
-                  "status": r.status.value, "status_label": ATT_LABEL[r.status.value], "source": r.source}
-                 for r in sorted(res, key=lambda r: r.student.full_name)],
-    }
-
-
-@router.get("/events/{eid}/attendance/template.xlsx")
-def attendance_template(eid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
-                        db: Session = Depends(get_db)):
-    e = _event_for_results(db, user, eid)
-    rows = sorted([[s.national_id, s.full_name, "", "", ""] for s in
-                   db.query(Student).filter(Student.id.in_(participant_ids(e))).all()], key=lambda r: r[1])
-    return _xlsx(importer.template_xlsx(["ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"], rows), f"attendance-{e.id}.xlsx")
-
-
-class AttIn(BaseModel):
-    student_id: int
-    status: AttStatus
-
-
-@router.post("/events/{eid}/attendance")
-def set_att(eid: int, body: AttIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
-            db: Session = Depends(get_db)):
-    e = _event_for_results(db, user, eid)
-    if body.student_id not in participant_ids(e):
-        bad("התלמידה אינה משתתפת")
-    if body.status == AttStatus.postponed:
-        bad("\"נדחה באישור\" נקבע רק מבקשת דחייה")
-    ae.set_attendance(db, e, body.student_id, body.status, user, "manual")
-    ae.mark_list_pending(db, e)
-    db.commit()
-    return {"ok": True}
-
-
-@router.post("/events/{eid}/attendance/approve")
-def approve_att(eid: int, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
-    e = _event_for_results(db, user, eid)
-    appr = ae.approver_for_list(db, e)
-    if appr is None or appr.id not in acting_ids(db, user):
-        forbid("רק מרכזת המקצוע מאשרת את הרשימה")
-    counts = ae.approve_list(db, e, user)
-    db.commit()
-    return counts
-
+# נוכחות ותוצאות של המבחן המקורי (019–021): routers/attendance.py
 
 # ---------------- בקשת דחייה – צד המרכזת (099) ----------------
 
@@ -152,7 +88,9 @@ async def import_preview(kind: str = Form(...), context: str = Form("{}"), file:
         forbid("אין הרשאה לייבוא מהסוג הזה")
     ctx = json.loads(context or "{}")
     if kind == "attendance":
-        _event_for_results(db, user, int(ctx["event_id"]))
+        from ..services.attendance import check_results_event
+        from .attendance import event_for_results
+        check_results_event(event_for_results(db, user, int(ctx["event_id"])))
     _, content = await files.read_checked_upload(file, (".xlsx",), "קובץ Excel (xlsx)")
     job = importer.create(db, kind, content, file.filename or "file.xlsx", user, ctx)
     db.commit()

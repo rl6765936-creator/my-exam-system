@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
@@ -27,9 +28,15 @@ POSTPONE_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.su
 
 
 # ---------------- אימות הטופס (059) ----------------
+# אילו שדות שייכים לכל סוג (עסקי §9.1, החלטה 181). הלקוח מחזיק עותק של אותה טבלה ב-frontend/src/eventForm.ts.
+PREP_START_TYPES = {EventType.project, EventType.submission}  # "תחילת תקופת הכנה: פרויקט ועבודה"
+BLOCKED_DAYS_TYPES = set(EXAM_TYPES)  # מנוע ההתנגשויות משתמש בימים החסומים רק בין מבחנים (טכנולוגי §5.2)
+POSTPONE_FIELD_TYPES = {EventType.internal_exam, EventType.submission, EventType.project}  # חיצוני: נעול
+NON_SCHOOL_DAY_TYPES_KEY = "events.non_school_day_types"  # ⏳ החלטה 182
+
 
 def normalize_fields(data: dict) -> dict:
-    """אוכף את כללי הטופס לפי סוג, גם בשרת."""
+    """אוכף את כללי הטופס לפי סוג, גם בשרת: שדות חובה, טווחים, ושדות שלא שייכים לסוג מתאפסים."""
     t = EventType(data["type"])
     if not (data.get("title") or "").strip():
         bad("שם או מקצוע הוא שדה חובה")
@@ -37,27 +44,48 @@ def normalize_fields(data: dict) -> dict:
         bad("תאריך ושעה הם שדות חובה")
     if data.get("group_type") is None:
         bad("קבוצה היא שדה חובה")
-    if t not in (EventType.project, EventType.submission):
+    if t not in PREP_START_TYPES:
         data["prep_start"] = None
+    elif data.get("prep_start") and data["prep_start"] > data["date"]:
+        bad("תחילת תקופת ההכנה צריכה להיות לפני מועד האירוע")
     if t == EventType.external_exam:
         data["fixed"] = True  # חיצוני = קבוע אוטומטית, ושדות הדחייה נעולים
+    if t not in POSTPONE_FIELD_TYPES:
         data["postponable"] = False
-        data["max_postpone_days"] = None
-        data["allow_advance"] = False
-    if t in (EventType.trip, EventType.activity):
-        data["postponable"] = False
-        data["max_postpone_days"] = None
         data["allow_advance"] = False
     if not data.get("postponable"):
         data["max_postpone_days"] = None
-    if t in EXAM_TYPES:
+    elif data.get("max_postpone_days") is not None and data["max_postpone_days"] < 1:
+        bad("מקסימום ימי דחייה הוא לפחות יום לימודים אחד")
+    if data.get("duration_minutes") is not None and data["duration_minutes"] < 1:
+        bad("משך האירוע הוא מספר דקות חיובי")
+    if t in BLOCKED_DAYS_TYPES:
         if data.get("blocked_before") is None:
             bad("ימים חסומים לפני הוא שדה חובה במבחן")
-    data["blocked_before"] = max(0, int(data.get("blocked_before") or 0))
-    data["blocked_after"] = max(0, int(data.get("blocked_after") or 0))
+        if data.get("blocked_after") is None:
+            data["blocked_after"] = 0  # "אחרי" ברירת מחדל 0
+        if data["blocked_before"] < 0 or data["blocked_after"] < 0:
+            bad("מספר הימים החסומים לא יכול להיות שלילי")
+    else:
+        data["blocked_before"] = data["blocked_after"] = 0
     if data.get("fixed") is None:
         bad("קבוע או גמיש הוא שדה חובה")
     return data
+
+
+def school_day_error(db: Session, event_type: EventType, d: date) -> str | None:
+    """אירוע לא חל ביום שאינו יום לימודים, חוץ מהסוגים שבהגדרה (טכנולוגי §5.1, החלטה 182)."""
+    if SchoolDays(db).is_school_day(d):
+        return None
+    if EventType(event_type).value in app_settings.get(NON_SCHOOL_DAY_TYPES_KEY, db):
+        return None
+    return f"{fmt_date(d)} אינו יום לימודים (שבת, חג או חופשה). אפשר לבחור יום לימודים אחר"
+
+
+def check_school_day(db: Session, event_type: EventType, d: date) -> None:
+    err = school_day_error(db, event_type, d)
+    if err:
+        raise HTTPException(400, {"code": "not_school_day", "message_he": err, "details": {"date": d.isoformat()}})
 
 
 # ---------------- עזרים ----------------
@@ -133,27 +161,44 @@ def publish(db: Session, event: Event, actor: User | None, *, notify_students: b
     event.status = EventStatus.published
     record(db, "event", event.id, "פרסום", actor=actor, old={"status": old}, new={"status": event.status},
            approver=approver)
-    if notify_students and event.source != EventSource.import_ and event.type in NOTIFY_ON_PUBLISH:
-        for s in students_of(db, participant_ids(event)):
-            notify(db, s, "event_new", f"{EVENT_TYPE_LABEL[event.type.value]} חדש: {event.title}",
-                   body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
-                   ref_type="event", ref_id=event.id)
     notify_draft_owners(db, event)
     bus.publish(db, bus.EventPublished(event=event, actor=actor, notify_students=notify_students))
 
 
-def notify_draft_owners(db: Session, event: Event) -> None:
-    """מועד לא סופי: אם מרכזת אחרת תופסת את היום, בעלת הטיוטה מקבלת הודעה."""
-    if event.type not in EXAM_TYPES:
+@bus.subscribe(bus.EventPublished)
+def _notify_participants_on_publish(db: Session, ev: bus.EventPublished) -> None:
+    """notifications מאזין ל-EventPublished (טכנולוגי §2.3): התראה למשתתפות על מבחן, הגשה ופרויקט, חוץ מייבוא."""
+    event = ev.event
+    if not ev.notify_students or event.source == EventSource.import_ or event.type not in NOTIFY_ON_PUBLISH:
         return
+    for s in students_of(db, participant_ids(event)):
+        notify(db, s, "event_new", f"{EVENT_TYPE_LABEL[event.type.value]} חדש: {event.title}",
+               body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
+               ref_type="event", ref_id=event.id)
+
+
+def notify_draft_owners(db: Session, event: Event) -> None:
+    """מועד לא סופי (עסקי §5.1.2 סעיף 3): מרכזת אחרת "תפסה את היום" – האירוע שלה (שפורסם, ממתין לאישור או
+    זז) היה מתנגש עם הטיוטה לו הטיוטה הייתה מתפרסמת (אותו יום או ימים חסומים, לאותן תלמידות). בעלת הטיוטה
+    מקבלת הודעה אחת לכל זוג (טיוטה, אירוע) – group_key. עומס בלבד לא "תופס את היום" (החלטה 404)."""
     ids = participant_ids(event)
+    if not ids or event.type not in EXAM_TYPES:
+        return
+    sd = SchoolDays(db)
+    taker = engine.Existing.of(event)
     drafts = db.query(Event).options(selectinload(Event.participants)).filter(
-        Event.status == EventStatus.draft, Event.date == event.date, Event.owner_id != event.owner_id).all()
+        Event.status == EventStatus.draft, Event.owner_id != event.owner_id, Event.date >= today(),
+        Event.date.between(event.date - timedelta(days=engine.WINDOW), event.date + timedelta(days=engine.WINDOW)),
+        Event.type.in_(list(EXAM_TYPES))).all()
     for d in drafts:
-        if participant_ids(d) & ids:
-            notify(db, d.owner, "draft_taken", f"היום של המועד הלא סופי \"{d.title}\" נתפס",
-                   body=f"{event.owner.full_name} קבעה ב-{fmt_date(event.date)} את \"{event.title}\" לאותן תלמידות",
-                   link=event_link(d), ref_type="event", ref_id=d.id)
+        if not participant_ids(d) & ids:
+            continue
+        sub = engine.classify(engine.ProposedEvent.from_event(d), taker, sd)
+        if sub is None or sub.startswith("load"):
+            continue
+        notify(db, d.owner, "draft_taken", f"היום של המועד הלא סופי \"{d.title}\" נתפס",
+               body=f"{event.owner.full_name} קבעה ב-{fmt_date(event.date)} את \"{event.title}\" לאותן תלמידות",
+               link=event_link(d), ref_type="event", ref_id=d.id, group_key=f"draft-taken-{d.id}-{event.id}")
 
 
 # ---------------- בקשות אישור (069–072) ----------------
@@ -353,6 +398,9 @@ def expire_and_remind(db: Session) -> dict:
 # ---------------- שינוי תאריך (082, 083) ----------------
 
 def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
+    day_err = school_day_error(db, event.type, new_date)
+    if day_err:
+        return day_err
     if event.type not in POSTPONE_TYPES:
         return None
     if new_date > event.date:

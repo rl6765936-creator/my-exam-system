@@ -10,6 +10,8 @@
     has_clash(findings)                       # יש ממצא שדורש אישור?
     load_score(db, d, student_ids)            # ציון עומס ליום ולקבוצת תלמידות
     load_by_day(db, start, end, student_ids)  # ציון עומס לכל יום בטווח (הלוח הצבוע)
+    expected_by_day(db, days, ...)            # מה יקרה בכל יום (הלוח הצבוע)
+    events_by_day(db, start, end, ids)        # מספר האירועים של המשתתפות בכל יום
     alternatives(db, ...)                     # מועדים חלופיים (§5.3)
 
 כללים (לכל אירוע קיים E בסטטוס published או pending_approval שיש לו משתתפת משותפת עם המוצע;
@@ -38,7 +40,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Integer, and_, any_, bindparam, or_, select
+from sqlalchemy import Integer, and_, any_, bindparam, distinct, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session, selectinload
 
@@ -399,13 +401,16 @@ def load_by_day(db: Session, start: date, end: date, student_ids: set[int],
 
 
 def load_level(score: int, n_students: int) -> int:
-    """0 = פנוי, 1 = עומס קל, 2 = בינוני, 3 = כבד (החלטה 5: ניקוד חלקי מספר התלמידות)."""
+    """0 = פנוי, 1 = עומס קל, 2 = בינוני, 3 = כבד (החלטה 5: ניקוד חלקי מספר התלמידות).
+
+    הספים באחוזים בטבלת settings (החלטה 401): load.medium_from_percent (ברירת מחדל 50) ו-load.heavy_from_percent (200).
+    """
     if score <= 0 or n_students <= 0:
         return 0
-    ratio = score / n_students
-    if ratio < 0.5:
+    percent = score * 100 / n_students
+    if percent < app_settings.get("load.medium_from_percent"):
         return 1
-    if ratio < 2:
+    if percent < app_settings.get("load.heavy_from_percent"):
         return 2
     return 3
 
@@ -415,42 +420,88 @@ def load_score(db: Session, d: date, student_ids: set[int], exclude_event_ids: s
     return load_by_day(db, d, d, student_ids, exclude_event_ids).get(d, 0)
 
 
+# ---------------- לוח עומס צבוע ----------------
+
+def events_by_day(db: Session, start: date, end: date, student_ids: set[int],
+                  exclude_event_ids: set[int] | None = None) -> dict[date, int]:
+    """כמה אירועים פעילים יש לתלמידות בכל יום בטווח (טכנולוגי §5.2 "מספר האירועים של המשתתפות")."""
+    if not student_ids or start > end:
+        return {}
+    stmt = (
+        select(Event.date, func.count(distinct(Event.id)))
+        .join(EventParticipant, EventParticipant.event_id == Event.id)
+        .where(Event.status.in_(ACTIVE), Event.date.between(start, end),
+               _among(EventParticipant.student_id, student_ids),
+               EventParticipant.manually_excluded.is_(False), EventParticipant.pending_add.is_(False))
+        .group_by(Event.date)
+    )
+    if exclude_event_ids:
+        stmt = stmt.where(Event.id.not_in(exclude_event_ids))
+    return {d: n for d, n in db.execute(stmt)}
+
+
+def _events_around(db: Session, first: date, last: date, exclude: set[int]) -> list[Event]:
+    """האירועים הפעילים שעשויים להשפיע על ימים ב-[first, last] (כולל ימים חסומים) – למסלול ה"יבש"."""
+    events = db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner)).filter(
+        Event.status.in_(ACTIVE),
+        Event.date.between(first - timedelta(days=WINDOW), last + timedelta(days=WINDOW))).all()
+    return [e for e in events if e.id not in exclude]
+
+
+def expected_by_day(db: Session, days: Iterable[date], *, student_ids: set[int], event_type: EventType,
+                    blocked_before: int = 0, blocked_after: int = 0, exclude_event_ids: set[int] | None = None,
+                    sd: SchoolDays | None = None) -> dict[date, str | None]:
+    """לכל יום: מה יקרה אם האירוע המוצע ייקבע בו – "clash" (דורש אישור), "load" (אזהרה) או None.
+
+    "סוג ההתנגשות הצפוי" של הלוח הצבוע (טכנולוגי §5.2). אותו סיווג כמו check, במסלול ה"יבש".
+    """
+    days = sorted(set(days))
+    if not days or not student_ids:
+        return {d: None for d in days}
+    sd = sd or SchoolDays(db)
+    exclude = set(exclude_event_ids or ())
+    events = _events_around(db, days[0], days[-1], exclude)
+    out: dict[date, str | None] = {}
+    for d in days:
+        p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
+                          blocked_after=blocked_after)
+        found = check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)
+        out[d] = CLASH if has_clash(found) else (LOAD if found else None)
+    return out
+
+
 # ---------------- מועדים חלופיים ----------------
 
 def alternatives(db: Session, *, target: date, student_ids: set[int], event_type: EventType, blocked_before: int = 0,
                  blocked_after: int = 0, exclude_event_ids: set[int] | None = None,
-                 allowed: Callable[[date], bool] | None = None, count: int | None = None) -> list[dict]:
-    """alternatives.count תאריכים קרובים בלי התנגשות ובלי ימים חסומים, ממוינים לפי עומס.
+                 allowed: Callable[[date], bool] | None = None, count: int | None = None,
+                 window: int | None = None) -> list[dict]:
+    """מועדים חלופיים (טכנולוגי §5.3): סורקים את כל ימי הלימודים בחלון של ±window ימי לימודים סביב target,
+    מסננים ימים עם התנגשות (כולל ימים חסומים) או ש-allowed(d) פוסלת, ממיינים לפי עומס ואז לפי מרחק,
+    ומחזירים count. רשימה ריקה = "אין תאריך פנוי בטווח".
 
-    החיפוש עד alternatives.window_school_days ימי לימודים לכל כיוון. allowed(d) -> bool לסינון נוסף.
+    count / window – ברירת מחדל מההגדרות alternatives.count / alternatives.window_school_days.
+    לשימוש חוזר: יצירה, שינוי תאריך, בקשה שנדחתה או פקעה, ושרשרת שנכשלה (החלטה 402).
     """
     count = count or app_settings.get("alternatives.count", db)
+    window = window or app_settings.get("alternatives.window_school_days", db)
     sd = SchoolDays(db)
     first_allowed = today() + timedelta(days=1)
     exclude = set(exclude_event_ids or ())
-    window = app_settings.get("alternatives.window_school_days", db)
-    first, last = sd.add(target, -window), sd.add(target, window)
-    # טווח רחב יותר לאירועים, בגלל ימים חסומים של אירועים שמחוץ לחלון
-    events = db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner)).filter(
-        Event.status.in_(ACTIVE),
-        Event.date.between(first - timedelta(days=WINDOW), last + timedelta(days=WINDOW))).all()
-    events = [e for e in events if e.id not in exclude]
+    first, last = max(sd.add(target, -window), first_allowed), sd.add(target, window)
+    if first > last:
+        return []
+    events = _events_around(db, first, last, exclude)
     found: list[date] = []
-    for delta in range(1, max((last - target).days, (target - first).days) + 1):
-        for d in (target + timedelta(days=delta), target - timedelta(days=delta)):
-            if d < first_allowed or d < first or d > last or not sd.is_school_day(d):
-                continue
-            if allowed and not allowed(d):
-                continue
+    d = first
+    while d <= last:
+        if d != target and sd.is_school_day(d) and (allowed is None or allowed(d)):
             p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
                               blocked_after=blocked_after)
             if not has_clash(check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)):
                 found.append(d)
-        if len(found) >= count:
-            break
-    found = found[:count]
-    scores = load_by_day(db, min(found), max(found), student_ids, exclude) if found else {}
-    res = [{"date": d.isoformat(), "load": scores.get(d, 0),
-            "level": load_level(scores.get(d, 0), len(student_ids))} for d in found]
-    res.sort(key=lambda x: (x["load"], abs((date.fromisoformat(x["date"]) - target).days)))
-    return res
+        d += timedelta(days=1)
+    scores = load_by_day(db, first, last, student_ids, exclude) if found else {}
+    found.sort(key=lambda x: (scores.get(x, 0), abs((x - target).days), x))
+    return [{"date": x.isoformat(), "load": scores.get(x, 0),
+             "level": load_level(scores.get(x, 0), len(student_ids))} for x in found[:count]]
