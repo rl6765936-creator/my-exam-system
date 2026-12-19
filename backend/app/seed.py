@@ -183,19 +183,23 @@ def run():
     past4 = mkevent(bracha, EventType.internal_exam, "תנ\"ך – ספר שמואל", sub["תנ\"ך"], HC, classes[0].id, sday(-12))
     past5 = mkevent(esther, EventType.internal_exam, "דקדוק אנגלי", sub["דקדוק אנגלי"], SP, S["הוראת אנגלית"].id, sday(-6))
 
-    # נוכחות ותוצאות: past1 ו-past2 – רשימה אושרה (נוצרות חובות); past3 – ממתינה לאישור; past5 – בלי רשימה
-    def fill(e, absent_every=5, fail_every=7):
+    # נוכחות ותוצאות (U1, שני שלבים): past1, past2 ו-past4 – נוכחות ורשימת מי שלא עברה (נוצרות חובות);
+    # past3 – רק נוכחות (ממתינה לרשימת מי שלא עברה); past5 – בלי נוכחות
+    def fill(e, absent_every=5, fail_every=7, absent_also=()):
+        failed = set()
+        who = miriam if e.owner_id == miriam.id else e.owner
         for j, sid in enumerate(sorted(ev.participant_ids(e))):
-            stt = AttStatus.absent if j % absent_every == 1 else AttStatus.failed if j % fail_every == 3 else AttStatus.passed
-            ae.set_attendance(db, e, sid, stt, miriam if e.owner_id == miriam.id else e.owner, "import")
+            absent = j % absent_every == 1 or sid in absent_also
+            ae.set_attendance(db, e, sid, AttStatus.absent if absent else AttStatus.present, who, "import")
+            if not absent and j % fail_every == 3:
+                failed.add(sid)
         ae.mark_list_pending(db, e)
+        return failed
 
     for e in (past1, past2, past4):
-        fill(e)
-        if e.id == past1.id:
-            # התלמידה הראשית נעדרה במבחן הזה
-            ae.set_attendance(db, e, talmida.id, AttStatus.absent, miriam, "import")
-        ae.approve_list(db, e, e.owner)
+        # התלמידה הראשית נעדרה ב-past1
+        failed = fill(e, absent_also=(talmida.id,) if e.id == past1.id else ())
+        ae.enter_failed(db, e, failed, e.owner)
     fill(past3, 4, 6)
     past3.list_pending_since = sday(-2)
     db.flush()

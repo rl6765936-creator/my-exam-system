@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// לשונית "נוכחות ותוצאות" בדף המבחן (Issue #144): סינון "טרם הוזן", תיקון ידני, אישור רשימה עם המונים.
+// לשונית "נוכחות ותוצאות" בדף המבחן (Issue #144, שני שלבים – U1 #184): סינון "טרם הוזן", עדכון ידני,
+// ורשימת מי שלא עברה לפי ת"ז.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,16 +16,25 @@ afterEach(() => {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-const row = (id: number, name: string, status: string, label: string) => ({
-  id, student_id: 100 + id, name, national_id: '123456782', status, status_label: label, source: 'import', score: null,
+const row = (id: number, name: string, status: string, label: string, nid = '123456782') => ({
+  id, student_id: 100 + id, name, national_id: nid, status, status_label: label, source: 'import', score: null,
 })
 
+// שלב 1: הוזנה נוכחות לחלק מהמשתתפות
 const VIEW: ResultsView = {
-  event_id: 7, list_status: 'pending', can_approve: true, approver: 'מרים', approved_by: null, approved_at: null,
-  store_score: false,
-  counts: { not_entered: 1, present: 0, absent: 1, passed: 1, failed: 1, postponed: 0 },
-  rows: [row(1, 'אסתי', 'passed', 'עברה'), row(2, 'בתיה', 'absent', 'נעדרה'), row(3, 'גילה', 'failed', 'לא עברה'),
+  event_id: 7, list_status: 'pending', stage: 'failed', can_enter_failed: false,
+  allowed_statuses: ['present', 'absent'], approved_by: null, approved_at: null, store_score: false,
+  counts: { not_entered: 1, present: 2, absent: 1, passed: 0, failed: 0, postponed: 0 },
+  rows: [row(1, 'אסתי', 'present', 'נכחה'), row(2, 'בתיה', 'absent', 'נעדרה'), row(3, 'גילה', 'present', 'נכחה'),
     row(4, 'דינה', 'not_entered', 'טרם הוזן')],
+}
+
+// שלב 2: כל הנוכחות הוזנה – אפשר להזין את רשימת מי שלא עברה
+const READY: ResultsView = {
+  ...VIEW, can_enter_failed: true,
+  counts: { not_entered: 0, present: 2, absent: 1, passed: 0, failed: 0, postponed: 0 },
+  rows: [row(1, 'אסתי', 'present', 'נכחה', '111111118'), row(2, 'בתיה', 'absent', 'נעדרה', '222222226'),
+    row(3, 'גילה', 'present', 'נכחה', '033333334')],
 }
 
 const calls = (m: ReturnType<typeof vi.fn>) =>
@@ -62,20 +72,49 @@ describe('נוכחות ותוצאות במבחן', () => {
     await waitFor(() => expect(calls(fetchMock)).toContainEqual(['/results/4', 'PATCH', JSON.stringify({ status: 'absent' })]))
   })
 
-  it('כפתור האישור מראה כמה נעדרו וכמה לא עברו, ואישור שולח approve', async () => {
-    const fetchMock = renderTab(VIEW)
-    const btn = await screen.findByRole('button', { name: `${T.attendance.approve} (1 נעדרו · 1 לא עברו)` })
-    fireEvent.click(btn)
-    const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText(T.attendance.approveNotEntered(1))).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: T.attendance.approveConfirm }))
-    await waitFor(() => expect(calls(fetchMock)).toContainEqual(['/events/7/results/approve', 'POST', expect.anything()]))
+  it('בשלב הנוכחות אפשר לבחור רק נכחה / נעדרה', async () => {
+    renderTab(VIEW)
+    await screen.findByText('אסתי')
+    const sel = screen.getByLabelText(`${T.attendance.cols.edit}: אסתי`) as HTMLSelectElement
+    expect([...sel.options].map((o) => o.value)).toEqual(['present', 'absent'])
+    expect(screen.getByTestId('stage').textContent).toBe(T.attendance.stage.failed)
   })
 
-  it('מי שאינה מרכזת המקצוע לא רואה כפתור אישור', async () => {
-    renderTab({ ...VIEW, can_approve: false })
+  it('כל עוד יש "טרם הוזן" – אי אפשר להזין את רשימת מי שלא עברה', async () => {
+    renderTab(VIEW)
+    expect(await screen.findByText(T.attendance.failedNeedsAttendance(1))).toBeTruthy()
+    expect(screen.queryByLabelText(T.attendance.failedLabel)).toBeNull()
+  })
+
+  it('רשימת מי שלא עברה לפי ת"ז: בודקת, מציגה את השמות ושולחת', async () => {
+    const fetchMock = renderTab(READY)
+    const box = await screen.findByLabelText(T.attendance.failedLabel)
+    fireEvent.change(box, { target: { value: '33333334\n' } }) // בלי האפס המוביל
+    fireEvent.click(screen.getByRole('button', { name: T.attendance.failedCheck }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText(T.attendance.failedSummary(1, 1))).toBeTruthy()
+    expect(within(dialog).getByText('גילה')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: T.attendance.failedConfirm }))
+    await waitFor(() => expect(calls(fetchMock)).toContainEqual(
+      ['/events/7/results/failed', 'POST', JSON.stringify({ national_ids: ['33333334'] })]))
+  })
+
+  it('ת"ז לא מוכרת או של מי שנעדרה – שגיאה, והכפתור נעול', async () => {
+    renderTab(READY)
+    const box = await screen.findByLabelText(T.attendance.failedLabel)
+    fireEvent.change(box, { target: { value: '999999998, 222222226' } })
+    expect(screen.getByText(T.attendance.failedUnknown('999999998'))).toBeTruthy()
+    expect(screen.getByText(T.attendance.failedNotPresent('בתיה'))).toBeTruthy()
+    expect((screen.getByRole('button', { name: T.attendance.failedCheck }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('אחרי שהתוצאות הוזנו: בלי ייבוא, והעדכון רק לתוצאה סופית', async () => {
+    renderTab({ ...READY, list_status: 'approved', stage: 'done', can_enter_failed: false,
+      allowed_statuses: ['passed', 'failed', 'absent'], approved_by: 'שרה', approved_at: '2027-01-05T10:00:00',
+      rows: [row(1, 'אסתי', 'passed', 'עברה')] })
     await screen.findByText('אסתי')
-    expect(screen.queryByRole('button', { name: new RegExp(T.attendance.approve) })).toBeNull()
-    expect(screen.getByText(T.attendance.waitingFor('מרים'))).toBeTruthy()
+    expect(screen.queryByText(T.attendance.importTitle)).toBeNull()
+    const sel = screen.getByLabelText(`${T.attendance.cols.edit}: אסתי`) as HTMLSelectElement
+    expect([...sel.options].map((o) => o.value)).toEqual(['passed', 'failed', 'absent'])
   })
 })

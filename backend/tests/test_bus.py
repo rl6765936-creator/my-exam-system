@@ -78,6 +78,13 @@ def test_existing_modules_listen_to_their_events():
         assert bus.listeners(cls), cls.__name__
 
 
+def _present_student(db, e):
+    """משתתפת שנכחה – אותה מסמנים "לא עברה" ברשימת השלב השני (U1)."""
+    r = (db.query(AttendanceResult).filter_by(event_id=e.id, attendance=Attendance.present)
+         .order_by(AttendanceResult.id).first())
+    return r.student
+
+
 def _pending_list_event(db):
     return (db.query(Event).filter(Event.list_status != ListStatus.approved)
             .join(AttendanceResult, AttendanceResult.event_id == Event.id)
@@ -100,7 +107,7 @@ def test_listeners_run_in_same_transaction(temp_listener):
             seen["debts"] = session.query(Debt).filter_by(event_id=ev.event.id).count()
         before = db.query(Debt).filter_by(event_id=e.id).count()
         temp_listener(bus.AttendanceListApproved, spy)
-        ae.approve_list(db, e, coord)
+        ae.enter_failed(db, e, {_present_student(db, e).id}, coord)  # U1: שלב 2, עם אחת שלא עברה
         assert seen["same_session"] is True
         assert seen["status"] == ListStatus.approved
         assert seen["debts"] > before
@@ -114,6 +121,7 @@ def test_failing_listener_rolls_back_whole_operation(temp_listener):
     e = _pending_list_event(db)
     eid, old_status = e.id, e.list_status
     coord = ae.approver_for_list(db, e)
+    failed_nid = _present_student(db, e).national_id
     debts = db.query(Debt).filter_by(event_id=eid).count()
     hist = db.query(History).filter_by(entity_type="event", entity_id=eid).count()
     db.close()
@@ -123,7 +131,8 @@ def test_failing_listener_rolls_back_whole_operation(temp_listener):
     temp_listener(bus.AttendanceListApproved, boom)
 
     c = TestClient(app, raise_server_exceptions=False)
-    r = c.post(f"/api/events/{eid}/results/approve", headers=login(c, coord.username))
+    r = c.post(f"/api/events/{eid}/results/failed", headers=login(c, coord.username),
+               json={"national_ids": [failed_nid]})
     assert r.status_code == 500
 
     db = SessionLocal()
