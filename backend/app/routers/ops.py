@@ -90,7 +90,9 @@ async def import_preview(kind: str = Form(...), context: str = Form("{}"), file:
         from ..services.attendance import check_results_event
         from .attendance import event_for_results
         check_results_event(event_for_results(db, user, int(ctx["event_id"])))
-    _, content = await files.read_checked_upload(file, (".xlsx",), "קובץ Excel (xlsx)")
+    exts = importer.template(kind).extensions  # לוח המבחנים: גם CSV (E8, החלטה 555)
+    label = "קובץ Excel (xlsx)" + (" או CSV" if ".csv" in exts else "")
+    _, content = await files.read_checked_upload(file, exts, label)
     job = importer.create(db, kind, content, file.filename or "file.xlsx", user, ctx)
     db.commit()
     return importer.view(db, job)
@@ -362,7 +364,7 @@ def download_signed(key: str, exp: int, sig: str, db: Session = Depends(get_db))
 def demo_run_daily(user: User = Depends(require_roles(*WORKERS))):
     """הרצה ידנית של המשימות היומיות והסיכום, דרך תשתית משימות הרקע (כל ריצה נרשמת ב-job_runs)."""
     daily = run_job("lifecycle.daily", trigger="manual")
-    digest = run_job("digest.daily", trigger="manual")
+    digest = run_job("digest.daily", trigger="manual", payload={"force": True})  # בלי לחכות לשעה של כל מרכזת
     if daily.status != "ok" or digest.status != "ok":
         raise HTTPException(500, "הרצת המשימות נכשלה. הפרטים נשמרו ביומן הריצות")
     res = dict(daily.result)
@@ -380,3 +382,10 @@ def demo_outbox(user: User = Depends(require_roles(*STAFF)), db: Session = Depen
                    "attempts": c.attempts, "error": c.error}
                   for c in db.query(CallLog).order_by(CallLog.id.desc()).limit(100).all()],
     }
+
+
+# ייבוא לוח המבחנים – דוח ההתנגשויות והמסך המרכז (E8, #157): routers/board_import.py.
+# נרשם כאן ולא ב-main.py, כדי לא לגעת ברשימת ה-routers המשותפת (החלטה 561)
+from . import board_import as _board_import  # noqa: E402
+
+router.include_router(_board_import.router)

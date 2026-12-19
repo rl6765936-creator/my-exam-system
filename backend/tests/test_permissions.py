@@ -43,6 +43,9 @@ MATRIX = [
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
     ("/api/admin/users", {SUPER}),
+    # ההגדרות האישיות של המרכזת (U2): רק המרכזת עצמה; PUT לכל תפקיד – tests/test_coordinator_settings.py
+    ("/api/me/coordinator-settings", {COORD, KODESH}),
+    ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
     # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
     ("/api/home/coordinator", {COORD, KODESH}),
     ("/api/home/secretary", {SEC, SUPER}),
@@ -54,6 +57,9 @@ MATRIX = [
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
+    # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
+    ("/api/imports/templates/board.xlsx", {SEC, SUPER}),
+    ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
 ]
 
 

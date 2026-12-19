@@ -69,6 +69,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/calls": ("/api/calls", False),
     "/coordinator/missing": ("/api/reports/missing", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
+    "/coordinator/settings": ("/api/me/coordinator-settings", True),  # U2: ההגדרות שלי
     "/postpone": ("/api/postpone", False),
     "/secretary/today": ("/api/home/secretary", True),
     "/secretary/assignments": ("/api/assignments", True),
@@ -82,6 +83,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
+    "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
 }
 
 ROUTES = parse_route_roles()

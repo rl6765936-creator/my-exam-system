@@ -3,7 +3,7 @@
 הבדיקות רצות עם שעון מזויף (clock.frozen / jobs.run_job(at=...)) ועם ספק מייל מזויף (Recorder),
 ועל מרכזות בדיקה חדשות, כדי לא להיות תלויות בנתוני הדמו.
 """
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from itertools import count
 from uuid import uuid4
 
@@ -18,7 +18,7 @@ from app.services import home as hm
 from app.services import notify as notify_mod
 from app.services.notify import EmailProvider, notify
 
-_BASE = datetime(2031, 3, 2, 7, 5)
+_BASE = datetime(2031, 3, 2, 22, 5)  # אחרי שעת הסיכום (ברירת המחדל 22:00, U2)
 _seq = count()
 # כל בדיקה מקבלת ימים משלה, כי המשימה המתוזמנת רצה פעם אחת ביום (מפתח הריצה היומי ב-job_runs)
 DAY1 = _BASE
@@ -288,7 +288,7 @@ def test_merged_update_after_digest_goes_to_next_digest(db, rec, make_user):
     with frozen(DAY1):
         digest.send_digest(db, u)
     db.commit()
-    _digest_note(db, u, "שינוי באירוע", body="שורה שנייה", group_key=key, at=DAY1 + timedelta(hours=2))
+    _digest_note(db, u, "שינוי באירוע", body="שורה שנייה", group_key=key, at=DAY1 + timedelta(minutes=30))
     with frozen(DAY2):
         items = digest.collect(db, u)
     assert len(items) == 1 and "שורה שנייה" in (items[0].detail or "")
@@ -420,13 +420,9 @@ def test_coordinator_personal_unavailability_does_not_stop_digest(db, rec, make_
 
 # ---------- תזמון: שעה מההגדרה ----------
 
-def test_digest_job_runs_at_send_time_setting(monkeypatch):
-    from app import tasks
-    from app.services import app_settings
-
-    real_get = app_settings.get
-    monkeypatch.setattr(app_settings, "get",
-                        lambda key, db=None: "06:40" if key == "digest.send_time" else real_get(key, db))
+def test_digest_job_checks_every_few_minutes():
+    """U2 (החלטה 565): הסיכום לא רץ בשעה אחת לכולן – המשימה בודקת כל כמה דקות למי הגיעה השעה."""
+    from app import tasks  # noqa: F401
+    from app.config import settings
     spec = jobs.get("digest.daily")
-    assert spec.daily_time is not None and spec.daily_time >= time(6, 40)
-    assert tasks.digest_time() == spec.daily_time
+    assert spec.every_minutes == settings.digest_tick_minutes and spec.daily_at is None
