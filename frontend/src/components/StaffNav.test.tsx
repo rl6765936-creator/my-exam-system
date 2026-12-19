@@ -26,7 +26,7 @@ function links(me: Me, homeCount?: number) {
 describe('תפריט הצוות לפי תפקיד', () => {
   it('מרכזת רואה מסך בית עם מונה, אירוע חדש ואת אזור ההתמחות, בלי מזכירות וניהול', () => {
     const { hrefs, sections, container } = links(user(['coordinator']), 3)
-    expect(hrefs).toEqual(expect.arrayContaining(['/home', '/events/new', '/board', '/coordinator/events', '/coordinator/debts', '/postpone', '/settings']))
+    expect(hrefs).toEqual(expect.arrayContaining(['/home', '/events/new', '/board', '/coordinator/events', '/coordinator/debts', '/postpone', '/makeup-sessions', '/settings']))
     expect(hrefs.some((h) => h.startsWith('/secretary') || h === '/admin')).toBe(false)
     expect(sections).toContain(T.nav.sections.coordinator)
     expect(sections).not.toContain(T.nav.sections.secretary)
@@ -35,7 +35,7 @@ describe('תפריט הצוות לפי תפקיד', () => {
 
   it('מזכירה רואה את אזור המזכירות, בלי מסך הבית של המרכזת ובלי ניהול משתמשות', () => {
     const { hrefs, sections } = links(user(['secretary']))
-    expect(hrefs).toEqual(expect.arrayContaining(['/secretary/today', '/secretary/assignments', '/secretary/slots', '/secretary/imports', '/events/new', '/board']))
+    expect(hrefs).toEqual(expect.arrayContaining(['/secretary/today', '/secretary/assignments', '/makeup-sessions', '/secretary/imports', '/events/new', '/board']))
     expect(hrefs).not.toContain('/home')
     expect(hrefs).not.toContain('/admin')
     expect(hrefs).not.toContain('/admin/settings')

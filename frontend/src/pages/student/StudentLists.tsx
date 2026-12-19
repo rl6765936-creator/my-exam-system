@@ -36,15 +36,23 @@ export function StudentRequests() {
   )
 }
 
+type MyResult = { event_id: number; title: string; date: string; subject: string | null; status: string; result: string }
+
+/** התוצאות שלי (056): רק מבחנים שהמרכזת אישרה את הרשימה שלהם. עברה / לא עברה / נעדרה, בלי ציון. */
 export function StudentResults() {
-  const { data, error } = useApi<any[]>('/me/results')
+  const X = T.attendance.me
+  const { data, error } = useApi<MyResult[]>('/me/results')
+  const tone = (s: string) => (s === 'passed' ? 'ok' : s === 'failed' || s === 'absent' ? 'bad' : '')
   return (
     <div>
-      <PageHead title="התוצאות שלי" sub="עברה או לא עברה, לפי רשימות שאושרו" />
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>אין עדיין תוצאות</Empty> : (
+      <PageHead title={X.title} sub={X.sub} />
+      {!data ? <Loading error={error} /> : !data.length ? <Empty>{X.empty}</Empty> : (
         <div className="t-wrap"><table className="t">
-          <thead><tr><th>מבחן</th><th>תאריך</th><th>תוצאה</th></tr></thead>
-          <tbody>{data.map((r, i) => <tr key={i}><td>{r.title}</td><td className="num">{short(r.date)}</td><td><span className={'tag ' + (r.result === 'עברה' ? 'ok' : r.result === 'לא עברה' ? 'bad' : '')}>{r.result}</span></td></tr>)}</tbody>
+          <thead><tr><th>{X.cols.exam}</th><th>{X.cols.subject}</th><th>{X.cols.date}</th><th>{X.cols.result}</th></tr></thead>
+          <tbody>{data.map((r) => (
+            <tr key={r.event_id}><td>{r.title}</td><td>{r.subject ?? ''}</td><td className="num">{short(r.date)}</td>
+              <td><span className={'tag ' + tone(r.status)}>{r.result}</span></td></tr>
+          ))}</tbody>
         </table></div>
       )}
     </div>

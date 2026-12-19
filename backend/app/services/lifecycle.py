@@ -13,7 +13,7 @@ from ..config import settings
 from . import app_settings
 from ..models import (
     EXAM_TYPES, Clash, Debt, Event, EventSource, EventStatus, EventType, GradReminder,
-    GradReminderRecipient, GradStatus, GroupType, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, SlotStatus,
+    GradReminderRecipient, GradStatus, GroupType, MakeupSlot, SlotStatus,
     Specialization, Student, StudentStatus, Subject, User,
 )
 from ..security import bad
@@ -21,9 +21,8 @@ from . import clash as engine
 from .events import check_event
 from .history import record
 from .importer import Template, register
-from .makeup import OPEN_DEBT, slot_examinees, subject_coordinator
+from .makeup import OPEN_DEBT, slot_examinees
 from .notify import notify, secretaries, users_with
-from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, fmt_date
 
 
@@ -220,22 +219,6 @@ def send_grad_reminder(db: Session, rem: GradReminder) -> int:
 
 # ---------------- משימות יומיות ----------------
 
-def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
-    sd = SchoolDays(db)
-    out = []
-    for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_([SlotStatus.published, SlotStatus.changed]),
-                                            MakeupSlot.date >= today()).all():
-        if sd.between(today(), slot.date) > app_settings.get("makeups.missing_form_school_days", db):
-            continue
-        by_event: dict[int, int] = {}
-        for mr in slot_examinees(db, slot, (MRStatus.placed, MRStatus.awaiting_placement)):
-            by_event[mr.debt.event_id] = by_event.get(mr.debt.event_id, 0) + 1
-        for eid, cnt in by_event.items():
-            if not db.query(MakeupForm).filter_by(event_id=eid).first():
-                out.append((slot, db.get(Event, eid), cnt))
-    return out
-
-
 def mark_past_sessions(db: Session) -> None:
     """מועד שעבר: "התקיים – ממתין לתוצאות", או "הושלם" כשאין בו אף נבחנת משובצת (החלטה 175)."""
     from .makeup import set_session_status
@@ -245,28 +228,12 @@ def mark_past_sessions(db: Session) -> None:
 
 
 def run_daily(db: Session) -> dict:
-    from .after_exam import remind_pending_lists
     from .events import expire_and_remind
     from .makeup import run_calls
-    res = {"approvals": expire_and_remind(db), "lists": remind_pending_lists(db), "calls": run_calls(db)}
+    res = {"approvals": expire_and_remind(db), "calls": run_calls(db)}
     mark_past_sessions(db)
-    # טופס חסר
-    for slot, e, cnt in missing_forms(db):
-        coord = db.get(User, e.subject.coordinator_id) if e.subject and e.subject.coordinator_id else e.owner
-        notify(db, coord, "missing_form", f"חסר טופס השלמה: {e.title}",
-               body=f"מועד ההשלמה {fmt_date(slot.date)}, {cnt} נבחנות", link=f"/events/{e.id}?tab=makeup",
-               group_key=f"missing-form-{e.id}-{slot.id}")
-    # תזכורת על בקשת זכאות שממתינה
-    sd = SchoolDays(db)
-    from ..models import Notification
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
-        if sd.between(mr.created_at.date(), today()) >= app_settings.get("makeups.eligibility_reminder_days", db):
-            key = f"elig-remind-{mr.id}"
-            if not db.query(Notification).filter_by(group_key=key).first():
-                coord = subject_coordinator(db, mr.debt)
-                if coord:
-                    notify(db, coord, "eligibility_reminder", f"תזכורת: בקשת זכאות ממתינה – {mr.debt.student.full_name}",
-                           body=mr.debt.event.title, channels=("digest",), group_key=key)
+    # טופס חסר: משימה נפרדת makeups.missing_forms (app/tasks.py, services/makeup_sessions.py)
+    # תזכורת על בקשת זכאות שממתינה: משימה נפרדת makeups.eligibility_reminders (tasks.py, M3)
     # בוגרות
     prepare_grad_reminders(db)
     for rem in db.query(GradReminder).filter(GradReminder.status == "prepared", GradReminder.date <= today()).all():

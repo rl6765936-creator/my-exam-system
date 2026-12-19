@@ -37,15 +37,15 @@ def test_postpone_approved_makes_request_eligible(client, as_, db):
 
 def test_full_makeup_flow(client, as_, db):
     talmida = db.query(User).filter_by(username="talmida").one()
-    cards = client.get("/api/me/makeups", headers=as_("talmida")).json()["cards"]
+    cards = client.get("/api/me/duties", headers=as_("talmida")).json()["cards"]
     card = next(c for c in cards if c["next_action"] == "request")
     did = card["id"]
-    assert client.post("/api/me/makeups/request", headers=as_("talmida"), json={"debt_ids": [did]}).status_code == 200
+    assert client.post("/api/makeup-requests", headers=as_("talmida"), json={"duty_ids": [did]}).status_code == 200
     db.expire_all()
     mr = db.query(MakeupRequest).join(Debt).filter(Debt.id == did).order_by(MakeupRequest.id.desc()).first()
     assert mr.status == MRStatus.awaiting_eligibility
     coord = mr.debt.subject.coordinator.username
-    r = client.post("/api/eligibility/decide", headers=as_(coord), json={"ids": [mr.id], "approve": True})
+    r = client.post("/api/makeup-requests/eligibility", headers=as_(coord), json={"ids": [mr.id], "approve": True})
     assert r.status_code == 200, r.text
     slots = client.get(f"/api/me/makeups/{did}/slots", headers=as_("talmida")).json()
     assert slots, "יש מועד השלמה מתאים"
