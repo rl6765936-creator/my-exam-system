@@ -1,12 +1,13 @@
 """אירועי מערכת בין מודולים (TECH-08, אפיון טכנולוגי §2.3)."""
 import dataclasses
+from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import AttendanceResult, AttStatus, Debt, Event, History, ListStatus
+from app.models import Attendance, AttendanceResult, Debt, Event, ExamOutcome, History, ListStatus
 from app.services import after_exam as ae
 from app.services import bus
 from tests.conftest import login
@@ -63,7 +64,9 @@ def test_subscribe_and_publish_only_typed():
         bus.publish(None, "list_approved")
 
 
-def test_publish_calls_only_matching_listeners(temp_listener):
+def test_publish_calls_only_matching_listeners(temp_listener, monkeypatch):
+    # בלי המאזינים האמיתיים (למשל board_import מאזין לביטול ולהזזה, E8): כאן נבדק רק הניתוב לפי סוג
+    monkeypatch.setattr(bus, "_subs", defaultdict(list))
     got = []
     temp_listener(bus.EventCancelled, lambda db, ev: got.append(("cancelled", ev.reason)))
     temp_listener(bus.EventDateChanged, lambda db, ev: got.append(("moved", ev.reason)))
@@ -81,7 +84,8 @@ def test_existing_modules_listen_to_their_events():
 def _pending_list_event(db):
     return (db.query(Event).filter(Event.list_status != ListStatus.approved)
             .join(AttendanceResult, AttendanceResult.event_id == Event.id)
-            .filter(AttendanceResult.status.in_([AttStatus.absent, AttStatus.failed])).first())
+            .filter((AttendanceResult.attendance == Attendance.absent) | (AttendanceResult.result == ExamOutcome.fail))
+            .first())
 
 
 def test_listeners_run_in_same_transaction(temp_listener):
@@ -122,7 +126,7 @@ def test_failing_listener_rolls_back_whole_operation(temp_listener):
     temp_listener(bus.AttendanceListApproved, boom)
 
     c = TestClient(app, raise_server_exceptions=False)
-    r = c.post(f"/api/events/{eid}/attendance/approve", headers=login(c, coord.username))
+    r = c.post(f"/api/events/{eid}/results/approve", headers=login(c, coord.username))
     assert r.status_code == 500
 
     db = SessionLocal()

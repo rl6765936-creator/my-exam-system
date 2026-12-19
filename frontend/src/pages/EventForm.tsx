@@ -2,18 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, post, put } from '../api'
 import { useAuth } from '../auth'
-import { addDays, dayName, iso, long, MONTHS, parse, short, todayIso, WD_SHORT } from '../dates'
+import { long } from '../dates'
+import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
+import LoadCalendar from '../components/LoadCalendar'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
 import { emptyEventForm, eventFieldsFor, formToRequest, validateEventForm, type EventFormValues } from '../eventForm'
 import { savedEventMessage } from '../eventStatus'
 import { useApi } from '../hooks'
-import { EV_TYPES, EXAM_TYPES, Field, Icon, Loading, PageHead, Seg, useAct, useToast } from '../ui'
-
-export type Finding = {
-  kind: string; subkind: string; subkind_label: string; title: string; date: string; group: string; owner_name: string
-  approver_name: string; count: number; my_student_names: string[]; needs_approval_from_me: boolean; type?: string
-}
-export type Analysis = { findings: Finding[]; has_clash: boolean; needs_approval_from: string[]; alternatives: { date: string; level: number; load: number }[]; load_only?: boolean }
+import { T } from '../texts'
+import { EV_TYPES, EXAM_TYPES, Field, Loading, PageHead, Seg, useAct, useToast } from '../ui'
 
 export default function EventForm() {
   const { id } = useParams()
@@ -31,6 +28,8 @@ export default function EventForm() {
   const [students, setStudents] = useState<any[] | null>(null)
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [live, setLive] = useState<Analysis | null>(null) // בדיקה בלי שמירה (POST /conflicts/check)
+  const [checking, setChecking] = useState(false)
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(!id)
@@ -45,7 +44,7 @@ export default function EventForm() {
     if (!id) return
     api(`/events/${id}`).then((e) => {
       setF({
-        type: e.type, title: e.title, subject_id: e.subject_id ?? '', group: `${e.group_type}:${e.group_id ?? ''}`, date: e.date,
+        type: e.type, title: e.title, subject_id: e.subject_id ?? '', group: `${e.group_type}:${e.group_id ?? ''}`, date: sp.get('date') || e.date,
         time: e.time, prep_start: e.prep_start || '', duration_minutes: e.duration_minutes ?? '', teacher_name: e.teacher_name || '',
         description: e.description || '', internal_notes: e.internal_notes || '', fixed: e.fixed, blocked_before: e.blocked_before,
         blocked_after: e.blocked_after, postponable: e.postponable, max_postpone_days: e.max_postpone_days ?? '', allow_advance: e.allow_advance,
@@ -54,7 +53,7 @@ export default function EventForm() {
       setAdd((e.participants || []).filter((p: any) => p.origin === 'manual' && !p.manually_excluded).map((p: any) => p.student_id))
       setLoaded(true)
     })
-  }, [id])
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => {
     if (!base.data) return []
@@ -107,6 +106,23 @@ export default function EventForm() {
     ...formToRequest(f), exclude_ids: exclude, add_ids: add, on_behalf_of: secretaryMode ? onBehalf || null : null, ...extra,
   })
 
+  // בדיקה חוזרת בלי שמירה כשהטופס שלם (גם אחרי בחירת מועד חלופי): מה יקרה אם תשמרי עכשיו
+  const checkKey = JSON.stringify(body())
+  const formValid = Object.keys(validateEventForm(f)).length === 0 && (!secretaryMode || !!ownerId)
+  useEffect(() => {
+    setLive(null)
+    if (!formValid) return
+    let alive = true
+    const t = setTimeout(() => {
+      setChecking(true)
+      post('/conflicts/check', { ...body(), event_id: id ? Number(id) : null })
+        .then((r) => { if (alive) setLive(r) })
+        .catch(() => { if (alive) setLive(null) })
+        .finally(() => { if (alive) setChecking(false) })
+    }, 400)
+    return () => { alive = false; clearTimeout(t) }
+  }, [checkKey, formValid, id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const submit = async (extra: any = {}) => {
     setTried(true)
     if (Object.keys(validateEventForm(f)).length) { toast('יש שדות חובה שלא מולאו או שלא מולאו כמו שצריך', true); return }
@@ -116,7 +132,8 @@ export default function EventForm() {
     if (!r) return
     if (r.saved) {
       toast(savedEventMessage(r.status))
-      nav(`/events/${r.event?.id ?? id}`)
+      // מועד לא סופי: מיד בשמירה ההודעה עם "לאשר ולפרסם" ו"לבטל" (עסקי §5.1.2 סעיף 2)
+      nav(`/events/${r.event?.id ?? id}${r.status === 'draft' ? '?draft_saved=1' : ''}`)
     } else setAnalysis(r)
   }
 
@@ -168,7 +185,7 @@ export default function EventForm() {
               </select>
             </Field>
             <Field label="שעה" required error={errors.time}><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
-            <Field label="תאריך" required error={errors.date} hint="רק ביום לימודים"><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <Field label="תאריך" required error={errors.date} hint="רק ביום לימודים. אפשר לבחור גם בלוח העומס"><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
             {fl.prepStart && (
               <Field label="תחילת תקופת הכנה" error={errors.prep_start}><input type="date" value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
@@ -208,10 +225,14 @@ export default function EventForm() {
               onExclude={setExclude} onAdd={setAdd} />
           )}
           {!analysis && (
-            <div className="row" style={{ borderTop: '2px solid var(--ink)', paddingTop: 14 }}>
-              <button className="btn primary big" disabled={busy} onClick={() => submit()}>בדיקה ופרסום</button>
-              <button className="btn" disabled={busy} onClick={() => submit({ draft: true })}>שמירה כמועד לא סופי</button>
-              <span className="faint">מועד לא סופי לא נבדק ולא מוצג לתלמידות</span>
+            <div className="stack-sm" style={{ borderTop: '2px solid var(--ink)', paddingTop: 14 }}>
+              <CheckStatus a={live} checking={checking} />
+              {live && <Alternatives a={live} onPick={(d) => set('date', d)} />}
+              <div className="row">
+                <button className="btn primary big" disabled={busy} onClick={() => submit()}>בדיקה ופרסום</button>
+                <button className="btn" disabled={busy} onClick={() => submit({ draft: true })}>{T.clash.saveDraft}</button>
+              </div>
+              <span className="faint">{T.draft.hint}</span>
             </div>
           )}
           {analysis && (
@@ -224,110 +245,10 @@ export default function EventForm() {
           )}
         </div>
         <div className="stack">
-          <HeatPicker group={f.group} value={f.date} onPick={(d) => set('date', d)} />
+          <LoadCalendar value={f.date} onPick={(d) => set('date', d)}
+            query={{ group: f.group, exclude, add, eventId: undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after }} />
         </div>
       </div>
     </div>
   )
 }
-
-/** לוח עומסים חודשי לבחירת תאריך. */
-export function HeatPicker({ group, value, onPick, eventId }: { group: string; value: string; onPick: (d: string) => void; eventId?: number }) {
-  const [month, setMonth] = useState((value || todayIso()).slice(0, 8) + '01')
-  const [days, setDays] = useState<any[] | null>(null)
-  useEffect(() => {
-    if (!group && !eventId) { setDays(null); return }
-    const [gt, gid] = group ? group.split(':') : ['', '']
-    const start = month
-    const d = parse(month); d.setMonth(d.getMonth() + 1, 0)
-    post('/load', { start, end: iso(d), group_type: gt || null, group_id: gid ? Number(gid) : null, event_id: eventId ?? null, exclude_event_id: eventId ?? null })
-      .then((r) => setDays(r.days)).catch(() => setDays([]))
-  }, [group, month, eventId])
-  const first = parse(month).getDay()
-  const shift = (n: number) => { const d = parse(month); d.setMonth(d.getMonth() + n, 1); setMonth(iso(d)) }
-  return (
-    <div className="card">
-      <div className="row spread" style={{ marginBottom: 10 }}>
-        <h3>עומס לפי יום</h3>
-        <div className="row">
-          <button className="btn sm" onClick={() => shift(-1)}>‹</button>
-          <b style={{ minWidth: 110, textAlign: 'center' }}>{MONTHS[parse(month).getMonth()]} {parse(month).getFullYear()}</b>
-          <button className="btn sm" onClick={() => shift(1)}>›</button>
-        </div>
-      </div>
-      {!group && !eventId ? <div className="empty">בחרי קבוצה כדי לראות את העומס של התלמידות שלה</div> : !days ? <div className="empty">טוען…</div> : (
-        <>
-          <div className="heat">
-            {WD_SHORT.map((w) => <div key={w} className="hd">{w}</div>)}
-            {Array.from({ length: first }).map((_, i) => <div key={'e' + i} />)}
-            {days.map((d) => (
-              <button key={d.date} disabled={!d.school_day} title={d.holiday || `ניקוד עומס ${d.score}`}
-                className={(d.school_day ? `l${d.level}` : 'off') + (d.date === value ? ' sel' : '')}
-                onClick={() => onPick(d.date)}>{parse(d.date).getDate()}</button>
-            ))}
-          </div>
-          <div className="legend" style={{ marginTop: 10, fontSize: 14 }}>
-            <span><i />פנוי</span><span><i style={{ background: 'var(--olive-soft)' }} />קל</span>
-            <span><i style={{ background: 'var(--marker)' }} />בינוני</span><span><i style={{ background: 'var(--brick)' }} />כבד</span>
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
-
-export function FindingList({ findings }: { findings: Finding[] }) {
-  return (
-    <div className="stack-sm">
-      {findings.map((x, i) => (
-        <div key={i} className={'note ' + (x.kind === 'clash' ? 'bad' : '')} style={{ padding: '8px 12px' }}>
-          <div className="row spread top">
-            <b>{x.kind === 'clash' ? x.subkind_label : 'עומס ביום'}{x.title ? `: ${x.title}` : ''}</b>
-            {x.date && <span className="num">{dayName(x.date)} {short(x.date)}</span>}
-          </div>
-          <div className="faint" style={{ color: 'var(--ink-2)' }}>
-            {x.group && <>{x.group} · </>}<span className="num">{x.count}</span> תלמידות משותפות
-            {x.approver_name && x.kind === 'clash' && <> · מאשרת: {x.approver_name}</>}
-          </div>
-          {x.my_student_names?.length > 0 && <div style={{ fontSize: 15 }}>מהתלמידות שלך: {x.my_student_names.join(', ')}</div>}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-export function ClashPanel({ a, urgent, setUrgent, busy, onPick, onSend, onConfirmLoad, onDraft, onBack }: {
-  a: Analysis; urgent: boolean; setUrgent: (v: boolean) => void; busy: boolean; onPick: (d: string) => void
-  onSend: () => void; onConfirmLoad: () => void; onDraft?: () => void; onBack: () => void
-}) {
-  return (
-    <div className="stack" style={{ borderTop: '3px solid var(--ink)', paddingTop: 14 }}>
-      <h2><Icon name="exception" /> {a.load_only ? 'היום הזה עמוס' : 'נמצאו התנגשויות'}</h2>
-      <FindingList findings={a.findings} />
-      {a.alternatives?.length > 0 && (
-        <div>
-          <b>תאריכים פנויים קרובים:</b>
-          <div className="row wrap" style={{ marginTop: 6 }}>
-            {a.alternatives.map((x) => (
-              <button key={x.date} className="btn sm" onClick={() => onPick(x.date)}>{dayName(x.date)} {short(x.date)} <span className={`tag ${x.level ? 'mark' : 'ok'}`}>{['פנוי', 'קל', 'בינוני', 'כבד'][x.level]}</span></button>
-            ))}
-          </div>
-        </div>
-      )}
-      <div className="row wrap">
-        {a.load_only ? (
-          <button className="btn primary" disabled={busy} onClick={onConfirmLoad}>לפרסם בכל זאת</button>
-        ) : (
-          <>
-            <button className="btn primary" disabled={busy} onClick={onSend}>שליחת בקשת אישור ל{a.needs_approval_from.join(' ול')}</button>
-            <label className="check"><input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} /> דחוף</label>
-          </>
-        )}
-        {onDraft && <button className="btn" disabled={busy} onClick={onDraft}>שמירה כמועד לא סופי</button>}
-        <button className="btn ghost" onClick={onBack}>חזרה לעריכה</button>
-      </div>
-    </div>
-  )
-}
-
-export { addDays }

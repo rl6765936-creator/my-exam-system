@@ -18,6 +18,8 @@ export type ImportView = {
   unknown: PreviewRow[]
   duplicates: PreviewRow[]
   errors: PreviewRow[]
+  /** שורות תקינות עם אזהרה (למשל "נדחה באישור" בנוכחות, ממצא F3). לא חובה: תבניות אחרות לא מחזירות */
+  warnings?: PreviewRow[]
   already_imported: boolean
   already_imported_at?: string | null
 }
@@ -97,6 +99,7 @@ export function ImportPreview({ p, onDone }: { p: ImportView; onDone: (result?: 
       {previewOnly && <div className="note">{X.previewOnly}</div>}
       <PreviewGroup title={X.ok} rows={cur.ok} tone="ok" />
       <PreviewGroup title={X.unknown} rows={cur.unknown} tone="mark" note={canCommit ? X.unknownNote : undefined} />
+      {!!cur.warnings?.length && <PreviewGroup title={X.warnings} rows={cur.warnings} tone="mark" note={X.warningsNote} />}
       <PreviewGroup title={X.duplicates} rows={cur.duplicates} tone="" />
       {cur.errors.length > 0 && <PreviewGroup title={X.errors} rows={cur.errors} tone="bad" />}
       <div className="row">
