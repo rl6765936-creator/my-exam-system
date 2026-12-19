@@ -99,6 +99,13 @@ _DEFS: list[SettingDef] = [
     SettingDef("events.non_school_day_types", [], "choice_list",
                "סוגי אירוע שמותר לקבוע ביום שאינו יום לימודים (ריק = אף סוג)", "טכנולוגי §5.1; ⏳ החלטה 182",
                "אירועים", choices=tuple(EVENT_TYPE_LABEL.items())),
+    # ---- לוח עומס צבוע (E3, החלטה 401) ----
+    SettingDef("load.medium_from_percent", 50, "int",
+               "לוח עומס: עומס בינוני מ- (ניקוד עומס באחוזים ממספר המשתתפות)", "עסקי §5.1.1; החלטה 5", "לוח עומס",
+               minimum=1, maximum=1000),
+    SettingDef("load.heavy_from_percent", 200, "int",
+               "לוח עומס: עומס כבד מ- (ניקוד עומס באחוזים ממספר המשתתפות)", "עסקי §5.1.1; החלטה 5", "לוח עומס",
+               minimum=1, maximum=2000),
     # ---- אבטחה ----
     SettingDef("auth.student_idle_logout_minutes", 30, "int",
                "ניתוק תלמידה אחרי חוסר פעילות (דקות; 0 = בלי ניתוק)", "טכנולוגי §3.3 💬", "אבטחה",
