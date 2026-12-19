@@ -20,7 +20,7 @@ CONTRACTS = {
     "PostponementApproved": {"request", "actor"},
     "EventDateChanged": {"event", "old_date", "new_date", "reason", "actor"},
     "EventCancelled": {"event", "reason", "actor"},
-    "InstitutionCalendarChanged": {"dates", "before", "added_off", "actor"},
+    "InstitutionCalendarChanged": {"dates", "before", "added_off", "actor", "was_off"},  # was_off: E7
     "GroupMembershipChanged": {"student", "joined", "left", "actor"},
     "MakeupResultEntered": {"request", "result", "actor"},
     "DutyClosed": {"debt", "actor"},
