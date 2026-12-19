@@ -6,6 +6,7 @@ from .services import app_settings
 from .services import attendance
 from .services.digest import run_digest
 from .services import importer
+from .services import makeup_requests
 from .services.events import expire_and_remind
 from .services.jobs import job
 from .services.lifecycle import run_daily
@@ -55,6 +56,12 @@ def imports_process(db, import_id: int):
     """פענוח קובץ ייבוא גדול ברקע (אפיון טכנולוגי §6, §9). אידמפוטנטית: ייבוא שכבר פוענח מדולג."""
     return importer.process(db, import_id)
 
+
+@job("makeups.eligibility_reminders", daily_at=daily_jobs_time)
+def makeups_eligibility_reminders(db):
+    """בקשת זכאות שממתינה X ימי לימודים (makeups.eligibility_reminder_days) נכנסת שוב לסיכום היומי של
+    המרכזת, כתזכורת (§6, עסקי §7.1.3 #4). רצה לפני digest.daily; רק ביום לימודים; אידמפוטנטית."""
+    return makeup_requests.run_eligibility_reminders(db)
 
 @job("attendance.unapproved_lists", daily_at=daily_jobs_time)
 def attendance_unapproved_lists(db):

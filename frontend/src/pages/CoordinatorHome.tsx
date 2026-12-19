@@ -7,6 +7,7 @@ import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct } from '../ui'
 import { HandledButton } from '../components/HandledButton'
+import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 type Action = {
   type: string; id: number; title: string; subtitle?: string; urgent: boolean; due_at?: string; link?: string
@@ -239,45 +240,8 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
   )
 }
 
-function EligibilityRows({ rows, reload }: { rows: any[]; reload: () => void }) {
-  const act = useAct()
-  const [rej, setRej] = useState<number | null>(null)
-  const [gone, setGone] = useState<number[]>([])
-  const decide = async (ids: number[], approve: boolean, note?: string) => {
-    const r = await act(() => post('/eligibility/decide', { ids, approve, note }), approve ? 'הזכאות אושרה' : 'הבקשה נדחתה')
-    if (r) { setGone([...gone, ...ids]); setTimeout(reload, 900) }
-  }
-  const left = rows.filter((r) => !gone.includes(r.id))
-  return (
-    <div style={{ marginTop: 8 }}>
-      <table className="t">
-        <thead><tr><th>תלמידה</th><th>מבחן</th><th>סיבה</th><th>ניסיון</th><th /></tr></thead>
-        <tbody>
-          {left.map((r) => (
-            <tr key={r.id}>
-              <td>{r.student}</td>
-              <td>{r.event}</td>
-              <td>{{ absent: 'נעדרה', failed: 'לא עברה', postponed: 'דחייה מאושרת' }[r.reason as string]}</td>
-              <td className="num">{r.attempt}{r.previous?.length ? ` (קודם: ${r.previous.join(', ')})` : ''}</td>
-              <td style={{ whiteSpace: 'nowrap' }}>
-                {rej === r.id ? (
-                  <ReasonBox label="סיבה (לא מוצגת לתלמידה)" danger sendText="דחייה" onCancel={() => setRej(null)} onSend={(t) => { setRej(null); decide([r.id], false, t) }} />
-                ) : (
-                  <>
-                    <button className="btn sm primary" onClick={() => decide([r.id], true)}>אישור</button>{' '}
-                    <button className="btn sm" onClick={() => setRej(r.id)}>דחייה</button>
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {left.length > 1 && (
-        <button className="btn sm mark" style={{ marginTop: 8 }} onClick={() => decide(left.map((r) => r.id), true)}>אישור הכול ({left.length})</button>
-      )}
-    </div>
-  )
+function EligibilityRows({ rows, reload }: { rows: EligibilityRow[]; reload: () => void }) {
+  return <div style={{ marginTop: 8 }}><EligibilityTable rows={rows} onDone={() => setTimeout(reload, 900)} /></div>
 }
 
 function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
