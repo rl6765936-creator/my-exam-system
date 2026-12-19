@@ -82,6 +82,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
+    "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
 }
 
 ROUTES = parse_route_roles()

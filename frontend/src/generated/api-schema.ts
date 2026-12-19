@@ -1224,6 +1224,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/import-clashes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Clashes
+         * @description המסך שמרכז את ההתנגשויות מהלוח המיובא (F12): כברירת מחדל רק "לא מטופלות". מזכירות – הכול;
+         *     מרכזת – רק התנגשויות שאחד משני האירועים בהן שלה (או של מי שהיא מחליפה).
+         */
+        get: operations["import_clashes_api_import_clashes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/import-rows/{rid}": {
         parameters: {
             query?: never;
@@ -1349,6 +1370,26 @@ export interface paths {
         put?: never;
         /** Import Cancel */
         post: operations["import_cancel_api_imports__iid__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{iid}/clash-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Clash Report
+         * @description דוח ההתנגשויות של ייבוא לוח אחד (עסקי §5.1.7.4): למזכירות.
+         */
+        get: operations["clash_report_api_imports__iid__clash_report_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5552,6 +5593,38 @@ export interface operations {
             };
         };
     };
+    import_clashes_api_import_clashes_get: {
+        parameters: {
+            query?: {
+                import_id?: number | null;
+                include_resolved?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     import_row_resolve_api_import_rows__rid__patch: {
         parameters: {
             query?: never;
@@ -5741,6 +5814,37 @@ export interface operations {
         };
     };
     import_cancel_api_imports__iid__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    clash_report_api_imports__iid__clash_report_get: {
         parameters: {
             query?: never;
             header?: never;
