@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
-from ..services import app_settings, auth_security
+from ..services import app_settings, auth_security, coordinator_prefs
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -173,6 +173,30 @@ def save_settings(body: SettingsIn, user: User = Depends(require_roles(*STAFF)),
     user.settings = {k: v for k, v in body.settings.items() if k in allowed}
     db.commit()
     return user.settings
+
+
+# ---------------- ההגדרות האישיות של המרכזת (U2, #185) ----------------
+# כל מרכזת רואה ומשנה רק את שלה: אין מזהה משתמשת בכתובת, וכל תפקיד אחר מקבל 403 (החלטה 567).
+
+class CoordinatorPrefsIn(BaseModel):
+    values: dict[str, Any]
+
+
+@router.get("/me/coordinator-settings")
+def my_coordinator_settings(user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    return coordinator_prefs.listing(db, user)
+
+
+@router.put("/me/coordinator-settings")
+def save_my_coordinator_settings(body: CoordinatorPrefsIn, user: User = Depends(require_roles(Role.coordinator)),
+                                 db: Session = Depends(get_db)):
+    try:
+        coordinator_prefs.set_values(db, user, body.values, actor=user)
+    except coordinator_prefs.PrefError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return coordinator_prefs.listing(db, user)
 
 
 # ---------------- זמינות ומחליפה (072) ----------------

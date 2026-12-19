@@ -30,7 +30,7 @@ SPEC_14 = {
     "voice.default_timing": "1_day",
     "results.store_score": False,
     "postponement.secretary_review": False,
-    "digest.send_time": "07:00",
+    "digest.send_time": "22:00",  # U2 (#185): הצעת האפיון 18.12 §5 (היה 07:00)
     "graduates.reminder_dates": [[1, 9], [1, 3]],  # 1.9 ו-1.3 (יום.חודש)
     "payments.enabled": False,
 }
@@ -71,6 +71,7 @@ SETTINGS_MIGRATIONS = {
     "c3a7f1e2d107_auth_security.py": "NEW_SETTINGS",
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
     "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
+    "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
 }
 
 

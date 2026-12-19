@@ -1,8 +1,9 @@
 """סיכום יומי במייל למרכזות (משימה 015; עסקי §2.10, §8.5; טכנולוגי §6, §7.1, §4.7).
 
 התראות למרכזת שאינן דחופות נשלחות ב-notify עם הערוץ "digest": הן נשמרות באזור האישי בלי מייל,
-ומסומנות delivery=digest. המשימה digest.daily (app/tasks.py, בשעה מההגדרה digest.send_time) אוספת
-לכל מרכזת פעילה:
+ומסומנות delivery=digest. המשימה digest.daily (app/tasks.py) רצה כל כמה דקות, ושולחת לכל מרכזת פעילה בשעה שלה לאותו יום
+(U2: הגדרה אישית לכל יום בשבוע, ואם אין – digest.send_time, ברירת מחדל 22:00; coordinator_prefs.digest_time).
+הסיכום של כל מרכזת אוסף:
 1. "דורש טיפול ממך" – אותה שאילתה של מסך הבית (home.action_items). היא מחושבת מחדש בכל יום,
    ולכן מה שלא טופל חוזר מחר ומה שטופל לא.
 2. התראות הסיכום: לידיעה – פעם אחת, אם עוד לא נקראה (digest_sent_at); דורשת טיפול (needs_action) –
@@ -122,8 +123,19 @@ def send_digest(db: Session, user: User) -> DigestRun | None:
     return run
 
 
-def run_digest(db: Session) -> dict:
-    """המשימה digest.daily: סיכום לכל מרכזת. בלי commit – תשתית המשימות עושה commit בסוף.
+def is_due(db: Session, user: User) -> bool:
+    """האם הגיעה היום שעת הסיכום של המרכזת (השעה שלה לאותו יום בשבוע, או ברירת המחדל)."""
+    from .coordinator_prefs import digest_time
+    t = now()
+    return t.time() >= digest_time(db, user, t.date())
+
+
+def run_digest(db: Session, force: bool = False) -> dict:
+    """המשימה digest.daily: סיכום לכל מרכזת שהגיעה השעה שלה היום. בלי commit – תשתית המשימות עושה commit.
+
+    המשימה רצה כל כמה דקות (U2, החלטה 565): כל מרכזת מקבלת בריצה הראשונה אחרי השעה שלה, ו-digest_runs
+    מונע מייל שני באותו יום. Worker שהיה למטה משלים בעלייה, כל עוד זה עדיין אותו יום.
+    force=True (כלי הדמו) – לכל המרכזות בלי לחכות לשעה.
 
     נשלח רק ביום לימודים (החלטה 145): בשבת ובכל יום בלוח המוסד (חג או חופשה) לא נשלח כלום,
     והפריטים מחכים לסיכום הבא. "לא זמינה" אישית של מרכזת לא עוצרת את הסיכום שלה.
@@ -132,6 +144,8 @@ def run_digest(db: Session) -> dict:
         return {"sent": 0, "items": 0, "skipped": "not_school_day"}
     sent = items = 0
     for u in users_with(db, "coordinator"):
+        if not force and not is_due(db, u):
+            continue
         run = send_digest(db, u)
         if run is not None:
             sent += 1

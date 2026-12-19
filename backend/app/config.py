@@ -64,10 +64,10 @@ class Settings:
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "0") == "1")
     # ⏳ שאלה טכנית 11: procrastinate או המתזמן הקיים. ברירת מחדל: המתזמן הקיים (APScheduler).
     job_runner: str = field(default_factory=lambda: _env("JOB_RUNNER", "apscheduler"))
-    # שעת המשימות היומיות והסיכום: ההגדרה digest.send_time בטבלת settings (services/app_settings).
-    # הסיכום רץ כמה דקות אחרי המשימות היומיות, כדי שיכלול את מה שהן יצרו.
-    digest_after_daily_minutes: int = 5
-    settings_poll_minutes: int = 5  # כל כמה דקות ה-Worker בודק אם שעת הסיכום השתנתה במסך ההגדרות
+    # שעת המשימות היומיות: ההגדרה jobs.daily_time בטבלת settings (services/app_settings).
+    # הסיכום היומי נשלח לכל מרכזת בשעה שלה (U2, החלטה 565): המשימה digest.daily בודקת כל כמה דקות.
+    digest_tick_minutes: int = 5
+    settings_poll_minutes: int = 5  # כל כמה דקות ה-Worker בודק אם שעת המשימות היומיות השתנתה במסך ההגדרות
     approvals_tick_minutes: int = 5  # אפיון טכנולוגי §6: approvals.tick כל 5 דקות
     job_queue_poll_seconds: int = 5  # כל כמה שניות ה-Worker בודק את תור המשימות
     job_misfire_grace_minutes: int = 60  # ריצה שהתאחרה (Worker עמוס או עלה באיחור) עדיין רצה בטווח הזה

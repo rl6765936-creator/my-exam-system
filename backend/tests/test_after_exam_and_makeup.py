@@ -67,7 +67,7 @@ def test_full_makeup_flow(client, as_, db):
 def test_digest_runs_over_demo_coordinators(db):
     # שעון מזויף ביום לימודים קבוע, כדי שהבדיקה לא תלויה ביום ההרצה (שבת או חג) ולא תתנגש בסיכום אמיתי מאותו יום
     day = SchoolDays(db).next_school_day(today() + timedelta(days=45))
-    with frozen(datetime.combine(day, time(7, 5))):
+    with frozen(datetime.combine(day, time(22, 5))):  # אחרי שעת הסיכום (ברירת מחדל 22:00, U2)
         res = digest.run_digest(db)
     db.commit()
     # מייל אחד לכל מרכזת ביום (משימה 015), גם ביום בלי פריטים (החלטה 142)
