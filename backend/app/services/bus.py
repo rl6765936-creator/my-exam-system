@@ -86,13 +86,15 @@ class EventCancelled(SystemEvent):
 class InstitutionCalendarChanged(SystemEvent):
     """calendar → conflicts: חישוב מחדש של ימים חסומים והתנגשויות.
 
-    before: תמונת ההתנגשויות לפני השינוי (`lifecycle.calendar_snapshot`).
+    before: לא בשימוש מאז E7 (הבדיקה מחדש במשימת הרקע `calendar.recompute`); נשאר לתאימות.
     added_off: ימים שנוספו כחופשה או חג, כזוגות (תאריך, שם).
+    was_off: הימים מתוך dates שהיו בלוח (חג או חופשה) לפני השינוי – כדי לשחזר את הלוח הקודם (E7).
     """
     dates: list[date]
     before: dict[int, set] = field(default_factory=dict)
     added_off: list[tuple[date, str]] = field(default_factory=list)
     actor: User | None = None
+    was_off: list[date] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
