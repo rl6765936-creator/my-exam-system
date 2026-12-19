@@ -343,10 +343,9 @@ def mark_past_sessions(db: Session) -> None:
 
 
 def run_daily(db: Session) -> dict:
-    from .after_exam import remind_pending_lists
     from .events import expire_and_remind
     from .makeup import run_calls
-    res = {"approvals": expire_and_remind(db), "lists": remind_pending_lists(db), "calls": run_calls(db)}
+    res = {"approvals": expire_and_remind(db), "calls": run_calls(db)}
     mark_past_sessions(db)
     # טופס חסר
     for slot, e, cnt in missing_forms(db):

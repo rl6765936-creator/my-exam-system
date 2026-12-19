@@ -3,6 +3,7 @@ from datetime import datetime, time, timedelta
 
 from .config import settings
 from .services import app_settings
+from .services import attendance
 from .services.digest import run_digest
 from .services import importer
 from .services import makeup_requests
@@ -32,7 +33,7 @@ def approvals_tick(db):
 
 @job("lifecycle.daily", daily_at=daily_jobs_time)
 def lifecycle_daily(db):
-    """המשימות היומיות של אב הטיפוס: רשימות שלא אושרו, טופס חסר, תזכורות זכאות, צינתוקים, בוגרות.
+    """המשימות היומיות של אב הטיפוס: טופס חסר, תזכורות זכאות, צינתוקים, בוגרות.
     יפוצלו למשימות של §6 (attendance.unapproved_lists, makeups.missing_forms וכו') במשימות של כל נושא."""
     return run_daily(db)
 
@@ -61,3 +62,9 @@ def makeups_eligibility_reminders(db):
     """בקשת זכאות שממתינה X ימי לימודים (makeups.eligibility_reminder_days) נכנסת שוב לסיכום היומי של
     המרכזת, כתזכורת (§6, עסקי §7.1.3 #4). רצה לפני digest.daily; רק ביום לימודים; אידמפוטנטית."""
     return makeup_requests.run_eligibility_reminders(db)
+
+@job("attendance.unapproved_lists", daily_at=daily_jobs_time)
+def attendance_unapproved_lists(db):
+    """רשימת נוכחות שלא אושרה attendance.list_reminder_school_days ימי לימודים ← תזכורת למזכירות (§6).
+    אידמפוטנטית: רשימה שכבר קיבלה תזכורת מסומנת (list_secretary_reminded) ולא מקבלת שוב."""
+    return {"reminded": attendance.remind_unapproved_lists(db)}

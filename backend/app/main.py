@@ -10,8 +10,7 @@ from . import errors
 from .config import settings
 from .db import get_db
 from .monitoring import HTTPSOnlyMiddleware, init_sentry
-from .routers import calendar, core, events, makeup, ops, student
-from .routers import makeup_requests
+from .routers import attendance, calendar, conflicts, core, events, makeup, makeup_requests, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
 
@@ -53,7 +52,8 @@ def health(db: Session = Depends(get_db)):
     return {"status": "ok", "env": settings.app_env, "commit": settings.release}
 
 
-for r in (core.router, calendar.router, events.router, makeup.router, ops.router, student.router):
+for r in (core.router, calendar.router, events.router, makeup.router, ops.router, student.router, attendance.router,
+          conflicts.router):
     app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(makeup_requests.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M3
 

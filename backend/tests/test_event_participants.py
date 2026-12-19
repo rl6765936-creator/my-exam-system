@@ -43,7 +43,10 @@ def _exam(db, subject: str, spec: str, d, **kw) -> dict:
     body = {"type": "internal_exam", "title": f"מבחן 018 – {subject}",
             "subject_id": db.query(Subject).filter_by(name=subject).one().id,
             "group_type": "specialization", "group_id": _spec(db, spec).id, "date": d.isoformat(), "time": "09:00",
-            "blocked_before": 0, "fixed": False, "confirm_load": True}
+            "blocked_before": 0, "fixed": False, "confirm_load": True,
+            # כמה בדיקות כאן נופלות על אותו יום לימודים, וההתנגשות היא עם אירוע של המרכזת עצמה. מאז E3 (#150,
+            # החלטה 400) התנגשות לא נשמרת בשקט, ולכן הבדיקות (שעוסקות ברשימה ולא בהתנגשות) מאשרות במקום
+            "send_request": True}
     body.update(kw)
     return body
 
