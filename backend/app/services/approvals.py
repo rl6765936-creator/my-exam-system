@@ -28,16 +28,16 @@ from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import or_, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
     History, User,
 )
-from ..security import bad, can_manage_event, forbid, has_role, is_secretary
+from ..security import ManageScope, bad, can_manage_event, forbid, has_role, is_secretary, manage_scope
 from . import app_settings, bus, rest_days
-from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed
+from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed, secretary_allowed_map
 from . import clash as engine
 from .history import record
 from .notify import mark_handled, notify
@@ -511,18 +511,28 @@ def half_time_passed(req: ApprovalRequest) -> bool:
     return now() >= _half_time(req)
 
 
-def secretary_may_approve(db: Session, req: ApprovalRequest) -> bool:
+def secretary_may_approve(db: Session, req: ApprovalRequest, allowed: dict[int, bool] | None = None) -> bool:
     """הבקשה פתוחה, וכל מרכזת שעוד לא ענתה בה התירה למזכירות לאשר בשמה סוג בקשה כזה (R2, #241, ט60).
     מרכזת שלא התירה – רק תפקיד-על מאשרת במקומה (services/super_role). המזכירה מאשרת מיד, בלי לחכות לתזכורת.
-    ההגדרה של המאשרת המקורית חלה גם כשמחליפה עונה במקומה (החלטה 890)."""
+    ההגדרה של המאשרת המקורית חלה גם כשמחליפה עונה במקומה (החלטה 890).
+    allowed = secretary_allowed_for(db, reqs) שחושב מראש לרשימה שלמה (FIX75)."""
     if req.status != RequestStatus.pending:
         return False
     open_votes = [v for v in req.decisions if v.decision is None]
-    return bool(open_votes) and all(secretary_allowed(db, v.approver, SECRETARY_CONFLICT) for v in open_votes)
+    allowed = allowed or {}
+    return bool(open_votes) and all(
+        allowed[v.approver_id] if v.approver_id in allowed else secretary_allowed(db, v.approver, SECRETARY_CONFLICT)
+        for v in open_votes)
 
 
-def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
-    return is_secretary(user) and secretary_may_approve(db, req)
+def secretary_allowed_for(db: Session, reqs: list[ApprovalRequest]) -> dict[int, bool]:
+    """לכל מאשרת שעוד לא ענתה באחת הבקשות: האם התירה למזכירות לאשר בשמה. שאילתה אחת (FIX75, החלטה 1470)."""
+    ids = {v.approver_id for r in reqs for v in r.decisions if v.decision is None}
+    return secretary_allowed_map(db, ids, SECRETARY_CONFLICT)
+
+
+def can_secretary_vote(db: Session, user: User, req: ApprovalRequest, allowed: dict[int, bool] | None = None) -> bool:
+    return is_secretary(user) and secretary_may_approve(db, req, allowed)
 
 
 def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
@@ -537,8 +547,8 @@ def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
     return can_manage_event(db, user, req.event) or any(can_vote(db, user, v) for v in req.decisions)
 
 
-def can_cancel(db: Session, user: User, req: ApprovalRequest) -> bool:
-    return user.id == req.requester_id or can_manage_event(db, user, req.event)
+def can_cancel(db: Session, user: User, req: ApprovalRequest, *, scope: ManageScope | None = None) -> bool:
+    return user.id == req.requester_id or can_manage_event(db, user, req.event, scope=scope)
 
 
 def open_request(db: Session, event: Event) -> ApprovalRequest | None:
@@ -907,7 +917,15 @@ def _recorded_by(db: Session, v) -> str | None:
     return rec.full_name if rec is not None else None
 
 
-def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -> dict:
+def requests_out(db: Session, reqs: list[ApprovalRequest], viewer: User) -> list[dict]:
+    """request_out לרשימה: התחום של הצופה מחושב פעם אחת, ולא לכל בקשה (FIX75, החלטה 1470)."""
+    scope = manage_scope(db, viewer) if has_role(viewer, Role.coordinator) else None
+    allowed = secretary_allowed_for(db, reqs) if is_secretary(viewer) else None
+    return [request_out(db, r, viewer, scope=scope, allowed=allowed) for r in reqs]
+
+
+def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None, *,
+                scope: ManageScope | None = None, allowed: dict[int, bool] | None = None) -> dict:
     e = req.event
     approvers = []
     for v in req.decisions:
@@ -942,19 +960,28 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
         out["chain"] = chain.request_view(db, req)
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
-        out["can_cancel"] = can_cancel(db, viewer, req)
-        if not out["can_vote"] and can_secretary_vote(db, viewer, req):
+        out["can_cancel"] = can_cancel(db, viewer, req, scope=scope)
+        if not out["can_vote"] and can_secretary_vote(db, viewer, req, allowed):
             out["can_vote"] = out["approve_only"] = True  # מזכירה: רק אישור, במקום מרכזת שלא ענתה
     return out
+
+
+def open_requests_loaded(db: Session) -> list[ApprovalRequest]:
+    """כל הבקשות הפתוחות לפי יעד התשובה, עם הקולות, המאשרות, המחליפות, האירוע והמבקשת (FIX75, החלטה 1470)."""
+    votes = selectinload(ApprovalRequest.decisions)
+    return (db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending)
+            .options(votes.selectinload(ApprovalDecision.approver), votes.selectinload(ApprovalDecision.acting),
+                     selectinload(ApprovalRequest.event), selectinload(ApprovalRequest.requester))
+            .order_by(ApprovalRequest.due_at).all())
 
 
 def pending_for(db: Session, user: User) -> list[ApprovalRequest]:
     """בקשות פתוחות שממתינות לקול שלי (כולל כמחליפה). מרכזת שלא זמינה – הכול אצל המחליפה.
     מזכירה: בקשות שהמרכזת התירה לאשר בשמה (R2, #241)."""
-    reqs = db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending) \
-        .order_by(ApprovalRequest.due_at).all()
+    reqs = open_requests_loaded(db)
     if is_secretary(user) and not has_role(user, Role.coordinator):
-        return [r for r in reqs if secretary_may_approve(db, r)]
+        allowed = secretary_allowed_for(db, reqs)
+        return [r for r in reqs if secretary_may_approve(db, r, allowed)]
     return [r for r in reqs if any(v.decision is None and can_vote(db, user, v) for v in r.decisions)]
 
 

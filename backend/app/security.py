@@ -309,7 +309,8 @@ def manage_scope(db: Session, user: User) -> ManageScope:
 
 
 def can_manage_event(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
-    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע. scope – מ-manage_scope, כשבודקים הרבה אירועים ברצף."""
+    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע. scope – מ-manage_scope, כשבודקים הרבה אירועים ברצף
+    (רשימות FIX76, ובקשות האישור במסך הבית של FIX75)."""
     if has_role(user, Role.coordinator):
         if event.owner_id in (scope.acting if scope else acting_ids(db, user)):
             return True
