@@ -81,8 +81,6 @@ _DEFS: list[SettingDef] = [
     SettingDef("attendance.list_reminder_school_days", 3, "int",
                "תזכורת למזכירות על רשימה שלא אושרה אחרי (ימי לימודים)", "עסקי §6.1.5", "אחרי המבחן",
                minimum=1, maximum=60),
-    SettingDef("absences.enabled", False, "bool", "תהליך סף חוסרים פעיל", "⏳ שאלה 13", "אחרי המבחן"),
-    SettingDef("summons.enabled", False, "bool", "זימון לשיחת בירור פעיל", "⏳ שאלה 13", "אחרי המבחן"),
     SettingDef("results.store_score", False, "bool", "שמירת ציון מספרי (ולא רק עבר / לא עבר)", "⏳ שאלה 11",
                "אחרי המבחן"),
     # ---- בקשות דחייה ----

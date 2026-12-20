@@ -9,7 +9,7 @@
 אחורה: ארבע ההגדרות יורדות.
 
 Revision ID: c1a6e163b001
-Revises: 5f7070069dc8
+Revises: a7c3d9e1f201
 Create Date: 2026-12-20 12:00:00
 
 """
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'c1a6e163b001'
-down_revision: Union[str, Sequence[str], None] = '5f7070069dc8'
+down_revision: Union[str, Sequence[str], None] = 'a7c3d9e1f201'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
