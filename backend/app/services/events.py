@@ -98,6 +98,15 @@ def school_day_error(db: Session, event_type: EventType, d: date) -> str | None:
     return f"{fmt_date(d)} אינו יום לימודים (שבת, חג או חופשה). אפשר לבחור יום לימודים אחר"
 
 
+def check_not_past(event_type: EventType, d: date) -> None:
+    """QA399 (#399, החלטה 1541): לא קובעים ולא מפרסמים אירוע בתאריך שעבר (היום עצמו מותר), כמו מועד השלמה
+    (`makeup_sessions._check_date`). אחרת מסך הבית של המזכירה מציג משימת נוכחות למבחן שלא התקיים."""
+    if d < today():
+        what = "מבחן" if EventType(event_type) in EXAM_TYPES else "אירוע"
+        raise HTTPException(400, {"code": "past_date", "message_he": f"אי אפשר לקבוע {what} בתאריך שעבר",
+                                  "details": {"date": d.isoformat()}})
+
+
 def check_school_day(db: Session, event_type: EventType, d: date) -> None:
     err = school_day_error(db, event_type, d)
     if err:
