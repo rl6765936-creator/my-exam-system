@@ -73,6 +73,10 @@ def duty_card(db: Session, d: Debt) -> dict:
         # C2 (#166): מבחן קודש שעבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים – אפשר לחזור
         from . import chain
         card["can_return_to_original"] = chain.can_return(db, d.student_id, d.event)
+    last = max(d.requests, key=lambda r: r.id, default=None)
+    if a is None and last is not None and last.status == MRStatus.eligibility_rejected \
+            and last.note_visible_to_student:
+        card["rejection_note"] = last.eligibility_note  # רק כשהמרכזת בחרה שהתלמידה תראה (ט29, החלטה 1240)
     if a and a.status in (MRStatus.placed, MRStatus.awaiting_eligibility) and a.slot:
         card["slot"] = {"id": a.slot.id, "date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time),
                         "pending": a.status != MRStatus.placed}
@@ -189,13 +193,14 @@ def eligibility_queue(db: Session, subject_ids: set[int], owner_ids: set[int]) -
                                   else mr.debt.event.owner_id in owner_ids)]
 
 
-def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
+def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None,
+                       show_note: bool = False) -> None:
     """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה (עסקי §7.1.3 #3).
 
     מאז M4 זה אישור בקשת ההשלמה עצמה (יום וסיבה): באישור – שובצה ליום שבחרה (makeup_placement.decide).
     """
     from .makeup_placement import decide
-    decide(db, mrs, actor, approve, note)
+    decide(db, mrs, actor, approve, note, show_note=show_note)
 
 
 # ---------------- 048: תזכורת ----------------

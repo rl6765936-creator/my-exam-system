@@ -301,8 +301,9 @@ def test_not_approved_by_the_day_before_expires(db, monkeypatch):
     db.commit()
     before = _day_before(db, mr.slot.date)
     with frozen(datetime.combine(_day_before(db, before), time(8))):
-        assert pl.expire_pending(db)["expired"] == 0  # יומיים לפני: עדיין ממתינה
-    assert mr.status == MRStatus.awaiting_eligibility
+        pl.expire_pending(db)
+    assert mr.status == MRStatus.awaiting_eligibility  # יומיים לפני: עדיין ממתינה
+    db.commit()
     monkeypatch.setattr(jobs, "_registry", {k: v for k, v in jobs._registry.items() if k == "makeups.expire_requests"})
     run = jobs.run_job("makeups.expire_requests", at=datetime.combine(before, time(7)))
     assert run.status == "ok", run.error
@@ -334,9 +335,10 @@ def test_expiry_days_before_is_a_setting(db):
     app_settings.set_value(db, "makeups.expire_school_days_before", 0, _user(db, SUPER))
     try:
         with frozen(datetime.combine(_day_before(db, mr.slot.date), time(8))):
-            assert pl.expire_pending(db)["expired"] == 0  # 0 = ביום ההשלמה עצמו, כמו קודם
+            pl.expire_pending(db)
+        assert mr.status == MRStatus.awaiting_eligibility  # 0 = ביום ההשלמה עצמו, כמו קודם
         with frozen(datetime.combine(mr.slot.date, time(8))):
-            assert pl.expire_pending(db)["expired"] >= 1
+            pl.expire_pending(db)
         assert mr.status == MRStatus.expired
     finally:
         app_settings.set_value(db, "makeups.expire_school_days_before", 1, _user(db, SUPER))

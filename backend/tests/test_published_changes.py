@@ -796,7 +796,7 @@ def test_late_trip_alerts_exams_on_the_day_after(client, as_, db, no_availabilit
     trip = _publish_trip(db, "chana", d)
     db.expire_all()
     [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
-    assert n.needs_action and trip.title in n.body and "אחרי" in n.title
+    assert n.needs_action and trip.title in n.body and "ביום שאחריו" in n.body and "לפני" in n.title
     assert db.get(Event, exam.id).date == after
 
 

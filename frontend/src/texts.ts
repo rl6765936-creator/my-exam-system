@@ -441,7 +441,7 @@ export const T = {
     replace: 'החלפת הטופס',
     uploaded: 'הטופס נשמר',
     examineesCount: (n: number) => `${n} נבחנות`,
-    cols: { student: 'נבחנת', exam: 'מבחן', teacher: 'מורה', form: 'טופס', status: 'מצב', result: 'תוצאה' },
+    cols: { student: 'נבחנת', subject: 'מקצוע', exam: 'מבחן', teacher: 'מורה', form: 'טופס', status: 'מצב', result: 'תוצאה' },
     hasForm: 'יש',
     noForm: 'חסר',
     // תוצאות, תיקון וערכת PDF (M5, #158)
@@ -517,6 +517,7 @@ export const T = {
     pendingNote: 'ממתין לאישור המרכזת',
     inPersonNote: 'המרכזת מאשרת פנים אל פנים: יש לגשת אליה',
     yourReason: 'הסיבה שכתבת',
+    rejectionNote: 'הערת המרכזת',
     changeDay: 'החלפת יום',
     changeTitle: (s: string) => `החלפת יום: ${s}`,
     changeNeedsApproval: 'ההחלפה תעבור לאישור המרכזת. עד שתאשר, נשארת ביום הנוכחי',
@@ -560,7 +561,8 @@ export const T = {
     selectAll: 'סימון הכול',
     approve: 'אישור',
     reject: 'דחייה',
-    rejectLabel: 'נימוק (חובה, לא מוצג לתלמידה)',
+    rejectLabel: 'נימוק (חובה. לא מוצג לתלמידה, אלא אם מסמנים)',
+    showNoteToStudent: 'להציג את הנימוק לתלמידה',
     approved: 'הבקשה אושרה',
     rejected: 'הבקשה נדחתה',
     // המזכירות פותחת בשם תלמידה
