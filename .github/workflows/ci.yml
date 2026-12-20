@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
 
+# דחיפה חדשה לאותו ענף מבטלת את ההרצה הישנה שלו. ב-main לא מבטלים, כדי שכל מיזוג יקבל תוצאה.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   backend:
     runs-on: ubuntu-24.04  # כמו ב-backup.yml: יש בה postgresql-client-16 (החלטה 71)
