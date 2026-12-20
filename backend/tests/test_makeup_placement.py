@@ -7,6 +7,7 @@ import itertools
 from datetime import datetime, time, timedelta
 
 import pytest
+from fastapi import HTTPException
 
 from app.clock import frozen, today
 from app.models import (
@@ -385,6 +386,46 @@ def test_cancel_of_approved_placement_needs_reason_and_approval(db):
     assert mr.status == MRStatus.placed
     pl.decide_change(db, pl.pending_change(db, mr), _user(db, COORD), True, None)
     assert mr.status == MRStatus.cancelled and mr.debt.status == DebtStatus.open
+    db.rollback()
+
+
+@pytest.mark.parametrize("days_after", [0, 1])
+def test_no_day_change_on_or_after_the_placed_day(db, days_after):
+    """FIX4 (#204): ביום ההשלמה או אחריו אי אפשר להחליף יום – אחרת התלמידה נעלמת מרשימת היום שעבר."""
+    st, subj = _student(db), _fresh_subject(db)
+    first = _slot(db, subject=subj)
+    d = _duty(db, st, reason=DebtReason.failed, subject=subj)
+    a = mk.active_request(d)
+    assert a.slot_id == first.id and a.status == MRStatus.placed
+    later = _slot(db, days=(first.date - today()).days + 30, subject=subj)  # יום חדש שעוד לא עבר
+    with frozen(datetime.combine(first.date + timedelta(days=days_after), time(8))):
+        with pytest.raises(HTTPException) as ei:
+            pl.pick(db, a, later, _user(db, STUDENT))
+    assert ei.value.status_code == 400
+    assert "יום ההשלמה" in str(ei.value.detail)
+    assert a.slot_id == first.id and a.status == MRStatus.placed
+    db.rollback()
+
+
+@pytest.mark.parametrize("kind", ["change", "cancel"])
+def test_coordinator_cannot_approve_change_on_or_after_the_placed_day(db, kind):
+    """FIX4 (#204): בקשת החלפה או ביטול שממתינה לא מאושרת ביום ההשלמה או אחריו. דחייה עדיין אפשרית."""
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    placed_day = mr.slot
+    if kind == "change":
+        far = (placed_day.date - today()).days + 30  # יום חדש רחוק, כדי שהוא עצמו עוד לא עבר
+        pl.pick(db, mr, _slot(db, days=far), _user(db, SEC))
+    else:
+        pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")
+    cr = pl.pending_change(db, mr)
+    with frozen(datetime.combine(placed_day.date + timedelta(days=1), time(8))):
+        with pytest.raises(HTTPException) as ei:
+            pl.decide_change(db, cr, _user(db, COORD), True, None)
+        assert ei.value.status_code == 400 and "יום ההשלמה" in str(ei.value.detail)
+        assert cr.status == "pending" and mr.slot_id == placed_day.id and mr.status == MRStatus.placed
+        pl.decide_change(db, cr, _user(db, COORD), False, None)
+    assert cr.status == "rejected" and mr.slot_id == placed_day.id
     db.rollback()
 
 
