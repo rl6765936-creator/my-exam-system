@@ -76,7 +76,7 @@ export default function CoordinatorHome() {
 
   return (
     <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> ברוכה הבאה לשנת תשפ"ז</div>}
+      {firstInYear && <div className="banner"><Icon name="holiday" /> ברוכה הבאה לשנת תשפ"ז. <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">עדיין לא שויכת לך התמחות. פני למנהלת המערכת</div>}
 
       <Z n={1} id="actions" title="דורש טיפול ממך" extra={<span className="tag ink num">{data.actions.length}</span>}>
