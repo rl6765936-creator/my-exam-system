@@ -2553,7 +2553,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Student Notes */
+        /**
+         * Student Notes
+         * @description מזכירות ותפקיד-על: כל ההערות. מרכזת: רק על תלמידה שיש לה חובה בתחום שלה (FIX32, החלטה 1025).
+         */
         get: operations["student_notes_api_students__sid__notes_get"];
         put?: never;
         /**
