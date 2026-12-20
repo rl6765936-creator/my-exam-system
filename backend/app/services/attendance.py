@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
@@ -61,19 +62,30 @@ def check_results_event(event: Event) -> None:
         bad("המבחן עוד לא התקיים")
 
 
+def _create_missing(db: Session, event: Event, student_ids: list[int], actor: User | None = None) -> None:
+    """שורות "טרם הוזן" חסרות, ב-INSERT ... ON CONFLICT DO NOTHING: שתי בקשות במקביל (שתי לשוניות, טעינה
+    בזמן שמירת ייבוא) לא נופלות על uq_exam_results_event_student. השנייה ממתינה לראשונה ומדלגת (FIX64)."""
+    if not student_ids:
+        return
+    db.flush()
+    t = now()
+    db.execute(insert(AttendanceResult.__table__).values([
+        {"event_id": event.id, "student_id": sid, "status": ResultStatus.not_entered, "source": "manual",
+         "created_at": t, "updated_at": t, "created_by_id": actor.id if actor else None}
+        for sid in student_ids
+    ]).on_conflict_do_nothing(index_elements=["event_id", "student_id"]))
+
+
 def results_for(db: Session, event: Event) -> list[AttendanceResult]:
     """שורה לכל משתתפת (groups.participant_ids). מי שאין לה שורה – נוצרת "טרם הוזן"."""
+    pids = sorted(participant_ids(event))
     rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id).all()}
-    out = []
-    for sid in sorted(participant_ids(event)):
-        r = rows.get(sid)
-        if r is None:
-            r = AttendanceResult(event_id=event.id, student_id=sid)
-            db.add(r)
-            rows[sid] = r
-        out.append(r)
-    db.flush()
-    return out
+    missing = [sid for sid in pids if sid not in rows]
+    if missing:
+        _create_missing(db, event, missing)
+        rows.update({r.student_id: r for r in db.query(AttendanceResult).filter(
+            AttendanceResult.event_id == event.id, AttendanceResult.student_id.in_(missing))})
+    return [rows[sid] for sid in pids]
 
 
 def list_counts(db: Session, event: Event) -> dict[str, int]:
@@ -156,10 +168,8 @@ def results_view(db: Session, event: Event, user: User, status: AttStatus | None
 def _row(db: Session, event: Event, student_id: int, actor: User | None) -> AttendanceResult:
     r = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).first()
     if r is None:
-        r = AttendanceResult(event_id=event.id, student_id=student_id,
-                             created_by_id=actor.id if actor else None)
-        db.add(r)
-        db.flush()
+        _create_missing(db, event, [student_id], actor)  # במקביל לבקשה אחרת – בלי הפרת ייחודיות (FIX64)
+        r = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).one()
     return r
 
 
@@ -289,7 +299,11 @@ def students_by_national_ids(db: Session, event: Event, national_ids: list[str])
 
 def enter_failed(db: Session, event: Event, failed_ids: set[int], actor: User) -> dict[str, int]:
     """שלב 2 (U1): מי שברשימה – "לא עברה", כל שאר מי שנכחו – "עברה". אחרי זה התוצאות סופיות.
-    רשימה ריקה = כולן עברו. נשמר ב-result_list_approvals (מי הזינה) ונשלח AttendanceListApproved."""
+    רשימה ריקה = כולן עברו. נשמר ב-result_list_approvals (מי הזינה) ונשלח AttendanceListApproved.
+    FIX64: קודם נועלים את שורת המבחן ורק אז בודקים, כדי שהזנה שנייה במקביל (לחיצה כפולה, שתי מזכירות)
+    תמתין לראשונה ותקבל 400 ולא הפרת ייחודיות ב-result_list_approvals."""
+    db.flush()
+    db.refresh(event, with_for_update=True)
     if is_final(event) or approval_of(db, event) is not None:
         bad("רשימת מי שלא עברה כבר הוזנה. תיקון – בשורה של התלמידה")
     if event.list_status != ListStatus.pending:
@@ -332,8 +346,10 @@ def remind_unapproved_lists(db: Session) -> int:
         return 0
     days = app_settings.get("attendance.list_reminder_school_days", db)
     n = 0
+    # FIX64: רק מבחן שפורסם ושכבר התקיים (מבחן שבוטל או הוזז לעתיד לא ממתין לרשימה)
     for e in db.query(Event).filter(Event.list_status == ListStatus.pending,
-                                    Event.list_secretary_reminded.is_(False)).all():
+                                    Event.list_secretary_reminded.is_(False),
+                                    Event.status == EventStatus.published, Event.date <= today()).all():
         if e.list_pending_since is None or sd.add(e.list_pending_since, days) > today():
             continue
         owner = approver_for_list(db, e)

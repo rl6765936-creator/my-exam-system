@@ -320,6 +320,9 @@ def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
     # FIX11 (#228): לא מזיזים אירוע שכבר התקיים, ולא מזיזים אל היום או אל העבר (תלמידות היו מקבלות "הוקדם")
     if event.date < today():
         return "האירוע כבר התקיים ואי אפשר להזיז אותו"
+    # FIX64 (#347): מבחן של היום שכבר הוזנה לו נוכחות – הנוכחות והחובות היו נשארים על מבחן עתידי בלי אפשרות לתקן
+    if event.list_status != ListStatus.none:
+        return "כבר הוזנה נוכחות למבחן, ואי אפשר להזיז אותו"
     if new_date <= today():
         return "התאריך החדש חייב להיות אחרי היום"
     day_err = school_day_error(db, event.type, new_date)
