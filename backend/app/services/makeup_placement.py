@@ -26,7 +26,7 @@ from ..models import (
 )
 from ..security import bad, substitute_chain
 from . import app_settings, approvals, bus, coordinator_prefs
-from .history import record
+from .history import already_handled, handled_by_name, record
 from .makeup import (
     active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
     slot_matches, slots_for, subject_coordinator,
@@ -283,10 +283,13 @@ def withdraw(db: Session, mr: MakeupRequest, actor: User, reason: str | None) ->
         db.add(cr)
         db.flush()
         record(db, "makeup_request", mr.id, "בקשה לביטול השיבוץ", actor=actor, reason=text)
+        urgent = is_urgent(db, mr.slot)
         for coord in approvers(db, debt):
-            # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק makeup_change (החלטות 205, 1160)
+            # לא דחופה: בפעמון בלבד. בסיכום היומי היא מופיעה פעם אחת, דרך הספק makeup_change (החלטות 205, 1160).
+            # דחופה (יומיים או פחות): גם במייל מיד, כמו בבקשה להחליף יום (FIX70, #358, החלטה 1424)
             notify(db, coord, "makeup_change_new", f"בקשה לביטול שיבוץ להשלמה: {debt.student.full_name}",
-                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/", channels=("in_app",))
+                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/",
+                   channels=("in_app", "email") if urgent else ("in_app",), urgent=urgent)
         return {"result": "change_requested"}
     _cancel_placed(db, mr, actor, (reason or "").strip() or "התלמידה ביטלה את השיבוץ")
     return {"result": "cancelled"}
@@ -302,6 +305,24 @@ def _cancel_placed(db: Session, mr: MakeupRequest, actor: User | None, why: str,
 
 # ---------------- אישור המרכזת ----------------
 
+def eligibility_handled_message(db: Session, mr: MakeupRequest) -> str:
+    """בקשת השלמה שכבר לא ממתינה לאישור: מי אישרה או דחתה (FIX70, החלטה 1421). בלי החלטה (התלמידה ביטלה,
+    פגה) – בלי שם."""
+    if mr.eligibility_by_id is None:
+        return already_handled(None)
+    label = "לא אושרה" if mr.status == MRStatus.eligibility_rejected else "אושרה"
+    return already_handled(handled_by_name(db, mr.eligibility_by_id, "makeup_request", mr.id), label)
+
+
+CHANGE_STATUS_LABEL = {"approved": "אושרה", "rejected": "נדחתה", "cancelled": "התלמידה ביטלה", "expired": "פגה"}
+
+
+def change_handled_message(db: Session, cr: SlotChangeRequest) -> str:
+    """בקשה להחליף או לבטל יום שכבר טופלה: מי החליטה (FIX70, החלטה 1421)."""
+    return already_handled(handled_by_name(db, cr.decided_by_id, "makeup_request", cr.request_id),
+                           CHANGE_STATUS_LABEL.get(cr.status))
+
+
 def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None, *,
            private: bool = False, typed_by: User | None = None) -> None:
     """"מאושר" (גם מרוכז) או "לא מאושר" (אחת-אחת, עם נימוק – החלטה 265). באישור עם יום: שובצה.
@@ -316,7 +337,7 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
             bad("דחייה – בקשה אחת בכל פעם")
     for mr in mrs:
         if mr.status != MRStatus.awaiting_eligibility:
-            raise HTTPException(409, "הבקשה כבר טופלה")
+            raise HTTPException(409, eligibility_handled_message(db, mr))
         if approve and mr.slot is not None and mr.slot.date <= today():
             raise HTTPException(409, "יום ההשלמה כבר הגיע. התלמידה צריכה לבחור יום אחר")
     for mr in mrs:
@@ -349,7 +370,7 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
 def see_me(db: Session, mr: MakeupRequest, actor: User) -> None:
     """"תגשי אליי": הבקשה נשארת ממתינה (ובאפור), והתלמידה מתבקשת להגיע למרכזת (החלטה 314)."""
     if mr.status != MRStatus.awaiting_eligibility:
-        raise HTTPException(409, "הבקשה כבר טופלה")
+        raise HTTPException(409, eligibility_handled_message(db, mr))
     if mr.see_me_at is not None:
         bad("כבר ביקשת שהתלמידה תגיע אלייך")
     mr.see_me_at = now()
@@ -363,7 +384,7 @@ def decide_change(db: Session, cr: SlotChangeRequest, actor: User, approve: bool
     """החלפת יום או ביטול של שיבוץ מאושר. באישור: המקום הקודם משתחרר. בדחייה: השיבוץ נשאר.
     typed_by: מזכירה שאישרה בשם המרכזת `actor` (R2, #241)."""
     if cr.status != "pending":
-        raise HTTPException(409, "הבקשה כבר טופלה")
+        raise HTTPException(409, change_handled_message(db, cr))
     mr = cr.request
     if mr.status != MRStatus.placed:
         raise HTTPException(409, "השיבוץ כבר לא בתוקף, ואין מה לאשר")  # למשל: כבר הוזנה תוצאה (FIX5)

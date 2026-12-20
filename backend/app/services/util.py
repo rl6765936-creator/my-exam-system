@@ -75,3 +75,19 @@ def with_check_digit(base8: str) -> str:
         if valid_national_id(base8 + c):
             return base8 + c
     raise ValueError(base8)
+
+
+_HUNDREDS = ["", "ק", "ר", "ש", "ת", "תק", "תר", "תש", "תת", "תתק"]
+_TENS = ["", "י", "כ", "ל", "מ", "נ", "ס", "ע", "פ", "צ"]
+_UNITS = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"]
+
+
+def hebrew_year_name(school_year_start: int) -> str:
+    """שם השנה העברית של שנת הלימודים שמתחילה בסתיו של school_year_start (FIX70, החלטה 1423), למשל 2026 – תשפ"ז.
+    ראש השנה חל תמיד בספטמבר או בתחילת אוקטובר, ולכן השנה העברית היא school_year_start + 3761.
+    באותיות בלי האלפים, עם גרשיים לפני האות האחרונה. 15 ו-16 נכתבים ט"ו וט"ז."""
+    n = (school_year_start + 3761) % 1000
+    tens_units = n % 100
+    letters = _HUNDREDS[n // 100] + ({15: "טו", 16: "טז"}.get(tens_units)
+                                     or _TENS[tens_units // 10] + _UNITS[tens_units % 10])
+    return letters + "'" if len(letters) == 1 else f'{letters[:-1]}"{letters[-1]}'

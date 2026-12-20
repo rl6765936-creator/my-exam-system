@@ -33,13 +33,13 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
-    History, User,
+    History, MakeupRequest, PostponeRequest, User,
 )
 from ..security import bad, can_manage_event, forbid, has_role, is_secretary
 from . import app_settings, rest_days
 from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed
 from . import clash as engine
-from .history import record
+from .history import already_handled, record
 from .notify import notify
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date
@@ -112,7 +112,10 @@ def _create_recheck(db, req):
 # --- שינוי תאריך ---
 
 def _date_apply(db, req, approver):
-    _events().apply_date_change(db, req.event, _target_date(req), req.reason, req.requester, approver=approver)
+    # FIX70 (#358): מי שהקלידה את הבקשה בשם המרכזת נרשמת גם בביצוע (היסטוריה והודעה "בשמך")
+    typed_by = db.get(User, req.typed_by_id) if req.typed_by_id else None
+    _events().apply_date_change(db, req.event, _target_date(req), req.reason, req.requester, approver=approver,
+                                typed_by=typed_by)
 
 
 def _date_recheck(db, req):
@@ -288,6 +291,46 @@ def _absence_started_at(db: Session, user_id: int) -> datetime | None:
     return start
 
 
+_BACK_LABELS = {  # (יחיד, רבים)
+    "approval": ("בקשת אישור", "בקשות אישור"),
+    "postpone": ("בקשת דחייה", "בקשות דחייה"),
+    "eligibility": ("בקשת השלמה", "בקשות השלמה"),
+    "makeup_change": ("בקשה להחלפה או לביטול של יום השלמה", "בקשות להחלפה או לביטול של יום השלמה"),
+}
+_CHANGE_DECISIONS = ("אושרה החלפת היום", "נדחתה החלפת היום", "אושרה בקשת הביטול", "נדחתה בקשת הביטול")
+
+
+def _substitute_other_decisions(db: Session, user: User, sub_id: int, since: datetime | None) -> dict[str, int]:
+    """FIX70 (#358, החלטה 1422): החלטות של המחליפה בזמן ההיעדרות על בקשות של המרכזת שאינן בקשות אישור –
+    בקשות דחייה, זכאות להשלמה, והחלפה או ביטול של יום השלמה. רק בקשות בתחום של המרכזת (מרכזת המקצוע, ובלי
+    מקצוע – בעלת המבחן), ורק מאז תחילת ההיעדרות."""
+    from .after_exam import approver_for_list
+    from .makeup import subject_coordinator
+    pq = db.query(PostponeRequest).filter(PostponeRequest.decided_by_id == sub_id,
+                                          PostponeRequest.decided_at.isnot(None))
+    mq = db.query(MakeupRequest).filter(MakeupRequest.eligibility_by_id == sub_id,
+                                        MakeupRequest.eligibility_at.isnot(None))
+    hq = db.query(History).filter(History.entity_type == "makeup_request", History.actor_id == sub_id,
+                                  History.action.in_(_CHANGE_DECISIONS))
+    if since is not None:
+        pq = pq.filter(PostponeRequest.decided_at >= since)
+        mq = mq.filter(MakeupRequest.eligibility_at >= since)
+        hq = hq.filter(History.created_at >= since)
+
+    def mine(u: User | None) -> bool:
+        return u is not None and u.id == user.id
+
+    changes = 0
+    for h in hq.all():
+        mr = db.get(MakeupRequest, h.entity_id)
+        changes += bool(mr is not None and mine(subject_coordinator(db, mr.debt)))
+    return {
+        "postpone": sum(1 for r in pq.all() if mine(approver_for_list(db, r.event))),
+        "eligibility": sum(1 for mr in mq.all() if mine(subject_coordinator(db, mr.debt))),
+        "makeup_change": changes,
+    }
+
+
 def set_availability(db: Session, user: User, until: date | None, substitute_id: int | None) -> None:
     """"לא זמינה עד" ומחליפה (עסקי §8.2 #9, BR-05, F6). until=None – "חזרתי". בלי commit."""
     av = db.query(Availability).filter_by(user_id=user.id).first()
@@ -299,9 +342,12 @@ def set_availability(db: Session, user: User, until: date | None, substitute_id:
                                                   ApprovalDecision.decided_at.isnot(None))
             if (since := _absence_started_at(db, user.id)) is not None:
                 q = q.filter(ApprovalDecision.decided_at >= since)
-            decided = q.count()
+            counts = {"approval": q.count(), **_substitute_other_decisions(db, user, av.substitute_id, since)}
+            decided = sum(counts.values())
             if decided:
-                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/approvals")
+                body = ", ".join(f"{n} {_BACK_LABELS[k][n != 1]}" for k, n in counts.items() if n)
+                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", body=body,
+                       link="/approvals" if decided == counts["approval"] else "/")
             record(db, "user", user.id, _BACK, actor=user)
             db.delete(av)
             db.flush()
@@ -554,9 +600,28 @@ def assert_unlocked(db: Session, event: Event) -> None:
                                   "details": {"request_id": r.id}})
 
 
-def _closed(req: ApprovalRequest):
+def closed_by_name(db: Session, req: ApprovalRequest) -> str | None:
+    """מי סגרה את הבקשה (FIX70, החלטה 1421): בדחייה – מי שדחתה; באישור – הקול האחרון (מי שלחצה בפועל: המאשרת,
+    המחליפה, השותפה לקודש, המזכירה או תפקיד-על); בביטול – מי שביטלה. פקיעה או ביטול אוטומטי – None."""
+    if req.status in (RequestStatus.approved, RequestStatus.rejected):
+        votes = [v for v in req.decisions if v.decision is not None
+                 and (req.status == RequestStatus.approved or v.decision == "rejected")]
+        if not votes:
+            return None
+        last = max(votes, key=lambda v: (v.decided_at or req.created_at, v.id))
+        u = db.get(User, last.recorded_by_id or last.acting_id or last.approver_id)
+        return u.full_name if u else None
+    if req.status == RequestStatus.cancelled:
+        h = (db.query(History).filter_by(entity_type="approval", entity_id=req.id, action=CLOSE_TEXT[CANCELLED])
+             .order_by(History.id.desc()).first())
+        u = db.get(User, h.typed_by_id or h.actor_id) if h and (h.typed_by_id or h.actor_id) else None
+        return u.full_name if u else None
+    return None
+
+
+def _closed(db: Session, req: ApprovalRequest):
     raise HTTPException(409, {"code": "request_closed",
-                              "message_he": f"הבקשה כבר לא ממתינה ({STATUS_LABEL[req.status.value]})",
+                              "message_he": already_handled(closed_by_name(db, req), STATUS_LABEL[req.status.value]),
                               "details": {"status": req.status.value}})
 
 
@@ -619,7 +684,7 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
     mine = [v for v in req.decisions if v.decision is None and can_vote(db, user, v)]
     if req.status != RequestStatus.pending:
         if mine or can_view_request(db, user, req):
-            _closed(req)
+            _closed(db, req)
         forbid()
     by_secretary = not mine and is_secretary(user)
     if by_secretary:
@@ -756,7 +821,7 @@ def cancel_by_requester(db: Session, req: ApprovalRequest, user: User) -> None:
         forbid("רק המבקשת יכולה לבטל את הבקשה")
     owner = req.requester
     if req.status != RequestStatus.pending:
-        _closed(req)
+        _closed(db, req)
     _notify_open_voters(db, req, "approval_cancelled", f"הבקשה בוטלה על ידי המבקשת: {req.event.title}")
     _close(db, req, RequestStatus.cancelled, CANCELLED, owner)
     record(db, "approval", req.id, CLOSE_TEXT[CANCELLED], actor=owner,

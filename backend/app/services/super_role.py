@@ -27,8 +27,8 @@ from ..security import bad, forbid
 from . import app_settings, approvals
 from . import makeup_placement as placement
 from .after_exam import approver_for_list
-from .postponements import decide as decide_postpone
-from .history import record
+from .postponements import decide as decide_postpone, handled_message
+from .history import already_handled, record
 from .notify import notify
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date
@@ -112,6 +112,18 @@ def _change(db: Session, cr: SlotChangeRequest, sd: SchoolDays) -> Pending:
         lambda actor, ok, reason: placement.decide_change(db, cr, actor, ok, reason))
 
 
+def _handled(db: Session, type_: str, id_: int) -> str:
+    """"הבקשה כבר טופלה על ידי X" לכל סוג (FIX70, החלטה 1421)."""
+    if type_ == "approval":
+        r = db.get(ApprovalRequest, id_)
+        return already_handled(approvals.closed_by_name(db, r), approvals.STATUS_LABEL[r.status.value])
+    if type_ == "postpone":
+        return handled_message(db, db.get(PostponeRequest, id_))
+    if type_ == "eligibility":
+        return placement.eligibility_handled_message(db, db.get(MakeupRequest, id_))
+    return placement.change_handled_message(db, db.get(SlotChangeRequest, id_))
+
+
 def _load(db: Session, type_: str, id_: int) -> Pending:
     sd = SchoolDays(db)
     if type_ == "approval" and (r := db.get(ApprovalRequest, id_)):
@@ -128,7 +140,7 @@ def _load(db: Session, type_: str, id_: int) -> Pending:
             return _change(db, cr, sd)
     else:
         raise HTTPException(404, "הבקשה לא נמצאה")
-    raise HTTPException(409, "הבקשה כבר טופלה")
+    raise HTTPException(409, _handled(db, type_, id_))
 
 
 def pending(db: Session, user: User) -> list[dict]:

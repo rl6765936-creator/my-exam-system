@@ -48,7 +48,7 @@ const INFO_GROUP: [string, string, (k: string) => boolean][] = [
 ]
 
 export default function CoordinatorHome() {
-  const { me, firstInYear } = useAuth()
+  const { me, firstInYear, schoolYearName } = useAuth()
   const { data, error, reload } = useApi<Home>('/home/coordinator', { every: 120000 })
   const s = me?.settings || {}
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(s.collapsed || {})
@@ -73,7 +73,7 @@ export default function CoordinatorHome() {
 
   return (
     <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
+      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
 
       <Z n={1} id="actions" title={T.coordinatorHome.actionsTitle} extra={<span className="tag ink num">{data.actions.length}</span>}>

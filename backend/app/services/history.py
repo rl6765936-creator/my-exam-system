@@ -138,3 +138,21 @@ def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
     if entity_type == "slot":
         return True  # מועדי השלמה משותפים לכל המרכזות (עסקי §7.1.1)
     return False
+
+
+def handled_by_name(db: Session, user_id: int | None, entity_type: str, entity_id: int) -> str | None:
+    """שם מי שטיפלה בבקשה, ל"כבר טופל על ידי X" (FIX70, החלטה 1421). user_id – מי שנרשמה כמחליטה בבקשה עצמה.
+    אם מזכירה הקלידה את ההחלטה בשמה (הרשומה האחרונה של הישות בשם user_id): "<המזכירה> בשם <המרכזת>"."""
+    u = db.get(User, user_id) if user_id else None
+    if u is None:
+        return None
+    h = (db.query(History).filter(History.entity_type == entity_type, History.entity_id == entity_id,
+                                  History.actor_id == u.id).order_by(History.id.desc()).first())
+    typed = db.get(User, h.typed_by_id) if h is not None and h.typed_by_id not in (None, u.id) else None
+    return f"{typed.full_name} בשם {u.full_name}" if typed else u.full_name
+
+
+def already_handled(name: str | None, status_label: str | None = None) -> str:
+    """הודעה על בקשה שכבר טופלה: "הבקשה כבר טופלה על ידי X (אושרה)". בלי שם (פגה, בוטלה אוטומטית) – בלי "על ידי"."""
+    suffix = f" ({status_label})" if status_label else ""
+    return f"הבקשה כבר טופלה על ידי {name}{suffix}" if name else f"הבקשה כבר טופלה{suffix}"
