@@ -71,3 +71,13 @@ describe('צבע ותיאור ליום', () => {
     expect(dayTitle(day({ expected: 'load' }))).toContain('עומס')
   })
 })
+
+describe('loadMapUrl – שעה ומשך (U3)', () => {
+  it('שולח שעה ומשך רק כששניהם ידועים', () => {
+    const u = new URLSearchParams(loadMapUrl('2027-03', { group: 'specialization:3', type: 'internal_exam', time: '10:00', durationMinutes: 90 }).split('?')[1])
+    expect(u.get('time')).toBe('10:00')
+    expect(u.get('duration_minutes')).toBe('90')
+    const v = new URLSearchParams(loadMapUrl('2027-03', { group: 'specialization:3', type: 'internal_exam', time: '10:00', durationMinutes: null }).split('?')[1])
+    expect(v.has('time')).toBe(false)
+  })
+})

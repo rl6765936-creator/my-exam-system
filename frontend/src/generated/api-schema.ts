@@ -2660,10 +2660,17 @@ export interface components {
             group_type: components["schemas"]["GroupType"];
             /** Internal Notes */
             internal_notes?: string | null;
+            /** Max Advance Days */
+            max_advance_days?: number | null;
             /** Max Postpone Days */
             max_postpone_days?: number | null;
             /** On Behalf Of */
             on_behalf_of?: number | null;
+            /**
+             * Partial Class
+             * @default false
+             */
+            partial_class: boolean;
             /**
              * Postponable
              * @default false
@@ -2833,10 +2840,17 @@ export interface components {
             group_type: components["schemas"]["GroupType"];
             /** Internal Notes */
             internal_notes?: string | null;
+            /** Max Advance Days */
+            max_advance_days?: number | null;
             /** Max Postpone Days */
             max_postpone_days?: number | null;
             /** On Behalf Of */
             on_behalf_of?: number | null;
+            /**
+             * Partial Class
+             * @default false
+             */
+            partial_class: boolean;
             /**
              * Postponable
              * @default false
@@ -4163,6 +4177,8 @@ export interface operations {
                 type?: components["schemas"]["EventType"] | null;
                 blocked_before?: number;
                 blocked_after?: number;
+                time?: string | null;
+                duration_minutes?: number | null;
             };
             header?: never;
             path?: never;

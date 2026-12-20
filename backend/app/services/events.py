@@ -57,6 +57,14 @@ def normalize_fields(data: dict) -> dict:
         data["max_postpone_days"] = None
     elif data.get("max_postpone_days") is not None and data["max_postpone_days"] < 1:
         bad("מקסימום ימי דחייה הוא לפחות יום לימודים אחד")
+    # U3 (#186): כמה ימים לכל היותר אפשר להקדים. ריק = בלי הגבלה; בלי "מותר להקדים" אין משמעות לשדה
+    if not data.get("allow_advance"):
+        data["max_advance_days"] = None
+    elif data.get("max_advance_days") is not None and data["max_advance_days"] < 1:
+        bad("מקסימום ימי הקדמה הוא לפחות יום לימודים אחד")
+    # U3: מבחן לחלק מהכיתה (קבוצה א' / ב') – רק במבחן
+    if t not in BLOCKED_DAYS_TYPES:
+        data["partial_class"] = False
     if data.get("duration_minutes") is not None and data["duration_minutes"] < 1:
         bad("משך האירוע הוא מספר דקות חיובי")
     if t in BLOCKED_DAYS_TYPES:
@@ -149,7 +157,7 @@ def alternatives_for(db: Session, event: Event, target: date | None = None, allo
         db, target=target or event.date,
         student_ids=set(student_ids) if student_ids is not None else participant_ids(event),
         event_type=event.type, blocked_before=event.blocked_before, blocked_after=event.blocked_after,
-        exclude_event_ids={event.id}, allowed=allowed,
+        exclude_event_ids={event.id}, allowed=allowed, time=event.time, duration_minutes=event.duration_minutes,
     )
 
 
@@ -410,8 +418,13 @@ def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
             sd = SchoolDays(db)
             if sd.between(event.date + timedelta(days=1), new_date + timedelta(days=1)) > event.max_postpone_days:
                 return f"מעבר למקסימום ימי הדחייה ({event.max_postpone_days} ימי לימודים)"
-    if new_date < event.date and not event.allow_advance:
-        return "לא מותר להקדים את המבחן"
+    if new_date < event.date:
+        if not event.allow_advance:
+            return "לא מותר להקדים את המבחן"
+        if event.max_advance_days is not None:
+            # ימי הלימודים בטווח [התאריך החדש, התאריך המקורי) – כמו בדחייה, בימי לימודים (U3 #186)
+            if SchoolDays(db).between(new_date, event.date) > event.max_advance_days:
+                return f"מעבר למקסימום ימי ההקדמה ({event.max_advance_days} ימי לימודים)"
     return None
 
 
