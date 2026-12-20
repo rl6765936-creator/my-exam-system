@@ -329,19 +329,21 @@ def can_download_file(db: Session, user: User, f) -> bool:
     """הורדת קובץ (משימה 009). תלמידות לא מקבלות קבצים (אפיון עסקי: חלונית פרטי אירוע).
 
     מזכירות ותפקיד-על: הכול. מי שהעלתה: את הקובץ שלה. קובץ מצורף לאירוע: מי שיש לה צפייה מלאה באירוע.
-    טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו.
+    טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו (GET /events/{id}/makeup-form).
     קובץ שמצורף רק לטיוטות פרטיות של אחרת: 404 לכולן, גם למזכירה ולתפקיד-על (require_visible_event, החלטה 985).
+    זה כולל טופס השלמה של טיוטה פרטית (FIX61, החלטה 1310): גם הצפייה בטופס עצמו מחזירה להן 404.
     """
     from .models import EventFile, MakeupForm
     if not has_role(user, *STAFF):
         return False
     if f.uploaded_by_id == user.id:
         return True
-    if db.query(MakeupForm.event_id).filter(MakeupForm.file_id == f.id).first():
+    form_events = db.query(Event).join(MakeupForm, MakeupForm.event_id == Event.id).filter(MakeupForm.file_id == f.id).all()
+    if any(not is_hidden_draft(user, e) for e in form_events):
         return True
     events = db.query(Event).join(EventFile, EventFile.event_id == Event.id).filter(EventFile.file_id == f.id).all()
     visible = [e for e in events if not is_hidden_draft(user, e)]
-    if events and not visible:
+    if (events or form_events) and not visible:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "הקובץ לא נמצא")
     if sees_whole_institution(user):
         return True
