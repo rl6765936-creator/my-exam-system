@@ -5,6 +5,9 @@
     classify(db, row, ctx) -> ("ok", data) | ("unknown", reason) | ("duplicate", reason) | ("error", reason)
         ("duplicate": השורה כבר נשמרה בייבוא קודם, למשל אותו תוכן בקובץ אחר – משימה 052)
     ctx: ההקשר שנשלח מהלקוח, ועוד שני מפתחות שהשרת קובע (job_ctx): import_id ו-uploader_id.
+        data["warning"] (לא חובה): שורה תקינה שמוצגת בתצוגה המקדימה בקבוצת "אזהרות" (למשל "נדחה באישור"
+        בנוכחות, ממצא F3). save מקבלת גם אותה ומחליטה מה לעשות בה.
+    save מקבלת לכל שורה גם "_row_id" (המזהה ב-import_rows), כדי לקשר את הנתון העסקי לשורה שממנה נקלט.
     save(db, items, ctx, user) -> שומרת את השורות התקינות (can_commit = False לתבנית לתצוגה בלבד)
     resolve(db, row, target_id, ctx, user) -> שיוך ידני מהתור. ברירת המחדל: מחליפה את הת"ז בשורה בת"ז
         של התלמידה שנבחרה, מסווגת מחדש ושומרת דרך save.
@@ -82,7 +85,7 @@ class Template:
         status, data = self.classify(db, data_row, ctx)
         if status != "ok":
             bad(f"אי אפשר לשייך את השורה: {data}")
-        self.save(db, [data], ctx, user)
+        self.save(db, [{**data, "_row_id": row.id}], ctx, user)
         return data
 
     def sample(self, db: Session, ctx: dict) -> list[list]:
@@ -214,7 +217,7 @@ def _link(job: ImportJob) -> str:
     if ctx.get("event_id"):
         return f"/events/{ctx['event_id']}?tab=attendance"
     if ctx.get("slot_id"):
-        return "/secretary/slots"
+        return f"/slots/{ctx['slot_id']}"
     return "/secretary/imports"
 
 
@@ -251,23 +254,29 @@ def parse_rows(db: Session, job: ImportJob, lines: list[tuple[int, dict]]) -> No
 
 
 def already_committed(db: Session, job: ImportJob) -> ImportJob | None:
-    """ייבוא קודם, שנשמר, של אותו קובץ בדיוק (file_hash) ומאותו סוג."""
+    """ייבוא קודם, שנשמר, של אותו קובץ בדיוק (file_hash), מאותו סוג ולאותו הקשר (context). אותו קובץ למבחן
+    אחר (נוכחות: context.event_id שונה) אינו כפילות (החלטה 206)."""
     if not template(job.kind).check_duplicate_file:
         return None
-    return (db.query(ImportJob)
+    same = (db.query(ImportJob)
             .filter(ImportJob.file_hash == job.file_hash, ImportJob.kind == job.kind, ImportJob.id != job.id,
                     ImportJob.status == ImportStatus.committed)
-            .order_by(ImportJob.id).first())
+            .order_by(ImportJob.id).all())
+    return next((j for j in same if (j.context or {}) == (job.context or {})), None)
 
 
 def view(db: Session, job: ImportJob) -> dict:
     """התצוגה המקדימה: ארבע הקבוצות, המונים והאזהרה על קובץ שכבר נקלט."""
     t = template(job.kind)
     groups: dict[str, list[dict[str, Any]]] = {VALID: [], UNMATCHED: [], DUPLICATE: [], ERROR: []}
+    warnings: list[dict[str, Any]] = []
     for r in db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no, ImportRow.id):
         item: dict[str, Any] = {"id": r.id, "line": r.row_no, "row": r.raw}
         if r.status == VALID:
             item["data"] = r.parsed
+            if isinstance(r.parsed, dict) and r.parsed.get("warning"):
+                warnings.append({**item, "reason": r.parsed["warning"]})
+                continue
         else:
             item["reason"] = r.error
         groups[r.status].append(item)
@@ -277,7 +286,7 @@ def view(db: Session, job: ImportJob) -> dict:
             "status": job.status.value, "processing": processing, "error": job.error, "counts": job.counts,
             "can_commit": t.can_commit and prev is None and job.status == ImportStatus.preview and not processing,
             "ok": groups[VALID], "unknown": groups[UNMATCHED], "duplicates": groups[DUPLICATE],
-            "errors": groups[ERROR], "already_imported": prev is not None,
+            "errors": groups[ERROR], "warnings": warnings, "already_imported": prev is not None,
             "already_imported_at": prev.committed_at.isoformat() if prev and prev.committed_at else None}
 
 
@@ -299,7 +308,8 @@ def commit(db: Session, import_id: int, user: User) -> dict:
     if already_committed(db, job) is not None:
         raise HTTPException(409, {"code": "import_already_committed", "message_he": ALREADY_COMMITTED, "details": None})
     rows = db.query(ImportRow).filter(ImportRow.import_id == job.id).order_by(ImportRow.row_no).all()
-    saved = t.save(db, [r.parsed for r in rows if r.status == VALID and r.parsed is not None], job_ctx(job), user)
+    saved = t.save(db, [{**r.parsed, "_row_id": r.id} for r in rows if r.status == VALID and r.parsed is not None],
+                   job_ctx(job), user)
     queued = sum(1 for r in rows if r.status == UNMATCHED)
     job.status = ImportStatus.committed
     job.committed_at = now()

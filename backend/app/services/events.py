@@ -161,27 +161,44 @@ def publish(db: Session, event: Event, actor: User | None, *, notify_students: b
     event.status = EventStatus.published
     record(db, "event", event.id, "פרסום", actor=actor, old={"status": old}, new={"status": event.status},
            approver=approver)
-    if notify_students and event.source != EventSource.import_ and event.type in NOTIFY_ON_PUBLISH:
-        for s in students_of(db, participant_ids(event)):
-            notify(db, s, "event_new", f"{EVENT_TYPE_LABEL[event.type.value]} חדש: {event.title}",
-                   body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
-                   ref_type="event", ref_id=event.id)
     notify_draft_owners(db, event)
     bus.publish(db, bus.EventPublished(event=event, actor=actor, notify_students=notify_students))
 
 
-def notify_draft_owners(db: Session, event: Event) -> None:
-    """מועד לא סופי: אם מרכזת אחרת תופסת את היום, בעלת הטיוטה מקבלת הודעה."""
-    if event.type not in EXAM_TYPES:
+@bus.subscribe(bus.EventPublished)
+def _notify_participants_on_publish(db: Session, ev: bus.EventPublished) -> None:
+    """notifications מאזין ל-EventPublished (טכנולוגי §2.3): התראה למשתתפות על מבחן, הגשה ופרויקט, חוץ מייבוא."""
+    event = ev.event
+    if not ev.notify_students or event.source == EventSource.import_ or event.type not in NOTIFY_ON_PUBLISH:
         return
+    for s in students_of(db, participant_ids(event)):
+        notify(db, s, "event_new", f"{EVENT_TYPE_LABEL[event.type.value]} חדש: {event.title}",
+               body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
+               ref_type="event", ref_id=event.id)
+
+
+def notify_draft_owners(db: Session, event: Event) -> None:
+    """מועד לא סופי (עסקי §5.1.2 סעיף 3): מרכזת אחרת "תפסה את היום" – האירוע שלה (שפורסם, ממתין לאישור או
+    זז) היה מתנגש עם הטיוטה לו הטיוטה הייתה מתפרסמת (אותו יום או ימים חסומים, לאותן תלמידות). בעלת הטיוטה
+    מקבלת הודעה אחת לכל זוג (טיוטה, אירוע) – group_key. עומס בלבד לא "תופס את היום" (החלטה 404)."""
     ids = participant_ids(event)
+    if not ids or event.type not in EXAM_TYPES:
+        return
+    sd = SchoolDays(db)
+    taker = engine.Existing.of(event)
     drafts = db.query(Event).options(selectinload(Event.participants)).filter(
-        Event.status == EventStatus.draft, Event.date == event.date, Event.owner_id != event.owner_id).all()
+        Event.status == EventStatus.draft, Event.owner_id != event.owner_id, Event.date >= today(),
+        Event.date.between(event.date - timedelta(days=engine.WINDOW), event.date + timedelta(days=engine.WINDOW)),
+        Event.type.in_(list(EXAM_TYPES))).all()
     for d in drafts:
-        if participant_ids(d) & ids:
-            notify(db, d.owner, "draft_taken", f"היום של המועד הלא סופי \"{d.title}\" נתפס",
-                   body=f"{event.owner.full_name} קבעה ב-{fmt_date(event.date)} את \"{event.title}\" לאותן תלמידות",
-                   link=event_link(d), ref_type="event", ref_id=d.id)
+        if not participant_ids(d) & ids:
+            continue
+        sub = engine.classify(engine.ProposedEvent.from_event(d), taker, sd)
+        if sub is None or sub.startswith("load"):
+            continue
+        notify(db, d.owner, "draft_taken", f"היום של המועד הלא סופי \"{d.title}\" נתפס",
+               body=f"{event.owner.full_name} קבעה ב-{fmt_date(event.date)} את \"{event.title}\" לאותן תלמידות",
+               link=event_link(d), ref_type="event", ref_id=d.id, group_key=f"draft-taken-{d.id}-{event.id}")
 
 
 # ---------------- בקשות אישור (069–072) ----------------

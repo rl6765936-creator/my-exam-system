@@ -24,6 +24,7 @@ from .services import app_settings
 from .services import approvals
 from .services import events as ev
 from .services import makeup as mk
+from .services import makeup_requests as mr_svc
 from .services.groups import build_participants
 from .services.history import record
 from .services.school_calendar import SchoolDays, rebuild_school_days
@@ -273,24 +274,24 @@ def run():
     kd_debts = by_event.get(past4.id, [])
     # בקשות שממתינות לזכאות אצל מרים
     for d in ms_debts[:3]:
-        mk.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
+        mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
     # משובצות במועד שעבר (ממתין לתוצאות)
     for d in cs_debts[:3]:
-        r = mk.open_requests(db, [d], sara)[0]
-        mk.decide_eligibility(db, [r], chana, True, None)
+        r = mr_svc.open_requests(db, [d], sara)[0]
+        mr_svc.decide_eligibility(db, [r], chana, True, None)
         r.slot_id = slot_past.id
         mk.set_mr_status(db, r, MRStatus.awaiting_placement, sara)
         mk.set_mr_status(db, r, MRStatus.placed, sara)
     # ממתינה לאישור שיבוץ אצל המזכירות
     for d in cs_debts[3:5] + kd_debts[:1]:
-        r = mk.open_requests(db, [d], sara)[0]
+        r = mr_svc.open_requests(db, [d], sara)[0]
         approver = chana if d in cs_debts else bracha
-        mk.decide_eligibility(db, [r], approver, True, None)
+        mr_svc.decide_eligibility(db, [r], approver, True, None)
         mk.pick_slot(db, r, slot1, sara)
     # משובצת במועד קרוב + צינתוק
     for d in kd_debts[1:3]:
-        r = mk.open_requests(db, [d], sara)[0]
-        mk.decide_eligibility(db, [r], bracha, True, None)
+        r = mr_svc.open_requests(db, [d], sara)[0]
+        mr_svc.decide_eligibility(db, [r], bracha, True, None)
         mk.pick_slot(db, r, slot2, sara)
         mk.approve_assignment(db, r, sara)
     # חובות ותיקות (לדוח): מזיזים אחורה את תאריך היצירה של חלק

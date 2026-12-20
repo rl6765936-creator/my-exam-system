@@ -111,23 +111,19 @@ def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
 
 
 def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
-    subj = my_subject_ids(db, user)
-    rows = []
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
-        d = mr.debt
-        if not ((d.subject_id and d.subject_id in subj) or (not d.subject_id and d.event.owner_id in ids)):
-            continue
-        prev = [{"attempt": p.attempt_no, "status": p.status.value} for p in d.requests if p.id != mr.id]
-        rows.append({"id": mr.id, "student": d.student.full_name, "event": d.event.title,
-                     "reason": d.reason.value, "attempt": mr.attempt_no, "previous": prev,
-                     "created_at": mr.created_at.isoformat()})
+    """בקשות זכאות להשלמה (M3): פריט אחד מקובץ, עם שורה לכל בקשה (כולל ניסיונות קודמים ותוצאותיהם).
+    היעד: הבקשה הוותיקה + makeups.eligibility_reminder_days ימי לימודים. בקשה שעברה אותו מסומנת overdue."""
+    from .makeup_requests import eligibility_queue, queue_row
+    sd = SchoolDays(db)
+    rows = [queue_row(db, mr, sd) for mr in eligibility_queue(db, my_subject_ids(db, user), ids)]
     if not rows:
         return []
-    sd = SchoolDays(db)
     oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
     due = sd.add(oldest.date(), app_settings.get("makeups.eligibility_reminder_days", db))
+    overdue = sum(1 for r in rows if r["overdue"])
     return [_item("eligibility", 0, f"{len(rows)} בקשות זכאות להשלמה", None, actions=["approve_all", "approve", "reject"],
-                  due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest)]
+                  due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest,
+                  link="/coordinator/eligibility", tag=f"תזכורת: {overdue} ממתינות זמן רב" if overdue else None)]
 
 
 def p_exceptions(db: Session, user: User, ids: set[int]) -> list[dict]:
@@ -157,7 +153,7 @@ def p_drafts(db: Session, user: User, ids: set[int]) -> list[dict]:
 
 
 def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
-    from .lifecycle import missing_forms
+    from .makeup_sessions import missing_forms
     out = []
     for slot, e, cnt in missing_forms(db):
         coord_id = e.subject.coordinator_id if e.subject and e.subject.coordinator_id else e.owner_id
@@ -387,7 +383,7 @@ def counters(db: Session, user: User) -> list[dict]:
     old_limit = now() - timedelta(days=30 * app_settings.get("makeups.old_duty_months", db))
     no_att = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
                                     Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none).count()
-    from .lifecycle import missing_forms
+    from .makeup_sessions import missing_forms
     mf = len({e.id for slot, e, c in missing_forms(db) if (e.subject_id in subj) or e.owner_id in ids})
     return [
         {"key": "debts", "label": "חובות השלמה פתוחות", "value": len(debts), "link": "/coordinator/debts"},
@@ -401,7 +397,7 @@ def counters(db: Session, user: User) -> list[dict]:
 # ---------------- מזכירות: "מה מחכה לי היום" (050) ----------------
 
 def secretary_today(db: Session) -> list[dict]:
-    from .lifecycle import missing_forms
+    from .makeup_sessions import missing_forms
     assign = db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_placement).count()
     past = db.query(MakeupSlot).filter(MakeupSlot.status == SlotStatus.held).count()
     rows = queue_query(db).count()
@@ -410,8 +406,8 @@ def secretary_today(db: Session) -> list[dict]:
     lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
     return [
         {"key": "assignments", "label": "שיבוצים לאישור", "value": assign, "link": "/secretary/assignments"},
-        {"key": "missing_forms", "label": "מועדים קרובים בלי טופס", "value": len(missing_forms(db)), "link": "/secretary/slots"},
-        {"key": "no_results", "label": "מועדים שעברו ואין להם תוצאות", "value": past, "link": "/secretary/slots"},
+        {"key": "missing_forms", "label": "מועדים קרובים בלי טופס", "value": len(missing_forms(db)), "link": "/makeup-sessions"},
+        {"key": "no_results", "label": "מועדים שעברו ואין להם תוצאות", "value": past, "link": "/makeup-sessions"},
         {"key": "grad_reminder", "label": "תזכורת לבוגרות שמחכה", "value": rem, "link": "/secretary/graduates"},
         {"key": "queue", "label": "שורות ייבוא לטיפול", "value": rows, "link": "/secretary/queue"},
         {"key": "slot_changes", "label": "בקשות שינוי וביטול שיבוץ", "value": changes, "link": "/secretary/assignments"},

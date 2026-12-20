@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import AttendanceResult, AttStatus, Debt, Event, History, ListStatus
+from app.models import Attendance, AttendanceResult, Debt, Event, ExamOutcome, History, ListStatus
 from app.services import after_exam as ae
 from app.services import bus
 from tests.conftest import login
@@ -19,7 +19,7 @@ CONTRACTS = {
     "PostponementApproved": {"request", "actor"},
     "EventDateChanged": {"event", "old_date", "new_date", "reason", "actor"},
     "EventCancelled": {"event", "reason", "actor"},
-    "InstitutionCalendarChanged": {"dates", "before", "added_off", "actor"},
+    "InstitutionCalendarChanged": {"dates", "before", "added_off", "actor", "was_off"},  # was_off: E7
     "GroupMembershipChanged": {"student", "joined", "left", "actor"},
     "MakeupResultEntered": {"request", "result", "actor"},
     "DutyClosed": {"debt", "actor"},
@@ -81,7 +81,8 @@ def test_existing_modules_listen_to_their_events():
 def _pending_list_event(db):
     return (db.query(Event).filter(Event.list_status != ListStatus.approved)
             .join(AttendanceResult, AttendanceResult.event_id == Event.id)
-            .filter(AttendanceResult.status.in_([AttStatus.absent, AttStatus.failed])).first())
+            .filter((AttendanceResult.attendance == Attendance.absent) | (AttendanceResult.result == ExamOutcome.fail))
+            .first())
 
 
 def test_listeners_run_in_same_transaction(temp_listener):
@@ -122,7 +123,7 @@ def test_failing_listener_rolls_back_whole_operation(temp_listener):
     temp_listener(bus.AttendanceListApproved, boom)
 
     c = TestClient(app, raise_server_exceptions=False)
-    r = c.post(f"/api/events/{eid}/attendance/approve", headers=login(c, coord.username))
+    r = c.post(f"/api/events/{eid}/results/approve", headers=login(c, coord.username))
     assert r.status_code == 500
 
     db = SessionLocal()

@@ -49,13 +49,13 @@ def parse_route_roles() -> dict[str, set[str]]:
 # מסך ← (הקריאה הראשית בפתיחה, האם היא ייחודית למסך)
 MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/me": ("/api/me/events", True),
-    "/me/makeups": ("/api/me/makeups", True),
+    "/me/makeups": ("/api/me/duties", True),  # M3: הכרטיסים מ-/me/duties
     "/me/missing": ("/api/me/missing", True),
     "/me/requests": ("/api/me/requests", True),
     "/me/results": ("/api/me/results", True),
     "/board": ("/api/board?start=2026-01-01&end=2026-01-31", True),
     "/events/:id": ("/api/events/{event}", True),
-    "/slots/:id": ("/api/slots/{slot}", True),
+    "/slots/:id": ("/api/makeup-sessions/{slot}", True),
     "/debts": ("/api/debts?status=open", True),
     "/reports/missing": ("/api/reports/missing", True),
     "/reports/old-debts": ("/api/reports/old-debts", True),
@@ -68,10 +68,11 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/debts": ("/api/debts?status=open", False),
     "/coordinator/calls": ("/api/calls", False),
     "/coordinator/missing": ("/api/reports/missing", False),
+    "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
     "/postpone": ("/api/postpone", False),
     "/secretary/today": ("/api/home/secretary", True),
     "/secretary/assignments": ("/api/assignments", True),
-    "/secretary/slots": ("/api/slots", False),
+    "/makeup-sessions": ("/api/makeup-sessions", True),
     "/secretary/queue": ("/api/imports/queue", True),
     "/secretary/imports": ("/api/imports", True),
     "/secretary/graduates": ("/api/graduates", True),
