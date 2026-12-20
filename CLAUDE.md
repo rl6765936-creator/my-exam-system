@@ -117,3 +117,9 @@ def p_postpone(db, user, ids):                         # ids = המרכזת ומ
 - **אידמפוטנטיות:** משימה חייבת להיות בטוחה להרצה חוזרת (למשל לבדוק `group_key` לפני הודעה). בנוסף, משימה יומית מתוזמנת רצה בהצלחה פעם אחת ביום, שתי ריצות של אותה משימה לא רצות במקביל, וכשה-Worker עולה הוא משלים משימה יומית שהשעה שלה עברה היום (`catch_up`).
 - **הרצה ידנית:** `python -m app.worker list` · `python -m app.worker run digest.daily --at 2026-12-16T07:00` (שעון מזויף) · `python -m app.worker queue`.
 - **בבדיקות:** `jobs.run_job("name", at=datetime(...))` מריץ עם שעון מזויף ומחזיר את רשומת הריצה (`status`, `result`, `error`); `jobs.run_queued()` מריץ את התור. כדי לא להריץ משימות אמיתיות על נתוני הדמו: `monkeypatch.setattr(jobs, "_registry", {})` ורישום משימת בדיקה. דוגמאות: `tests/test_jobs.py`.
+
+## צינתוק לפני מבחן השלמה (M6, #159)
+
+- הכול ב-`services/voice_calls.py` (ישות `VoiceCall`, פריט לכל מבחן `VoiceCallItem`); שליחה דרך הספק ב-`services/voice.py` (`place_call`). שיבוץ בקשה קורא ל-`schedule_call`; שינוי או ביטול של שיבוץ, בקשה או חובה – `cancel_calls_for` ו-`bus.DutyClosed`. שיחה אחת ביום לתלמידה (אינדקס ייחודי חלקי).
+- משימות: `voice.plan_tomorrow` (שעה `voice.plan_time`: התראה למרכזות עם כפתור ביטול, וצינתוק סוף שנה) ו-`voice.dispatch` (כל כמה דקות, בשעות `voice.send_time` / `voice.morning_send_time`). ערכים עסקיים (שעות, מכסה `voice.daily_limit`) רק בהגדרות.
+- ביטול: `POST /voice-calls/{id}/cancel` (מרכזת בלבד, לפי המקצועות שלה); `GET /voice-calls`. התלמידה לא בוחרת ולא מקבלת הודעה על ביטול. בבדיקות: ספק מדומה דרך `voice.PROVIDERS` ושעון מזויף `clock.frozen` (`tests/test_voice_calls.py`).

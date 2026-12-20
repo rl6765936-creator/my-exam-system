@@ -68,6 +68,7 @@ class Settings:
     # הסיכום היומי נשלח לכל מרכזת בשעה שלה (U2, החלטה 565): המשימה digest.daily בודקת כל כמה דקות.
     digest_tick_minutes: int = 5
     settings_poll_minutes: int = 5  # כל כמה דקות ה-Worker בודק אם שעת המשימות היומיות השתנתה במסך ההגדרות
+    voice_dispatch_minutes: int = 5  # voice.dispatch: כל כמה דקות בודקים אם יש צינתוק לשלוח
     approvals_tick_minutes: int = 5  # אפיון טכנולוגי §6: approvals.tick כל 5 דקות
     job_queue_poll_seconds: int = 5  # כל כמה שניות ה-Worker בודק את תור המשימות
     job_misfire_grace_minutes: int = 60  # ריצה שהתאחרה (Worker עמוס או עלה באיחור) עדיין רצה בטווח הזה

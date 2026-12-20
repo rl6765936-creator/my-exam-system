@@ -9,13 +9,12 @@ from sqlalchemy.orm import Session
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    Call, CallItem, Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
+    Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
     MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, Student,
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, has_role, in_coordinator_scope, is_secretary, my_subject_ids,
-    require_roles, scope_filter,
+    STAFF, bad, forbid, in_coordinator_scope, require_roles, scope_filter,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
@@ -171,33 +170,6 @@ def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(
 
 class IdsIn(BaseModel):
     ids: list[int]
-
-
-# ---------------- צינתוק (042) ----------------
-
-@router.get("/calls")
-def list_calls(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    subj = my_subject_ids(db, user) if has_role(user, Role.coordinator) else None
-    out = []
-    for call in db.query(Call).filter(Call.status == "scheduled").order_by(Call.send_date).all():
-        for it in call.items:
-            mr = it.request
-            if subj is not None and not is_secretary(user) and mr.debt.subject_id not in subj:
-                continue
-            out.append({"item_id": it.id, "student": call.student.full_name, "send_date": call.send_date.isoformat(),
-                        "morning": call.send_morning, "event": mr.debt.event.title,
-                        "slot_date": mr.slot.date.isoformat() if mr.slot else None, "cancelled": it.cancelled})
-    return out
-
-
-@router.post("/calls/items/{iid}/cancel")
-def cancel_call(iid: int, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    it = db.get(CallItem, iid)
-    if it is None or it.request.debt.subject_id not in my_subject_ids(db, user):
-        forbid("רק מרכזת המבחן יכולה לבטל")
-    mk.cancel_call_item(db, it, user)
-    db.commit()
-    return {"ok": True}
 
 
 # ---------------- בוגרות (044–047) ----------------

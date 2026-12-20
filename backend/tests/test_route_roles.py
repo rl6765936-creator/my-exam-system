@@ -66,7 +66,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/home": ("/api/home/coordinator", True),
     "/coordinator/events": ("/api/events?scope=mine", False),
     "/coordinator/debts": ("/api/debts?status=open", False),
-    "/coordinator/calls": ("/api/calls", False),
+    "/coordinator/calls": ("/api/voice-calls", False),
     "/coordinator/missing": ("/api/reports/missing", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
     "/coordinator/makeup-lookup": ("/api/makeup-requests/eligibility", True),  # M4: אותו תחום כמו התור
@@ -77,7 +77,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/secretary/queue": ("/api/imports/queue", True),
     "/secretary/imports": ("/api/imports", True),
     "/secretary/graduates": ("/api/graduates", True),
-    "/secretary/calls": ("/api/calls", False),
+    "/secretary/calls": ("/api/voice-calls", False),
     "/secretary/calendar": ("/api/calendar", False),
     "/secretary/students": ("/api/students", False),
     "/quiz-records": ("/api/quiz-records", True),

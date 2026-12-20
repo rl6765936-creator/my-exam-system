@@ -34,6 +34,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/quiz-records', T.quizzes.nav)}
           {L('/postpone', T.nav.coordinator.postpones)}
           {!has('secretary') && L('/makeup-sessions', T.sessions.nav)}
+          {L('/coordinator/calls', T.nav.coordinator.calls)}
           {L('/coordinator/settings', T.nav.coordinator.mySettings)}
           {!has('secretary') && L('/import-clashes', T.importClashes.nav)}
         </>

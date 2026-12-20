@@ -20,7 +20,7 @@ from ..security import acting_ids, bad, forbid, has_role, in_coordinator_scope, 
 from ..services import makeup_placement as placement
 from ..services import makeup_requests as svc
 from ..services.school_calendar import SchoolDays
-from ..services.util import CALL_PREF_LABEL, MR_STATUS_LABEL
+from ..services.util import MR_STATUS_LABEL
 
 router = APIRouter()
 STUDENT = require_roles(Role.student)
@@ -31,7 +31,6 @@ COORD = require_roles(Role.coordinator)
 def _cards(db: Session, user: User) -> dict:
     from ..services.makeup_placement import OTHER_REASON, reasons
     return {"cards": [svc.duty_card(db, d) for d in svc.open_duties(db, user.student_id)],
-            "call_options": [{"value": k, "label": v} for k, v in CALL_PREF_LABEL.items()],
             "reasons": reasons(db), "other_reason": OTHER_REASON}
 
 

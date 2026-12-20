@@ -72,6 +72,7 @@ SETTINGS_MIGRATIONS = {
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
     "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
     "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
+    "d7a3f5c91b24_voice_calls.py": "NEW_SETTINGS",  # M6: מפתחות voice.* חדשים
 }
 
 
