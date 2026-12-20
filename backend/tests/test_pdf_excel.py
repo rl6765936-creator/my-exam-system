@@ -99,7 +99,7 @@ def held_slot(db):
 
 @pytest.mark.parametrize("path", ["/api/reports/old-debts?export=true"])
 @pytest.mark.parametrize("user,code", [
-    ("sara", 200), ("miriam", 200), ("hanhala", 200), ("talmida", 403),
+    ("sara", 200), ("miriam", 200), ("leah", 200), ("talmida", 403),
 ])
 def test_report_exports_permissions(client, as_, path, user, code):
     r = client.get(path, headers=as_(user))

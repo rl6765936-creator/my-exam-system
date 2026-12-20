@@ -18,10 +18,10 @@ def _xlsx(rows):
 
 def test_quiz_import_preview_commit_and_duplicate_warning(client, as_, db):
     st = db.query(Student).first()
-    content = _xlsx([["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"],
-                     [st.national_id, "בוחן 9", "2026-12-01", "תכנות", "כן"],
-                     [st.national_id, "בוחן 9", "2026-12-01", "תכנות", "כן"],
-                     ["000000018", "בוחן 9", "2026-12-01", "תכנות", "לא"]])
+    content = _xlsx([["ת\"ז", "פריט", "תאריך", "מקצוע"],
+                     [st.national_id, "בוחן 9", "2026-12-01", "תכנות"],
+                     [st.national_id, "בוחן 9", "2026-12-01", "תכנות"],
+                     ["000000018", "בוחן 9", "2026-12-01", "תכנות"]])
     h = as_("chana")
     r = client.post("/api/imports/preview", headers=h, data={"kind": "quiz", "context": "{}"},
                     files={"file": ("q.xlsx", content)})
@@ -136,7 +136,7 @@ def test_upload_size_limit(client, as_, monkeypatch):
 
 
 # תפקיד -> מורשית לתצוגה מקדימה של רשימת תלמידות (מזכירות ומזכירת-על בלבד)
-@pytest.mark.parametrize("who,status", [("talmida", 403), ("miriam", 403), ("bracha", 403), ("hanhala", 403),
+@pytest.mark.parametrize("who,status", [("talmida", 403), ("miriam", 403), ("bracha", 403), ("leah", 403),
                                         ("sara", 200), ("rivka", 200)])
 def test_students_preview_permissions(client, as_, who, status):
     assert _preview(client, as_(who), "students_ok.xlsx").status_code == status
@@ -149,7 +149,7 @@ def test_preview_requires_login(client):
 
 
 def test_commit_only_by_uploader(client, as_):
-    p = _preview(client, as_("chana"), "q.xlsx", _xlsx([["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]]), kind="quiz").json()
+    p = _preview(client, as_("chana"), "q.xlsx", _xlsx([["ת\"ז", "פריט", "תאריך", "מקצוע"]]), kind="quiz").json()
     assert client.post(f"/api/imports/{p['import_id']}/commit", headers=as_("miriam")).status_code == 403
 
 
@@ -163,7 +163,7 @@ from app.main import app  # noqa: E402
 from app.models import History, ImportStatus, Notification, QuizRecord, StoredFile, User  # noqa: E402
 from app.services import files as files_svc  # noqa: E402
 
-QUIZ_HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]
+QUIZ_HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע"]
 UNKNOWN_NID = "000000018"
 
 
@@ -177,12 +177,12 @@ def _quiz_file(db, *, unknown=1, item=None):
     item = item or f"בוחן {uuid.uuid4().hex[:8]}"
     a, b, c = _students(db, 3)
     rows = [QUIZ_HEAD,
-            [a.national_id, item, "2026-12-01", "תכנות", "כן"],
-            [b.national_id, item, "2026-12-01", "תכנות", "לא"],
-            [a.national_id, item, "2026-12-01", "תכנות", "כן"],          # כפולה
-            [c.national_id, item, "2026-12-01", "מקצוע שלא קיים", "כן"]]  # שגיאה
+            [a.national_id, item, "2026-12-01", "תכנות"],
+            [b.national_id, item, "2026-12-01", "תכנות"],
+            [a.national_id, item, "2026-12-01", "תכנות"],          # כפולה
+            [c.national_id, item, "2026-12-01", "מקצוע שלא קיים"]]  # שגיאה
     for i in range(unknown):
-        rows.append([str(int(UNKNOWN_NID) + 100 * i).zfill(9), item, "2026-12-01", "תכנות", "כן"])
+        rows.append([str(int(UNKNOWN_NID) + 100 * i).zfill(9), item, "2026-12-01", "תכנות"])
     return _xlsx(rows), item
 
 
@@ -406,7 +406,7 @@ def test_secretaries_notified_about_new_queue_rows(client, as_, db):
         (n,) = _queue_notes(db, who)
         assert n.link == "/secretary/queue" and n.title == f"{pending} שורות ייבוא ממתינות לטיפול ידני"
         assert "2 שורות מהקובץ quiz.xlsx (בחנים)" in n.body
-    assert not _queue_notes(db, "chana") and not _queue_notes(db, "hanhala")
+    assert not _queue_notes(db, "chana") and not _queue_notes(db, "leah")
     # ייבוא נוסף באותו יום: אותה התראה מתעדכנת, לא שורה חדשה
     _committed_row(client, as_, db, unknown=1)
     db.expire_all()
@@ -432,7 +432,7 @@ def test_seed_queue_row(client, as_):
 
 # ---------- הרשאות (011) ----------
 
-ROLES = ("talmida", "miriam", "bracha", "sara", "rivka", "hanhala")
+ROLES = ("talmida", "miriam", "bracha", "sara", "rivka", "leah")
 
 
 @pytest.mark.parametrize("who", ROLES)
@@ -448,7 +448,7 @@ def test_resolve_permissions(client, as_, db, who):
 
 
 @pytest.mark.parametrize("who,status", [("chana", 200), ("sara", 200), ("rivka", 200), ("miriam", 403),
-                                        ("bracha", 403), ("hanhala", 403), ("talmida", 403)])
+                                        ("bracha", 403), ("leah", 403), ("talmida", 403)])
 def test_get_import_permissions(client, as_, db, who, status):
     content, _ = _quiz_file(db)
     p = _upload(client, as_("chana"), content)

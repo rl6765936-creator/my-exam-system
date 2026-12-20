@@ -2667,6 +2667,46 @@
         ],
         "title": "DecideIn",
         "type": "object"
+      },
+      "app__routers__super_role__DecideIn": {
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "type": {
+            "enum": [
+              "approval",
+              "postpone",
+              "eligibility",
+              "makeup_change"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "approve"
+        ],
+        "title": "DecideIn",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3630,7 +3670,7 @@
     },
     "/api/calendar/central": {
       "get": {
-        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.",
+        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.",
         "operationId": "central_calendar_api_calendar_central_get",
         "parameters": [
           {
@@ -5370,7 +5410,7 @@
     },
     "/api/events/{eid}/notes": {
       "post": {
-        "description": "הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.",
+        "description": "הערת תפקיד-על על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.",
         "operationId": "event_note_api_events__eid__notes_post",
         "parameters": [
           {
@@ -9061,7 +9101,7 @@
     },
     "/api/quiz-records": {
       "get": {
-        "description": "רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.\nq: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.",
+        "description": "רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.\nq: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.",
         "operationId": "quiz_records_api_quiz_records_get",
         "parameters": [
           {
@@ -9219,7 +9259,7 @@
     },
     "/api/reports/old-debts": {
       "get": {
-        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
+        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
         "operationId": "old_debts_api_reports_old_debts_get",
         "parameters": [
           {
@@ -9901,6 +9941,79 @@
           }
         ],
         "summary": "Reset Student Password"
+      }
+    },
+    "/api/super/requests": {
+      "get": {
+        "description": "can_decide=false: הבקשה רגילה, והמרכזת עוד בתוך זמן התגובה, או שבעלת התפקיד שלחה אותה.",
+        "operationId": "requests_api_super_requests_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Requests"
+      }
+    },
+    "/api/super/requests/decide": {
+      "post": {
+        "operationId": "decide_api_super_requests_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__routers__super_role__DecideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide"
       }
     },
     "/health": {

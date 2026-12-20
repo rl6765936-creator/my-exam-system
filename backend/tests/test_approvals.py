@@ -296,7 +296,7 @@ def test_cancel_permission_by_role_on_an_event_made_on_behalf(client, as_, db, n
     req, eid = _request(client, as_, db, d)
     db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
     db.commit()
-    for who in ("talmida", "miriam", "dvora", "bracha", "hanhala"):
+    for who in ("talmida", "miriam", "dvora", "bracha", "leah"):
         assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
     assert client.post(f"/api/approvals/{req.id}/cancel").status_code == 401
     assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("rivka")).status_code == 200
@@ -561,7 +561,7 @@ def test_delete_draft_and_pending_by_owner_only(client, as_, db, no_availability
 
 # ======================= הרשאות לכל תפקיד =======================
 
-ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "hanhala")
+ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "leah")
 
 
 @pytest.mark.parametrize("who", ALL)
@@ -575,16 +575,16 @@ def test_pending_and_mine_by_role(client, as_, who):
 def test_request_detail_vote_and_cancel_permissions(client, as_, db, no_availability):
     d = _day(db)
     req, _ = _request(client, as_, db, d)
-    # צפייה: המבקשת, המאשרת, מזכירות; לא מרכזת אחרת, לא תלמידה, לא הנהלה
+    # צפייה: המבקשת, המאשרת, מזכירות; תפקיד-על; לא מרכזת אחרת, לא תלמידה
     for who, code in (("chana", 200), ("miriam", 200), ("sara", 200), ("rivka", 200), ("dvora", 403),
-                      ("talmida", 403), ("hanhala", 403)):
+                      ("talmida", 403), ("leah", 200)):
         assert client.get(f"/api/approvals/{req.id}", headers=as_(who)).status_code == code, who
     # הצבעה: רק מרכזת שהבקשה ממתינה לה
-    for who, code in (("talmida", 403), ("sara", 403), ("hanhala", 403), ("dvora", 403), ("chana", 403)):
+    for who, code in (("talmida", 403), ("sara", 403), ("leah", 403), ("dvora", 403), ("chana", 403)):
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_(who), json={"decision": "approved"})
         assert r.status_code == code, (who, r.text)
-    # ביטול: המבקשת (או מזכירה שמנהלת את האירוע בשמה); לא המאשרת, לא תלמידה, לא הנהלה
-    for who in ("miriam", "talmida", "hanhala"):
+    # ביטול: המבקשת (או מזכירה שמנהלת את האירוע בשמה); לא המאשרת, לא תלמידה, לא תפקיד-על
+    for who in ("miriam", "talmida", "leah"):
         assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
     assert client.get("/api/approvals/999999", headers=as_("chana")).status_code == 404
     db.query(ApprovalRequest).filter_by(id=req.id).update({"status": RequestStatus.cancelled})
@@ -592,7 +592,7 @@ def test_request_detail_vote_and_cancel_permissions(client, as_, db, no_availabi
 
 
 def test_availability_permissions(client, as_, db, no_availability):
-    for who in ("talmida", "sara", "hanhala"):
+    for who in ("talmida", "sara", "leah"):
         r = client.put("/api/me/availability", headers=as_(who), json={"until": None})
         assert r.status_code == 403, who
     assert client.put("/api/me/availability", json={"until": None}).status_code == 401

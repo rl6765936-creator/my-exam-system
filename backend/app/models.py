@@ -25,8 +25,7 @@ class Role(str, enum.Enum):
     """תפקידים בסיסיים (אפיון הרשאות, 2.1). משתמשת יכולה להחזיק כמה תפקידים."""
     coordinator = "coordinator"  # מרכזת
     secretary = "secretary"  # מזכירה
-    super_secretary = "super_secretary"  # מזכירת-על
-    management = "management"  # הנהלה
+    super_role = "super_role"  # תפקיד-על (R1 #201): נוסף לכל תפקיד אחר, ואינו כולל את עבודת המזכירות
     student = "student"  # תלמידה
 
 
@@ -156,7 +155,7 @@ class CoordinatorSpecialization(Base):
 
 
 class Note(Base):
-    """הערת הנהלה על אירוע או על תלמידה. תלמידות לא רואות אותן."""
+    """הערת תפקיד-על על אירוע או על תלמידה. תלמידות לא רואות אותן."""
     __tablename__ = "notes"
     id: Mapped[int] = mapped_column(primary_key=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -828,6 +827,7 @@ class QuizRecord(Base):
     __table_args__ = (
         UniqueConstraint("kind", "student_id", "subject_id", "item_name", "date", name="uq_quiz_records_fact"),
         CheckConstraint("kind IN ('quiz', 'viewing')", name="ck_quiz_records_kind"),
+        CheckConstraint("result IS NULL OR " + _in_values("result", ExamOutcome), name="ck_quiz_records_result"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # quiz / viewing
@@ -836,6 +836,8 @@ class QuizRecord(Base):
     subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
     present: Mapped[bool] = mapped_column(Boolean)
+    # בוחן (R1 #201, החלטה 804): נרשמת רק מי שלא עברה, בלי ציון. ציון בעתיד = עמודה נוספת לצד result
+    result: Mapped[ExamOutcome | None] = mapped_column(E(ExamOutcome))
     import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"), index=True)
     student: Mapped[Student] = relationship()
     subject: Mapped[Subject | None] = relationship()

@@ -738,7 +738,7 @@ def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availabi
 
 # ======================= הרשאות לכל תפקיד =======================
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 
 
 def _calls_for(eid, d):

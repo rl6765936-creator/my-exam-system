@@ -386,7 +386,7 @@ export interface paths {
          * @description הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
          *
          *     `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
-         *     `my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.
+         *     `my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.
          */
         get: operations["central_calendar_api_calendar_central_get"];
         put?: never;
@@ -900,7 +900,7 @@ export interface paths {
         put?: never;
         /**
          * Event Note
-         * @description הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.
+         * @description הערת תפקיד-על על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.
          */
         post: operations["event_note_api_events__eid__notes_post"];
         delete?: never;
@@ -2376,7 +2376,7 @@ export interface paths {
         };
         /**
          * Quiz Records
-         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.
          *     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.
          */
         get: operations["quiz_records_api_quiz_records_get"];
@@ -2398,7 +2398,7 @@ export interface paths {
         /**
          * Old Debts
          * @description 049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-         *     מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
+         *     מזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
          */
         get: operations["old_debts_api_reports_old_debts_get"];
         put?: never;
@@ -2593,6 +2593,43 @@ export interface paths {
          *     האיפוס גם משחרר נעילה. לתלמידה בלי חשבון – נפתח חשבון.
          */
         post: operations["reset_student_password_api_students__sid__reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/super/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requests
+         * @description can_decide=false: הבקשה רגילה, והמרכזת עוד בתוך זמן התגובה, או שבעלת התפקיד שלחה אותה.
+         */
+        get: operations["requests_api_super_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/super/requests/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_super_requests_decide_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3615,6 +3652,20 @@ export interface components {
             approve: boolean;
             /** Note */
             note?: string | null;
+        };
+        /** DecideIn */
+        app__routers__super_role__DecideIn: {
+            /** Approve */
+            approve: boolean;
+            /** Id */
+            id: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "approval" | "postpone" | "eligibility" | "makeup_change";
         };
     };
     responses: never;
@@ -8485,6 +8536,68 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    requests_api_super_requests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    decide_api_super_requests_decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__routers__super_role__DecideIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

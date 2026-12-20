@@ -240,7 +240,7 @@ def test_exempt_setting_may_be_emptied(client, as_, restore_exempt):
 @pytest.mark.parametrize("type_", ALL_TYPES)
 def test_create_permissions_per_role_for_every_type(client, as_, db, type_):
     body = _body(db, type_, _day(db, 300 + ALL_TYPES.index(type_) * 2))
-    expected = {"chana": 403, "bracha": 403, "sara": 400, "rivka": 400, "hanhala": 403, "talmida": 403}
+    expected = {"chana": 403, "bracha": 403, "sara": 400, "rivka": 400, "leah": 403, "talmida": 403}
     got = {who: _create(client, as_, body, who).status_code for who in expected}
     assert got == expected
     assert client.post("/api/events", json=body).status_code == 401

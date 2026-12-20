@@ -20,7 +20,7 @@ from app.services import makeup_placement as placement
 from app.services import makeup_sessions as ms
 from app.services.school_calendar import SchoolDays
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 SECTIONS = ["lists", "makeup_days", "overdue_requests"]
 _n = itertools.count(1)
 

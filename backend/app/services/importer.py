@@ -62,6 +62,7 @@ class Template:
     queue_unknown = True  # שורה שלא זוהתה עוברת לתור של המזכירות (אחרת – שגיאה)
     check_duplicate_file = True
     can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 90)
+    stored_columns: list[str] | None = None  # אם הוגדר: רק העמודות האלה נשמרות (בקובץ ובשורות)
     extensions: tuple[str, ...] = (".xlsx",)  # סוגי הקובץ שהתבנית מקבלת (לוח המבחנים: גם .csv, החלטה 555)
 
     def key(self, row: dict):
@@ -207,6 +208,28 @@ def _lines(t: Template, content: bytes, filename: str | None = None) -> list[tup
     return lines
 
 
+def keep_columns(content: bytes, allowed: list[str]) -> bytes:
+    """עותק של הקובץ (הגיליון הראשון) רק עם העמודות המותרות. מספרי השורות לא משתנים."""
+    try:
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    except Exception:
+        bad("הקובץ אינו קובץ אקסל תקין (xlsx)")
+    rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    if not rows:
+        return content
+    keep = [i for i, h in enumerate(rows[0]) if cell(h) in allowed]
+    if len(keep) == len([h for h in rows[0] if h is not None]) and len(wb.worksheets) == 1:
+        return content
+    from openpyxl import Workbook
+    out = Workbook()
+    for n, r in enumerate(rows, start=1):
+        for c, i in enumerate(keep, start=1):
+            out.worksheets[0].cell(row=n, column=c, value=r[i] if i < len(r) else None)
+    buf = io.BytesIO()
+    out.save(buf)
+    return buf.getvalue()
+
+
 def create(db: Session, kind: str, content: bytes, filename: str, user: User, ctx: dict) -> ImportJob:
     """שמירת הקובץ ורישום ישות הייבוא. קובץ קטן מפוענח מיד; קובץ גדול נכנס לתור imports.process.
     בלי commit: הקוראת עושה commit (ורק אז המשימה נכנסת לתור)."""
@@ -214,12 +237,15 @@ def create(db: Session, kind: str, content: bytes, filename: str, user: User, ct
 
     t = template(kind)
     ctx = {k: v for k, v in (ctx or {}).items() if k not in SERVER_CTX_KEYS}  # הלקוח לא קובע אותם
+    file_hash = hashlib.sha256(content).hexdigest()  # של הקובץ כמו שהועלה, לזיהוי קובץ כפול
+    if t.stored_columns is not None:
+        content = keep_columns(content, t.stored_columns)
     background = len(content) > settings.import_background_kb * 1024
     lines = None if background else _lines(t, content, filename)  # קובץ שגוי נדחה לפני שנשמר משהו
     ext = os.path.splitext(filename)[1].lower() or ".xlsx"
     f = files.store_bytes(db, content, ext, filename, user)
     job = ImportJob(kind=kind, filename=os.path.basename(filename)[:300], file_id=f.id,
-                    file_hash=hashlib.sha256(content).hexdigest(), user_id=user.id, context=ctx)
+                    file_hash=file_hash, user_id=user.id, context=ctx)
     db.add(job)
     db.flush()
     if lines is None:

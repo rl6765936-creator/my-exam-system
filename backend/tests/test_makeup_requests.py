@@ -19,7 +19,7 @@ from app.services import makeup_sessions as ms
 from app.services import makeup_requests as mr_svc
 from app.services.school_calendar import SchoolDays
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 OTHER_COORD = "esther"  # מרכזת (וגם מזכירה) של מקצועות אחרים
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 

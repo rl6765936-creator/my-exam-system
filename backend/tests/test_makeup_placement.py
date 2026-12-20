@@ -22,7 +22,7 @@ from app.services import makeup_sessions as ms
 from app.services.coordinator_prefs import APPROVAL_IN_PERSON
 from app.services.util import with_check_digit
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 _n = itertools.count(1)
@@ -580,9 +580,9 @@ def test_urgency_counts_school_days_not_calendar_days(db):
 
     def urgent(on, slot_day):
         with frozen(datetime.combine(on, time(9))):
-            return pl._urgent(db, MakeupSlot(date=slot_day, time=time(14)))
+            return pl.is_urgent(db, MakeupSlot(date=slot_day, time=time(14)))
 
     assert urgent(mon, wed)  # שני לרביעי: בדיוק שני ימי לימודים, הגבול נחשב דחוף
     assert urgent(fri, sun + timedelta(days=7))  # שישי לראשון: שבת לא נספרת, יום לימודים אחד
     assert not urgent(sun, wed)  # ראשון לרביעי: שלושה ימי לימודים
-    assert not pl._urgent(db, None)
+    assert not pl.is_urgent(db, None)

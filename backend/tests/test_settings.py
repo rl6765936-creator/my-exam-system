@@ -138,7 +138,7 @@ def test_cache_is_refreshed_after_change(db, as_, client, restore):
     ("miriam", 403),  # מרכזת
     ("bracha", 403),  # אחראית קודש
     ("sara", 403),  # מזכירה
-    ("hanhala", 403),  # הנהלה
+    ("leah", 200),  # תפקיד-על
     ("rivka", 200),  # מזכירת-על = admin
 ])
 def test_permissions_per_role(client, as_, username, code, restore):

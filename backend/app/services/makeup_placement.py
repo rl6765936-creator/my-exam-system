@@ -106,7 +106,7 @@ def _when(slot: MakeupSlot) -> str:
     return f"{fmt_date(slot.date)} בשעה {fmt_time(slot.time)}"
 
 
-def _urgent(db: Session, slot: MakeupSlot | None) -> bool:
+def is_urgent(db: Session, slot: MakeupSlot | None) -> bool:
     """דחופה: יום ההשלמה בעוד approval.urgent_if_days_before ימי לימודים או פחות, באותו כלל כמו בקשת אישור
     (הצעה §5; החלטות 504, 572). ספירה בימי לימודים דרך SchoolDays, כך ששבת וחג לא נספרים (FIX6, #206)."""
     if slot is None:
@@ -116,7 +116,7 @@ def _urgent(db: Session, slot: MakeupSlot | None) -> bool:
 
 def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:
     debt = mr.debt
-    urgent = _urgent(db, mr.slot)
+    urgent = is_urgent(db, mr.slot)
     in_person = approval_mode(db, debt) == coordinator_prefs.APPROVAL_IN_PERSON
     body = f"{debt.event.title}" + (f" · יום ההשלמה {_when(mr.slot)}" if mr.slot else "") + \
         (f" · סיבה: {mr.request_reason}" if mr.request_reason else "") + \
@@ -229,7 +229,7 @@ def pick(db: Session, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -
         for coord in approvers(db, debt):
             notify(db, coord, "makeup_change_new", f"בקשה להחלפת יום השלמה: {debt.student.full_name}",
                    body=f"{debt.event.title} · מ-{_when(mr.slot)} ל-{_when(slot)}", link="/",
-                   channels=("in_app", "email") if _urgent(db, slot) else ("digest",), urgent=_urgent(db, slot))
+                   channels=("in_app", "email") if is_urgent(db, slot) else ("digest",), urgent=is_urgent(db, slot))
         return {"result": "change_requested"}
     bad("אי אפשר לבחור יום לבקשה הזו")
     raise AssertionError  # bad זורקת
@@ -294,9 +294,11 @@ def _cancel_placed(db: Session, mr: MakeupRequest, actor: User | None, why: str)
 
 # ---------------- אישור המרכזת ----------------
 
-def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
+def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None, *,
+           private: bool = False) -> None:
     """"מאושר" (גם מרוכז) או "לא מאושר" (אחת-אחת, עם נימוק – החלטה 265). באישור עם יום: שובצה.
-    באישור בלי יום (היום בוטל בינתיים): אפשר לבחור יום בלי אישור נוסף. יום שכבר הגיע – אי אפשר לאשר."""
+    באישור בלי יום (היום בוטל בינתיים): אפשר לבחור יום בלי אישור נוסף. יום שכבר הגיע – אי אפשר לאשר.
+    private: הסיבה נשמרת רק בהיסטוריה (תפקיד-על, R1)."""
     from .notify import mark_handled
     note = (note or "").strip() or None
     if not approve:
@@ -312,7 +314,7 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
     for mr in mrs:
         mr.eligibility_by_id = actor.id
         mr.eligibility_at = now()
-        mr.eligibility_note = note
+        mr.eligibility_note = None if private else note
         debt = mr.debt
         title = debt.event.title
         if approve:

@@ -8,7 +8,7 @@ from app.clock import now, set_fake_now
 from app.models import Notification, User
 from app.services.notify import notify
 
-ROLES = ["talmida", "miriam", "sara", "rivka", "hanhala"]  # תלמידה, מרכזת, מזכירה, מזכירת-על, הנהלה
+ROLES = ["talmida", "miriam", "sara", "rivka", "leah"]  # תלמידה, מרכזת, מזכירה, מזכירה עם תפקיד-על, תפקיד-על
 
 
 def _user(db, username) -> User:

@@ -16,7 +16,7 @@ from app.services import app_settings, bus
 from app.services import makeup as mk
 from app.services import makeup_placement as placement
 
-COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "hanhala", "talmida"
+COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "leah", "talmida"
 
 
 def _user(db, username) -> User:
