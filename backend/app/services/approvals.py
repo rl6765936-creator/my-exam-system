@@ -113,10 +113,11 @@ def _create_recheck(db, req):
 
 def _date_apply(db, req, approver):
     from . import chain
+    plans = chain.single_move_plans(db, req)  # לפני ההזזה: התלמידות כפי שהן עכשיו (FIX41)
     _events().apply_date_change(db, req.event, _target_date(req), req.reason, req.requester, approver=approver)
     db.flush()
     # FIX69: המבחן זז ליום של מבחן קודש – התלמידות המשותפות עוברות להשלמה, כמו בשרשרת (החלטות 834, 1390)
-    chain.apply_single_move(db, req, approver)
+    chain.apply_single_move(db, req, approver, plans)
 
 
 def _date_recheck(db, req):
