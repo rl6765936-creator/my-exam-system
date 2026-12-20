@@ -16,7 +16,7 @@ import json
 import logging
 import traceback
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, time
 from typing import Any
@@ -122,24 +122,35 @@ def enqueue(db: Session, name: str, **payload: Any) -> JobRun:
 
 
 def run_queued(*, at: datetime | None = None, limit: int | None = None) -> list[JobRun]:
-    """מריץ משימות מהתור לפי הסדר. כמה Workers יכולים לרוץ במקביל: כל רשומה נלקחת פעם אחת."""
+    """מריץ משימות מהתור לפי הסדר. כמה Workers יכולים לרוץ במקביל: כל רשומה נלקחת פעם אחת.
+
+    כמו run_job, משימה לא רצה במקביל לעצמה: כשהנעילה של השם תפוסה, הרשומה נשארת בתור לריצה הבאה.
+    """
     done: list[JobRun] = []
     with clock.frozen(at):
         if _rest_time():  # שבת וחג: התור מחכה למוצאי שבת או חג (החלטה 900)
             return done
+        busy: set[int] = set()  # ריצות שאותה משימה רצה עכשיו במקום אחר: נשארות בתור לסבב הבא
         while limit is None or len(done) < limit:
-            with SessionLocal() as s:
-                run = s.scalars(select(JobRun).where(JobRun.status == "queued").order_by(JobRun.id)
-                                .limit(1).with_for_update(skip_locked=True)).first()
-                if run is None:
-                    break
-                run.status, run.started_at = "running", clock.now()
-                s.commit()
-            spec = _registry.get(run.name)
-            if spec is None:
-                done.append(_finish(run.id, "failed", None, f"אין משימה בשם {run.name}"))
-                continue
-            done.append(_execute(spec, run))
+            with ExitStack() as held:
+                with SessionLocal() as s:
+                    q = select(JobRun).where(JobRun.status == "queued")
+                    if busy:
+                        q = q.where(JobRun.id.not_in(busy))
+                    run = s.scalars(q.order_by(JobRun.id).limit(1).with_for_update(skip_locked=True)).first()
+                    if run is None:
+                        break
+                    # נעילת שם המשימה, כמו ב-run_job (FIX26, החלטה 995). תפוסה: הרשומה לא משתנה ונשארת בתור
+                    if not held.enter_context(_lock(run.name)):
+                        busy.add(run.id)
+                        continue
+                    run.status, run.started_at = "running", clock.now()
+                    s.commit()
+                spec = _registry.get(run.name)
+                if spec is None:
+                    done.append(_finish(run.id, "failed", None, f"אין משימה בשם {run.name}"))
+                    continue
+                done.append(_execute(spec, run))
     return done
 
 

@@ -364,7 +364,12 @@ def stale_reason(db: Session, req: ApprovalRequest) -> str | None:
     world = World(db, first, moves[first.id])
     for i, nd in moves.items():
         e = world.events[i]
-        if i != first.id and not world.ok_date(e, nd):
+        if i == first.id:
+            # FIX23 (#264): גם היום של המבחן הראשון יכול להפוך בינתיים לחג – עם הסיבה המדויקת
+            err = world.ev_svc.date_rules_error(db, e, nd)
+            if err:
+                return f"התאריך החדש של {e.title} כבר לא מותר: {err}"
+        elif not world.ok_date(e, nd):
             return f"התאריך החדש של {e.title} כבר לא מותר"
     ev = world.evaluate(moves)
     if ev.dead or ev.blockers:
