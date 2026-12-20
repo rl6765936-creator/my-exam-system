@@ -61,7 +61,7 @@ describe('לחיצה כפולה (FIX53)', { timeout: 20000 }, () => {
   it('מסך הבית של המרכזת: לאשר', async () => {
     const s = stub(null)
     const item = { type: 'approval', id: 7, title: 'מבחן', subtitle: null, urgent: false, due_at: null, link: null, actions: ['approve', 'reject'], data: {} }
-    wrap(<ActionList groups={[{ type: 'approval', label: 'אישור', count: 1, items: [item] }] as never} total={1} reload={() => {}} />)
+    wrap(<ActionList groups={[{ type: 'approval', label: 'אישור', order: 1, count: 1, urgent_count: 0, items: [item] }] as never} sort="urgent" reload={() => {}} />)
     await doubleClick(T.coordinatorHome.approve, s)
     await screen.findByText(T.coordinatorHome.approvedToast)
   })
