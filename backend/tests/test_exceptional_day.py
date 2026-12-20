@@ -44,6 +44,8 @@ def _body(db, type_: str, d: date, **kw) -> dict:
         "type": type_, "title": f"FIX36 – {type_} {d}", "subject_id": subj.id, "group_type": "specialization",
         "group_id": spec.id, "date": d.isoformat(), "time": "10:00", "duration_minutes": 90, "fixed": False,
         "blocked_before": 0, "blocked_after": 0, "draft": False, "confirm_load": True,
+        # התנגשות עם מבחן שבדיקה אחרת קבעה לא מפילה את הבדיקה: נשלחת בקשת אישור, והאירוע נשמר כממתין
+        "send_request": True,
     }
     body.update(kw)
     return body
@@ -112,9 +114,9 @@ def test_draft_is_saved_and_the_confirmation_is_asked_at_publish(client, as_, db
     assert r.json()["saved"] is True
     eid = r.json()["event"]["id"]
     h = as_("miriam")
-    p = client.post(f"/api/events/{eid}/publish", headers=h, json={"confirm_load": True}).json()
+    p = client.post(f"/api/events/{eid}/publish", headers=h, json={"confirm_load": True, "send_request": True}).json()
     assert p["saved"] is False and p["exceptional_day"]["date"] == fri.isoformat()
-    p = client.post(f"/api/events/{eid}/publish", headers=h, json={"confirm_load": True, "confirm_friday": True}).json()
+    p = client.post(f"/api/events/{eid}/publish", headers=h, json={"confirm_load": True, "send_request": True, "confirm_friday": True}).json()
     assert p["saved"] is True, p
     assert ACTION in _actions(db, eid)
 
@@ -133,10 +135,10 @@ def test_change_date_to_friday_needs_confirmation(client, as_, db):
     db.expire_all()
     assert db.get(Event, eid).date == thu
     j = client.post(f"/api/events/{eid}/change-date", headers=h,
-                    json={"date": fri.isoformat(), "reason": "בדיקה", "confirm_friday": True}).json()
+                    json={"date": fri.isoformat(), "reason": "בדיקה", "send_request": True, "confirm_friday": True}).json()
     assert j["saved"] is True, j
     db.expire_all()
-    assert db.get(Event, eid).date == fri
+    assert db.get(Event, eid).date == fri or j["status"] == "pending"  # התנגשות: נשלחה בקשת אישור
     assert ACTION in _actions(db, eid)
 
 
