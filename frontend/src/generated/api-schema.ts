@@ -1495,7 +1495,9 @@ export interface paths {
         put?: never;
         /**
          * Open Requests
-         * @description בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום.
+         * @deprecated
+         * @description המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
+         *     המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).
          */
         post: operations["open_requests_api_makeup_requests_post"];
         delete?: never;
@@ -1538,6 +1540,47 @@ export interface paths {
          * @description מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).
          */
         post: operations["change_decide_api_makeup_requests_changes__cid__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/duties/{did}/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request On Behalf
+         * @description המזכירות פותחת בשם התלמידה בדיוק כמו התלמידה (החלטה 312): "נעדרה" – ממתינה לאישור המרכזת עם היום
+         *     והסיבה; "לא עברה" ו"דחייה מאושרת" – שובצה מיד. ההיסטוריה וההודעה לתלמידה רושמות שהמזכירות פתחה.
+         */
+        post: operations["request_on_behalf_api_makeup_requests_duties__did__request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/duties/{did}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Duty Slots
+         * @description מה שהתלמידה רואה בכפתור "השלמה": הימים שכוללים את המבחן (יום מלא מסומן), והסיבות לבחירה.
+         */
+        get: operations["duty_slots_api_makeup_requests_duties__did__slots_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3196,6 +3239,15 @@ export interface components {
         NoteIn: {
             /** Text */
             text: string;
+        };
+        /** OnBehalfIn */
+        OnBehalfIn: {
+            /** Reason */
+            reason?: string | null;
+            /** Reason Text */
+            reason_text?: string | null;
+            /** Slot Id */
+            slot_id: number;
         };
         /** OpenIn */
         OpenIn: {
@@ -6434,6 +6486,72 @@ export interface operations {
                 "application/json": components["schemas"]["ChangeDecideIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    request_on_behalf_api_makeup_requests_duties__did__request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnBehalfIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    duty_slots_api_makeup_requests_duties__did__slots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
