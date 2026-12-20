@@ -121,15 +121,22 @@ export default function App() {
   )
 }
 
-function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children }: { children: ReactNode }) {
   const { me, has, logout } = useAuth()
   const isStudent = has('student')
   useIdleLogout(me?.idle_logout_minutes, logout)
   const count = useApi<{ count: number }>(has('coordinator') ? '/home/count' : null, { every: 120000 })
   const loc = useLocation()
+  const mainRef = useRef<HTMLElement>(null)
+  const firstRender = useRef(true)
   useEffect(() => {
     count.reload()
     window.scrollTo(0, 0)
+    // נגישות: כותרת הדפדפן לפי המסך, ובמעבר מסך הפוקוס עובר לתוכן (לא בטעינה הראשונה: קישור הדילוג נשאר ראשון)
+    const page = STUDENT_NAV.find((n) => n.to === loc.pathname)
+    document.title = page ? `${page.label} · ${T.app.brand}` : T.app.brand
+    if (firstRender.current) firstRender.current = false
+    else mainRef.current?.focus({ preventScroll: true })
   }, [loc.pathname]) // eslint-disable-line
 
   const L = (to: string, label: string, badge?: number) => (
@@ -141,12 +148,13 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
+      <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
       <aside className="side no-print">
         <div className="brand">
           <b>{T.app.brand}</b>
           <span>{T.app.tagline}</span>
         </div>
-        <nav className="nav">
+        <nav className="nav" aria-label={T.app.mainNav}>
           {isStudent ? (
             <>
               {STUDENT_NAV.map((n) => <Fragment key={n.to}>{L(n.to, n.label)}</Fragment>)}
@@ -157,7 +165,7 @@ function Shell({ children }: { children: ReactNode }) {
           <a href="#" onClick={(e) => { e.preventDefault(); logout() }}><span>{T.app.logout}</span><Icon name="out" /></a>
         </nav>
       </aside>
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1} ref={mainRef}>
         <TopBar />
         {children}
       </main>
@@ -226,8 +234,8 @@ function Bell() {
   }
   return (
     <div className="bell" ref={ref}>
-      <button className="btn" onClick={() => setOpen(!open)} aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
-      {!!data?.unread && <span className="dot">{data.unread}</span>}
+      <button className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="true" aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
+      {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
         <div className="pop">
           <div className="row spread" style={{ padding: '8px 14px', borderBottom: '2px solid var(--ink)' }}>
@@ -238,7 +246,7 @@ function Bell() {
           {data?.items.slice(0, 40).map((n) => (
             <div key={n.id} className={'pi' + (n.read ? '' : ' unread')} onClick={() => click(n)}>
               <div className="row spread top">
-                <b style={{ fontWeight: 600 }}>{n.urgent && <span className="tag hot">{T.app.urgent}</span>} {n.title}</b>
+                <span>{n.urgent && <span className="tag hot">{T.app.urgent}</span>} <button className="linklike" onClick={(e) => { e.stopPropagation(); click(n) }}>{n.title}</button></span>
                 <HandledButton id={n.id} needsAction={n.needs_action} handledAt={n.handled_at} onDone={reload} />
               </div>
               {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}

@@ -54,7 +54,7 @@ describe('ההשלמות שלי', () => {
   it('יום שממתין לאישור מוצג באפור עם הסיבה שנבחרה', async () => {
     setup()
     const slot = await screen.findByTestId('slot-3')
-    expect(slot.style.opacity).toBe('0.6')
+    expect(slot.className).toContain('faint') // באפור (צבע טקסט עם ניגודיות תקינה, לא שקיפות)
     expect(within(slot).getByText(M.pendingNote)).toBeTruthy()
     expect(screen.getByText(new RegExp(`${M.yourReason}: מחלה`))).toBeTruthy()
     expect(screen.getByRole('button', { name: M.withdrawRequest })).toBeTruthy()
