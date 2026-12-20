@@ -136,8 +136,12 @@ def schedule_call(db: Session, mr: MakeupRequest) -> VoiceCall | None:
         db.add(call)
         db.flush()
         record(db, "call", call.id, "צינתוק תוכנן", new={"send_date": send, "student_id": student.id})
-    elif morning:
+    elif morning and not call.send_morning:
         call.send_morning = True  # שיחה אחת ביום: בוקר גובר, אחרת התזכורת יוצאת אחרי המבחן של הבוקר (החלטה 924)
+        if call.coordinator_notified_at is not None:
+            # המרכזות קיבלו "אחר הצהריים": התראה מעודכנת (מחליפה את הקודמת) וזמן ביטול מחדש (החלטה 925)
+            mark_handled(db, "voice_call", call.id, None, kind=ALERT_KIND)
+            call.coordinator_notified_at = None
     if not any(i.request_id == mr.id and not i.cancelled for i in call.items):
         item = VoiceCallItem(request_id=mr.id)
         call.items.append(item)
@@ -239,7 +243,7 @@ def call_text(call: VoiceCall) -> str:
     return "שלום, מזכירות הסמינר. תזכורת למבחן השלמה: " + "; ".join(parts) + "."
 
 
-def _alert_coordinators(db: Session, call: VoiceCall) -> None:
+def _alert_coordinators(db: Session, call: VoiceCall) -> bool:
     """התראה (פעמון) למרכזת של כל מבחן בשיחה: "יוצא מחר", עם כפתור ביטול. אחת לכל מרכזת ושיחה: מרכזת שכבר
     יש לה התראה פתוחה על השיחה לא מקבלת שוב (מרכזת שהצטרפה לשיחה אחרי ההתראה – כן, החלטה 923)."""
     done = _open_alert_user_ids(db, call)
@@ -252,12 +256,18 @@ def _alert_coordinators(db: Session, call: VoiceCall) -> None:
             by_coord.setdefault(coord.id, (coord, []))[1].append(it)
     for coord, items in by_coord.values():
         when = "בבוקר" if call.send_morning else "אחר הצהריים"
-        notify(db, coord, ALERT_KIND, f"צינתוק יוצא ל{call.student.full_name} ב{fmt_date(call.send_date)}",
+        n = notify(db, coord, ALERT_KIND, f"צינתוק יוצא ל{call.student.full_name} ב{fmt_date(call.send_date)}",
                body="; ".join(f"{i.request.debt.event.title} (השלמה ב{fmt_date(i.request.slot.date)})"
                               for i in items) + f". השיחה תצא {when}. אפשר לבטל לפני כן.",
                link="/coordinator/calls", channels=("in_app",), group_key=f"voice-call-{call.id}-{coord.id}",
-               ref_type="voice_call", ref_id=call.id, needs_action=True, action_label="ביטול הצינתוק")
+               ref_type="voice_call", ref_id=call.id, needs_action=True, action_label="ביטול הצינתוק",
+               replace=True)
+        if n is not None and n.handled_at is not None:
+            # התאחדה להתראה שכבר סומנה "טופל" (המרכזת ביטלה והמבחן חזר לשיחה): פתוחה שוב, עם כפתור ביטול (החלטה 925)
+            n.handled_at = None
+            n.handled_by_id = None
     call.coordinator_notified_at = now()
+    return bool(by_coord)
 
 
 def plan_tomorrow(db: Session) -> dict:
@@ -390,9 +400,11 @@ def _dispatch_one(db: Session, call: VoiceCall, t: datetime, lead: timedelta, li
         out["waiting"] += 1
         return False
     if call.kind == VoiceCallKind.reminder:
+        nobody = False
         if call.coordinator_notified_at is None:
-            _alert_coordinators(db, call)  # נוצר אחרי התכנון היומי: קודם התראה, ושליחה רק אחרי זמן ההתראה
-        if t < call.coordinator_notified_at + lead:
+            # נוצר אחרי התכנון היומי: קודם התראה, ושליחה רק אחרי זמן ההתראה. לא נשלחה אף התראה – אין למה לחכות (החלטה 925)
+            nobody = not _alert_coordinators(db, call)
+        if not nobody and call.coordinator_notified_at is not None and t < call.coordinator_notified_at + lead:
             out["waiting"] += 1
             return False
     if limit is not None and sent_today >= limit:

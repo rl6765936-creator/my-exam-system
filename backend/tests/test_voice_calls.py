@@ -751,3 +751,53 @@ def test_morning_wins_when_a_morning_exam_shares_the_call(tx, morning_first):
     (call,) = _calls(tx, st, VoiceCallStatus.planned)
     assert call.send_date == day and call.send_morning is True
     assert sorted(call.request_ids) == sorted([morning_mr.id, next_mr.id])
+
+
+def test_coordinator_whose_exam_returns_to_the_call_gets_an_open_alert_again(tx):
+    """סקירת #254, סעיף 1: מרכזת א' ביטלה את המבחן שלה, והוא חזר לאותה שיחה. ההתראה החדשה מתאחדת לישנה (אותו
+    group_key, עוד לא נקראה) – והיא פתוחה שוב, עם כפתור ביטול, ולא "טופל" (החלטה 925)."""
+    mr1, d2, st, slot = _shared_call(tx)
+    _place_debt(tx, d2, slot)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    a = _user(tx, COORD)
+    _plan_day_before(tx, call)
+    voice_calls.cancel_by_coordinator(tx, call, a)
+    assert call.status == VoiceCallStatus.planned and _open_alerts(tx, a, call) == []
+    voice_calls.schedule_call(tx, mr1)  # המבחן חוזר לשיחה (למשל שינוי שעה באותו יום)
+    assert call.coordinator_notified_at is None
+    with clock.frozen(datetime.combine(SchoolDays(tx).add(call.send_date, -1), time(15, 0))):
+        voice_calls.plan_tomorrow(tx)
+    (note,) = _open_alerts(tx, a, call)
+    assert note.needs_action and note.handled_at is None and note.handled_by_id is None
+    assert len(_alerts(tx, a)) == 1  # התאחדה לאותה שורה, לא נוספה שנייה
+
+
+def test_switching_a_call_to_the_morning_after_the_alert_alerts_again(tx):
+    """סקירת #254, סעיף 2: המרכזת קיבלה "השיחה תצא אחר הצהריים", ואז נוסף לשיחה מבחן של בוקר והשיחה עברה לבוקר.
+    היא מקבלת התראה מעודכנת ("בבוקר") וזמן ביטול מחדש (החלטה 925)."""
+    from app.models import CallPref
+    sd = SchoolDays(tx)
+    day = _slot_date(tx)
+    e1, (st,) = _approved_exam(tx, [AttStatus.failed])
+    st.phone = PHONE
+    (d1,) = _duties(tx, e1, st)
+    e2, _ = _approved_exam(tx, [AttStatus.failed])
+    (d2,) = _duties(tx, e2, st)
+    next_mr = _place_debt(tx, d2, _slot(tx, [e2.subject], sd.next_school_day(day + timedelta(days=1))))
+    morning_mr = _place_debt(tx, d1, _slot(tx, [e1.subject], day))
+    for mr in (morning_mr, next_mr):
+        voice_calls.cancel_calls_for(tx, mr)
+    morning_mr.call_pref, next_mr.call_pref = CallPref.morning, CallPref.one_day
+    voice_calls.schedule_call(tx, next_mr)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert call.send_date == day and call.send_morning is False
+    coord = _user(tx, COORD)
+    _plan_day_before(tx, call)
+    (before,) = _open_alerts(tx, coord, call)
+    assert "אחר הצהריים" in before.body
+    voice_calls.schedule_call(tx, morning_mr)
+    assert call.send_morning is True and call.coordinator_notified_at is None
+    _plan_day_before(tx, call)
+    (after,) = _open_alerts(tx, coord, call)
+    assert "בבוקר" in after.body and "אחר הצהריים" not in after.body
+    assert call.coordinator_notified_at is not None
