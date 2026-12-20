@@ -194,7 +194,7 @@ def create_reset_token(db: Session, user: User) -> str:
 
 def reset_link(raw: str) -> str:
     # הקישור אחרי # – לא נשלח לשרת ולא נרשם בלוגים של שרת הלקוח (החלטה 153)
-    return f"{settings.frontend_url.rstrip('/')}/reset-password#token={raw}"
+    return f"{settings.frontend_base}/reset-password#token={raw}"
 
 
 def send_reset_email(db: Session, user: User, raw: str) -> None:
