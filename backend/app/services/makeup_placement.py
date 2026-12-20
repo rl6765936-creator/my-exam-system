@@ -24,7 +24,7 @@ from ..clock import now, today
 from ..models import (
     Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
 )
-from ..security import active_substitute, bad
+from ..security import bad, substitute_chain
 from . import app_settings, approvals, bus, coordinator_prefs
 from .history import record
 from .makeup import (
@@ -46,12 +46,11 @@ def needs_approval(debt: Debt) -> bool:
 
 
 def approvers(db: Session, debt: Debt) -> list[User]:
-    """מרכזת המקצוע, ואם היא "לא זמינה" – גם המחליפה שלה (BR-04)."""
+    """מרכזת המקצוע, ואם היא "לא זמינה" – גם כל שרשרת המחליפות (BR-04, החלטות 510, 1045)."""
     coord = subject_coordinator(db, debt)
     if coord is None:
         return []
-    sub = active_substitute(db, coord.id)
-    return [coord] + ([sub] if sub and sub.id != coord.id else [])
+    return [coord] + substitute_chain(db, coord.id)
 
 
 def approval_mode(db: Session, debt: Debt) -> str:

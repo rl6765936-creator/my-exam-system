@@ -638,3 +638,25 @@ def test_cancel_or_close_duty_marks_eligibility_reminder_handled(db, monkeypatch
     assert mr.status == MRStatus.cancelled
     assert not _open_reminders(db, coord, mr)
     db.rollback()
+
+
+def test_substitute_of_substitute_gets_the_request(db):
+    """FIX35 (החלטה 1045): מרים לא זמינה ← דבורה, וגם דבורה לא זמינה ← אסתר. הבקשה מגיעה לאסתר והיא מאשרת."""
+    from app.security import acting_ids
+    from app.services import makeup_requests as mreq
+    miriam, dvora, esther = (_user(db, u) for u in (COORD, "dvora", "esther"))
+    db.query(Availability).delete()
+    until = today() + timedelta(days=3)
+    db.add(Availability(user_id=miriam.id, unavailable_until=until, substitute_id=dvora.id))
+    db.add(Availability(user_id=dvora.id, unavailable_until=until, substitute_id=esther.id))
+    db.flush()
+    mr = _pending(db)
+    assert [u.id for u in pl.approvers(db, mr.debt)] == [miriam.id, dvora.id, esther.id]
+    assert [u.id for u in mreq._approvers(db, mr.debt)] == [miriam.id, dvora.id, esther.id]
+    assert _notes(db, esther, "makeup_request_new")
+    ids = acting_ids(db, esther)
+    assert {miriam.id, dvora.id} <= ids
+    assert any(r["id"] == mr.id for it in home.p_eligibility(db, esther, ids) for r in it["data"]["rows"])
+    pl.decide(db, [mr], esther, True, None)
+    assert mr.status == MRStatus.placed
+    db.rollback()
