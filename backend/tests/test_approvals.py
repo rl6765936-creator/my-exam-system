@@ -274,6 +274,47 @@ def test_requester_can_cancel_her_request(client, as_, db, no_availability):
     assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("chana")).status_code == 409
 
 
+def test_cancel_on_behalf_records_the_real_canceller_as_typed_by(client, as_, db, no_availability):
+    """FIX9: מזכירה שמבטלת בקשה של מרכזת נרשמת כמקלידה (typed_by); ההיסטוריה בשם המבקשת."""
+    d = _day(db)
+    req, eid = _request(client, as_, db, d)
+    db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
+    db.commit()
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("sara")).status_code == 200
+    db.expire_all()
+    assert db.get(ApprovalRequest, req.id).status == RequestStatus.cancelled
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert h.actor_id == _user(db, "chana").id
+    assert h.typed_by_id == _user(db, "sara").id
+
+
+def test_cancel_permission_by_role_on_an_event_made_on_behalf(client, as_, db, no_availability):
+    d = _day(db)
+    req, eid = _request(client, as_, db, d)
+    db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
+    db.commit()
+    for who in ("talmida", "miriam", "dvora", "bracha", "hanhala"):
+        assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
+    assert client.post(f"/api/approvals/{req.id}/cancel").status_code == 401
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("rivka")).status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert (h.actor_id, h.typed_by_id) == (_user(db, "chana").id, _user(db, "rivka").id)
+
+
+def test_cancel_by_the_requester_herself_has_no_typed_by(client, as_, db, no_availability):
+    d = _day(db)
+    req, _ = _request(client, as_, db, d)
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("chana")).status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert h.actor_id == _user(db, "chana").id
+    assert h.typed_by_id in (None, h.actor_id)
+
+
 # ======================= [071] זמני תגובה, דחיפות ופקיעה =======================
 
 def _sd_free_week(db) -> date:
