@@ -12,7 +12,7 @@ from sqlalchemy import inspect as sa_inspect
 
 from app.clock import today
 from app.models import (
-    Debt, Event, EventParticipant, EventStatus, EventType, ListStatus, MakeupForm, MakeupSlot, SlotStatus, Subject, User,
+    Event, EventParticipant, EventStatus, EventType, ListStatus, MakeupForm, MakeupSlot, SlotStatus, Subject, User,
 )
 from app.services import home as hm
 from app.services import makeup as mk
@@ -29,10 +29,13 @@ def _user(db, username) -> User:
     return db.query(User).filter_by(username=username).one()
 
 
-def _past_exam(db, list_status: ListStatus) -> Event:
+def _past_exam(db, list_status: ListStatus, subject_id: int | None = None) -> Event:
     """מבחן שהתקיים, עם משתתפות, במצב הרשימה שביקשנו (העתק של מבחן עבר מנתוני הדמו)."""
-    e0 = (db.query(Event).filter(Event.status == EventStatus.published, Event.type == EventType.internal_exam,
-                                 Event.date < today(), Event.subject_id.isnot(None)).order_by(Event.id).first())
+    q = db.query(Event).filter(Event.status == EventStatus.published, Event.type == EventType.internal_exam,
+                               Event.date < today(), Event.subject_id.isnot(None))
+    if subject_id is not None:
+        q = q.filter(Event.subject_id == subject_id)
+    e0 = q.order_by(Event.id).first()
     assert e0 is not None and e0.participants
     cols = {c.key: getattr(e0, c.key) for c in sa_inspect(Event).column_attrs if c.key not in ("id", "created_at")}
     e = Event(**{**cols, "title": f"M8 בדיקה {next(_n)}", "list_status": list_status, "list_secretary_reminded": False})
@@ -139,11 +142,8 @@ def _slot(db, offset) -> MakeupSlot:
 
 def test_upcoming_makeup_day_with_examinees_and_missing_form(client, as_, db):
     s = _slot(db, 1)
-    taken = {(d.student_id, d.event_id) for d in db.query(Debt).all()}
-    ev = next(e for e in db.query(Event).filter(Event.subject_id == s.subjects[0].id, Event.date < today(),
-                                                Event.status == EventStatus.published) if e.participants)
-    st = next((p.student for p in ev.participants if (p.student_id, ev.id) not in taken), None)
-    assert st is not None
+    ev = _past_exam(db, ListStatus.approved, s.subjects[0].id)  # מבחן חדש: אין חובות קיימות לנבחנות שלו
+    st = ev.participants[0].student
     d = mk.create_debt(db, st, ev, mk.DebtReason.absent, _user(db, SEC))
     mr = placement.request_makeup(db, d, s, "מחלה", None, _user(db, SEC))
     placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
