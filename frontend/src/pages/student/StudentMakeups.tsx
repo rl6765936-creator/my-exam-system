@@ -15,6 +15,7 @@ export type DutyCard = {
   status: string | null; status_label: string; next_action: 'request' | 'pending' | 'pick' | 'assigned' | null
   attempts: number; request_opened_at: string | null; request_id: number | null
   needs_approval?: boolean; in_person?: boolean; request_reason?: string | null
+  rejection_note?: string | null // רק כשהמרכזת בחרה שהתלמידה תראה את הנימוק (FIX54)
   slot?: { id?: number; date: string; time: string; pending?: boolean }; call_date?: string | null
   can_return_to_original?: boolean
   can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
@@ -80,6 +81,7 @@ export default function StudentMakeups() {
                 )}
                 {c.next_action === 'pending' && c.in_person && <div className="note plain">{M.inPersonNote}</div>}
                 {c.request_reason && c.next_action === 'pending' && <div className="faint">{M.yourReason}: {c.request_reason}</div>}
+                {c.rejection_note && <div className="note plain">{M.rejectionNote}: {c.rejection_note}</div>}
                 {c.can_return_to_original && (
                   <div className="note plain stack-sm">
                     <div>{M.returnNote}</div>

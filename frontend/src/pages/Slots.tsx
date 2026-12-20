@@ -7,7 +7,7 @@ import { useAuth } from '../auth'
 import { dateTime, long } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
 import { KitButton, ResultActions, ResultsByIdCard } from '../components/SessionResults'
 import { ImportPreview } from '../components/ImportPreview'
@@ -211,6 +211,7 @@ export function SlotPage() {
   const [comment, setComment] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<any>(null)
+  const [commenting, once] = useOnce()
   if (!s) return <Loading error={error} />
   const importResults = async () => {
     if (!file) return
@@ -219,6 +220,8 @@ export function SlotPage() {
     setPreview(await act(() => api('/imports/preview', { form: fd })))
   }
   const sec = has('secretary')
+  // מרכזת מתקנת תוצאה במקצוע שלה (FIX54): עמודת התוצאה מוצגת לה רק כשיש מה לתקן
+  const canFix = !sec && s.examinees.some((x: any) => x.correctable)
   return (
     <div>
       <PageHead title={`${S.title} · ${long(s.date)} · ${s.time}`} sub={<span className="row wrap" style={{ gap: 6 }}>
@@ -237,16 +240,18 @@ export function SlotPage() {
           {!s.examinees.length ? <Empty>{S.noExaminees}</Empty> : (
             <div className="t-wrap">
               <table className="t">
-                <thead><tr><th>{S.cols.student}</th><th>{S.cols.exam}</th><th>{S.cols.teacher}</th><th>{S.cols.form}</th><th>{S.cols.status}</th>{sec && <th>{S.cols.result}</th>}</tr></thead>
+                <thead><tr><th>{S.cols.student}</th><th>{S.cols.subject}</th><th>{S.cols.exam}</th><th>{S.cols.teacher}</th><th>{S.cols.form}</th><th>{S.cols.status}</th>{(sec || canFix) && <th>{S.cols.result}</th>}</tr></thead>
                 <tbody>
                   {s.examinees.map((x: any) => (
                     <tr key={x.request_id}>
                       <td>{x.student}<div className="faint num">{maskNationalId(x.national_id)}</div></td>
+                      <td>{x.subject || <span className="faint">—</span>}</td>
                       <td><Link to={`/events/${x.event_id}`}>{x.event}</Link></td>
                       <td>{x.teacher}</td>
                       <td>{x.has_form ? <span className="tag ok">{S.hasForm}</span> : <span className="tag bad">{S.noForm}</span>}</td>
                       <td>{x.status_label}{x.result_note && <div className="faint">{x.result_note}</div>}</td>
                       {sec && <td style={{ whiteSpace: 'nowrap' }}><ResultActions sessionId={s.id} x={x} open={s.results_open} onDone={reload} /></td>}
+                      {canFix && <td style={{ whiteSpace: 'nowrap' }}>{x.status !== 'placed' && <ResultActions sessionId={s.id} x={x} open={s.results_open} onDone={reload} />}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -273,7 +278,7 @@ export function SlotPage() {
             {has('coordinator', 'secretary') && (
               <>
                 <textarea placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />
-                <button className="btn sm primary" disabled={!comment.trim()} onClick={async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } }}>{S.addComment}</button>
+                <button className="btn sm primary" disabled={commenting || !comment.trim()} onClick={() => once(async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } })}>{S.addComment}</button>
               </>
             )}
           </div>

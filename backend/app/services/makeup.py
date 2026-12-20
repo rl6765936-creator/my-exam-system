@@ -12,14 +12,14 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    AttStatus, Debt, DebtReason, DebtStatus, Event, GradStatus,
-    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
+    AttStatus, Debt, DebtReason, DebtStatus, Event, MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest,
+    SlotStatus, Student, User,
 )
 from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad
 from . import bus
 from .history import record
-from .notify import mark_handled, notify, secretaries
+from .notify import mark_handled, notify
 from .voice_calls import call_send_date, cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date
 
@@ -63,6 +63,8 @@ def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | N
     if old == MRStatus.awaiting_session_choice and new != old:
         # אחרי "לא הגעת": התלמידה בחרה יום (או שהבקשה בוטלה), וההתראה טופלה (החלטה 1033)
         close_result_alerts(db, [mr], actor)
+    if old == MRStatus.placed and new != old:
+        complete_if_empty(db, mr.slot, actor)
 
 
 def close_result_alerts(db: Session, mrs, actor: User | None) -> None:
@@ -82,6 +84,13 @@ def set_session_status(db: Session, slot: MakeupSlot, new: SlotStatus, actor: Us
         record(db, "slot", slot.id, f"סטטוס מועד: {SLOT_STATUS_LABEL[new.value]}", actor=actor,
                old={"status": old}, new={"status": new}, reason=reason)
     db.flush()
+
+
+def complete_if_empty(db: Session, slot: MakeupSlot | None, actor: User | None) -> None:
+    """מועד "התקיים – ממתין לתוצאות" שלא נשארה בו אף נבחנת משובצת עובר ל"הושלם": אין לו יותר תוצאה להזין
+    (החלטות 175, 1330). למשל: הנבחנת האחרונה בוטלה בסגירה ידנית של החובה או בתיקון נוכחות."""
+    if slot is not None and slot.status == SlotStatus.held and not slot_examinees(db, slot):
+        set_session_status(db, slot, SlotStatus.completed, actor)
 
 
 def shown_status(mr: MakeupRequest) -> MRStatus:
@@ -359,15 +368,4 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
 # ---------------- צינתוק (M6): הלוגיקה ב-services/voice_calls.py ----------------
 
 # ---------------- בוגרות: תעודה (047) ----------------
-
-@bus.subscribe(bus.DutyClosed)
-def _on_debt_closed(db: Session, ev: bus.DutyClosed) -> None:
-    st = ev.debt.student
-    if st.status != StudentStatus.graduate or st.grad_status != GradStatus.no_cert:
-        return
-    still = db.query(Debt).filter(Debt.student_id == st.id, Debt.status.in_(list(OPEN_DEBT))).count()
-    if still == 0:
-        st.grad_status = GradStatus.waiting_cert
-        record(db, "student", st.id, "ממתינה לתעודה")
-        for s in secretaries(db):
-            notify(db, s, "grad_done", f"כל החובות של {st.full_name} נסגרו – ממתינה לתעודה", link="/secretary/graduates")
+# המאזין ל-DutyClosed עבר ל-services/graduates.py (G1 #164).
