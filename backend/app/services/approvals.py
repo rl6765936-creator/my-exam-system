@@ -590,14 +590,17 @@ def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
 
 
 def cancel_by_requester(db: Session, req: ApprovalRequest, user: User) -> None:
-    """המבקשת (או מי שמנהלת את האירוע בשמה) מבטלת בקשה פתוחה (070). בלי commit."""
+    """המבקשת (או מי שמנהלת את האירוע בשמה) מבטלת בקשה פתוחה (070). בלי commit.
+    `user` היא מי שביטלה בפועל: ההיסטוריה נרשמת בשם המבקשת, ו-typed_by היא מי שהקלידה (FIX9)."""
     if not can_cancel(db, user, req):
         forbid("רק המבקשת יכולה לבטל את הבקשה")
+    owner = req.requester
     if req.status != RequestStatus.pending:
         _closed(req)
     _notify_open_voters(db, req, "approval_cancelled", f"הבקשה בוטלה על ידי המבקשת: {req.event.title}")
-    _close(db, req, RequestStatus.cancelled, CANCELLED, user)
-    record(db, "approval", req.id, CLOSE_TEXT[CANCELLED], actor=user)
+    _close(db, req, RequestStatus.cancelled, CANCELLED, owner)
+    record(db, "approval", req.id, CLOSE_TEXT[CANCELLED], actor=owner,
+           typed_by=user if user.id != owner.id else None)
 
 
 def cancel_for_edit(db: Session, event: Event, user: User) -> int:
