@@ -491,6 +491,8 @@ export interface paths {
          * @description לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
          *     (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
          *     בכל יום מה יקרה אם האירוע ייקבע בו (expected).
+         *     exclude_event_id: עריכה של אירוע קיים לפי המשתתפות שבטופס – האירוע עצמו לא נספר בעומס, כמו ב-/conflicts/check
+         *     (FIX67, החלטה 1376). רק מי שמנהלת אותו.
          */
         get: operations["load_map_api_conflicts_load_map_get"];
         put?: never;
@@ -4782,6 +4784,7 @@ export interface operations {
                 blocked_after?: number;
                 time?: string | null;
                 duration_minutes?: number | null;
+                exclude_event_id?: number | null;
             };
             header?: never;
             path?: never;
