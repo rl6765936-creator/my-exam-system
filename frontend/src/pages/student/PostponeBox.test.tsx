@@ -17,7 +17,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 const free: PostponeState = { show_button: true, can_submit: true, deadline_passed: false, deadline: '2027-01-10', request: null }
 
 function setup(state: PostponeState) {
-  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => json({ id: 5, status: 'pending', message: 'עד שתתקבל תשובה, המבחן מתקיים במועדו' }))
+  const fetchMock = vi.fn(async () => json({ id: 5, status: 'pending', message: 'עד שתתקבל תשובה, המבחן מתקיים במועדו' }))
   vi.stubGlobal('fetch', fetchMock)
   const reload = vi.fn()
   render(<MemoryRouter><ToastProvider><PostponeBox eventId={9} state={state} reasons={['מחלה', 'אחר']} reload={reload} /></ToastProvider></MemoryRouter>)
@@ -34,7 +34,7 @@ describe('בקשת דחייה בחלונית המבחן', () => {
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
     await waitFor(() => expect(reload).toHaveBeenCalled())
-    const [url, init] = fetchMock.mock.calls[0]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(String(url)).toContain('/me/postpone')
     expect(JSON.parse(String(init?.body))).toEqual({ event_id: 9, reason: 'מחלה', reason_text: null })
   })
@@ -63,7 +63,7 @@ describe('בקשת דחייה בחלונית המבחן', () => {
     expect(screen.getByText(X.waiting)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: X.cancelRequest }))
     await waitFor(() => expect(reload).toHaveBeenCalled())
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/me/postpone/5/cancel')
+    expect(String((fetchMock.mock.calls as unknown as string[][])[0][0])).toContain('/me/postpone/5/cancel')
   })
 
   it('נדחתה: מוצג הנימוק, בלי כפתור ובלי ביטול', () => {

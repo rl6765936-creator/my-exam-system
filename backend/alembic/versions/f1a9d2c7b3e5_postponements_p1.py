@@ -22,6 +22,8 @@ down_revision: Union[str, Sequence[str], None] = 'c4d9e1f7a2b3'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
+NEW_SETTINGS = {"postponement.urgent_days": 3}
+
 settings_table = sa.table('settings', sa.column('key', sa.String), sa.column('value', sa.JSON))
 
 
@@ -36,11 +38,11 @@ def upgrade() -> None:
     """)
     op.create_index('uq_postpone_requests_active', 'postpone_requests', ['event_id', 'student_id'], unique=True,
                     postgresql_where=sa.text("status IN ('pending', 'approved')"))
-    op.bulk_insert(settings_table, [{"key": "postponement.urgent_days", "value": 3}])
+    op.bulk_insert(settings_table, [{"key": k, "value": v} for k, v in NEW_SETTINGS.items()])
 
 
 def downgrade() -> None:
-    op.execute(settings_table.delete().where(settings_table.c.key == 'postponement.urgent_days'))
+    op.execute(settings_table.delete().where(settings_table.c.key.in_(list(NEW_SETTINGS))))
     op.execute("UPDATE postpone_requests SET status = 'pending' WHERE status = 'expired'")
     op.drop_index('uq_postpone_requests_active', table_name='postpone_requests')
     op.drop_column('postpone_requests', 'urgent')
