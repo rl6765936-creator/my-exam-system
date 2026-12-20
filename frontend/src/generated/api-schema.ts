@@ -330,6 +330,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/central": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Central Calendar
+         * @description הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
+         *
+         *     `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
+         *     `my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.
+         */
+        get: operations["central_calendar_api_calendar_central_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar/period": {
         parameters: {
             query?: never;
@@ -2583,6 +2606,78 @@ export interface components {
         CallPrefIn: {
             pref: components["schemas"]["CallPref"];
         };
+        /** CentralEventOut */
+        CentralEventOut: {
+            /** Blocked After */
+            blocked_after: number;
+            /** Blocked Before */
+            blocked_before: number;
+            /** Color */
+            color: string | null;
+            /** Date */
+            date: string;
+            /** Duration Minutes */
+            duration_minutes: number | null;
+            /** Fixed */
+            fixed: boolean;
+            /** Group */
+            group: string;
+            /** Group Id */
+            group_id: number | null;
+            /** Group Type */
+            group_type: string;
+            /** Id */
+            id: number;
+            /** Moved */
+            moved: boolean;
+            owner: components["schemas"]["OwnerOut"];
+            /** Partial Class */
+            partial_class: boolean;
+            /** Status */
+            status: string;
+            /** Status Label */
+            status_label: string;
+            /** Students Count */
+            students_count: number;
+            /** Subject */
+            subject: string | null;
+            /** Time */
+            time: string;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /** Type Label */
+            type_label: string;
+        };
+        /** CentralOut */
+        CentralOut: {
+            /** Events */
+            events: components["schemas"]["CentralEventOut"][];
+            /** Holidays */
+            holidays: components["schemas"]["HolidayOut"][];
+            /** Load */
+            load: {
+                [key: string]: components["schemas"]["LoadDayOut"];
+            } | null;
+            /** Makeup Sessions */
+            makeup_sessions: components["schemas"]["CentralSessionOut"][];
+        };
+        /** CentralSessionOut */
+        CentralSessionOut: {
+            /** Date */
+            date: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Students */
+            students: number;
+            /** Subjects */
+            subjects: string[];
+            /** Time */
+            time: string;
+        };
         /** ChainIn */
         ChainIn: {
             /** Reason */
@@ -2907,6 +3002,15 @@ export interface components {
          * @enum {string}
          */
         GroupType: "home_class" | "specialization" | "institution";
+        /** HolidayOut */
+        HolidayOut: {
+            /** Date */
+            date: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+        };
         /** IdsIn */
         IdsIn: {
             /** Ids */
@@ -2932,6 +3036,13 @@ export interface components {
              */
             urgent: boolean;
         };
+        /** LoadDayOut */
+        LoadDayOut: {
+            /** Level */
+            level: number;
+            /** Score */
+            score: number;
+        };
         /** LoginIn */
         LoginIn: {
             /** Password */
@@ -2950,6 +3061,13 @@ export interface components {
             duty_ids: number[];
             /** Student Id */
             student_id?: number | null;
+        };
+        /** OwnerOut */
+        OwnerOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
         };
         /** PeriodEditIn */
         PeriodEditIn: {
@@ -3931,6 +4049,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    central_calendar_api_calendar_central_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                group_type?: string | null;
+                group_id?: number | null;
+                type?: components["schemas"]["EventType"] | null;
+                owner_id?: number | null;
+                scope?: string;
+                with_load?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CentralOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */
