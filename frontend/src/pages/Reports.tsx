@@ -1,69 +1,8 @@
-import { Fragment, useState } from 'react'
-import { download, post } from '../api'
-import { useAuth } from '../auth'
+import { useState } from 'react'
+import { download } from '../api'
 import { short } from '../dates'
 import { useApi } from '../hooks'
-import { Empty, Loading, Modal, PageHead, ReasonBox, useAct } from '../ui'
-
-export function MissingReport() {
-  const { has } = useAuth()
-  const act = useAct()
-  const base = useApi<any>('/basedata')
-  const [hc, setHc] = useState('')
-  const [spec, setSpec] = useState('')
-  const [start, setStart] = useState('')
-  const [end, setEnd] = useState('')
-  const [open, setOpen] = useState<number | null>(null)
-  const [noteFor, setNoteFor] = useState<any>(null)
-  const q = new URLSearchParams()
-  if (hc) q.set('home_class_id', hc)
-  if (spec) q.set('specialization_id', spec)
-  if (start) q.set('start', start)
-  if (end) q.set('end', end)
-  const { data, error } = useApi<any[]>(`/reports/missing?${q}`)
-  return (
-    <div>
-      <PageHead title="מה חסר" sub={has('secretary', 'management') ? 'כל המוסד: מבחנים, בחנים וצפייה שהתלמידות לא השלימו' : 'במקצועות שלך בלבד'}>
-        <button className="btn" onClick={() => act(() => download(`/reports/missing?${q}&export=true`, 'דוח-חוסרים.xlsx'))}>ייצוא ל-Excel</button>
-      </PageHead>
-      <div className="row wrap" style={{ marginBottom: 14 }}>
-        <select value={hc} onChange={(e) => setHc(e.target.value)}><option value="">כל הכיתות</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <select value={spec} onChange={(e) => setSpec(e.target.value)}><option value="">כל ההתמחויות</option>{base.data?.specializations.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <label className="check">מ־<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label className="check">עד <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
-      </div>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>אין חוסרים</Empty> : (
-        <div className="t-wrap">
-          <table className="t">
-            <thead><tr><th>תלמידה</th><th>כיתה</th><th>מבחנים</th><th>בחנים</th><th>צפייה</th><th>הושלמו</th><th /></tr></thead>
-            <tbody>
-              {data.map((r) => (
-                <Fragment key={r.student_id}>
-                  <tr onClick={() => setOpen(open === r.student_id ? null : r.student_id)} style={{ cursor: 'pointer' }}>
-                    <td><b>{r.name}</b></td><td>{r.home_class}</td>
-                    <td className="num">{r.exam || ''}</td><td className="num">{r.quiz || ''}</td><td className="num">{r.viewing || ''}</td><td className="num faint">{r.completed || ''}</td>
-                    <td>{has('management') && <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); setNoteFor(r) }}>הערה</button>}</td>
-                  </tr>
-                  {open === r.student_id && (
-                    <tr><td colSpan={7} style={{ background: 'var(--sheet-2)' }}>
-                      {r.items.map((i: any, k: number) => <div key={k}><span className="tag">{i.kind_label}</span> {i.item} · {i.subject} · <span className="num">{short(i.date)}</span>{i.completed && <span className="tag ok" style={{ marginRight: 6 }}>הושלם</span>}</div>)}
-                    </td></tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {noteFor && (
-        <Modal title={`הערת הנהלה על ${noteFor.name}`} onClose={() => setNoteFor(null)}>
-          <ReasonBox label="הערה (מגיעה למרכזות בסיכום היומי)" sendText="שמירה" onCancel={() => setNoteFor(null)}
-            onSend={async (t) => { if (await act(() => post(`/students/${noteFor.student_id}/notes`, { text: t }), 'נשלח')) setNoteFor(null) }} />
-        </Modal>
-      )}
-    </div>
-  )
-}
+import { Empty, Loading, PageHead, useAct } from '../ui'
 
 export function OldDebts() {
   const act = useAct()
