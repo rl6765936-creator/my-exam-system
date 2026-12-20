@@ -435,40 +435,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/calls": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Calls */
-        get: operations["list_calls_api_calls_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/calls/items/{iid}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel Call */
-        post: operations["cancel_call_api_calls_items__iid__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/clashes/{cid}/keep": {
         parameters: {
             query?: never;
@@ -2004,23 +1970,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/me/makeups/{did}/call-pref": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Call Pref */
-        post: operations["call_pref_api_me_makeups__did__call_pref_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/me/makeups/{did}/pick": {
         parameters: {
             query?: never;
@@ -2678,6 +2627,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Voice Calls
+         * @description planned – הצינתוקים המתוכננים; recent – גם מה שנשלח, נכשל או בוטל ב-14 הימים האחרונים.
+         *     מרכזת רואה רק מבחנים במקצועות שלה (גם כשהיא מחליפה), מזכירה רואה הכול.
+         */
+        get: operations["list_voice_calls_api_voice_calls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice-calls/{call_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Voice Call
+         * @description המרכזת מבטלת את הצינתוק של המבחנים שלה (042). לא נשלחת הודעה לתלמידה.
+         */
+        post: operations["cancel_voice_call_api_voice_calls__call_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2838,16 +2828,6 @@ export interface components {
              * Format: binary
              */
             file: string;
-        };
-        /**
-         * CallPref
-         * @description voice_timing (§4.6): מתי יוצא הצינתוק.
-         * @enum {string}
-         */
-        CallPref: "2_days" | "1_day" | "morning" | "none";
-        /** CallPrefIn */
-        CallPrefIn: {
-            pref: components["schemas"]["CallPref"];
         };
         /** CentralEventOut */
         CentralEventOut: {
@@ -4547,66 +4527,6 @@ export interface operations {
             header?: never;
             path: {
                 did: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    list_calls_api_calls_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    cancel_call_api_calls_items__iid__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                iid: number;
             };
             cookie?: never;
         };
@@ -7509,41 +7429,6 @@ export interface operations {
             };
         };
     };
-    call_pref_api_me_makeups__did__call_pref_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                did: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CallPrefIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     pick_api_me_makeups__did__pick_post: {
         parameters: {
             query?: never;
@@ -8714,6 +8599,68 @@ export interface operations {
                 "application/json": components["schemas"]["app__routers__super_role__DecideIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_voice_calls_api_voice_calls_get: {
+        parameters: {
+            query?: {
+                status?: "planned" | "recent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    cancel_voice_call_api_voice_calls__call_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

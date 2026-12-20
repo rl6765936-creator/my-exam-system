@@ -9,6 +9,7 @@ from .services import importer
 from .services.approvals import tick as approvals_tick_run
 from .services import auto_sync
 from .services import makeup_requests
+from .services import voice_calls
 from .services.jobs import job
 from .services.lifecycle import run_daily
 from .services.school_calendar import rebuild_school_days
@@ -85,6 +86,25 @@ def makeups_expire_requests(db):
     יום שלא אושרה עד היום החדש. אידמפוטנטית: רק בקשות שעדיין ממתינות (החלטה 316)."""
     from .services.makeup_placement import expire_pending
     return expire_pending(db)
+
+
+def voice_plan_time() -> time:
+    """שעת התכנון היומי של הצינתוקים (voice.plan_time, ברירת מחדל 12:00)."""
+    h, m = (int(x) for x in app_settings.get("voice.plan_time").split(":"))
+    return time(h, m)
+
+
+@job("voice.plan_tomorrow", daily_at=voice_plan_time)
+def voice_plan_tomorrow(db):
+    """צינתוקים שיוצאים ביום הלימודים הבא ← התראה למרכזות עם אפשרות ביטול; בסוף השנה גם צינתוק לכל תלמידה עם
+    מבחנים להשלים (§6, §5.7). אידמפוטנטית: שיחה שהותרעתה לא מותרעת שוב."""
+    return voice_calls.plan_tomorrow(db)
+
+
+@job("voice.dispatch", every_minutes=settings.voice_dispatch_minutes)
+def voice_dispatch(db):
+    """שליחת צינתוקים שהגיע זמנם דרך ספק השיחות (§6, §5.7). אידמפוטנטית: שיחה שנשלחה לא נשלחת שוב."""
+    return voice_calls.dispatch(db)
 
 
 @job("postponements.expire_unhandled", daily_at=daily_jobs_time)

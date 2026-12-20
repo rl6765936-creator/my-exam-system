@@ -50,6 +50,7 @@ export const T = {
       events: 'אירועים ורשימות',
       debts: 'חובות השלמה',
       postpones: 'בקשות דחייה',
+      calls: 'צינתוקים',
       mySettings: 'ההגדרות שלי',
     },
     secretary: {
@@ -402,12 +403,30 @@ export const T = {
     },
   },
   // בקשת השלמה וזכאות (M3, #148)
+  voiceCalls: {
+    title: 'צינתוקים לפני השלמה',
+    sub: 'תזכורת טלפונית לתלמידה יום לפני יום ההשלמה. את יכולה לבטל צינתוק לפני שהוא יוצא; התלמידה לא תקבל על כך הודעה',
+    tabs: { planned: 'מתוכננים', recent: 'ב-14 הימים האחרונים' },
+    empty: 'אין צינתוקים מתוכננים',
+    cancel: 'ביטול הצינתוק',
+    cancelFor: (name: string) => `ביטול הצינתוק של ${name}`,
+    cancelled: 'הצינתוק בוטל',
+    cancelledTag: 'בוטל',
+    morning: 'בבוקר',
+    afternoon: 'אחר הצהריים',
+    goesOut: (when: string, part: string) => `יוצא ב${when}, ${part}`,
+    yearEnd: 'סוף שנה: כל מה שנשאר להשלים',
+    slotOn: (d: string) => `השלמה ב${d}`,
+    status: { planned: 'מתוכנן', sent: 'נשלח', failed: 'לא יצא', cancelled: 'בוטל' } as Record<string, string>,
+    notMine: 'מבחן של מרכזת אחרת',
+  },
   makeups: {
     // C2 (#166): מבחן קודש שעבר להשלמה בגלל שרשרת החלפות
     returnNote: 'המבחן הזה עבר להשלמה בגלל הזזת מבחנים אחרים. השעות מאפשרות לעשות את שני המבחנים באותו יום, ולכן אפשר לחזור ליום המקורי.',
     returnToOriginal: 'חזרה ליום המקורי',
     returnDone: 'חזרת ליום המקורי של המבחן',
     mineTitle: 'ההשלמות שלי',
+    callReminder: (d: string) => `תזכורת טלפונית: ${d}`,
     mineSub: 'רק מה שעוד צריך להשלים. ליד כל מבחן: "השלמה" – בוחרים יום וסיבה',
     sent: 'הבקשה נשלחה למרכזת',
     noDuties: 'אין לך השלמות פתוחות',
