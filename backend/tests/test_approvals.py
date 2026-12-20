@@ -5,10 +5,12 @@
 הבדיקות יוצרות אירועים בתאריכים רחוקים ונפרדים (`_day()`), כדי שלא יתנגשו בנתוני הדמו או זו בזו.
 חנה (מחשבים) מתנגשת עם מרים (חינוך מיוחד), אסתר (הוראת אנגלית) ודבורה (גננות): יש תלמידות משותפות.
 """
+import warnings
 from datetime import date, datetime, time, timedelta
 from itertools import count
 
 import pytest
+from sqlalchemy.exc import SAWarning
 
 from app import clock
 from app.clock import today
@@ -577,6 +579,18 @@ def test_auto_urgent_follows_setting(db):
 
 
 # ======================= מזכירה מאשרת כשהמרכזת לא עונה (הצעת 18.12 §6.2) =======================
+
+def test_pending_votes_serialize_without_null_lookup(client, as_, db, no_availability):
+    """FIX8 #208: קול שעוד לא הוחלט (recorded_by_id ריק) לא מריץ db.get(User, None), ו-decided_by ריק."""
+    req, _ = _request(client, as_, db, _day(db), others=("miriam", "esther"))
+    db.expire_all()
+    req = db.get(ApprovalRequest, req.id)
+    assert all(v.recorded_by_id is None for v in req.decisions)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SAWarning)
+        out = approvals.request_out(db, req, _user(db, "chana"))
+    assert [a["decided_by"] for a in out["approvers"]] == [None, None]
+
 
 def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(client, as_, db, no_availability):
     sun = _sd_free_week(db)
