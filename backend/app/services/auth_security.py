@@ -179,6 +179,16 @@ def staff_by_email(db: Session, email: str) -> User | None:
     return rows[0] if len(rows) == 1 else None
 
 
+def email_taken(db: Session, email: str | None, *, except_id: int | None = None) -> bool:
+    """המייל כבר רשום אצל משתמשת צוות פעילה אחרת, בלי הבדל בין אותיות גדולות לקטנות (FIX48, החלטה 1170).
+    שתי משתמשות פעילות עם אותו מייל לא יכולות להיכנס לפי מייל."""
+    e = (email or "").strip().lower()
+    if not e:
+        return False
+    rows = db.query(User).filter(func.lower(func.trim(User.email)) == e, User.active.is_(True)).all()
+    return any(u.id != except_id and not u.has(Role.student) for u in rows)
+
+
 def create_reset_token(db: Session, user: User) -> str:
     """קישור חדש. הקודמים שלא נוצלו מבוטלים. מחזירה את הקישור הגולמי (לא נשמר)."""
     t = now()
