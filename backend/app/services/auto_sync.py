@@ -157,11 +157,11 @@ def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None
     off_now = {d: name for d, name in ev.added_off}
     freed = [d for d in ev.dates if d not in off_now]
     # לפי סדר התאריכים: כל הזזה נכתבת למסד לפני שבודקות את הבאה, כדי ששני מבחנים לא יזוזו לאותו יום (החלטה 552)
-    # סוג שמותר ביום שאינו יום לימודים (החלטה 182) לא מסומן ולא זז (החלטה 1111)
+    # סוג שמותר ביום שאינו יום לימודים (החלטה 182) לא מסומן ולא זז (החלטה 1151)
     exempt = set(app_settings.get(NON_SCHOOL_DAY_TYPES_KEY, db))
     todo = sorted((e for e in _marked_candidates(db, list(off_now)) if e.type.value not in exempt),
                   key=lambda x: (x.date, x.id))
-    # מבחנים שעוד יזוזו בהמשך הלולאה יושבים על יום שכבר אינו יום לימודים, ולכן לא חוסמים את ההזזה (החלטה 1110)
+    # מבחנים שעוד יזוזו בהמשך הלולאה יושבים על יום שכבר אינו יום לימודים, ולכן לא חוסמים את ההזזה (החלטה 1150)
     pending = {e.id for e in todo if _auto_movable(e)} if ev.actor is not None else set()
     for e in todo:
         name = off_now[e.date]
@@ -190,7 +190,7 @@ def next_free_day(db: Session, e: Event, also_exclude: Iterable[int] = ()) -> da
     `alternatives.window_school_days`. חג הוא כוח עליון, ולכן "לא ניתן לדחייה" ומקסימום ימי הדחייה
     לא חוסמים את ההזזה (החלטה 551). None = אין יום פנוי בחלון.
 
-    also_exclude – אירועים שלא נספרים בבדיקה: מבחנים שגם הם על החופשה החדשה ועוד יזוזו (החלטה 1110)."""
+    also_exclude – אירועים שלא נספרים בבדיקה: מבחנים שגם הם על החופשה החדשה ועוד יזוזו (החלטה 1150)."""
     window = app_settings.get("alternatives.window_school_days", db)
     found = engine.alternatives(db, target=e.date, student_ids=participant_ids(e), event_type=e.type,
                                 blocked_before=e.blocked_before, blocked_after=e.blocked_after,
@@ -282,7 +282,7 @@ def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
              .filter(Event.status.in_(engine.ACTIVE), Event.date.between(min(changed) - span, max(changed) + span))
              .all())
     # גם מבחן שכבר עבר: הימים החסומים שאחריו יכולים להגיע למבחן עתידי שלא חוסם ימים בעצמו.
-    # זוג ששני המבחנים בו כבר עברו לא נרשם (החלטה 1112)
+    # זוג ששני המבחנים בו כבר עברו לא נרשם (החלטה 1152)
     subjects = [e for e in cache if e.type in EXAM_TYPES and _affected(e, changed, (before_sd, after_sd))]
     by_id = {e.id: e for e in cache}
     now = today()

@@ -349,7 +349,7 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
     evs = my_scope_events(db, user, start - timedelta(days=30), end + timedelta(days=30))
     my_students = set().union(*[participant_ids(e) for e in evs]) if evs else set()
     blocked = set()
-    # ימים חסומים ועומס – כמו המנוע: מבחנים שפורסמו וגם ממתינים לאישור, ומבחני השלמה (החלטה 1113)
+    # ימים חסומים ועומס – כמו המנוע: מבחנים שפורסמו וגם ממתינים לאישור, ומבחני השלמה (החלטה 1153)
     for e in evs:
         if e.type in EXAM_TYPES and e.status in engine.ACTIVE:
             for i in range(1, e.blocked_before + 1):
