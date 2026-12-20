@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
+    Availability, Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus,
+    Student, User,
 )
 from ..security import bad, substitute_chain
 from . import app_settings, bus, coordinator_prefs
@@ -50,12 +51,13 @@ def needs_approval(debt: Debt) -> bool:
     return debt.reason == DebtReason.absent
 
 
-def approvers(db: Session, debt: Debt) -> list[User]:
-    """מרכזת המקצוע, ואם היא "לא זמינה" – גם כל שרשרת המחליפות (BR-04, החלטות 510, 1045)."""
+def approvers(db: Session, debt: Debt, active: dict[int, Availability] | None = None) -> list[User]:
+    """מרכזת המקצוע, ואם היא "לא זמינה" – גם כל שרשרת המחליפות (BR-04, החלטות 510, 1045).
+    active – ההיעדרויות שכבר נטענו לכל הרשימה (security.active_availabilities, FIX76)."""
     coord = subject_coordinator(db, debt)
     if coord is None:
         return []
-    return [coord] + substitute_chain(db, coord.id)
+    return [coord] + substitute_chain(db, coord.id, active)
 
 
 def approval_mode(db: Session, debt: Debt) -> str:
@@ -110,13 +112,13 @@ def _when(slot: MakeupSlot) -> str:
     return f"{fmt_date(slot.date)} בשעה {fmt_time(slot.time)}"
 
 
-def is_urgent(db: Session, slot: MakeupSlot | None) -> bool:
+def is_urgent(db: Session, slot: MakeupSlot | None, sd: SchoolDays | None = None) -> bool:
     """דחופה: נשארו פחות מ-`makeups.urgent_school_days` (2) ימי לימודים עד יום ההשלמה ("פחות מיומיים",
     תשובות המרכזות 20.12, ט32; החלטה 1240). ספירה בימי לימודים דרך SchoolDays, כך ששבת וחג לא נספרים (FIX6).
     between(היום, יום ההשלמה) סופר את ימי הלימודים מהיום ועד לפני יום ההשלמה."""
     if slot is None:
         return False
-    return SchoolDays(db).between(today(), slot.date) < app_settings.get("makeups.urgent_school_days", db)
+    return (sd or SchoolDays(db)).between(today(), slot.date) < app_settings.get("makeups.urgent_school_days", db)
 
 
 def approval_deadline(db: Session, mr: MakeupRequest, sd: SchoolDays | None = None) -> date:
