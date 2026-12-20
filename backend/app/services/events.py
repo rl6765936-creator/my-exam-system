@@ -14,16 +14,17 @@ from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
-from ..security import bad, is_kodesh_domain
+from ..security import bad, is_kodesh, is_kodesh_domain, is_secretary
 from . import bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
-from .event_edit import record_change
+from .event_edit import check_limits, record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
-from .util import EVENT_TYPE_LABEL, fmt_date, fmt_time
+from .student_updates import NEW_DATE_PREFIX, merge_date_change
+from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time
 
 NOTIFY_ON_PUBLISH = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
 POSTPONE_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
@@ -40,8 +41,13 @@ NON_SCHOOL_DAY_TYPES_KEY = "events.non_school_day_types"  # ⏳ החלטה 182
 def normalize_fields(data: dict) -> dict:
     """אוכף את כללי הטופס לפי סוג, גם בשרת: שדות חובה, טווחים, ושדות שלא שייכים לסוג מתאפסים."""
     t = EventType(data["type"])
-    if not (data.get("title") or "").strip():
+    # FIX57 (#325): השם נשמר בלי רווחים בקצוות (כמו בתיקון פרטים), ואורך ומספרים נבדקים מול גבולות המסד
+    data["title"] = (data.get("title") or "").strip()
+    if isinstance(data.get("teacher_name"), str):
+        data["teacher_name"] = data["teacher_name"].strip() or None
+    if not data["title"]:
         bad("שם או מקצוע הוא שדה חובה")
+    check_limits(data)
     if data.get("date") is None or data.get("time") is None:
         bad("תאריך ושעה הם שדות חובה")
     if data.get("group_type") is None:
@@ -98,6 +104,25 @@ def check_school_day(db: Session, event_type: EventType, d: date) -> None:
         raise HTTPException(400, {"code": "not_school_day", "message_he": err, "details": {"date": d.isoformat()}})
 
 
+
+def exceptional_day(db: Session, event_type: EventType, d: date) -> dict | None:
+    """FIX36 (#289, החלטה 1060): מבחן ביום שבהגדרה `events.exam_exceptional_weekdays` (ברירת מחדל: שישי) נקבע רק
+    במקרה חריג. לא נחסם, אבל צריך אישור מפורש (`confirm_friday`). שאר סוגי האירועים לא משתנים. מחזיר את פרטי
+    האזהרה ללקוח, או None."""
+    if EventType(event_type) not in EXAM_TYPES:
+        return None
+    if app_settings.PY_WEEKDAY.get(d.weekday()) not in app_settings.get(app_settings.EXAM_EXCEPTIONAL_WEEKDAYS_KEY, db):
+        return None
+    return {"code": "exceptional_day", "date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()],
+            "message_he": f"{fmt_date(d)}: מבחן ביום {WEEKDAYS[d.weekday()]} נקבע רק במקרה חריג"}
+
+
+def record_exceptional_day(db: Session, e: Event, d: date, actor: User, typed_by: User | None) -> None:
+    """האישור המפורש של "מקרה חריג" נרשם בהיסטוריה של האירוע (החלטה 1060)."""
+    record(db, "event", e.id, f"אישור מקרה חריג: מבחן ביום {WEEKDAYS[d.weekday()]}", actor=actor, typed_by=typed_by,
+           new={"date": d})
+
+
 # ---------------- עזרים ----------------
 
 def creation_snapshot(e: Event) -> dict:
@@ -129,6 +154,22 @@ def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str) -> 
     if is_kodesh_domain(event) and event.owner_id != actor.id and event.owner and event.owner.has_perm("kodesh"):
         notify(db, event.owner, "kodesh_partner", f"{actor.full_name} {what}: {event.title}",
                body=fmt_date(event.date), link=event_link(event), channels=("in_app",))
+
+
+def _notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: User | None, what: str,
+                            body: str | None) -> None:
+    """FIX57 (#325, החלטה 1270): הודעה לבעלת האירוע כשמישהי אחרת ביטלה או שינתה תאריך. actor הוא בשם מי (בעלת
+    האירוע), ו-typed_by היא מי שפעלה בפועל. השותפה לקודש (ברכה / פסי) – הודעת kodesh_partner בשמה, בלי "בשמך",
+    כמו בתיקון פרטים. מזכירה – "מזכירה ... בשמך". מרכזת אחרת (מחליפה, או שקיבלה את המקצוע) – "בשמך" עם שמה."""
+    if typed_by is None or typed_by.id == event.owner_id:
+        notify_kodesh_partner(db, event, actor, what)
+        return
+    if is_kodesh(typed_by) and is_kodesh_domain(event):
+        notify_kodesh_partner(db, event, typed_by, what)
+        return
+    who = "מזכירה" if is_secretary(typed_by) else typed_by.full_name
+    notify(db, event.owner, "on_behalf", f"{who} {what} בשמך: {event.title}", body=body, link=event_link(event),
+           channels=("digest",))
 
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
@@ -234,11 +275,12 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
-                   approver_ids: set[int] | None = None, target_date: date | None = None) -> ApprovalRequest:
+                   approver_ids: set[int] | None = None, target_date: date | None = None,
+                   typed_by: User | None = None) -> ApprovalRequest:
     from . import approvals
     return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
                                              reason=reason, urgent=urgent_flag, old=old, new=new,
-                                             approver_ids=approver_ids, target_date=target_date)
+                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
@@ -270,9 +312,14 @@ def expire_and_remind(db: Session) -> dict:
 # ---------------- שינוי תאריך (082, 083) ----------------
 
 def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
+    if new_date == event.date:  # FIX23 (#264): אחרת האירוע מסומן "הוזז" והתלמידות מקבלות "הוקדם" (עסקי §5.2.5)
+        return "התאריך החדש זהה לתאריך הנוכחי"
     # FIX11 (#228): לא מזיזים אירוע שכבר התקיים, ולא מזיזים אל היום או אל העבר (תלמידות היו מקבלות "הוקדם")
     if event.date < today():
         return "האירוע כבר התקיים ואי אפשר להזיז אותו"
+    # FIX64 (#347): מבחן של היום שכבר הוזנה לו נוכחות – הנוכחות והחובות היו נשארים על מבחן עתידי בלי אפשרות לתקן
+    if event.list_status != ListStatus.none:
+        return "כבר הוזנה נוכחות למבחן, ואי אפשר להזיז אותו"
     if new_date <= today():
         return "התאריך החדש חייב להיות אחרי היום"
     day_err = school_day_error(db, event.type, new_date)
@@ -344,18 +391,15 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     channels = ("in_app", "call") if new_date < old and app_settings.get("changes.call_on_advance", db) else ("in_app",)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
-               body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
+               body=f"{NEW_DATE_PREFIX} {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
                link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
-               ref_type="event", ref_id=event.id, replace=True, any_day=True)
+               ref_type="event", ref_id=event.id, merge=merge_date_change, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
                link=f"/board?date={new_date.isoformat()}", channels=("digest",), ref_type="event", ref_id=event.id)
-    notify_kodesh_partner(db, event, actor, "שינתה תאריך")
-    if typed_by and typed_by.id != event.owner_id:
-        notify(db, event.owner, "on_behalf", f"מזכירה שינתה תאריך בשמך: {event.title}",
-               body=f"{typed_by.full_name}: {fmt_date(old)} ← {fmt_date(new_date)}", link=event_link(event),
-               channels=("digest",))
+    _notify_owner_of_change(db, event, actor, typed_by, "שינתה תאריך",
+                            f"{typed_by.full_name if typed_by else actor.full_name}: {fmt_date(old)} ← {fmt_date(new_date)}")
     # הימים החסומים זזים עם המבחן (מחושבים מהתאריך). בדיקה חוזרת לטיוטות:
     notify_draft_owners(db, event)
     # התאמת תוצאות/בקשות דחייה ממתינות – נשארות על המבחן
@@ -384,10 +428,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
-    notify_kodesh_partner(db, event, actor, "ביטלה")
-    if typed_by and typed_by.id != event.owner_id:
-        notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
-               link=event_link(event), channels=("digest",))
+    _notify_owner_of_change(db, event, actor, typed_by, "ביטלה", reason)
     bus.publish(db, bus.EventCancelled(event=event, reason=reason, actor=actor))
 
 
@@ -439,7 +480,7 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     if pending:
         rel = [f for f in findings if set(f.student_ids) & set(pending)]
         req = create_request(db, event=event, kind=RequestKind.list, findings=rel, requester=actor, reason=reason,
-                             urgent_flag=urgent, new={"add": pending})
+                             urgent_flag=urgent, new={"add": pending}, typed_by=typed_by)
     return {"added": added, "removed": removed, "pending": pending, "request_id": req.id if req else None}
 
 

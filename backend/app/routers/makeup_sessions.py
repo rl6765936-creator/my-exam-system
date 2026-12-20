@@ -16,7 +16,7 @@ from ..models import (
     EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
-    STAFF, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles,
+    STAFF, can_upload_form, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
 )
 from ..services import makeup as mk
 from ..services import jobs
@@ -54,11 +54,6 @@ def _form_out(f: MakeupForm | None) -> dict | None:
             "uploaded_at": f.uploaded_at.isoformat()}
 
 
-def can_upload_form(db: Session, user: User, e: Event) -> bool:
-    """מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
-    return is_secretary(user) or in_coordinator_scope(db, user, e.subject_id, e.owner_id)
-
-
 def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool = False) -> dict:
     d = {"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time), "status": s.status.value,
          "status_label": SLOT_STATUS_LABEL[s.status.value], "reason": s.reason,
@@ -66,7 +61,7 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
          "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
          "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
          "pending": 0,  # מאז M4 אין שיבוץ שממתין למזכירות (החלטה 311); השדה נשאר לתאימות הלקוח
-         "editable": s.status in ms.OPEN_SESSION}
+         "editable": ms.is_editable(db, s)}
     if not full:
         return d
     # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול
@@ -76,10 +71,12 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
     d["results_open"] = s.status != SlotStatus.cancelled and s.date <= today()
     d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name,
                        "national_id": m.debt.student.national_id, "event": m.debt.event.title,
+                       "subject": m.debt.subject.name if m.debt.subject else None,
                        "event_id": m.debt.event_id, "status": mk.shown_status(m).value,
-                       "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": m.debt.teacher_name,
+                       "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": ms.teacher_of(m),
                        "result_note": m.no_show_reason, "result": m.result.value if m.result else None,
-                       "correctable": mkr.correctable(m, s), "has_form": m.debt.event_id in forms} for m in exs]
+                       "correctable": mkr.correctable(m, s) and (user is None or can_correct(db, user, m)),
+                       "has_form": m.debt.event_id in forms} for m in exs]
     d["comments"] = [{"id": c.id, "user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()}
                      for c in sorted(s.comments, key=lambda c: c.id)]
     d["forms"] = []
@@ -169,14 +166,16 @@ def _plan_out(plan: ms.ChangePlan) -> dict:
                 "status": mr.status.value, "status_label": MR_STATUS_LABEL[mr.status.value]}
     return {"date_changed": plan.date_changed, "targets_changed": plan.targets_changed,
             "notified": [who(m) for m in plan.keep] if plan.date_changed else [],
-            "released": [who(m) for m in plan.release], "over_limit": [who(m) for m in plan.over_limit]}
+            "released": [who(m) for m in plan.release], "over_limit": [who(m) for m in plan.over_limit],
+            "pending_released": [who(m) for m in plan.pending_release]}
 
 
 @router.post("/makeup-sessions/{sid}/preview")
 def preview_change(sid: int, body: SessionIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
     """תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,
-    ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום."""
+    אילו בקשות ממתינות יאבדו את היום, ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום."""
     s = _get(db, sid)
+    ms.ensure_not_started(db, s)
     subjects, events = ms._load_targets(db, body.subject_ids, body.event_ids)
     return _plan_out(ms.plan_change(db, s, body.date, body.time, subjects, events))
 
@@ -233,13 +232,23 @@ def enter_results(sid: int, body: ResultsIn, user: User = Depends(SEC), db: Sess
     return {**session_out(db, s, user, full=True), "entered": n}
 
 
+def can_correct(db: Session, user: User, mr: MakeupRequest) -> bool:
+    """מי מתקנת תוצאת השלמה: המזכירה, וגם מרכזת המקצוע של המבחן (או המחליפה שלה). תשובות המרכזות 20.12
+    (ט50; החלטות 710, 1240)."""
+    return is_secretary(user) or in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id)
+
+
 @router.post("/makeup-sessions/{sid}/results/{rid}/correct")
-def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה."""
+def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(WRITE_COMMENT),
+                   db: Session = Depends(get_db)):
+    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+    המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403."""
     s = _get(db, sid)
     mr = db.get(MakeupRequest, rid)
     if mr is None or mr.slot_id != sid:
         raise HTTPException(404, "הנבחנת לא נמצאה במועד הזה")
+    if not can_correct(db, user, mr):
+        forbid("הנבחנת אינה במקצוע שלך")
     mkr.correct(db, s, mr, body.result, body.reason, user)
     db.commit()
     db.refresh(s)
@@ -256,9 +265,11 @@ def _visible_examinees(db: Session, user: User, s: MakeupSlot) -> list[MakeupReq
 def examinees_xlsx(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
     """ייצוא רשימת הנבחנות לאקסל."""
     s = _get(db, sid)
-    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.event.title, m.debt.teacher_name or "",
-             MR_STATUS_LABEL[m.status.value]] for m in _visible_examinees(db, user, s)]
-    data = template_xlsx(["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"], rows)
+    # המקצוע והמורה של כל נבחנת, כדי שהמזכירה תכין לכל אחת את המבחן שלה (תשובות המרכזות 20.12; החלטה 1240)
+    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.subject.name if m.debt.subject else "",
+             m.debt.event.title, ms.teacher_of(m) or "", MR_STATUS_LABEL[m.status.value]]
+            for m in _visible_examinees(db, user, s)]
+    data = template_xlsx(["שם", "ת\"ז", "מקצוע", "מבחן", "מורה", "סטטוס"], rows)
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename=examinees-{s.date.isoformat()}.xlsx"})
 
 
@@ -324,10 +335,11 @@ def comment_session(sid: int, body: CommentIn, user: User = Depends(WRITE_COMMEN
 
 # ---------------- טופס מבחן השלמה (036) ----------------
 
-def _exam(db: Session, eid: int) -> Event:
+def _exam(db: Session, eid: int, user: User) -> Event:
     e = db.get(Event, eid)
     if e is None:
         raise HTTPException(404, "המבחן לא נמצא")
+    require_visible_event(user, e)  # טיוטה פרטית של אחרת: 404 (החלטה 985)
     return e
 
 
@@ -335,9 +347,10 @@ def _exam(db: Session, eid: int) -> Event:
 async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depends(FORM_ROLES),
                       db: Session = Depends(get_db)):
     """העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה."""
-    e = _exam(db, eid)
+    e = _exam(db, eid, user)
     if not can_upload_form(db, user, e):
         forbid("רק מרכזת המקצוע או מזכירה")
+    ms.require_exam(e)  # לפני השמירה באחסון, כדי שלא יישאר קובץ יתום (FIX61, החלטה 1311)
     f = await save_upload(db, file, user, FORM_EXTENSIONS, "PDF או Word (DOCX)")
     form, replaced = ms.save_form(db, e, f, user)
     db.commit()
@@ -347,7 +360,7 @@ async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depen
 @router.get("/events/{eid}/makeup-form")
 def get_form(eid: int, user: User = Depends(VIEW), db: Session = Depends(get_db)):
     """הטופס פתוח לצפייה לכל הצוות, כמו ההורדה שלו (security.can_download_file)."""
-    _exam(db, eid)
+    _exam(db, eid, user)
     form = db.get(MakeupForm, eid)
     out = _form_out(form)
     if out is not None:

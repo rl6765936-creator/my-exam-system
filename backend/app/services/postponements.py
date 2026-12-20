@@ -121,8 +121,9 @@ def submit(db: Session, event: Event, student: Student, reason: str | None, reas
                body=f"{event.title}, {fmt_date(event.date)}", link="/", channels=("in_app", "email"), urgent=True,
                ref_type="postpone", ref_id=r.id, needs_action=True)
     else:
+        # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק postpone (החלטות 205, 1160)
         notify(db, coord, "postpone_new", f"בקשת דחייה: {student.full_name}",
-               body=f"{event.title}, {fmt_date(event.date)}", link="/", channels=("digest",),
+               body=f"{event.title}, {fmt_date(event.date)}", link="/", channels=("in_app",),
                ref_type="postpone", ref_id=r.id)
     return r
 
@@ -140,13 +141,17 @@ def cancel(db: Session, r: PostponeRequest, actor: User) -> None:
 
 
 def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None, *,
-           private: bool = False) -> None:
-    """private: הנימוק נשמר רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1)."""
+           private: bool = False, typed_by: User | None = None) -> None:
+    """private: הנימוק נשמר רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1).
+    typed_by: מזכירה שאישרה בשם המרכזת `actor` (R2, #241)."""
     if r.status != PostponeStatus.pending:
         bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
     note = (note or "").strip() or None
     if not approve and not note:
         bad("דחייה מחייבת נימוק")
+    if approve and r.student_id not in participant_ids(r.event):
+        # הגנה: הבקשה מתבטלת כשהיא יוצאת מהרשימה, אבל אישור לא יוצר חובה למבחן שהיא לא רשומה אליו (FIX62, החלטה 1320)
+        bad("אי אפשר לאשר: התלמידה כבר לא ברשימת הנבחנות של המבחן")
     if approve:
         _check_duty_allows_approval(db, r)  # לפני כל שינוי: אישור לא דורס חובה שכבר בטיפול או שנסגרה (החלטה 370)
     r.status = PostponeStatus.approved if approve else PostponeStatus.rejected
@@ -154,8 +159,8 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
     r.decision_note = None if private else note
     r.decided_at = now()
     mark_handled(db, "postpone", r.id, actor, kind="postpone_new")
-    record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, reason=note, approver=actor,
-           new={"status": r.status})
+    record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, typed_by=typed_by, reason=note,
+           approver=typed_by or actor, new={"status": r.status})
     if not approve:
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
                body=None if private else f"נימוק: {note}",

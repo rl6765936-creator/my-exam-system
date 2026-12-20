@@ -222,6 +222,52 @@ def test_clash_between_two_events_of_the_joined_group_is_not_new(client, as_, wo
     assert world.notes("join_clash") == []
 
 
+def _impact(client, as_, s: Student, specs):
+    r = client.post(f"/api/students/impact?student_id={s.id}", headers=as_(SEC), json={
+        "first_name": s.first_name, "last_name": s.last_name, "national_id": s.national_id,
+        "home_class_id": s.home_class_id, "specialization_ids": [sp.id for sp in specs]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_impact_preview_reports_the_clash_that_saving_creates(client, as_, world):
+    """תצוגת ההשפעה מראה למזכירה את ההתנגשות שתיווצר בשמירה, בלי לכתוב כלום (FIX60, החלטה 1301)."""
+    x, y = world.spec("X"), world.spec("Y")
+    s = world.student([y])
+    other = world.event("מבחן-Y", BASE, y, world.chana, students=[s])
+    joined = world.event("מבחן-X", BASE, x, world.miriam)
+    world.db.commit()
+
+    impact = _impact(client, as_, s, [x, y])
+    assert impact["events_added"] >= 1
+    assert [(c["event_id"], c["existing_event_id"], c["subkind"]) for c in impact["clashes"]] == \
+        [(joined.id, other.id, "same_day")]
+    # התצוגה לא כותבת: אין התנגשות, התלמידה לא נכנסה לאירוע ואין התראות
+    world.db.expire_all()
+    assert world.db.query(Clash).filter(Clash.event_id == joined.id).count() == 0
+    assert s.id not in world.participants(joined)
+    assert world.notes("join_clash") == []
+
+    assert _assign(client, as_, s, [x, y]).status_code == 200
+    world.db.expire_all()
+    assert world.db.query(Clash).filter(Clash.source == "join", Clash.event_id == joined.id).count() == 1
+
+
+def test_impact_preview_matches_the_listener(client, as_, world):
+    """אותו חישוב כמו בשמירה: זוג מאותה קבוצה לא נחשב, ואירוע שהיא עוזבת לא מתנגש."""
+    x, y, z = world.spec("זוג"), world.spec("עוזבת"), world.spec("חדשה")
+    s = world.student([y])
+    world.event("ראשון", BASE, x, world.miriam)
+    world.event("שני", BASE, x, world.miriam)
+    world.event("נעזב", BASE + timedelta(days=7), y, world.chana, students=[s])
+    world.event("במקומו", BASE + timedelta(days=7), z, world.miriam)
+    world.db.commit()
+
+    impact = _impact(client, as_, s, [x, z])
+    assert impact["events_added"] >= 3 and impact["events_removed"] == 1  # ועוד אירועי "כל המוסד" מהדמו
+    assert impact["clashes"] == []
+
+
 def test_leaving_removes_her_from_future_events_and_keeps_history(client, as_, world):
     y = world.spec("עזיבה")
     s = world.student([y])

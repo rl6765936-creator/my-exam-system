@@ -222,8 +222,13 @@ def test_submit_requires_login(client):
 # ---------------- F2: דחיפות ----------------
 
 def test_urgent_request_notifies_coordinator_immediately(client, as_, db):
-    e = _exam(db, days=2)
-    with frozen(datetime.combine(e.date - timedelta(days=2), time(9))):
+    # פחות מיומיים (FIX54): יום לפני המבחן. מבחן שהיום שלפניו יום לימודים, כדי שעוד אפשר להגיש
+    sd = SchoolDays(db)
+    days = 2
+    while not sd.is_school_day(sd.next_school_day(today() + timedelta(days=days)) - timedelta(days=1)):
+        days += 1
+    e = _exam(db, days=days)
+    with frozen(datetime.combine(e.date - timedelta(days=1), time(9))):
         st, u = _who(db, e)
         req = pp.submit(db, e, st, "מחלה", None, u)
         db.commit()
@@ -236,16 +241,27 @@ def test_urgent_request_notifies_coordinator_immediately(client, as_, db):
 
 
 def test_urgent_threshold_is_a_setting(db):
+    """FIX54 (#318): דחופה כשנשארו פחות מיומיים (המרכזות, 20.12; היה 3 ימים)."""
     e = _exam(db, days=10)
+    assert app_settings.get("postponement.urgent_days", db) == 2
     assert not pp.is_urgent(db, e)
-    assert pp.is_urgent(db, e, on=e.date - timedelta(days=2))
-    assert not pp.is_urgent(db, e, on=e.date - timedelta(days=3))
+    assert pp.is_urgent(db, e, on=e.date - timedelta(days=1))
+    assert not pp.is_urgent(db, e, on=e.date - timedelta(days=2))
     app_settings.set_value(db, "postponement.urgent_days", 5, _user(db, SUPER))
     try:
         assert pp.is_urgent(db, e, on=e.date - timedelta(days=3))
     finally:
-        app_settings.set_value(db, "postponement.urgent_days", 3, _user(db, SUPER))
+        app_settings.set_value(db, "postponement.urgent_days", 2, _user(db, SUPER))
         db.commit()
+
+
+def test_seminary_needs_is_a_reason(db):
+    """FIX54 (#318): נוספת העילה "צרכי הסמינר" לרשימה, לפני "אחר" (משותפת לבקשת השלמה, החלטה 315)."""
+    from app.services import makeup_placement
+    rs = pp.reasons(db)
+    assert "צרכי הסמינר" in rs and rs[-1] == "אחר"
+    assert pp.clean_reason(db, "צרכי הסמינר", None) == ("צרכי הסמינר", None)
+    assert "צרכי הסמינר" in makeup_placement.reasons(db)
 
 
 def test_unhandled_on_exam_day_is_marked_and_exam_stays(db):
@@ -333,6 +349,24 @@ def test_list_is_scoped_to_the_coordinators_subjects(client, as_, db):
     assert not any(x["id"] == r.id for x in client.get("/api/postpone", headers=as_(OTHER_COORD)).json())
     assert any(x["id"] == r.id for x in client.get("/api/postpone", headers=as_(SEC)).json())
     assert client.get("/api/postpone", headers=as_(STUDENT)).status_code == 403
+
+
+def test_can_decide_matches_the_decision_for_coordinator_who_is_also_secretary(client, as_, db):
+    """מרכזת שהיא גם מזכירה רואה את כל הבקשות, אבל can_decide אמת רק במה שמותר לה להחליט (FIX52, #315)."""
+    other, mine = _pending(db, _exam(db)), _pending(db, _exam(db, owner=OTHER_COORD))
+    chana = _user(db, OTHER_COORD)
+    old_roles = list(chana.roles)
+    chana.roles = ["coordinator", "secretary"]
+    db.commit()
+    try:
+        rows = {x["id"]: x for x in client.get("/api/postpone", headers=as_(OTHER_COORD)).json()}
+        assert rows[other.id]["can_decide"] is False and rows[other.id]["secretary_can_approve"] is False
+        assert _decide(client, as_, OTHER_COORD, other, approve=True).status_code == 403
+        assert rows[mine.id]["can_decide"] is True
+        assert _decide(client, as_, OTHER_COORD, mine, approve=True).status_code == 200
+    finally:
+        chana.roles = old_roles
+        db.commit()
 
 
 def test_pending_requests_provider_shows_only_pending_in_scope_with_urgent_flag(db):
@@ -630,3 +664,17 @@ def test_list_scope_is_applied_before_the_limit(client, as_, db, monkeypatch):
     rows = client.get("/api/postpone", headers=as_(COORD)).json()
     assert [x["id"] for x in rows] == [r.id]
     assert len(client.get("/api/postpone", headers=as_(SEC)).json()) == 1
+
+
+# ---------------- בקשת דחייה רגילה: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+def test_regular_postpone_request_is_once_in_the_daily_digest(db):
+    from app.services import digest
+    e = _exam(db)
+    r = _pending(db, e)
+    assert not r.urgent
+    coord = _user(db, COORD)
+    [n] = db.query(Notification).filter_by(kind="postpone_new", ref_type="postpone", ref_id=r.id, user_id=coord.id).all()
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    assert any(it["type"] == "postpone" and it["id"] == r.id for it in home.action_items(db, coord))

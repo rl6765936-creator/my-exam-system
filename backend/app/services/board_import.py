@@ -22,13 +22,13 @@ from typing import Any
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from ..clock import today
 from ..models import (
-    EXAM_TYPES, Clash, Event, EventSource, EventStatus, EventType, GroupType, HomeClass, Role,
-    Specialization, Subject, User,
+    EXAM_TYPES, Clash, Event, EventSource, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow,
+    Role, Specialization, Subject, User,
 )
 from ..security import bad
 from . import bus
@@ -212,10 +212,7 @@ class BoardTemplate(Template):
         day_err = svc.school_day_error(db, body.type, body.date)
         if day_err:
             return "error", day_err
-        q = db.query(Event.id).filter(Event.title == body.title, Event.group_type == body.group_type,
-                                      Event.date == body.date, Event.status.notin_(INACTIVE))
-        q = q.filter(Event.group_id.is_(None) if body.group_id is None else Event.group_id == body.group_id)
-        if q.first() is not None:
+        if _on_board(db, body.title, body.group_type, body.group_id, body.date):
             return "duplicate", ALREADY_ON_BOARD
         return "ok", {**data, "fixed": fields["fixed"], "blocked_before": fields["blocked_before"],
                       "owner_id": owner.id, "owner": owner.full_name}
@@ -231,7 +228,18 @@ class BoardTemplate(Template):
         return self._finish(db, data, owner)
 
     def save(self, db, items, ctx, user):
-        created = [self._create(db, it, user, ctx) for it in items]
+        """שורה שנוספה ללוח אחרי התצוגה המקדימה (למשל מקובץ אחר של אותו לוח) לא נוצרת שוב: היא מסומנת
+        ככפולה ונספרת בכפולות של הייבוא (החלטה 991). הנעילה לפי מפתח האירוע – כדי שגם שתי שמירות במקביל
+        לא יעברו שתיהן את הבדיקה."""
+        _lock_keys(db, [_key_of(it) for it in items])
+        created, skipped = [], []
+        for it in items:
+            if _on_board(db, *_key_of(it)):
+                skipped.append(it)
+            else:
+                created.append(self._create(db, it, user, ctx))
+        if skipped:
+            _mark_duplicates(db, ctx.get("import_id"), skipped)
         record_clashes(db, created, ctx.get("import_id"), user)
         return len(created)
 
@@ -243,9 +251,10 @@ class BoardTemplate(Template):
         if status != "ok":
             bad(f"השורה לא תקינה: {data}")
         owner = db.get(User, target_id) if target_id else None
-        if owner is None or not owner.has(Role.coordinator):
+        if owner is None or not owner.has(Role.coordinator) or not owner.active:  # FIX57 (#325), כמו בטופס
             bad("יש לבחור מרכזת")
         assert owner is not None
+        _lock_keys(db, [_key_of(data)])  # הבדיקה "כבר בלוח" ב-_finish – אחרי הנעילה (החלטה 991)
         status, data = self._finish(db, data, owner)
         if status != "ok":
             bad(f"אי אפשר לשייך את השורה: {data}")
@@ -273,6 +282,43 @@ class BoardTemplate(Template):
                new={**svc.creation_snapshot(e), "import_id": ctx.get("import_id")})
         svc.publish(db, e, owner, notify_students=False)  # בלי התראות לתלמידות (עסקי §5.1.7.5)
         return e
+
+
+# ---------------- כבר בלוח (FIX25) ----------------
+
+BoardKey = tuple[str, GroupType, int | None, date]
+
+
+def _key_of(it: dict) -> BoardKey:
+    return it["title"], GroupType(it["group_type"]), it["group_id"], date.fromisoformat(it["date"])
+
+
+def _on_board(db: Session, title: str, group_type: GroupType, group_id: int | None, d: date) -> bool:
+    """אירוע פעיל עם אותו שם, קבוצה ותאריך כבר בלוח."""
+    q = db.query(Event.id).filter(Event.title == title, Event.group_type == group_type,
+                                  Event.date == d, Event.status.notin_(INACTIVE))
+    q = q.filter(Event.group_id.is_(None) if group_id is None else Event.group_id == group_id)
+    return q.first() is not None
+
+
+def _lock_keys(db: Session, keys: list[BoardKey]) -> None:
+    """נעילת טרנזקציה לכל מפתח, בסדר קבוע (כדי ששתי שמירות לא ינעלו זו את זו הפוך)."""
+    names = sorted({f"board:{t}|{g.value}|{gid}|{d.isoformat()}" for t, g, gid, d in keys})
+    for n in names:
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:n))"), {"n": n})
+
+
+def _mark_duplicates(db: Session, import_id: int | None, items: list[dict]) -> None:
+    """שורות שהתבררו בשמירה ככפולות: הסטטוס של השורה והספירה של הייבוא מתעדכנים, כמו בתצוגה המקדימה."""
+    from .importer import DUPLICATE, VALID
+    ids = [it["_row_id"] for it in items if it.get("_row_id")]
+    for row in db.query(ImportRow).filter(ImportRow.id.in_(ids)):
+        row.status, row.error = DUPLICATE, ALREADY_ON_BOARD
+    job = db.get(ImportJob, import_id) if import_id else None
+    if job is not None and job.counts is not None:
+        job.counts = {**job.counts, VALID: job.counts.get(VALID, 0) - len(ids),
+                      DUPLICATE: job.counts.get(DUPLICATE, 0) + len(ids)}
+    db.flush()
 
 
 # ---------------- 081: התנגשויות אחרי הייבוא ----------------

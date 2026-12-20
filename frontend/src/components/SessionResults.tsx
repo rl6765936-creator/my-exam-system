@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, api, downloadFile, errorText, post } from '../api'
 import { T } from '../texts'
-import { Field, Icon, Modal, ReasonBox, useAct, useToast } from '../ui'
+import { Field, Icon, Modal, ReasonBox, useAct, useOnce, useToast } from '../ui'
 
 const R = T.sessions.results
 
@@ -23,9 +23,12 @@ export function rowErrors(e: unknown): RowError[] {
 /** הערכה מוכנה להורדה, או עדיין בהפקה (צריך להמשיך לשאול). מיוצא לבדיקה. */
 export const kitPending = (s: KitStatus | null) => !!s && (s.status === 'queued' || s.status === 'running')
 
-/** תוצאה שנשלחת לשרת: שורה שמזוהה לפי ת"ז. סיבה רק ל"לא הגיעה". */
-export function entryBody(rows: { national_id: string; result: ResultCode; reason: string }[]) {
-  return { items: rows.map((r) => ({ national_id: r.national_id.trim(), result: r.result, reason: r.result === 'no_show' ? r.reason.trim() || null : null })) }
+/** שורה בהזנה לפי ת"ז. המבחן נדרש רק כשלתלמידה יש כמה מבחנים באותו מועד (FIX67). */
+export type ByIdRow = { national_id: string; result: ResultCode; reason: string; event_id?: number | null }
+
+/** תוצאה שנשלחת לשרת: שורה שמזוהה לפי ת"ז, ולפי הצורך גם לפי המבחן. סיבה רק ל"לא הגיעה". */
+export function entryBody(rows: ByIdRow[]) {
+  return { items: rows.map((r) => ({ national_id: r.national_id.trim(), result: r.result, reason: r.result === 'no_show' ? r.reason.trim() || null : null, ...(r.event_id ? { event_id: r.event_id } : {}) })) }
 }
 
 type Examinee = { request_id: number; student: string; status: string; result?: ResultCode | null; correctable?: boolean }
@@ -34,16 +37,17 @@ type Examinee = { request_id: number; student: string; status: string; result?: 
 export function ResultActions({ sessionId, x, open, onDone }: { sessionId: number; x: Examinee; open: boolean; onDone: () => void }) {
   const act = useAct()
   const [dialog, setDialog] = useState<'no_show' | 'correct' | null>(null)
-  const send = async (result: ResultCode, reason?: string) => {
+  const [busy, once] = useOnce()  // לחיצה כפולה שולחת פעם אחת (FIX67)
+  const send = (result: ResultCode, reason?: string) => once(async () => {
     const r = await act(() => post(`/makeup-sessions/${sessionId}/results`, { items: [{ request_id: x.request_id, result, reason: reason ?? null }] }), R.saved)
     if (r) { setDialog(null); onDone() }
-  }
+  })
   if (x.status === 'placed') {
     return (
       <>
-        <button className="btn sm" disabled={!open} onClick={() => send('passed')}>{R.passed}</button>{' '}
-        <button className="btn sm" disabled={!open} onClick={() => send('failed')}>{R.failed}</button>{' '}
-        <button className="btn sm" disabled={!open} onClick={() => setDialog('no_show')}>{R.noShow}</button>
+        <button className="btn sm" disabled={!open || busy} onClick={() => send('passed')}>{R.passed}</button>{' '}
+        <button className="btn sm" disabled={!open || busy} onClick={() => send('failed')}>{R.failed}</button>{' '}
+        <button className="btn sm" disabled={!open || busy} onClick={() => setDialog('no_show')}>{R.noShow}</button>
         {dialog === 'no_show' && (
           <Modal title={R.noShowTitle(x.student)} onClose={() => setDialog(null)}>
             <ReasonBox label={R.noShowReason} sendText={R.save} onCancel={() => setDialog(null)} onSend={(t) => send('no_show', t)} />
@@ -66,10 +70,11 @@ function CorrectModal({ sessionId, x, onClose, onDone }: { sessionId: number; x:
   const options = (['passed', 'failed', 'no_show'] as ResultCode[]).filter((c) => c !== x.result)
   const [result, setResult] = useState<ResultCode>(options[0])
   const [reason, setReason] = useState('')
-  const save = async () => {
+  const [busy, once] = useOnce()
+  const save = () => once(async () => {
     const r = await act(() => post(`/makeup-sessions/${sessionId}/results/${x.request_id}/correct`, { result, reason: reason.trim() }), R.corrected)
     if (r) onDone()
-  }
+  })
   return (
     <Modal title={R.correctTitle(x.student)} onClose={onClose}>
       <div className="note">{R.correctNote}</div>
@@ -83,27 +88,31 @@ function CorrectModal({ sessionId, x, onClose, onDone }: { sessionId: number; x:
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
         <div className="row">
-          <button className="btn sm primary" disabled={!reason.trim()} onClick={save}>{R.correctSave}</button>
-          <button className="btn sm ghost" onClick={onClose}>ביטול</button>
+          <button className="btn sm primary" disabled={!reason.trim() || busy} onClick={save}>{R.correctSave}</button>
+          <button className="btn sm ghost" onClick={onClose}>{T.sessions.resultsCancel}</button>
         </div>
       </div>
     </Modal>
   )
 }
 
-/** הזנת כמה תוצאות לפי ת"ז (ייתכנו שתי תלמידות עם אותו שם). הכול או כלום; שגיאות מוצגות לפי שורה. */
-export function ResultsByIdCard({ sessionId, open, onDone }: { sessionId: number; open: boolean; onDone: () => void }) {
+/** הזנת כמה תוצאות לפי ת"ז (ייתכנו שתי תלמידות עם אותו שם). הכול או כלום; שגיאות מוצגות לפי שורה.
+ *  מבחן (לא חובה): לתלמידה שיש לה כמה מבחנים באותו מועד, כמו שהשרת מבקש (FIX67). */
+export function ResultsByIdCard({ sessionId, open, onDone, events = [] }: { sessionId: number; open: boolean; onDone: () => void; events?: { id: number; title: string }[] }) {
   const toast = useToast()
-  const [rows, setRows] = useState<{ national_id: string; result: ResultCode; reason: string }[]>([])
+  const [rows, setRows] = useState<ByIdRow[]>([])
   const [nid, setNid] = useState('')
   const [result, setResult] = useState<ResultCode>('passed')
   const [reason, setReason] = useState('')
+  const [eventId, setEventId] = useState('')
   const [errors, setErrors] = useState<RowError[]>([])
+  const [busy, once] = useOnce()
+  const eventTitle = (id?: number | null) => events.find((e) => e.id === id)?.title ?? ''
   const add = () => {
-    setRows([...rows, { national_id: nid, result, reason }])
-    setNid(''); setReason(''); setErrors([])
+    setRows([...rows, { national_id: nid, result, reason, event_id: eventId ? Number(eventId) : null }])
+    setNid(''); setReason(''); setEventId(''); setErrors([])
   }
-  const save = async () => {
+  const save = () => once(async () => {
     try {
       await post(`/makeup-sessions/${sessionId}/results`, entryBody(rows))
       setRows([]); setErrors([])
@@ -114,7 +123,7 @@ export function ResultsByIdCard({ sessionId, open, onDone }: { sessionId: number
       setErrors(errs)
       if (!errs.length) toast(errorText(e), true)
     }
-  }
+  })
   return (
     <div className="card flat stack-sm">
       <b>{R.byIdTitle}</b>
@@ -127,11 +136,19 @@ export function ResultsByIdCard({ sessionId, open, onDone }: { sessionId: number
           </select>
         </Field>
         {result === 'no_show' && <Field label={R.noShowReason}><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
+        {events.length > 1 && (
+          <Field label={R.exam}>
+            <select value={eventId} onChange={(e) => setEventId(e.target.value)} disabled={!open}>
+              <option value="">{R.examAny}</option>
+              {events.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+            </select>
+          </Field>
+        )}
         <button className="btn sm" disabled={!open || !nid.trim() || (result === 'no_show' && !reason.trim())} onClick={add}>{R.add}</button>
       </div>
       {rows.length > 0 && (
         <table className="t">
-          <thead><tr><th>#</th><th>{R.nid}</th><th>{R.result}</th><th>{R.noShowReason}</th><th /></tr></thead>
+          <thead><tr><th>#</th><th>{R.nid}</th><th>{R.result}</th>{events.length > 1 && <th>{R.exam}</th>}<th>{R.noShowReason}</th><th /></tr></thead>
           <tbody>
             {rows.map((r, i) => {
               const err = errors.filter((e) => e.row === i + 1)
@@ -140,6 +157,7 @@ export function ResultsByIdCard({ sessionId, open, onDone }: { sessionId: number
                   <td className="num">{i + 1}</td>
                   <td className="num" dir="ltr">{r.national_id}</td>
                   <td>{RESULT_LABEL[r.result]}</td>
+                  {events.length > 1 && <td>{eventTitle(r.event_id)}</td>}
                   <td>{r.reason}{err.map((e) => <div key={e.message} className="faint" style={{ color: 'var(--brick)' }} role="alert">{e.message}</div>)}</td>
                   <td><button className="btn sm ghost" onClick={() => { setRows(rows.filter((_, j) => j !== i)); setErrors([]) }}>{R.remove}</button></td>
                 </tr>
@@ -148,7 +166,7 @@ export function ResultsByIdCard({ sessionId, open, onDone }: { sessionId: number
           </tbody>
         </table>
       )}
-      {rows.length > 0 && <div><button className="btn sm primary" disabled={!open} onClick={save}>{R.saveAll(rows.length)}</button></div>}
+      {rows.length > 0 && <div><button className="btn sm primary" disabled={!open || busy} onClick={save}>{R.saveAll(rows.length)}</button></div>}
     </div>
   )
 }

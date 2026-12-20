@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { post } from '../api'
+import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
+import { Empty, Field, Loading, Modal, PageHead, useAct, useOnce, useToast } from '../ui'
 
 export type SuperRequest = {
   type: 'approval' | 'postpone' | 'eligibility' | 'makeup_change'
@@ -17,21 +18,29 @@ export type SuperRequest = {
   link: string | null
 }
 
+type DecideOut = components['schemas']['DecideOut']
+
 /** תפקיד-על (R1 #201): כל הבקשות שממתינות למרכזות, ואישור או דחייה במקומן עם סיבה חובה. הכללים נאכפים בשרת. */
 export default function SuperRequests() {
   const X = T.superRole
   const act = useAct()
+  const toast = useToast()
   const { data, error, reload } = useApi<SuperRequest[]>('/super/requests')
   const [open, setOpen] = useState<(SuperRequest & { approve: boolean }) | null>(null)
   const [reason, setReason] = useState('')
+  const [busy, once] = useOnce()
   const close = () => { setOpen(null); setReason('') }
-  const decide = async () => {
+  const decide = () => once(async () => {
     if (!open) return
-    if (await act(() => post('/super/requests/decide', { type: open.type, id: open.id, approve: open.approve, reason }), open.approve ? X.approved : X.rejected)) {
+    const r = await act(() => post<DecideOut>('/super/requests/decide', { type: open.type, id: open.id, approve: open.approve, reason }))
+    if (r) {
+      // cancelled: הבדיקה החוזרת מצאה שהמצב השתנה, והבקשה בוטלה במקום לאשר (החלטה 1001)
+      if (r.status === 'cancelled') toast(X.cancelled(r.reason ?? null), true)
+      else toast(r.status === 'approved' ? X.approved : X.rejected)
       close()
       reload()
     }
-  }
+  })
   return (
     <div className="stack">
       <PageHead title={X.title} sub={X.sub} />
@@ -61,7 +70,7 @@ export default function SuperRequests() {
             <div><b>{open.title}</b><div className="muted">{open.subtitle}</div></div>
             <Field label={X.reason}><textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <div className="faint">{X.reasonHint}</div>
-            <button className="btn primary" disabled={!reason.trim()} onClick={decide}>{open.approve ? X.confirmApprove : X.confirmReject}</button>
+            <button className="btn primary" disabled={busy || !reason.trim()} onClick={decide}>{open.approve ? X.confirmApprove : X.confirmReject}</button>
           </div>
         </Modal>
       )}

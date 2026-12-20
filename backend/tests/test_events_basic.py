@@ -218,9 +218,101 @@ def test_cancelled_event_cannot_be_deleted(client, as_, db):
 def test_other_coordinator_cannot_delete_a_draft(client, as_, db):
     eid = client.post("/api/events", headers=as_("miriam"),
                       json=_exam(db, *MIRIAM_EXAM, _future_day(db, 150), draft=True)).json()["event"]["id"]
-    assert client.delete(f"/api/events/{eid}", headers=as_("chana")).status_code == 403
+    # טיוטה פרטית: מי שלא רואה אותה מקבלת 404 (החלטות 405, 985). leah ותלמידה – לא בתפקיד שמנהל אירועים (403)
+    assert client.delete(f"/api/events/{eid}", headers=as_("chana")).status_code == 404
     assert client.delete(f"/api/events/{eid}", headers=as_("leah")).status_code == 403
     assert client.delete(f"/api/events/{eid}", headers=as_("talmida")).status_code == 403
+
+
+# ---------------- FIX24 (#265): טיוטה פרטית – מי שלא רואה אותה גם לא מנהלת אותה ----------------
+
+def _draft_calls(eid: int) -> list[tuple[str, str, dict]]:
+    """כל הפעולות על אירוע לפי מזהה שמנהלת יכולה לעשות בטיוטה."""
+    return [
+        ("put", f"/api/events/{eid}", {"json": None}),
+        ("delete", f"/api/events/{eid}", {}),
+        ("post", f"/api/events/{eid}/files", {"files": {"file": ("a.pdf", b"%PDF-1.4 x", "application/pdf")}}),
+        ("delete", f"/api/events/{eid}/files/999999", {}),
+        ("get", f"/api/events/{eid}/candidates", {}),
+        ("get", f"/api/events/{eid}/cancel/preview", {}),
+        ("post", f"/api/events/{eid}/publish", {"json": {}}),
+        ("patch", f"/api/events/{eid}/details", {"json": {"notes": "x"}}),
+        ("post", f"/api/events/{eid}/change-date/preview", {"json": {"date": "2030-01-01"}}),
+        ("post", f"/api/events/{eid}/cancel", {"json": {"reason": "x"}}),
+        ("post", f"/api/events/{eid}/participants", {"json": {"reason": "x"}}),
+        ("get", f"/api/events/{eid}/results", {}),
+        ("get", f"/api/events/{eid}/makeup-form", {}),
+    ]
+
+
+def _assert_hidden(client, headers, eid: int, body: dict):
+    assert client.get(f"/api/events/{eid}", headers=headers).status_code == 404
+    for method, url, kw in _draft_calls(eid):
+        if kw.get("json", 0) is None:
+            kw = {"json": body}
+        r = getattr(client, method)(url, headers=headers, **kw)
+        assert r.status_code == 404, (method, url, r.status_code, r.text)
+    # הערת תפקיד-על: מי שאינה תפקיד-על מקבלת 403 לפני הכול; תפקיד-על שלא רואה – 404
+    assert client.post(f"/api/events/{eid}/notes", headers=headers, json={"text": "x"}).status_code in (403, 404)
+
+
+def test_secretary_who_did_not_type_a_private_draft_cannot_touch_it(client, as_, db):
+    body = _exam(db, *MIRIAM_EXAM, _future_day(db, 171), draft=True, on_behalf_of=_user(db, "miriam").id)
+    eid = client.post("/api/events", headers=as_("sara"), json=body).json()["event"]["id"]
+    _assert_hidden(client, as_("rivka"), eid, body)
+    # rivka היא גם תפקיד-על: הערה על טיוטה שהיא לא רואה – 404
+    assert client.post(f"/api/events/{eid}/notes", headers=as_("rivka"), json={"text": "x"}).status_code == 404
+    from app.models import Event
+    db.expire_all()
+    e = db.get(Event, eid)
+    assert e is not None and e.status == EventStatus.draft and not e.files
+
+
+def test_kodesh_partner_cannot_touch_the_other_partners_private_draft(client, as_, db):
+    from app.models import HomeClass, Subject
+    hc = db.query(HomeClass).order_by(HomeClass.id).first()
+    body = {"type": "internal_exam", "title": "FIX24 קודש", "subject_id": db.query(Subject).filter_by(name="השקפה").one().id,
+            "group_type": "home_class", "group_id": hc.id, "date": _future_day(db, 172).isoformat(), "time": "09:00",
+            "blocked_before": 0, "fixed": False, "confirm_load": True, "draft": True}
+    r = client.post("/api/events", headers=as_("pessi"), json=body)
+    assert r.status_code == 200, r.text
+    eid = r.json()["event"]["id"]
+    _assert_hidden(client, as_("bracha"), eid, body)
+    # בעלת הטיוטה עדיין רואה ומנהלת
+    assert client.get(f"/api/events/{eid}", headers=as_("pessi")).status_code == 200
+    assert client.get(f"/api/events/{eid}/candidates", headers=as_("pessi")).status_code == 200
+    assert client.put(f"/api/events/{eid}", headers=as_("pessi"), json={**body, "title": "FIX24 קודש 2"}).status_code == 200
+    assert client.delete(f"/api/events/{eid}", headers=as_("pessi")).status_code == 200
+
+
+def test_owner_and_typist_still_manage_a_private_draft(client, as_, db):
+    body = _exam(db, *MIRIAM_EXAM, _future_day(db, 173), draft=True, on_behalf_of=_user(db, "miriam").id)
+    eid = client.post("/api/events", headers=as_("sara"), json=body).json()["event"]["id"]
+    for who in ("sara", "miriam"):
+        h = as_(who)
+        assert client.get(f"/api/events/{eid}", headers=h).status_code == 200
+        assert client.get(f"/api/events/{eid}/candidates", headers=h).status_code == 200
+        assert client.get(f"/api/events/{eid}/cancel/preview", headers=h).status_code == 200
+        r = client.post(f"/api/events/{eid}/files", headers=h,
+                        files={"file": ("a.pdf", b"%PDF-1.4 x", "application/pdf")})
+        assert r.status_code == 200, r.text
+        assert client.delete(f"/api/events/{eid}/files/{r.json()['id']}", headers=h).status_code == 200
+        assert client.put(f"/api/events/{eid}", headers=h, json={**body, "title": f"FIX24 {who}"}).status_code == 200
+    assert client.delete(f"/api/events/{eid}", headers=as_("sara")).status_code == 200
+
+
+def test_published_event_is_not_hidden_by_the_draft_rule(client, as_, db):
+    body = _exam(db, *MIRIAM_EXAM, _future_day(db, 174), on_behalf_of=_user(db, "miriam").id)
+    r = client.post("/api/events", headers=as_("sara"), json=body)
+    assert r.json()["event"]["status"] == "published", r.text
+    eid = r.json()["event"]["id"]
+    # מזכירה אחרת מנהלת אירוע שנוצר בשם מרכזת, כמו קודם
+    assert client.get(f"/api/events/{eid}", headers=as_("rivka")).status_code == 200
+    assert client.get(f"/api/events/{eid}/candidates", headers=as_("rivka")).status_code == 200
+    assert client.get(f"/api/events/{eid}/cancel/preview", headers=as_("rivka")).status_code == 200
+    assert client.post(f"/api/events/{eid}/notes", headers=as_("rivka"), json={"text": "x"}).status_code == 200
+    # מרכזת אחרת עדיין מקבלת 403 ולא 404
+    assert client.delete(f"/api/events/{eid}", headers=as_("chana")).status_code == 403
 
 
 # ---------------- מיגרציה קדימה ואחורה, עם נתונים (טכנולוגי §15.3) ----------------

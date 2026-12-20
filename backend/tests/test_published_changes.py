@@ -258,6 +258,19 @@ def test_external_move_alerts_the_coordinator_of_the_clashing_exam(client, as_, 
     assert db.get(Event, other.id).date == target
 
 
+def test_external_move_alert_handled_when_the_other_exam_moves(client, as_, db, no_availability):
+    """החלטה 1031: המרכזת העבירה את המבחן שלה, כמו שההתראה ביקשה – ההתראה טופלה."""
+    d, target, later = _day(db), _day(db), _day(db)
+    ext = _external(db, "chana", d)
+    other = _event(db, "miriam", target)
+    assert _change(client, as_, "chana", ext.id, target).status_code == 200
+    assert _change(client, as_, "miriam", other.id, later, send_request=True).status_code == 200
+    db.expire_all()
+    assert db.get(Event, other.id).date == later
+    [n] = _notes(db, "external_moved_clash", user_id=_user(db, "miriam").id, ref_id=other.id)
+    assert n.handled_at is not None and n.handled_by_id == _user(db, "miriam").id
+
+
 def test_external_move_without_a_clash_alerts_nobody(client, as_, db, no_availability):
     ext = _external(db, "chana", _day(db))
     _event(db, "miriam", _day(db))
@@ -326,6 +339,32 @@ def test_pending_postpone_request_is_cancelled_when_the_exam_moves(client, as_, 
     db.expire_all()
     assert db.get(PostponeRequest, pr.id).status == PostponeStatus.cancelled
     assert _notes(db, "postpone_cancelled", student_id=sid, ref_id=e.id)
+
+
+def _postpone_with_alert(db, e) -> tuple[PostponeRequest, Notification]:
+    """בקשת דחייה ממתינה, וההתראה "דורש טיפול" למרכזת, כמו ב-postponements.submit."""
+    pr = PostponeRequest(student_id=next(iter(participant_ids(e))), event_id=e.id, reason="מחלה")
+    db.add(pr)
+    db.flush()
+    n = notify_mod.notify(db, e.owner, "postpone_new", "בקשת דחייה", channels=("in_app",), ref_type="postpone",
+                          ref_id=pr.id, needs_action=True)
+    db.commit()
+    return pr, n
+
+
+@pytest.mark.parametrize("how", ["move", "cancel"])
+def test_dropped_postpone_request_closes_the_coordinator_alert(client, as_, db, no_availability, how):
+    """FIX27 (החלטה 1000): בקשה שבוטלה כי המבחן זז או בוטל – ההתראה למרכזת לא נשארת "דורש טיפול"
+    ולא חוזרת בסיכום היומי (החלטה 144)."""
+    e = _event(db, "chana", _day(db))
+    pr, n = _postpone_with_alert(db, e)
+    r = _change(client, as_, "chana", e.id, _day(db)) if how == "move" else _cancel(client, as_, "chana", e.id)
+    assert r.status_code == 200
+    db.expire_all()
+    assert db.get(PostponeRequest, pr.id).status == PostponeStatus.cancelled
+    assert db.get(Notification, n.id).handled_at is not None
+    from app.services import digest
+    assert all(it.notification_id != n.id for it in digest.collect(db, e.owner))
 
 
 def test_approved_postponement_duty_is_cancelled_when_the_exam_moves(client, as_, db, no_availability):
@@ -730,10 +769,42 @@ def test_trip_moved_onto_an_exam_day_alerts_too(client, as_, db, no_availability
     assert _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
 
 
+def test_late_trip_alert_handled_when_the_exam_is_cancelled(client, as_, db, no_availability):
+    d = _day(db)
+    exam = _event(db, "miriam", d)
+    _publish_trip(db, "chana", d)
+    assert _cancel(client, as_, "miriam", exam.id).status_code == 200
+    db.expire_all()
+    [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+    assert n.handled_at is not None
+
+
 def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availability):
     setting("changes.late_trip_alert", False)
     d = _day(db)
     exam = _event(db, "miriam", d)
+    _publish_trip(db, "chana", d)
+    db.expire_all()
+    assert not _notes(db, "trip_late_set", ref_id=exam.id)
+
+
+def test_late_trip_alerts_exams_on_the_day_after(client, as_, db, no_availability):
+    """FIX54 (#318): מתריעים גם על מבחנים ביום שאחרי הטיול (יום הלימודים הבא), לא רק באותו יום."""
+    d = _day(db)
+    after = SchoolDays(db).add(d, 1)
+    exam = _event(db, "miriam", after)
+    trip = _publish_trip(db, "chana", d)
+    db.expire_all()
+    [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+    assert n.needs_action and trip.title in n.body and "ביום שאחריו" in n.body and "לפני" in n.title
+    assert db.get(Event, exam.id).date == after
+
+
+def test_late_trip_day_after_is_a_setting(client, as_, db, setting, no_availability):
+    assert app_settings.get("changes.late_trip_alert_days_after", db) == 1
+    setting("changes.late_trip_alert_days_after", 0)
+    d = _day(db)
+    exam = _event(db, "miriam", SchoolDays(db).add(d, 1))
     _publish_trip(db, "chana", d)
     db.expire_all()
     assert not _notes(db, "trip_late_set", ref_id=exam.id)

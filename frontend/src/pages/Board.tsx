@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { addDays, hebDate, iso, MONTHS, monthStart, parse, short, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../dates'
 import type { components } from '../generated/api-schema'
@@ -24,6 +24,10 @@ export default function Board() {
   const [owner, setOwner] = useState('')
   const [showLoad, setShowLoad] = useState(true)
   const base = useApi<any>('/basedata')
+  // קישור עם תאריך (למשל מהפעמון) מזיז גם לוח שכבר פתוח. key: גם לחיצה חוזרת על אותו קישור
+  const { key } = useLocation()
+  const linkDate = sp.get('date')
+  useEffect(() => { if (linkDate) setAnchor(linkDate) }, [linkDate, key])
 
   const start = view === 'week' ? weekStart(anchor) : weekStart(monthStart(anchor))
   const end = view === 'week' ? addDays(start, 6) : addDays(start, 41)
@@ -40,7 +44,7 @@ export default function Board() {
   }
   const canCreate = has('coordinator', 'secretary')
   const title = view === 'week'
-    ? `שבוע ${short(start)}–${short(addDays(start, 6))}`
+    ? T.staffBoard.weekTitle(short(start), short(addDays(start, 6)))
     : `${MONTHS[parse(anchor).getMonth()]} ${parse(anchor).getFullYear()}`
 
   const days = Array.from({ length: view === 'week' ? 7 : 42 }, (_, i) => addDays(start, i))
@@ -58,28 +62,28 @@ export default function Board() {
   return (
     <div>
       <PageHead title={B.title} sub={<>{title} · {hebDate(start)}</>}>
-        <button className="btn" onClick={() => move(-1)}>הקודם</button>
-        <button className="btn" onClick={() => setAnchor(todayIso())}>היום</button>
-        <button className="btn" onClick={() => move(1)}>הבא</button>
-        <Seg value={view} onChange={setView} options={[['week', 'שבועי'], ['month', 'חודשי']]} />
-        <button className="btn" onClick={() => window.print()}><Icon name="print" /> הדפסה</button>
+        <button className="btn" onClick={() => move(-1)}>{T.staffBoard.prev}</button>
+        <button className="btn" onClick={() => setAnchor(todayIso())}>{T.staffBoard.today}</button>
+        <button className="btn" onClick={() => move(1)}>{T.staffBoard.next}</button>
+        <Seg value={view} onChange={setView} options={[['week', T.staffBoard.viewWeek], ['month', T.staffBoard.viewMonth]]} />
+        <button className="btn" onClick={() => window.print()}><Icon name="print" /> {T.staffBoard.print}</button>
       </PageHead>
 
       <div className="row wrap no-print" style={{ marginBottom: 14 }}>
         {has('coordinator') && (
           <Seg value={scope} onChange={setScope} options={[['mine', B.scopeMine], ['my_students', B.scopeStudents], ['my_spec', B.scopeSpec], ['all', B.scopeAll]]} />
         )}
-        <select aria-label="סוג" value={type} onChange={(e) => setType(e.target.value)}>
+        <select aria-label={T.staffBoard.typeAria} value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">{B.allTypes}</option>
           {Object.entries(EV_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <select aria-label="קבוצה" value={group} onChange={(e) => setGroup(e.target.value)}>
+        <select aria-label={T.staffBoard.groupAria} value={group} onChange={(e) => setGroup(e.target.value)}>
           <option value="">{B.allGroups}</option>
           <option value="institution:">{B.scopeAll}</option>
           {base.data?.home_classes.map((c: any) => <option key={'h' + c.id} value={`home_class:${c.id}`}>{c.name}</option>)}
           {base.data?.specializations.map((c: any) => <option key={'s' + c.id} value={`specialization:${c.id}`}>{c.name}</option>)}
         </select>
-        <select aria-label="מרכזת" value={owner} onChange={(e) => setOwner(e.target.value)}>
+        <select aria-label={T.staffBoard.ownerAria} value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="">{B.allOwners}</option>
           {base.data?.coordinators.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>

@@ -101,6 +101,27 @@ export function useAct() {
   }
 }
 
+/**
+ * נעילה בזמן שליחה (FIX53, החלטה 1223): once(f) מריצה את f, ומתעלמת מלחיצה נוספת עד שהיא מסתיימת.
+ * ה-ref חוסם גם לחיצה שנייה שמגיעה לפני שהכפתור הספיק להינעל; busy משמש ל-disabled.
+ */
+export function useOnce(): [boolean, <T>(f: () => Promise<T>) => Promise<T | undefined>] {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const once = async <T,>(f: () => Promise<T>) => {
+    if (running.current) return undefined
+    running.current = true
+    setBusy(true)
+    try {
+      return await f()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  return [busy, once]
+}
+
 /* ---------- רכיבים ---------- */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -135,16 +156,22 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
   )
 }
 
-export function Field({ label, hint, children, className, required, error }: {
-  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string
+/** שדה עם שם. כשהתוכן הוא Seg או כמה תיבות סימון צריך as="group": בתוך <label> לחיצה על השם מפעילה את הפקד הראשון (החלטה 1211). */
+export function Field({ label, hint, children, className, required, error, as = 'label' }: {
+  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string; as?: 'label' | 'group'
 }) {
-  return (
-    <label className={'field ' + (className || '') + (error ? ' has-error' : '')}>
-      <span>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
+  const id = useId()
+  const cls = 'field ' + (className || '') + (error ? ' has-error' : '')
+  const body = (
+    <>
+      <span id={id}>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
       {children}
-      {error ? <small className="err" role="alert">{error}</small> : hint && <small>{hint}</small>}
-    </label>
+      {error ? <small className="err" role="alert">{error}</small> : hint && <small id={`${id}-hint`}>{hint}</small>}
+    </>
   )
+  if (as === 'group')
+    return <div className={cls} role="group" aria-labelledby={id} aria-describedby={hint && !error ? `${id}-hint` : undefined}>{body}</div>
+  return <label className={cls}>{body}</label>
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
@@ -179,17 +206,39 @@ export function PageHead({ title, sub, children }: { title: ReactNode; sub?: Rea
 }
 
 /** תיבת נימוק: אי אפשר לשלוח בלי טקסט. */
-export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger }: {
-  label?: string; onSend: (text: string) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger, checkLabel }: {
+  label?: string; onSend: (text: string, checked: boolean) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+  /** תיבת סימון אופציונלית מתחת לטקסט (למשל "להציג את הנימוק לתלמידה"). הערך עובר כפרמטר השני של onSend */
+  checkLabel?: string
 }) {
   const [t, setT] = useState('')
+  const [checked, setChecked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const sending = useRef(false)
+  // הכפתור ננעל עד שהשליחה מסתיימת, כדי שלחיצה כפולה לא תשלח את ההערה פעמיים (FIX30)
+  const send = async () => {
+    if (sending.current) return
+    sending.current = true
+    setBusy(true)
+    try {
+      await onSend(t.trim(), checked)
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
   return (
     <div className="stack-sm" style={{ marginTop: 8 }}>
       <Field label={label}>
         <textarea value={t} onChange={(e) => setT(e.target.value)} autoFocus />
       </Field>
+      {checkLabel && (
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> {checkLabel}
+        </label>
+      )}
       <div className="row">
-        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={!t.trim()} onClick={() => onSend(t.trim())}>{sendText}</button>
+        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={busy || !t.trim()} onClick={send}>{sendText}</button>
         <button className="btn sm ghost" onClick={onCancel}>ביטול</button>
       </div>
     </div>

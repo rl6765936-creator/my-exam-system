@@ -3,14 +3,16 @@
 מי מורשית (עסקי §4): נוכחות (ייבוא ותיקון ידני), רשימת מי שלא עברה וצפייה – מרכזת (רק מבחנים שלה)
 ומזכירות. אין אישור רשימה של מרכזת (U1). תלמידה רואה את שלה ב-GET /api/me/results (routers/student.py).
 """
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AttendanceResult, AttStatus, Event, Role, User
-from ..security import bad, can_manage_event, forbid, is_secretary, my_subject_ids, require_roles
+from ..security import bad, can_view_results, forbid, require_roles, require_visible_event
 from ..services import attendance as att
 from ..services import files, importer
 
@@ -25,7 +27,8 @@ def event_for_results(db: Session, user: User, eid: int) -> Event:
     e = db.get(Event, eid)
     if e is None:
         raise HTTPException(404, "לא נמצא")
-    if not (is_secretary(user) or can_manage_event(db, user, e) or e.subject_id in my_subject_ids(db, user)):
+    require_visible_event(user, e)  # טיוטה פרטית של אחרת: 404 (החלטה 985)
+    if not can_view_results(db, user, e):
         forbid("מרכזת רואה רק מבחנים שלה")
     return e
 
@@ -64,7 +67,9 @@ async def results_import(eid: int, file: UploadFile = File(...), user: User = De
 
 class ResultPatch(BaseModel):
     status: AttStatus
-    score: float | None = None
+    # מספר סופי, 0 ומעלה: NaN / Infinity לא ניתנים לקידוד ב-JSON ומפילים את המסך (FIX37, החלטה 1070).
+    # לא נשלח – הציון הקיים נשאר; null מפורש – מוחק אותו
+    score: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     reason: str | None = None
 
 
@@ -78,7 +83,8 @@ def patch_result(rid: int, body: ResultPatch, user: User = Depends(RESULTS_ROLES
     att.check_results_event(e)
     if r.student_id not in att.participant_ids(e):
         bad("התלמידה אינה משתתפת במבחן")
-    att.set_attendance(db, e, r.student_id, body.status, user, "manual", body.score, reason=body.reason)
+    att.set_attendance(db, e, r.student_id, body.status, user, "manual", body.score, reason=body.reason,
+                       keep_score="score" not in body.model_fields_set)
     att.mark_list_pending(db, e)
     db.commit()
     db.refresh(r)

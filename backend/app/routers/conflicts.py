@@ -21,7 +21,7 @@ from ..services import clash as engine
 from ..services import create_flow
 from ..services import events as svc
 from ..services.groups import participant_ids
-from .events import EventIn, _get_event, _manage, _resolve_owner, _validate_scope, _visible
+from .events import EventIn, _get_event, _manage, _resolve_owner, _validate_scope
 
 router = APIRouter()
 
@@ -35,8 +35,7 @@ def conflicts_check(body: CheckIn, user: User = Depends(require_roles(*WORKERS))
     """בדיקת התנגשויות ועומס לאירוע מוצע, בלי לשמור דבר."""
     if body.event_id:
         e = _get_event(db, body.event_id)
-        _visible(db, user, e)
-        _manage(db, user, e)
+        _manage(db, user, e)  # כולל נראות טיוטה (_visible)
         owner = e.owner
     else:
         owner, _ = _resolve_owner(db, user, body)
@@ -58,17 +57,23 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
              exclude_ids: list[int] = Query(default=[]), add_ids: list[int] = Query(default=[]),
              participants: str | None = None, event_id: int | None = None, type: EventType | None = None,
              blocked_before: int = 0, blocked_after: int = 0, time: Time | None = None,
-             duration_minutes: int | None = None,
+             duration_minutes: int | None = None, exclude_event_id: int | None = None,
              user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
     (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
-    בכל יום מה יקרה אם האירוע ייקבע בו (expected)."""
+    בכל יום מה יקרה אם האירוע ייקבע בו (expected).
+    exclude_event_id: עריכה של אירוע קיים לפי המשתתפות שבטופס – האירוע עצמו לא נספר בעומס, כמו ב-/conflicts/check
+    (FIX67, החלטה 1376). רק מי שמנהלת אותו."""
     m = MONTH.match(month)
     if not m:
         bad("חודש לא תקין (YYYY-MM)")
     start = date(int(m.group(1)), int(m.group(2)), 1)
     end = (start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     exclude_events: set[int] = set()
+    if exclude_event_id:
+        edited = _get_event(db, exclude_event_id)
+        _manage(db, user, edited)  # כולל נראות טיוטה (_visible)
+        exclude_events.add(edited.id)
     if participants:
         try:
             ids = {int(x) for x in participants.split(",") if x.strip()}
@@ -76,10 +81,9 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
             bad("רשימת משתתפות לא תקינה")
     elif event_id:
         e = _get_event(db, event_id)
-        _visible(db, user, e)
-        _manage(db, user, e)
+        _manage(db, user, e)  # כולל נראות טיוטה (_visible)
         ids = participant_ids(e)
-        exclude_events = {e.id}
+        exclude_events.add(e.id)
         if type is None:
             type, blocked_before, blocked_after = e.type, e.blocked_before, e.blocked_after
             time, duration_minutes = e.time, e.duration_minutes

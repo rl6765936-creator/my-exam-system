@@ -12,14 +12,14 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    AttStatus, Debt, DebtReason, DebtStatus, Event, GradStatus,
-    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
+    AttStatus, Debt, DebtReason, DebtStatus, Event, MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest,
+    SlotStatus, Student, User,
 )
 from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad
 from . import bus
 from .history import record
-from .notify import notify, secretaries
+from .notify import mark_handled, notify
 from .voice_calls import call_send_date, cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date
 
@@ -31,10 +31,11 @@ CLOSED_DEBT = frozenset({DebtStatus.closed_passed, DebtStatus.closed_manual, Deb
 
 
 def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None, reason: str | None = None,
-                    details: dict | None = None) -> None:
+                    details: dict | None = None, typed_by: User | None = None) -> None:
     """המעבר היחיד של חובת השלמה (UML §10.4). סגירה וביטול שומרים מי סגרה ולמה.
 
-    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית)."""
+    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית).
+    typed_by – מזכירה שפעלה בשם המרכזת `actor` (R2, #241)."""
     old = debt.status
     debt.status = new  # @validates בודק את המעבר
     if new in CLOSED_DEBT:
@@ -42,19 +43,34 @@ def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None
         if reason:
             debt.close_reason = reason
     record(db, "debt", debt.id, f"סטטוס חובה: {DEBT_STATUS_LABEL[new.value]}", actor=actor, old={"status": old},
-           new={"status": new, **(details or {})}, reason=reason)
+           new={"status": new, **(details or {})}, reason=reason, typed_by=typed_by)
     db.flush()
+    if new == DebtStatus.in_progress or new in CLOSED_DEBT:
+        # נפתחה בקשה חדשה לחובה, או שהחובה נסגרה או בוטלה: "לא עברת" / "לא הגעת" טופלו (החלטה 1033)
+        close_result_alerts(db, debt.requests, actor)
     if new in CLOSED_DEBT:
         bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
 
 
-def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None) -> None:
-    """המעבר היחיד של בקשת השלמה (UML §10.5)."""
+def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None,
+                  typed_by: User | None = None) -> None:
+    """המעבר היחיד של בקשת השלמה (UML §10.5). typed_by – מזכירה שפעלה בשם המרכזת `actor` (R2, #241)."""
     old = mr.status
     mr.status = new  # @validates בודק את המעבר
     record(db, "makeup_request", mr.id, f"סטטוס בקשה: {MR_STATUS_LABEL[new.value]}", actor=actor,
-           old={"status": old}, new={"status": new}, reason=reason)
+           typed_by=typed_by, old={"status": old}, new={"status": new}, reason=reason)
     db.flush()  # autoflush כבוי: שאילתות אחרי המעבר (למשל ספירת מבחנים ביום) רואות את המצב החדש
+    if old == MRStatus.awaiting_session_choice and new != old:
+        # אחרי "לא הגעת": התלמידה בחרה יום (או שהבקשה בוטלה), וההתראה טופלה (החלטה 1033)
+        close_result_alerts(db, [mr], actor)
+    if old == MRStatus.placed and new != old:
+        complete_if_empty(db, mr.slot, actor)
+
+
+def close_result_alerts(db: Session, mrs, actor: User | None) -> None:
+    """מסמנת "טופל" את ההתראות "לא עברת" / "לא הגעת" (דורשות טיפול) של הבקשות (החלטות 144, 1033)."""
+    for r in mrs:
+        mark_handled(db, "makeup_request", r.id, actor, kind="result")
 
 
 def set_session_status(db: Session, slot: MakeupSlot, new: SlotStatus, actor: User | None,
@@ -68,6 +84,13 @@ def set_session_status(db: Session, slot: MakeupSlot, new: SlotStatus, actor: Us
         record(db, "slot", slot.id, f"סטטוס מועד: {SLOT_STATUS_LABEL[new.value]}", actor=actor,
                old={"status": old}, new={"status": new}, reason=reason)
     db.flush()
+
+
+def complete_if_empty(db: Session, slot: MakeupSlot | None, actor: User | None) -> None:
+    """מועד "התקיים – ממתין לתוצאות" שלא נשארה בו אף נבחנת משובצת עובר ל"הושלם": אין לו יותר תוצאה להזין
+    (החלטות 175, 1330). למשל: הנבחנת האחרונה בוטלה בסגירה ידנית של החובה או בתיקון נוכחות."""
+    if slot is not None and slot.status == SlotStatus.held and not slot_examinees(db, slot):
+        set_session_status(db, slot, SlotStatus.completed, actor)
 
 
 def shown_status(mr: MakeupRequest) -> MRStatus:
@@ -92,7 +115,10 @@ def subject_coordinator(db: Session, debt: Debt) -> User | None:
 
 # ---------------- יצירה וביטול אוטומטיים (023, 024, 100) ----------------
 
-def create_debt(db: Session, student: Student, event: Event, reason: DebtReason, actor: User | None) -> Debt | None:
+def create_debt(db: Session, student: Student, event: Event, reason: DebtReason, actor: User | None,
+                notify_student: bool = True) -> Debt | None:
+    """notify_student=False: מי שקוראת שולחת לתלמידה הודעה משלה על אותו דבר (למשל השלמת קודש בשרשרת,
+    החלטה 1034), ולכן לא נשלחת גם "נפתחה לך השלמה"."""
     # חובה אחת לא מבוטלת לכל תלמידה ומבחן (§4.6). גם חובה שנסגרה חוסמת חובה כפולה.
     exists = db.query(Debt).filter(Debt.student_id == student.id, Debt.event_id == event.id,
                                    Debt.status != DebtStatus.cancelled).first()
@@ -114,9 +140,10 @@ def create_debt(db: Session, student: Student, event: Event, reason: DebtReason,
         db.flush()
         record(db, "makeup_request", mr.id, "נפתחה בקשה (דחייה מאושרת)", actor=actor, new={"status": mr.status})
         set_debt_status(db, debt, DebtStatus.in_progress, actor)
-        notify(db, student, "debt_new", f"נפתחה לך השלמה ב{event.title} (דחייה מאושרת)",
-               body="אפשר לבחור מועד השלמה עכשיו", link="/me/makeups", action_label="לבחירת מועד")
-    elif reason != DebtReason.failed:
+        if notify_student:
+            notify(db, student, "debt_new", f"נפתחה לך השלמה ב{event.title} (דחייה מאושרת)",
+                   body="אפשר לבחור מועד השלמה עכשיו", link="/me/makeups", action_label="לבחירת מועד")
+    elif reason != DebtReason.failed and notify_student:
         # "לא עברה": ההודעה לתלמידה יוצאת מהשיבוץ האוטומטי (makeup_placement, החלטה 318)
         notify(db, student, "debt_new", f"נוצרה לך חובת השלמה: {event.title}",
                body=f"המבחן מ-{fmt_date(event.date)}", link="/me/makeups", action_label="לבקשת השלמה")
@@ -146,6 +173,8 @@ def _cancel_dependents(db: Session, debt: Debt, actor: User | None, reason: str)
         # אחר שצריך לדעת על הביטול מאזין ל-bus.DutyClosed, שנשלח גם בביטול (debt.status == cancelled) – החלטה 303
         cancel_calls_for(db, r)
         set_mr_status(db, r, MRStatus.cancelled, actor, reason)
+        # תזכורת זכאות שעוד פתוחה – הטיפול הסתיים, והיא לא תחזור בסיכום היומי (החלטות 144, 970)
+        mark_handled(db, "makeup_request", r.id, actor, kind="eligibility_reminder")
 
 
 def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> None:
@@ -339,15 +368,4 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
 # ---------------- צינתוק (M6): הלוגיקה ב-services/voice_calls.py ----------------
 
 # ---------------- בוגרות: תעודה (047) ----------------
-
-@bus.subscribe(bus.DutyClosed)
-def _on_debt_closed(db: Session, ev: bus.DutyClosed) -> None:
-    st = ev.debt.student
-    if st.status != StudentStatus.graduate or st.grad_status != GradStatus.no_cert:
-        return
-    still = db.query(Debt).filter(Debt.student_id == st.id, Debt.status.in_(list(OPEN_DEBT))).count()
-    if still == 0:
-        st.grad_status = GradStatus.waiting_cert
-        record(db, "student", st.id, "ממתינה לתעודה")
-        for s in secretaries(db):
-            notify(db, s, "grad_done", f"כל החובות של {st.full_name} נסגרו – ממתינה לתעודה", link="/secretary/graduates")
+# המאזין ל-DutyClosed עבר ל-services/graduates.py (G1 #164).

@@ -18,6 +18,7 @@ from app.services import makeup_placement as pl
 from app.services import makeup_sessions as ms
 from app.services import makeup_requests as mr_svc
 from app.services.school_calendar import SchoolDays
+from app.services.util import fmt_date
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 OTHER_COORD = "esther"  # מרכזת (וגם מזכירה) של מקצועות אחרים
@@ -460,6 +461,32 @@ def test_reminder_after_x_school_days(db):
     assert any(it.notification_id == n.id and "תזכורת" in it.title for it in items)
 
 
+def test_reminder_title_shows_the_request_date_and_never_gets_stale(db):
+    """FIX51: התזכורת חוזרת בכל סיכום, ולכן הכותרת כוללת את תאריך הבקשה ולא מספר ימים שקפא."""
+    x = _open(db, _duty(db))[0]
+    created = x.created_at.date()
+    due = SchoolDays(db).add(SchoolDays(db).next_school_day(created),
+                             app_settings.get("makeups.eligibility_reminder_days", db) + 1)
+    with frozen(datetime.combine(due, time(7))):
+        mr_svc.run_eligibility_reminders(db)
+    [n] = _reminders(db, x.id)
+    assert f"ממתינה מ{fmt_date(created)}" in n.title and "ימי לימודים" not in n.title
+    # תזכורת פתוחה מלפני התיקון, עם מספר ימים בכותרת, מתעדכנת בריצה הבאה. תזכורת שטופלה לא משתנה
+    good, old = n.title, "תזכורת: בקשת זכאות ממתינה 5 ימי לימודים – ישן"
+    n.title = old
+    db.flush()
+    later = SchoolDays(db).add(due, 10)
+    with frozen(datetime.combine(later, time(7))):
+        assert mr_svc.run_eligibility_reminders(db)["reminded"] == 0
+        assert [r.title for r in _reminders(db, x.id)] == [good]
+        assert good in [it.title for it in digest.collect(db, _user(db, COORD))]
+        n.title, n.handled_at = old, datetime.combine(later, time(7))
+        db.flush()
+        mr_svc.run_eligibility_reminders(db)
+    assert [r.title for r in _reminders(db, x.id)] == [old]
+    db.rollback()
+
+
 def test_reminder_days_come_from_settings(db, monkeypatch):
     x = _open(db, _duty(db))[0]
     orig = app_settings.get
@@ -511,3 +538,20 @@ def test_lifecycle_daily_no_longer_sends_its_own_reminder():
     # התזכורת עברה למשימה משלה, כדי שלא תישלח פעמיים
     assert '"eligibility_reminder"' not in inspect.getsource(lifecycle.run_daily)
 
+
+
+# ---------------- בקשת זכאות מרובה: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+def test_batch_request_is_once_in_the_daily_digest(db):
+    """החלטה 205: הבקשות מופיעות בסיכום היומי פעם אחת, דרך "בקשות ממתינות", ולא גם כהתראה."""
+    db.query(Notification).filter(Notification.kind == "eligibility_new").delete()
+    db.flush()
+    a, b = _duty(db), _duty(db)
+    mrs = mr_svc.open_requests(db, [a, b], _user(db, STUDENT))
+    coord = _user(db, COORD)
+    [n] = db.query(Notification).filter_by(user_id=coord.id, kind="eligibility_new").all()
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    rows = {r["id"] for it in home.action_items(db, coord) if it["type"] == "eligibility" for r in it["data"]["rows"]}
+    assert {mr.id for mr in mrs} <= rows
+    db.rollback()

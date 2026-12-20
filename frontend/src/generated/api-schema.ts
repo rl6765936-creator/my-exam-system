@@ -271,6 +271,8 @@ export interface paths {
         /**
          * Change Password
          * @description החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).
+         *
+         *     ניחוש הסיסמה הנוכחית נספר כמו בהתחברות: הגבלת קצב, ונעילה אחרי auth.lockout_attempts (FIX58, החלטה 1281).
          */
         post: operations["change_password_api_auth_change_password_post"];
         delete?: never;
@@ -325,6 +327,8 @@ export interface paths {
         /**
          * Forgot Password
          * @description שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).
+         *
+         *     הקישור והמייל נוצרים אחרי שהתשובה נשלחה, כדי שגם זמן התגובה לא יגלה מי רשומה (FIX58, החלטה 1280).
          */
         post: operations["forgot_password_api_auth_reset_request_post"];
         delete?: never;
@@ -487,6 +491,8 @@ export interface paths {
          * @description לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
          *     (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
          *     בכל יום מה יקרה אם האירוע ייקבע בו (expected).
+         *     exclude_event_id: עריכה של אירוע קיים לפי המשתתפות שבטופס – האירוע עצמו לא נספר בעומס, כמו ב-/conflicts/check
+         *     (FIX67, החלטה 1376). רק מי שמנהלת אותו.
          */
         get: operations["load_map_api_conflicts_load_map_get"];
         put?: never;
@@ -1149,12 +1155,32 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Grads Transition */
+        /**
+         * Grads Transition
+         * @description מעבר מרוכז. מחזירה כמה עברו בפועל; מי שכבר בוגרת מדולגת (החלטה 1401).
+         */
         post: operations["grads_transition_api_graduates_transition_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/graduates/{sid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Grad Update */
+        patch: operations["grad_update_api_graduates__sid__patch"];
         trace?: never;
     };
     "/api/graduates/{sid}/assign": {
@@ -1188,6 +1214,26 @@ export interface paths {
         put?: never;
         /** Grad Cert */
         post: operations["grad_cert_api_graduates__sid__certificate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/graduates/{sid}/debts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Grad Debts
+         * @description החובות של בוגרת, לרישום להשלמה ממסך הבוגרות (045).
+         */
+        get: operations["grad_debts_api_graduates__sid__debts_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1525,6 +1571,7 @@ export interface paths {
         /**
          * Change Decide
          * @description מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).
+         *     מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.
          */
         post: operations["change_decide_api_makeup_requests_changes__cid__decide_post"];
         delete?: never;
@@ -1590,8 +1637,30 @@ export interface paths {
         /**
          * Eligibility Decide
          * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
+         *     מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.
          */
         post: operations["eligibility_decide_api_makeup_requests_eligibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/on-behalf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * On Behalf Queue
+         * @description מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,
+         *     רק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.
+         */
+        get: operations["on_behalf_queue_api_makeup_requests_on_behalf_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1765,7 +1834,7 @@ export interface paths {
         /**
          * Preview Change
          * @description תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,
-         *     ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.
+         *     אילו בקשות ממתינות יאבדו את היום, ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.
          */
         post: operations["preview_change_api_makeup_sessions__sid__preview_post"];
         delete?: never;
@@ -1826,6 +1895,7 @@ export interface paths {
         /**
          * Correct Result
          * @description תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+         *     המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.
          */
         post: operations["correct_result_api_makeup_sessions__sid__results__rid__correct_post"];
         delete?: never;
@@ -1883,6 +1953,26 @@ export interface paths {
         /** Save My Coordinator Settings */
         put: operations["save_my_coordinator_settings_api_me_coordinator_settings_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/coordinator-settings/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete My Onboarding
+         * @description הכניסה הראשונה (R2, #241): שומרת את הבחירות וסוגרת את המסך. פעם אחת בחיי החשבון (ט62).
+         */
+        post: operations["complete_my_onboarding_api_me_coordinator_settings_onboarding_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2553,7 +2643,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Student Notes */
+        /**
+         * Student Notes
+         * @description מזכירות ותפקיד-על: כל ההערות. מרכזת: רק על תלמידה שיש לה חובה בתחום שלה (FIX32, החלטה 1025).
+         */
         get: operations["student_notes_api_students__sid__notes_get"];
         put?: never;
         /**
@@ -2619,7 +2712,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide */
+        /**
+         * Decide
+         * @description 200 גם כשהבקשה בוטלה בבדיקה החוזרת: הביטול נשמר (לא 409, שהיה מבטל את השמירה), והסטטוס אומר שלא אושרה.
+         */
         post: operations["decide_api_super_requests_decide_post"];
         delete?: never;
         options?: never;
@@ -2954,6 +3050,11 @@ export interface components {
             /** Blocked Before */
             blocked_before?: number | null;
             /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
+            /**
              * Confirm Load
              * @default false
              */
@@ -3066,6 +3167,11 @@ export interface components {
         /** DateIn */
         DateIn: {
             /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
+            /**
              * Date
              * Format: date
              */
@@ -3088,6 +3194,21 @@ export interface components {
          * @enum {string}
          */
         DayType: "holiday" | "vacation";
+        /** DecideOut */
+        DecideOut: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "approved" | "rejected" | "cancelled";
+        };
         /** DetailsIn */
         DetailsIn: {
             /** Description */
@@ -3118,6 +3239,11 @@ export interface components {
             ids: number[];
             /** Note */
             note?: string | null;
+            /**
+             * Show Note To Student
+             * @default false
+             */
+            show_note_to_student: boolean;
         };
         /**
          * ErrorOut
@@ -3147,6 +3273,11 @@ export interface components {
             blocked_after?: number | null;
             /** Blocked Before */
             blocked_before?: number | null;
+            /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
             /**
              * Confirm Load
              * @default false
@@ -3239,6 +3370,18 @@ export interface components {
              * @default
              */
             email: string;
+        };
+        /**
+         * GraduateIn
+         * @description עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id}).
+         */
+        GraduateIn: {
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Stop Reminders */
+            stop_reminders?: boolean | null;
         };
         /**
          * GroupType
@@ -3384,6 +3527,11 @@ export interface components {
         };
         /** PublishDraftIn */
         PublishDraftIn: {
+            /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
             /**
              * Confirm Load
              * @default false
@@ -3608,6 +3756,11 @@ export interface components {
             /** Stop Reminders */
             stop_reminders?: boolean | null;
         };
+        /**
+         * StudentStatus
+         * @enum {string}
+         */
+        StudentStatus: "active" | "graduate";
         /** SubjectIn */
         SubjectIn: {
             /**
@@ -4631,6 +4784,7 @@ export interface operations {
                 blocked_after?: number;
                 time?: string | null;
                 duration_minutes?: number | null;
+                exclude_event_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -5934,6 +6088,41 @@ export interface operations {
             };
         };
     };
+    grad_update_api_graduates__sid__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GraduateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     grad_assign_api_graduates__sid__assign_post: {
         parameters: {
             query?: never;
@@ -6000,12 +6189,43 @@ export interface operations {
             };
         };
     };
+    grad_debts_api_graduates__sid__debts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     group_students_api_api_groups__group_type___group_id__students_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                group_type: string;
+                group_type: components["schemas"]["GroupType"];
                 group_id: number;
             };
             cookie?: never;
@@ -6691,6 +6911,35 @@ export interface operations {
             };
         };
     };
+    on_behalf_queue_api_makeup_requests_on_behalf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     see_me_api_makeup_requests__rid__see_me_post: {
         parameters: {
             query?: never;
@@ -7276,6 +7525,39 @@ export interface operations {
         };
     };
     save_my_coordinator_settings_api_me_coordinator_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoordinatorPrefsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    complete_my_onboarding_api_me_coordinator_settings_onboarding_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -8297,7 +8579,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
-                status?: string | null;
+                status?: components["schemas"]["StudentStatus"] | null;
                 home_class_id?: number | null;
                 specialization_id?: number | null;
             };
@@ -8606,7 +8888,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DecideOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */
