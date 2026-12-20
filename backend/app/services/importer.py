@@ -300,6 +300,9 @@ def _link(job: ImportJob) -> str:
         return f"/events/{ctx['event_id']}?tab=attendance"
     if ctx.get("slot_id"):
         return f"/slots/{ctx['slot_id']}"
+    if job.kind in ("quiz", "viewing"):
+        # מסך הבחנים פתוח גם למרכזת, ומסך הייבואים רק למזכירה (FIX60, החלטה 1300)
+        return f"/quiz-records?import_id={job.id}"
     return "/secretary/imports"
 
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
@@ -52,7 +52,9 @@ def _locked_error(minutes: int) -> HTTPException:
 # ---------------- הגבלת קצב (בזיכרון התהליך) ----------------
 
 _lock = threading.Lock()
-_hits: dict[tuple[str, str], deque[datetime]] = {}
+# לפי סדר השימוש האחרון: הראשונה היא זו שלא נראתה הכי הרבה זמן (FIX58)
+_hits: OrderedDict[tuple[str, str], deque[datetime]] = OrderedDict()
+_MAX_KEYS = 10000  # לא לתת לזיכרון לגדול בלי סוף, גם כשמגיעות בקשות מהרבה כתובות שונות
 
 
 def check_rate(bucket: str, address: str | None, db: Session | None = None) -> None:
@@ -62,14 +64,14 @@ def check_rate(bucket: str, address: str | None, db: Session | None = None) -> N
     key = (bucket, address or "unknown")
     with _lock:
         q = _hits.setdefault(key, deque())
+        _hits.move_to_end(key)
         while q and q[0] <= t - timedelta(minutes=1):
             q.popleft()
         if len(q) >= limit:
             raise HTTPException(429, {"code": "rate_limited", "message_he": RATE_MESSAGE})
         q.append(t)
-        if len(_hits) > 10000:  # לא לתת לזיכרון לגדול בלי סוף
-            for k in [k for k, v in _hits.items() if not v][:5000]:
-                del _hits[k]
+        while len(_hits) > _MAX_KEYS:  # הכתובת שלא נראתה הכי הרבה זמן יוצאת ראשונה (LRU)
+            _hits.popitem(last=False)
 
 
 def reset_state() -> None:
@@ -91,6 +93,15 @@ def _phantom_key(identifier: str) -> str:
 
 def _limits(db: Session) -> tuple[int, int]:
     return int(app_settings.get("auth.lockout_attempts", db)), int(app_settings.get("auth.lockout_minutes", db))
+
+
+def lock_row(db: Session, user: User) -> User:
+    """נועלת את שורת המשתמשת עד סוף הטרנזקציה וקוראת אותה מחדש מהמסד (FIX58, החלטה 1280).
+
+    כך בקשות מקבילות לאותו חשבון נבדקות אחת אחרי השנייה: כל אחת רואה את הכישלונות של הקודמות,
+    ואחרי הסף כולן מקבלות 423 בלי שהסיסמה נבדקת.
+    """
+    return (db.query(User).filter(User.id == user.id).with_for_update().populate_existing().one())
 
 
 def ensure_not_locked(db: Session, user: User | None, identifier: str) -> None:
@@ -121,11 +132,13 @@ def register_failure(db: Session, user: User | None, identifier: str) -> None:
         key = _phantom_key(identifier)
         with _lock:
             count, until = _phantoms.get(key, (0, None))
-            if until is not None and until <= t:
-                count = 0
-            count += 1
-            locked = count >= attempts
-            _phantoms[key] = (0, t + timedelta(minutes=minutes)) if locked else (count, None)
+            if until is not None and until > t:
+                locked = True  # ננעל בינתיים בבקשה מקבילה: כמו בחשבון קיים, 423 (FIX58)
+            else:
+                count = 0 if until is not None else count
+                count += 1
+                locked = count >= attempts
+                _phantoms[key] = (0, t + timedelta(minutes=minutes)) if locked else (count, None)
             if len(_phantoms) > 10000:
                 _phantoms.clear()
     if locked:
@@ -177,6 +190,16 @@ def staff_by_email(db: Session, email: str) -> User | None:
     rows = [u for u in db.query(User).filter(func.lower(User.email) == e, User.active.is_(True)).all()
             if not u.has(Role.student)]
     return rows[0] if len(rows) == 1 else None
+
+
+def email_taken(db: Session, email: str | None, *, except_id: int | None = None) -> bool:
+    """המייל כבר רשום אצל משתמשת צוות פעילה אחרת, בלי הבדל בין אותיות גדולות לקטנות (FIX48, החלטה 1170).
+    שתי משתמשות פעילות עם אותו מייל לא יכולות להיכנס לפי מייל."""
+    e = (email or "").strip().lower()
+    if not e:
+        return False
+    rows = db.query(User).filter(func.lower(func.trim(User.email)) == e, User.active.is_(True)).all()
+    return any(u.id != except_id and not u.has(Role.student) for u in rows)
 
 
 def create_reset_token(db: Session, user: User) -> str:

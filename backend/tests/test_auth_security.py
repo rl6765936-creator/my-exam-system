@@ -413,8 +413,12 @@ def test_temp_passwords_are_random():
 
 
 @pytest.mark.parametrize("who", ["talmida", "miriam", "bracha", "sara", "rivka", "leah"])
-def test_every_role_may_change_her_own_password(client, as_, who):
-    """החלפת סיסמה פתוחה לכל משתמשת מחוברת (כאן עם סיסמה נוכחית שגויה, כדי לא לשנות את משתמשות הדמו)."""
+def test_every_role_may_change_her_own_password(client, as_, fresh, who):
+    """החלפת סיסמה פתוחה לכל משתמשת מחוברת (כאן עם סיסמה נוכחית שגויה, כדי לא לשנות את משתמשות הדמו).
+
+    ניחוש שגוי נספר עכשיו בנעילה (FIX58, החלטה 1281), ולכן מתחילות ממונה נקי ומאפסות בסוף.
+    """
+    fresh(who)
     r = client.post("/api/auth/change-password", headers=as_(who),
                     json={"current_password": "not-mine", "new_password": "Whatever-1234"})
     assert r.status_code == 400 and r.json()["message_he"] == "הסיסמה הנוכחית שגויה"

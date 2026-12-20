@@ -251,7 +251,7 @@ class BoardTemplate(Template):
         if status != "ok":
             bad(f"השורה לא תקינה: {data}")
         owner = db.get(User, target_id) if target_id else None
-        if owner is None or not owner.has(Role.coordinator):
+        if owner is None or not owner.has(Role.coordinator) or not owner.active:  # FIX57 (#325), כמו בטופס
             bad("יש לבחור מרכזת")
         assert owner is not None
         _lock_keys(db, [_key_of(data)])  # הבדיקה "כבר בלוח" ב-_finish – אחרי הנעילה (החלטה 991)
