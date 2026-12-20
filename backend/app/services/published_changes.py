@@ -35,7 +35,8 @@ from .util import fmt_date, fmt_time
 
 def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
                           student_ids: set[int] | None = None, reset_approved: bool = False) -> dict:
-    """בקשת דחייה ממתינה מתבטלת; בהזזת תאריך (`reset_approved`) בקשה שאושרה מתבטלת יחד עם החובה שלה ו"נדחה באישור" מתאפס (FIX16); חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
+    """בקשת דחייה ממתינה מתבטלת; חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
+    `reset_approved` – רק בהזזת תאריך: גם הבקשה שאושרה מתבטלת, ו"נדחה באישור" מתאפס (FIX16, החלטה 950).
     `what` – "המבחן הוזז ל-…", "המבחן בוטל" או "הוצאת מהרשימה"; `student_ids` – רק התלמידות האלה (הוצאה מהרשימה). התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
     from . import makeup  # ייבוא מאוחר: makeup מייבא את events
 
@@ -58,21 +59,36 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
         for d in dq.all():
             makeup.cancel_debt(db, d, actor, what)  # התלמידה והמרכזת מקבלות הודעה
             out["duties"] += 1
-        # בהזזת תאריך בלבד (reset_approved): הבקשה שאושרה בוטלת יחד עם החובה שלה (החלטה 950). אחרת "נדחה באישור" נשאר, אי אפשר להזין נוכחות
-        # במועד החדש ואי אפשר להגיש בקשה חדשה
-        aq = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.approved)
-        if student_ids is not None:
-            aq = aq.filter(PostponeRequest.student_id.in_(student_ids))
-        for p in (aq.all() if reset_approved else []):
-            if db.query(Debt).filter(Debt.event_id == event.id, Debt.student_id == p.student_id,
-                                     Debt.reason == DebtReason.postponement_approved,
-                                     Debt.status != DebtStatus.cancelled).first():
-                continue  # החובה כבר נסגרה (למשל עברה את ההשלמה): הדחייה נשארת כמו שהיא
-            p.status = PostponeStatus.cancelled
-            out["approved_postpone"] += 1
-            record(db, "postpone", p.id, f"הדחייה המאושרת בוטלה: {what}", actor=actor, new={"status": p.status})
-            bus.publish(db, bus.PostponementCancelled(request=p, actor=actor))
+    if reset_approved:
+        out["approved_postpone"] = _cancel_approved_postponements(db, event, actor, what, student_ids)
     return out
+
+
+def _cancel_approved_postponements(db: Session, event: Event, actor: User | None, what: str,
+                                   student_ids: set[int] | None) -> int:
+    """בהזזת תאריך: בקשת דחייה שאושרה מתבטלת יחד עם החובה שלה (החלטה 950, שאלה ט95). אחרת "נדחה באישור"
+    נשאר, ובמועד החדש אי אפשר להזין לתלמידה נוכחות ואי אפשר להגיש בקשה חדשה.
+    רק כשהחובה אכן בוטלה (ההגדרה `changes.cancel_approved_postponement_duties`): בלי ההגדרה, או כשהחובה כבר
+    נסגרה (למשל עברה את ההשלמה), הדחייה נשארת כמו שהיא. "נדחה באישור" מתאפס במודול הנוכחות (`PostponementCancelled`)."""
+    if not app_settings.get("changes.cancel_approved_postponement_duties", db):
+        return 0
+    aq = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.approved)
+    if student_ids is not None:
+        aq = aq.filter(PostponeRequest.student_id.in_(student_ids))
+    n = 0
+    for p in aq.all():
+        if db.query(Debt).filter(Debt.event_id == event.id, Debt.student_id == p.student_id,
+                                 Debt.reason == DebtReason.postponement_approved,
+                                 Debt.status != DebtStatus.cancelled).first():
+            continue  # החובה עוד פתוחה או כבר נסגרה: לא נוגעים בדחייה
+        p.status = PostponeStatus.cancelled
+        n += 1
+        record(db, "postpone", p.id, f"הדחייה המאושרת בוטלה: {what}", actor=actor, new={"status": p.status})
+        bus.publish(db, bus.PostponementCancelled(request=p, actor=actor))
+        notify(db, p.student, "postpone_cancelled", f"הדחייה שאושרה לך ב{event.title} בוטלה",
+               body=f"{what}. במועד החדש את נבחנת כרגיל. אם צריך, אפשר להגיש בקשת דחייה חדשה",
+               link=f"/me?event={event.id}", ref_type="event", ref_id=event.id)
+    return n
 
 
 def count_student_requests(db: Session, event: Event) -> dict:
