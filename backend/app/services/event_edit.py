@@ -30,6 +30,31 @@ EDITABLE: dict[str, str] = {
 REQUIRED = {"title", "time"}
 STAFF_ONLY = {"internal_notes"}  # התלמידות לא רואות הערות פנימיות (עסקי §5.2.2), ולכן לא מקבלות עליהן עדכון
 
+# FIX57 (#325, החלטה 1270): גבולות טכניים של עמודות המסד. ערך מעבר להם נכשל במסד ומחזיר 500, ולכן נבדק כאן
+# ומחזיר 400 בעברית. זה לא גבול עסקי (אם צריך גבול עסקי – שאלה ט113)
+INT_MAX = 2_147_483_647  # INTEGER ב-PostgreSQL
+TEXT_LABELS: dict[str, str] = {"title": "שם או מקצוע", "teacher_name": "שם המורה"}
+NUMBER_LABELS: dict[str, str] = {
+    "duration_minutes": "משך האירוע",
+    "blocked_before": "ימים חסומים לפני",
+    "blocked_after": "ימים חסומים אחרי",
+    "max_postpone_days": "מקסימום ימי דחייה",
+    "max_advance_days": "מקסימום ימי הקדמה",
+}
+
+
+def check_limits(data: dict) -> None:
+    """שם ארוך מהעמודה או מספר גדול מ-INTEGER: 400 עם הודעה בעברית, במקום כישלון במסד."""
+    for f, label in TEXT_LABELS.items():
+        v = data.get(f)
+        limit = Event.__table__.c[f].type.length
+        if isinstance(v, str) and len(v) > limit:
+            bad(f"{label} יכול להכיל עד {limit} תווים")
+    for f, label in NUMBER_LABELS.items():
+        v = data.get(f)
+        if isinstance(v, int) and abs(v) > INT_MAX:
+            bad(f"המספר בשדה \"{label}\" גדול מדי")
+
 
 def record_change(db: Session, event: Event, change_type: ChangeType | str, action: str, *, actor: User | None,
                   typed_by: User | None = None, old=None, new=None, reason: str | None = None,
@@ -65,6 +90,7 @@ def _clean(field: str, v):
         bad(f"{EDITABLE[field]} הוא שדה חובה")
     if field == "duration_minutes" and v is not None and v < 1:
         bad("משך האירוע הוא מספר דקות חיובי")
+    check_limits({field: v})
     return v
 
 

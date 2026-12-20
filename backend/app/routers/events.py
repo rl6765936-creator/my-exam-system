@@ -80,7 +80,8 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
     """בשם מי האירוע: מרכזת – בשמה; מזכירה – רק בשם מרכזת שבחרה. מחזיר (בעלת האירוע, מי הקלידה)."""
     if on_behalf_of and is_secretary(user):
         owner = db.get(User, on_behalf_of)
-        if owner is None or not owner.has(Role.coordinator):
+        # FIX57 (#325): לא בשם מרכזת לא פעילה – היא לא יכולה להתחבר, לאשר התנגשויות או לנהל את הרשימה
+        if owner is None or not owner.has(Role.coordinator) or not owner.active:
             bad("יש לבחור מרכזת")
         return owner, user
     if has_role(user, Role.coordinator):
@@ -423,6 +424,7 @@ def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("אפשר לבטל רק אירוע שפורסם")
+    # בשם בעלת האירוע; מי שפעלה בפועל (מזכירה, השותפה לקודש, מרכזת אחרת) ב-typed_by, וההודעה לבעלת האירוע לפיה
     svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
     db.commit()
     return {"ok": True}
