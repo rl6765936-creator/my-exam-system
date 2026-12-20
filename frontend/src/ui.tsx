@@ -101,6 +101,27 @@ export function useAct() {
   }
 }
 
+/**
+ * נעילה בזמן שליחה (FIX53, החלטה 1223): once(f) מריצה את f, ומתעלמת מלחיצה נוספת עד שהיא מסתיימת.
+ * ה-ref חוסם גם לחיצה שנייה שמגיעה לפני שהכפתור הספיק להינעל; busy משמש ל-disabled.
+ */
+export function useOnce(): [boolean, <T>(f: () => Promise<T>) => Promise<T | undefined>] {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const once = async <T,>(f: () => Promise<T>) => {
+    if (running.current) return undefined
+    running.current = true
+    setBusy(true)
+    try {
+      return await f()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  return [busy, once]
+}
+
 /* ---------- רכיבים ---------- */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -185,10 +206,13 @@ export function PageHead({ title, sub, children }: { title: ReactNode; sub?: Rea
 }
 
 /** תיבת נימוק: אי אפשר לשלוח בלי טקסט. */
-export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger }: {
-  label?: string; onSend: (text: string) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger, checkLabel }: {
+  label?: string; onSend: (text: string, checked: boolean) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+  /** תיבת סימון אופציונלית מתחת לטקסט (למשל "להציג את הנימוק לתלמידה"). הערך עובר כפרמטר השני של onSend */
+  checkLabel?: string
 }) {
   const [t, setT] = useState('')
+  const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   // הכפתור ננעל עד שהשליחה מסתיימת, כדי שלחיצה כפולה לא תשלח את ההערה פעמיים (FIX30)
@@ -197,7 +221,7 @@ export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'ש
     sending.current = true
     setBusy(true)
     try {
-      await onSend(t.trim())
+      await onSend(t.trim(), checked)
     } finally {
       sending.current = false
       setBusy(false)
@@ -208,6 +232,11 @@ export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'ש
       <Field label={label}>
         <textarea value={t} onChange={(e) => setT(e.target.value)} autoFocus />
       </Field>
+      {checkLabel && (
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> {checkLabel}
+        </label>
+      )}
       <div className="row">
         <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={busy || !t.trim()} onClick={send}>{sendText}</button>
         <button className="btn sm ghost" onClick={onCancel}>ביטול</button>

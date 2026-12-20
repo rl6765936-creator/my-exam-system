@@ -1153,12 +1153,32 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Grads Transition */
+        /**
+         * Grads Transition
+         * @description מעבר מרוכז. מחזירה כמה עברו בפועל; מי שכבר בוגרת מדולגת (החלטה 1401).
+         */
         post: operations["grads_transition_api_graduates_transition_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/graduates/{sid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Grad Update */
+        patch: operations["grad_update_api_graduates__sid__patch"];
         trace?: never;
     };
     "/api/graduates/{sid}/assign": {
@@ -1192,6 +1212,26 @@ export interface paths {
         put?: never;
         /** Grad Cert */
         post: operations["grad_cert_api_graduates__sid__certificate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/graduates/{sid}/debts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Grad Debts
+         * @description החובות של בוגרת, לרישום להשלמה ממסך הבוגרות (045).
+         */
+        get: operations["grad_debts_api_graduates__sid__debts_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1853,6 +1893,7 @@ export interface paths {
         /**
          * Correct Result
          * @description תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+         *     המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.
          */
         post: operations["correct_result_api_makeup_sessions__sid__results__rid__correct_post"];
         delete?: never;
@@ -3196,6 +3237,11 @@ export interface components {
             ids: number[];
             /** Note */
             note?: string | null;
+            /**
+             * Show Note To Student
+             * @default false
+             */
+            show_note_to_student: boolean;
         };
         /**
          * ErrorOut
@@ -3322,6 +3368,18 @@ export interface components {
              * @default
              */
             email: string;
+        };
+        /**
+         * GraduateIn
+         * @description עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id}).
+         */
+        GraduateIn: {
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Stop Reminders */
+            stop_reminders?: boolean | null;
         };
         /**
          * GroupType
@@ -6027,6 +6085,41 @@ export interface operations {
             };
         };
     };
+    grad_update_api_graduates__sid__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GraduateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     grad_assign_api_graduates__sid__assign_post: {
         parameters: {
             query?: never;
@@ -6063,6 +6156,37 @@ export interface operations {
         };
     };
     grad_cert_api_graduates__sid__certificate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    grad_debts_api_graduates__sid__debts_get: {
         parameters: {
             query?: never;
             header?: never;
