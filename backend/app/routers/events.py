@@ -579,6 +579,16 @@ def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.s
 def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
                 db: Session = Depends(get_db)):
     q = db.query(Event).options(selectinload(Event.participants))
+    missing_ids: set[int] | None = None
+    if filter == "missing_form":
+        from ..services.makeup_sessions import missing_forms, missing_forms_by_event
+        if scope == "mine" and has_role(user, Role.coordinator):
+            # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
+            missing_ids = set(missing_forms_by_event(db, acting_ids(db, user)))
+        else:
+            missing_ids = {e.id for _, e, _ in missing_forms(db)}
+        # מסננים לפני המגבלה של 500: אחרת מבחן קרוב נדחק החוצה על ידי מבחנים עתידיים (FIX53, החלטה 1224)
+        q = q.filter(Event.id.in_(missing_ids))
     if scope == "mine":
         q = manageable_events(db, user, q).filter(or_(Event.status != EventStatus.draft, Event.owner_id == user.id))
         evs = q.order_by(Event.date.desc(), Event.time.desc()).all()
@@ -594,14 +604,6 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
     elif filter == "pending_list":
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
-    elif filter == "missing_form":
-        from ..services.makeup_sessions import missing_forms, missing_forms_by_event
-        if scope == "mine" and has_role(user, Role.coordinator):
-            # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
-            ids = set(missing_forms_by_event(db, acting_ids(db, user)))
-        else:
-            ids = {e.id for _, e, _ in missing_forms(db)}
-        evs = [e for e in evs if e.id in ids]
     return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 
