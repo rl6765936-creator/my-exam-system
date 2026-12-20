@@ -16,6 +16,7 @@ export type DutyCard = {
   attempts: number; request_opened_at: string | null; request_id: number | null
   needs_approval?: boolean; in_person?: boolean; request_reason?: string | null
   slot?: { id?: number; date: string; time: string; pending?: boolean }; call_date?: string | null
+  can_return_to_original?: boolean
   can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
 }
 type Duties = { cards: DutyCard[]; reasons?: string[]; other_reason?: string }
@@ -79,6 +80,12 @@ export default function StudentMakeups() {
                 )}
                 {c.next_action === 'pending' && c.in_person && <div className="note plain">{M.inPersonNote}</div>}
                 {c.request_reason && c.next_action === 'pending' && <div className="faint">{M.yourReason}: {c.request_reason}</div>}
+                {c.can_return_to_original && (
+                  <div className="note plain stack-sm">
+                    <div>{M.returnNote}</div>
+                    <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
+                  </div>
+                )}
                 {c.next_action === 'request' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
                 {c.next_action === 'pick' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
                 {c.next_action === 'pending' && (

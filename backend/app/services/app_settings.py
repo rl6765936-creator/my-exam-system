@@ -75,8 +75,9 @@ _DEFS: list[SettingDef] = [
                minimum=1, maximum=10),
     SettingDef("alternatives.window_school_days", 20, "int", "טווח החיפוש של מועדים חלופיים (ימי לימודים לכל כיוון)",
                "עסקי §8.1; החלון 💬", "מועדים חלופיים ושרשרת", minimum=1, maximum=200),
-    SettingDef("chain.max_swaps", 2, "int", "מספר ההחלפות המרבי בשרשרת", "⏳ שאלה 12", "מועדים חלופיים ושרשרת",
-               minimum=1, maximum=4),
+    SettingDef("chain.max_swaps", 3, "int", "תקרת השרשרת: מספר המבחנים המרבי שזזים בה, כולל המבחן הראשון",
+               "הצעת האפיון 18.12 §3, §6.4; ⏳ ט3 (3, לא סופי); החלטה 830", "מועדים חלופיים ושרשרת",
+               minimum=1, maximum=6),
     # ---- אחרי המבחן ----
     SettingDef("attendance.list_reminder_school_days", 3, "int",
                "תזכורת למזכירות על רשימה שלא אושרה אחרי (ימי לימודים)", "עסקי §6.1.5", "אחרי המבחן",

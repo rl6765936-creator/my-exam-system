@@ -13,6 +13,7 @@ from app.models import (
 from app.services import app_settings, bus, home, jobs
 from app.services import postponements as pp
 from app.services.attendance import set_attendance
+from app.services.makeup import set_debt_status
 from app.services.groups import build_participants, participant_ids
 from app.services.history import entries
 from app.services.school_calendar import SchoolDays
@@ -509,3 +510,111 @@ def test_cancelling_the_exam_cancels_pending_requests(db):
     assert db.get(PostponeRequest, r.id).status == PostponeStatus.cancelled
     assert db.get(PostponeRequest, approved.id).status == PostponeStatus.approved
     assert _notes(db, db.get(PostponeRequest, r.id).student, "postpone_decision")
+
+
+# ---------------- FIX10 (#227): מעקבים אחרי הסקירה ----------------
+
+def _active_debt(db, r, status, reason=DebtReason.absent) -> Debt:
+    d = Debt(student_id=r.student_id, event_id=r.event_id, reason=reason, subject_id=r.event.subject_id,
+             status=DebtStatus.open)
+    db.add(d)
+    db.flush()
+    for step in (DebtStatus.in_progress, status):
+        if status != DebtStatus.open and d.status != status:
+            set_debt_status(db, d, step, _user(db, SEC))
+    db.commit()
+    return d
+
+
+@pytest.mark.parametrize("status,part", [(DebtStatus.in_progress, "בטיפול"), (DebtStatus.closed_passed, "נסגרה"),
+                                         (DebtStatus.closed_manual, "נסגרה")])
+def test_approval_is_refused_when_the_duty_is_not_open(client, as_, db, status, part):
+    e = _exam(db, days=3)
+    r = _pending(db, e)
+    d = _active_debt(db, r, status)
+    res = _decide(client, as_, COORD, r, approve=True)
+    assert res.status_code == 400 and part in res.json()["message_he"]
+    db.expire_all()
+    # לא נעשה כלום: הבקשה ממתינה, התוצאה לא נדחתה, החובה כמו שהייתה, ואין הודעה "אפשר לבחור מועד"
+    assert db.get(PostponeRequest, r.id).status == PostponeStatus.pending
+    assert db.get(Debt, d.id).status == status
+    assert db.query(AttendanceResult).filter_by(event_id=e.id, student_id=r.student_id,
+                                                source="postpone").count() == 0
+    assert not [n for n in _notes(db, r.student, "postpone_decision") if n.ref_id == r.id]
+    # דחייה של אותה בקשה עדיין אפשרית
+    assert _decide(client, as_, COORD, r, approve=False, note="x").status_code == 200
+
+
+def test_approval_never_continues_when_create_debt_returns_nothing(db, monkeypatch):
+    e = _exam(db)
+    r = _pending(db, e)
+    monkeypatch.setattr(pp, "create_debt", lambda *a, **k: None)
+    with pytest.raises(Exception) as ei:
+        pp.decide(db, r, _user(db, COORD), True, None)
+    assert getattr(ei.value, "status_code", None) == 400
+    db.rollback()
+    assert not [n for n in _notes(db, r.student, "postpone_decision") if n.ref_id == r.id]
+
+
+def _action_notes(db, r) -> list[Notification]:
+    return db.query(Notification).filter_by(kind="postpone_new", ref_type="postpone", ref_id=r.id,
+                                            needs_action=True).all()
+
+
+def _urgent_pending(db) -> PostponeRequest:
+    r = _pending(db, _exam(db, days=1))
+    assert r.urgent and _action_notes(db, r)
+    return r
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_deciding_marks_the_new_request_notification_handled(db, approve):
+    r = _urgent_pending(db)
+    coord = _user(db, COORD)
+    pp.decide(db, r, coord, approve, None if approve else "סיבה")
+    db.commit()
+    notes = _action_notes(db, r)
+    assert notes and all(n.handled_at is not None and n.handled_by_id == coord.id for n in notes)
+
+
+def test_cancelling_marks_the_new_request_notification_handled(db):
+    r = _urgent_pending(db)
+    pp.cancel(db, r, db.query(User).filter_by(student_id=r.student_id).one())
+    db.commit()
+    assert all(n.handled_at is not None for n in _action_notes(db, r))
+
+
+def test_expiring_marks_the_new_request_notification_handled(db):
+    r = _urgent_pending(db)
+    with frozen(datetime.combine(r.event.date, time(7, 0))):
+        jobs.run_job("postponements.expire_unhandled")
+    db.expire_all()
+    assert all(n.handled_at is not None for n in _action_notes(db, r))
+
+
+def test_double_submit_race_gives_400_not_500(client, as_, db, monkeypatch):
+    e = _exam(db)
+    st, u = _who(db, e)
+    assert _submit(client, as_, u, e).status_code == 200
+    # הלחיצה השנייה עוברת את הבדיקה (מרוץ), ונעצרת רק באינדקס הייחודי
+    real = pp.postpone_state
+
+    def _stale(db_, ev, sid):
+        s = real(db_, ev, sid)
+        return {**s, "can_submit": True, "show_button": True, "request": None}
+    monkeypatch.setattr(pp, "postpone_state", _stale)
+    res = _submit(client, as_, u, e)
+    assert res.status_code == 400 and "פעילה" in res.json()["message_he"]
+    monkeypatch.undo()
+    assert db.query(PostponeRequest).filter_by(event_id=e.id, student_id=st.id).count() == 1
+
+
+def test_list_scope_is_applied_before_the_limit(client, as_, db, monkeypatch):
+    from app.routers import postponements as router
+    r = _pending(db, _exam(db))
+    for i in range(3):  # בקשות חדשות יותר של מקצוע אחר
+        _pending(db, _exam(db, owner=OTHER_COORD), nth=i)
+    monkeypatch.setattr(router, "LIST_LIMIT", 1)
+    rows = client.get("/api/postpone", headers=as_(COORD)).json()
+    assert [x["id"] for x in rows] == [r.id]
+    assert len(client.get("/api/postpone", headers=as_(SEC)).json()) == 1

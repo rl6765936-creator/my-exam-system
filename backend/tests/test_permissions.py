@@ -43,6 +43,8 @@ MATRIX = [
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
     # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
     # ו-/api/me/results נבדקות לכל תפקיד ב-test_attendance.py (צריכות מבחן חדש ושורות)
+    # שרשרת החלפות (C2 #166): POST /api/events/{id}/chain[/preview] ו-POST /api/me/makeups/{id}/return-to-original
+    # נבדקות לכל תפקיד ב-test_chain.py (צריכות אירוע בעלות מרכזת, ושרשרת שבוצעה)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
     # E6 (#155): PATCH /api/events/{id}/details, DELETE /api/events/{id}/files/{fid} ו-GET /api/audit?entity=&entity_id=
     # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)

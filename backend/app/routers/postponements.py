@@ -13,6 +13,7 @@ from ..services.attendance import approver_for_list
 
 student_router = APIRouter(prefix="/me")
 router = APIRouter()
+LIST_LIMIT = 300  # מקסימום שורות ברשימה, אחרי סינון ההיקף
 STUDENT = require_roles(Role.student, Role.secretary)  # מזכירה מגישה בשם התלמידה (החלטה 21)
 
 
@@ -86,10 +87,12 @@ def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coo
 def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
                   db: Session = Depends(get_db)):
     out = []
-    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).limit(300).all():
+    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).yield_per(200):
+        if len(out) >= LIST_LIMIT:
+            break
         appr = approver_for_list(db, r.event)
         if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
-            continue
+            continue  # הסינון לפי היקף קודם למגבלה, כדי שבקשות של מקצועות אחרים לא יסתירו את שלה
         out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
