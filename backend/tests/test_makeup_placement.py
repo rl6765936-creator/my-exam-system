@@ -174,11 +174,37 @@ def test_approve_places_and_notifies(db):
 
 
 def test_reject_reopens_duty_and_hides_the_note_from_the_student(db):
+    from app.services.makeup_requests import duty_card
     mr = _pending(db)
     pl.decide(db, [mr], _user(db, COORD), False, "לא מוצדק")
     assert mr.status == MRStatus.eligibility_rejected and mr.debt.status == DebtStatus.open
+    assert not mr.note_visible_to_student
     assert all("לא מוצדק" not in (n.body or "") for n in _notes(db, mr.debt.student, "eligibility"))
+    assert duty_card(db, mr.debt).get("rejection_note") is None
     db.rollback()
+
+
+def test_coordinator_can_choose_to_show_the_rejection_note(db):
+    """FIX54 (#318): ההערה חובה ולא מוצגת לתלמידה, אלא אם המרכזת בחרה שהתלמידה תראה אותה."""
+    from app.services.makeup_requests import duty_card
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), False, "חסר אישור רפואי", show_note=True)
+    assert mr.note_visible_to_student
+    assert any("חסר אישור רפואי" in (n.body or "") for n in _notes(db, mr.debt.student, "eligibility"))
+    assert duty_card(db, mr.debt)["rejection_note"] == "חסר אישור רפואי"
+    h = db.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id).all()
+    assert any((x.new_value or {}).get("note_visible_to_student") for x in h)
+    db.rollback()
+
+
+def test_api_reject_with_visible_note(client, as_, db):
+    mr = _pending(db)
+    db.commit()
+    r = client.post("/api/makeup-requests/eligibility", headers=as_(COORD),
+                    json={"ids": [mr.id], "approve": False, "note": "חסר אישור", "show_note_to_student": True})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(MakeupRequest, mr.id).note_visible_to_student
 
 
 def test_cannot_approve_on_the_makeup_day(db):
@@ -263,13 +289,22 @@ def test_lookup_endpoint(client, as_, db):
         assert client.get(f"/api/makeup-requests/by-student?national_id={nid}", headers=as_(who)).status_code == 403
 
 
-# ---------------- פקיעה ביום ההשלמה ----------------
+# ---------------- פקיעה יום לפני ההשלמה (FIX54: היה ביום ההשלמה) ----------------
 
-def test_not_approved_by_the_day_expires(db, monkeypatch):
+def _day_before(db, d):
+    from app.services.school_calendar import SchoolDays
+    return SchoolDays(db).add(d, -1)
+
+
+def test_not_approved_by_the_day_before_expires(db, monkeypatch):
     mr = _pending(db)
     db.commit()
+    before = _day_before(db, mr.slot.date)
+    with frozen(datetime.combine(_day_before(db, before), time(8))):
+        assert pl.expire_pending(db)["expired"] == 0  # יומיים לפני: עדיין ממתינה
+    assert mr.status == MRStatus.awaiting_eligibility
     monkeypatch.setattr(jobs, "_registry", {k: v for k, v in jobs._registry.items() if k == "makeups.expire_requests"})
-    run = jobs.run_job("makeups.expire_requests", at=datetime.combine(mr.slot.date, time(7)))
+    run = jobs.run_job("makeups.expire_requests", at=datetime.combine(before, time(7)))
     assert run.status == "ok", run.error
     db.expire_all()
     mr = db.get(MakeupRequest, mr.id)
@@ -278,6 +313,34 @@ def test_not_approved_by_the_day_expires(db, monkeypatch):
     with frozen(datetime.combine(mr.slot.date, time(8))):
         assert pl.expire_pending(db)["expired"] == 0  # אידמפוטנטית
     db.rollback()
+
+
+def test_cannot_approve_on_the_day_before(db):
+    mr = _pending(db)
+    with frozen(datetime.combine(_day_before(db, mr.slot.date), time(8))):
+        with pytest.raises(HTTPException) as ei:
+            pl.decide(db, [mr], _user(db, COORD), True, None)
+    assert ei.value.status_code == 409
+    with frozen(datetime.combine(_day_before(db, _day_before(db, mr.slot.date)), time(8))):
+        pl.decide(db, [mr], _user(db, COORD), True, None)
+    assert mr.status == MRStatus.placed
+    db.rollback()
+
+
+def test_expiry_days_before_is_a_setting(db):
+    from app.services import app_settings
+    assert app_settings.get("makeups.expire_school_days_before", db) == 1
+    mr = _pending(db)
+    app_settings.set_value(db, "makeups.expire_school_days_before", 0, _user(db, SUPER))
+    try:
+        with frozen(datetime.combine(_day_before(db, mr.slot.date), time(8))):
+            assert pl.expire_pending(db)["expired"] == 0  # 0 = ביום ההשלמה עצמו, כמו קודם
+        with frozen(datetime.combine(mr.slot.date, time(8))):
+            assert pl.expire_pending(db)["expired"] >= 1
+        assert mr.status == MRStatus.expired
+    finally:
+        app_settings.set_value(db, "makeups.expire_school_days_before", 1, _user(db, SUPER))
+        db.commit()
 
 
 # ---------------- שיבוץ אוטומטי של מי שלא עברה ----------------
@@ -582,10 +645,28 @@ def test_urgency_counts_school_days_not_calendar_days(db):
         with frozen(datetime.combine(on, time(9))):
             return pl.is_urgent(db, MakeupSlot(date=slot_day, time=time(14)))
 
-    assert urgent(mon, wed)  # שני לרביעי: בדיוק שני ימי לימודים, הגבול נחשב דחוף
+    # FIX54 (#318): דחופה כשנשארו פחות מיומיים (makeups.urgent_school_days = 2; עד עכשיו "יומיים או פחות")
+    assert urgent(wed - timedelta(days=1), wed)  # שלישי לרביעי: יום לימודים אחד
+    assert not urgent(mon, wed)  # שני לרביעי: בדיוק שני ימי לימודים – כבר לא דחוף
     assert urgent(fri, sun + timedelta(days=7))  # שישי לראשון: שבת לא נספרת, יום לימודים אחד
     assert not urgent(sun, wed)  # ראשון לרביעי: שלושה ימי לימודים
     assert not pl.is_urgent(db, None)
+
+
+def test_makeup_urgency_is_its_own_setting(db):
+    """FIX54: הסף של בקשת השלמה נפרד מסף בקשת אישור על התנגשות (approval.urgent_if_days_before לא השתנה)."""
+    from app.services import app_settings
+    from app.services.school_calendar import SchoolDays
+    assert app_settings.get("makeups.urgent_school_days", db) == 2
+    assert app_settings.get("approval.urgent_if_days_before", db) == 2
+    slot_day = SchoolDays(db).add(today(), 2)
+    assert not pl.is_urgent(db, MakeupSlot(date=slot_day, time=time(14)))
+    app_settings.set_value(db, "makeups.urgent_school_days", 3, _user(db, SUPER))
+    try:
+        assert pl.is_urgent(db, MakeupSlot(date=slot_day, time=time(14)))
+    finally:
+        app_settings.set_value(db, "makeups.urgent_school_days", 2, _user(db, SUPER))
+        db.commit()
 
 
 # ---------------- תזכורת זכאות נסגרת בכל סיום של הבקשה (FIX21, #261, החלטה 970) ----------------

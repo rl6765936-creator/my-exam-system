@@ -788,6 +788,28 @@ def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availabi
     assert not _notes(db, "trip_late_set", ref_id=exam.id)
 
 
+def test_late_trip_alerts_exams_on_the_day_after(client, as_, db, no_availability):
+    """FIX54 (#318): מתריעים גם על מבחנים ביום שאחרי הטיול (יום הלימודים הבא), לא רק באותו יום."""
+    d = _day(db)
+    after = SchoolDays(db).add(d, 1)
+    exam = _event(db, "miriam", after)
+    trip = _publish_trip(db, "chana", d)
+    db.expire_all()
+    [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+    assert n.needs_action and trip.title in n.body and "אחרי" in n.title
+    assert db.get(Event, exam.id).date == after
+
+
+def test_late_trip_day_after_is_a_setting(client, as_, db, setting, no_availability):
+    assert app_settings.get("changes.late_trip_alert_days_after", db) == 1
+    setting("changes.late_trip_alert_days_after", 0)
+    d = _day(db)
+    exam = _event(db, "miriam", SchoolDays(db).add(d, 1))
+    _publish_trip(db, "chana", d)
+    db.expire_all()
+    assert not _notes(db, "trip_late_set", ref_id=exam.id)
+
+
 # ======================= הרשאות לכל תפקיד =======================
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
