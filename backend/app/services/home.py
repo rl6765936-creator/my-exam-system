@@ -86,7 +86,8 @@ def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
         out.append(_item(
             "postpone", r.id, f"בקשת דחייה: {st.full_name}" + (f" ({st.home_class.name})" if st.home_class else ""),
             f"{e.title} · {fmt_date(e.date)} · עילה: {r.reason}" + (f" ({r.reason_text})" if r.reason_text else ""),
-            link=f"/events/{e.id}", actions=["approve", "reject"], tag="המבחן כבר עבר" if passed else None,
+            link=f"/events/{e.id}", actions=["approve", "reject"], urgent=r.urgent,
+            tag="המבחן כבר עבר" if passed else ("דחופה: המבחן קרוב" if r.urgent else None),
             for_name=_for_name(db, user, (e.subject.coordinator_id if e.subject else e.owner_id)), created=r.created_at,
             data={"submitted_by_secretary": r.submitted_by_id is not None}))
     return out
