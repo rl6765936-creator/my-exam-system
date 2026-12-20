@@ -3,7 +3,7 @@ import { post } from '../api'
 import { useAuth } from '../auth'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
-import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
 import { maskNationalId } from '../nationalId'
 import { DayDialog, onBehalfApi } from './student/StudentMakeups'
 import { T } from '../texts'
@@ -59,7 +59,8 @@ export default function Debts({ mine }: { mine?: boolean }) {
                     {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
                       <button className="btn sm mark" onClick={() => setAssign(d)}>{T.debts.assignGraduate}</button>
                     )}
-                    {has('coordinator') && me?.subjects.some((s) => s.name === d.subject) && ['open', 'in_progress'].includes(d.status) && (
+                    {/* לפי השרת (can_close, FIX67): גם מבחן בלי מקצוע, לפי בעלת האירוע ומי שמחליפה אותה */}
+                    {d.can_close && ['open', 'in_progress'].includes(d.status) && (
                       <button className="btn sm ghost" onClick={() => setClosing(d)}>{T.debts.manualClose}</button>
                     )}
                     {has('super_role') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>{T.debts.note}</button>}
@@ -95,6 +96,7 @@ export function CloseDuty({ d, onClose, onDone }: { d: any; onClose: () => void;
   const [kind, setKind] = useState<CloseKind>('exemption')
   const [reason, setReason] = useState('')
   const needsText = kind === 'other'
+  const [busy, once] = useOnce()  // לחיצה כפולה סוגרת פעם אחת (FIX67)
   return (
     <Modal title={T.debts.closeTitle(d.student)} onClose={onClose}>
       <div className="stack-sm">
@@ -104,9 +106,9 @@ export function CloseDuty({ d, onClose, onDone }: { d: any; onClose: () => void;
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
         </Field>
         <div className="row">
-          <button className="btn sm primary" disabled={needsText && !reason.trim()} onClick={async () => {
+          <button className="btn sm primary" disabled={(needsText && !reason.trim()) || busy} onClick={() => once(async () => {
             if (await act(() => post(`/duties/${d.id}/close`, { kind, reason: reason.trim() || null }), T.debts.closed)) onDone()
-          }}>{T.debts.closeDuty}</button>
+          })}>{T.debts.closeDuty}</button>
           <button className="btn sm ghost" onClick={onClose}>{T.debts.cancel}</button>
         </div>
       </div>

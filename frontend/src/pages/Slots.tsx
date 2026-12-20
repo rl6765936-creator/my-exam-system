@@ -259,7 +259,7 @@ export function SlotPage() {
               </table>
             </div>
           )}
-          {sec && <ResultsByIdCard sessionId={s.id} open={s.results_open} onDone={reload} />}
+          {sec && <ResultsByIdCard sessionId={s.id} open={s.results_open} onDone={reload} events={s.events} />}
           {sec && (
             <div className="card flat row wrap">
               <b>{S.resultsFromFile}</b>
