@@ -212,3 +212,25 @@ def test_local_storage_adapter(tmp_path):
     assert files.verify_signature(key, int(q["exp"]), q["sig"])
     assert not files.verify_signature("0" * 32 + ".pdf", int(q["exp"]), q["sig"])
     assert not files.verify_signature(key, int(time.time()) - 1, files._sign(key, int(time.time()) - 1))
+
+
+# ---------------- FIX24 (#265): קובץ של טיוטה פרטית של אחרת – 404 (החלטה 985) ----------------
+
+def test_file_of_another_users_private_draft_is_404_even_for_secretary_and_super(client, as_, db):
+    from tests.test_events_basic import MIRIAM_EXAM, _exam, _future_day
+    body = _exam(db, *MIRIAM_EXAM, _future_day(db, 196), draft=True, on_behalf_of=_user(db, COORD).id)
+    eid = client.post("/api/events", headers=as_(SEC), json=body).json()["event"]["id"]  # sara מקלידה בשם מרים
+    fid = _upload(client, as_(COORD), eid, "טיוטה.pdf", PDF).json()["id"]
+    # בעלת האירוע ומי שהקלידה אותו: כרגיל
+    assert _link(client, as_(COORD), fid).status_code == 200
+    assert _link(client, as_(SEC), fid).status_code == 200
+    # מזכירה ותפקיד-על (rivka), תפקיד-על (leah) ומרכזת אחרת: כאילו הקובץ לא קיים
+    for who in (SUPER, MGMT, KODESH):
+        assert _link(client, as_(who), fid).status_code == 404, who
+    assert _link(client, as_(STUDENT), fid).status_code == 403  # תלמידה: התפקיד לא מתאים, כמו קודם
+    # אחרי הפרסום הטיוטה כבר לא פרטית, והקובץ חוזר לכללים הרגילים
+    assert client.post(f"/api/events/{eid}/publish", headers=as_(COORD), json={}).status_code == 200
+    db.expire_all()
+    assert db.get(Event, eid).status != EventStatus.draft
+    assert _link(client, as_(SUPER), fid).status_code == 200
+    assert _link(client, as_(MGMT), fid).status_code == 200
