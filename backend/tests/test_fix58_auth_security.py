@@ -46,53 +46,59 @@ def clean(db):
 
 # ---------------- 1. הגבלת קצב מאחורי הפרוקסי ----------------
 
+def _proxied():
+    """האפליקציה מאחורי uvicorn --proxy-headers --forwarded-allow-ips='*', כמו בפריסה."""
+    return TestClient(ProxyHeadersMiddleware(app, trusted_hosts="*"))
+
+
+def _login(c, i, headers):
+    return c.post("/api/auth/login", json={"username": f"nobody{i}@x.org", "password": "x"},
+                  headers=headers).status_code
+
+
 def test_rate_limit_not_bypassed_with_spoofed_xff(monkeypatch):
-    """ב-Render השרת מאמין לכל פרוקסי. הכתובת המזויפת בראש X-Forwarded-For לא משנה את המזהה."""
-    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    """כתובת מזויפת בראש X-Forwarded-For לא משנה את המזהה: הוא נלקח מהכותרת של Cloudflare."""
+    monkeypatch.setattr(settings, "client_ip_header", "CF-Connecting-IP")
     limit = int(app_settings.get("auth.login_rate_per_minute"))
-    proxied = TestClient(ProxyHeadersMiddleware(app, trusted_hosts="*"))
-    codes = []
-    for i in range(limit + 5):
-        r = proxied.post("/api/auth/login", json={"username": f"nobody{i}@x.org", "password": "x"},
-                         headers={"X-Forwarded-For": f"10.9.{i // 250}.{i % 250}, 203.0.113.7"})
-        codes.append(r.status_code)
+    c = _proxied()
+    codes = [_login(c, i, {"X-Forwarded-For": f"10.9.0.{i}, 203.0.113.7", "CF-Connecting-IP": "203.0.113.7"})
+             for i in range(limit + 5)]
     assert 429 in codes, f"אף בקשה לא נחסמה מתוך {len(codes)} (מגבלה {limit})"
     assert codes.index(429) == limit
 
 
-def test_rate_limit_separates_real_addresses_behind_proxy(monkeypatch):
-    """שתי כתובות אמיתיות (מה שהפרוקסי הוסיף בסוף) נספרות כל אחת לחוד."""
-    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+def test_rate_limit_separates_clients_behind_a_shared_proxy(monkeypatch):
+    """שתי לקוחות דרך אותו פרוקסי פנימי (סוף X-Forwarded-For זהה) נספרות כל אחת לחוד."""
+    monkeypatch.setattr(settings, "client_ip_header", "CF-Connecting-IP")
     limit = int(app_settings.get("auth.login_rate_per_minute"))
-    proxied = TestClient(ProxyHeadersMiddleware(app, trusted_hosts="*"))
+    c = _proxied()
+
+    def headers(ip):
+        return {"X-Forwarded-For": f"{ip}, 10.0.0.1", "CF-Connecting-IP": ip}
     for i in range(limit):
-        proxied.post("/api/auth/login", json={"username": f"x{i}@x.org", "password": "x"},
-                     headers={"X-Forwarded-For": "203.0.113.7"})
-    blocked = proxied.post("/api/auth/login", json={"username": "x@x.org", "password": "x"},
-                           headers={"X-Forwarded-For": "1.1.1.1, 203.0.113.7"})
-    other = proxied.post("/api/auth/login", json={"username": "other@x.org", "password": "x"},
-                         headers={"X-Forwarded-For": "203.0.113.8"})
-    assert blocked.status_code == 429 and other.status_code == 401
+        _login(c, i, headers("203.0.113.7"))
+    assert _login(c, "a", headers("203.0.113.7")) == 429
+    assert _login(c, "b", headers("203.0.113.8")) == 401
 
 
-def test_without_trusted_proxy_the_connection_address_counts(monkeypatch):
-    """בלי פרוקסי מוגדר (פיתוח מקומי): X-Forwarded-For לא נקרא בכלל."""
-    monkeypatch.setattr(settings, "trusted_proxy_hops", 0)
+def test_without_configured_header_the_connection_address_counts(monkeypatch):
+    """בלי הגדרה (פיתוח מקומי) אף כותרת לא נקראת, גם לא CF-Connecting-IP."""
+    monkeypatch.setattr(settings, "client_ip_header", None)
     limit = int(app_settings.get("auth.login_rate_per_minute"))
     c = TestClient(app)
-    codes = [c.post("/api/auth/login", json={"username": "x@x.org", "password": "x"},
-                    headers={"X-Forwarded-For": f"10.0.0.{i}"}).status_code for i in range(limit + 1)]
+    codes = [_login(c, i, {"X-Forwarded-For": f"10.0.0.{i}", "CF-Connecting-IP": f"10.0.0.{i}"})
+             for i in range(limit + 1)]
     assert codes[-1] == 429
 
 
-def test_render_sets_one_trusted_proxy_hop():
+def test_render_sets_client_ip_header():
     data = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
     apis = [s for env in data["projects"][0]["environments"] for s in env["services"]
             if s["name"].startswith("exam-api-")]
     assert len(apis) == 2
     for api in apis:
         env = {v["key"]: v for v in api["envVars"]}
-        assert env["TRUSTED_PROXY_HOPS"]["value"] == "1", api["name"]
+        assert env["CLIENT_IP_HEADER"]["value"] == "CF-Connecting-IP", api["name"]
 
 
 def test_rate_limit_memory_is_bounded(monkeypatch):

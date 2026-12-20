@@ -4,6 +4,7 @@
 אפשר להעביר קוד משלך: raise HTTPException(409, {"code": "clash", "message_he": "...", "details": {...}}).
 השדה detail נשאר בגוף התשובה לתאימות לאחור (החלטה 47 ב-DECISIONS.md).
 """
+import math
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -84,6 +85,17 @@ def error_body(status: int, detail: Any) -> dict[str, Any]:
     return {"code": code_for(status), "message_he": message, "details": None, "detail": detail}
 
 
+def _json_safe(v: Any) -> Any:
+    """NaN / Infinity (למשל בשדה input של שגיאת אימות) לא ניתנים לקידוד ב-JSON – מוחזרים כמחרוזת (FIX37)."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return str(v)
+    if isinstance(v, dict):
+        return {k: _json_safe(x) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [_json_safe(x) for x in v]
+    return v
+
+
 def _validation_details(exc: RequestValidationError) -> list[dict[str, Any]]:
     out = []
     for e in exc.errors():
@@ -149,5 +161,5 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
         body = {"code": CODES[422], "message_he": VALIDATION_MESSAGE, "details": _validation_details(exc),
-                "detail": jsonable_encoder(exc.errors())}
+                "detail": _json_safe(jsonable_encoder(exc.errors()))}
         return JSONResponse(body, status_code=422)

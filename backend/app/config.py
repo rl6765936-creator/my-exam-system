@@ -99,9 +99,9 @@ class Settings:
     sentry_dsn: str | None = field(default_factory=lambda: _env("SENTRY_DSN") or None)
     # גרסה = ה-commit שנפרס. Render מגדיר RENDER_GIT_COMMIT בעצמו.
     release: str | None = field(default_factory=lambda: _env("APP_RELEASE") or _env("RENDER_GIT_COMMIT") or None)
-    # כמה פרוקסים אמינים מוסיפים כתובת לסוף X-Forwarded-For (FIX58, החלטה 1280). ב-Render: 1.
-    # 0 = לא קוראות את הכותרת בכלל, ומזהה הלקוחה הוא כתובת החיבור (פיתוח מקומי ובבדיקות).
-    trusted_proxy_hops: int = field(default_factory=lambda: int(_env("TRUSTED_PROXY_HOPS", "0") or 0))
+    # הכותרת שבה הפרוקסי האמין כותב את כתובת הלקוחה (FIX58, החלטה 1280). ב-Render: CF-Connecting-IP.
+    # ריק = לא קוראות שום כותרת, ומזהה הלקוחה הוא כתובת החיבור (פיתוח מקומי ובבדיקות).
+    client_ip_header: str | None = field(default_factory=lambda: _env("CLIENT_IP_HEADER") or None)
     # אחוז הבקשות שנשלחות למדידת ביצועים. 0 = רק שגיאות.
     sentry_traces_sample_rate: float = 0.0
     # §12: שמירת גיבויים 30 יום, בדיקת שחזור פעם ברבעון (3 חודשים).

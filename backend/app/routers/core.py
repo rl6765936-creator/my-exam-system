@@ -42,15 +42,14 @@ class LoginIn(BaseModel):
 def _client_address(request: Request) -> str | None:
     """מזהה הלקוחה להגבלת הקצב (FIX58, החלטה 1280).
 
-    מאחורי פרוקסי (TRUSTED_PROXY_HOPS > 0) לוקחות מ-X-Forwarded-For את הכתובת שהפרוקסי האמין הוסיף בסוף.
-    את הכתובות שבראש הרשימה כותבת מי ששולחת את הבקשה, ולכן אסור להאמין להן. uvicorn עם
-    --forwarded-allow-ips='*' שם ב-request.client דווקא את הראשונה, ולכן לא משתמשות בה כאן.
+    ב-Render הכתובת נלקחת מהכותרת CLIENT_IP_HEADER (CF-Connecting-IP), ש-Cloudflare קובע ויש בה כתובת אחת.
+    X-Forwarded-For לא מתאים: את ראש הרשימה יכולה לכתוב מי ששולחת את הבקשה (וזו הכתובת ש-uvicorn שם
+    ב-request.client), ובסופה עלולה להיות כתובת של פרוקסי שמשותפת לכולן.
     """
-    hops = settings.trusted_proxy_hops
-    if hops > 0:
-        chain = [p.strip() for p in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if p.strip()]
-        if len(chain) >= hops:
-            return chain[-hops]
+    if settings.client_ip_header:
+        address = request.headers.get(settings.client_ip_header, "").strip()
+        if address:
+            return address
     return request.client.host if request.client else None
 
 
