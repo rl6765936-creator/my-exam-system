@@ -11,11 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date, time
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
+    EXAM_TYPES, Debt, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
     SlotStatus, StoredFile, Subject, User,
 )
 from ..security import bad
@@ -287,20 +288,50 @@ def session_exam_ids(db: Session, s: MakeupSlot) -> list[int]:
 
 
 def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
-    """מועד בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן עם נבחנות ובלי טופס."""
+    """מועד בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן עם נבחנות ובלי טופס.
+
+    שורה לכל זוג של מועד ומבחן. מספר קבוע של שאילתות, בלי קשר למספר המועדים והנבחנות (FIX56, החלטה 1260)."""
     sd = SchoolDays(db)
     window = app_settings.get("makeups.missing_form_school_days", db)
-    out = []
-    for s in (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date >= today())
-              .order_by(MakeupSlot.date).all()):
-        if sd.between(today(), s.date) > window:
-            continue
-        counts: dict[int, int] = {}
-        for mr in slot_examinees(db, s, ASSIGNED):
-            counts[mr.debt.event_id] = counts.get(mr.debt.event_id, 0) + 1
-        for eid, n in counts.items():
-            if db.get(MakeupForm, eid) is None:
-                out.append((s, db.get(Event, eid), n))
+    slots = [s for s in (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date >= today())
+                         .order_by(MakeupSlot.date, MakeupSlot.id).all())
+             if sd.between(today(), s.date) <= window]
+    if not slots:
+        return []
+    rows = (db.query(MakeupRequest.slot_id, Debt.event_id, func.count(MakeupRequest.id))
+            .join(Debt, MakeupRequest.debt_id == Debt.id)
+            .filter(MakeupRequest.slot_id.in_([s.id for s in slots]), MakeupRequest.status.in_(list(ASSIGNED)))
+            .group_by(MakeupRequest.slot_id, Debt.event_id).all())
+    eids = {eid for _, eid, _ in rows}
+    if not eids:
+        return []
+    has_form = {eid for (eid,) in db.query(MakeupForm.event_id).filter(MakeupForm.event_id.in_(eids)).all()}
+    missing = eids - has_form
+    events = {e.id: e for e in db.query(Event).options(selectinload(Event.subject), selectinload(Event.owner))
+              .filter(Event.id.in_(missing)).all()} if missing else {}
+    counts: dict[int, dict[int, int]] = {}
+    for sid, eid, n in rows:
+        if eid in events:
+            counts.setdefault(sid, {})[eid] = n
+    return [(s, events[eid], n) for s in slots for eid, n in sorted(counts.get(s.id, {}).items())]
+
+
+def exam_coordinator_id(e: Event) -> int | None:
+    """מזהה מרכזת המבחן: מרכזת המקצוע, ואם אין – בעלת המבחן (אותו כלל כמו exam_coordinator, בלי שאילתה)."""
+    if e.subject and e.subject.coordinator_id:
+        return e.subject.coordinator_id
+    return e.owner_id
+
+
+def missing_forms_by_event(db: Session, ids: set[int],
+                           rows: list[tuple[MakeupSlot, Event, int]] | None = None) -> dict[int, list[tuple[MakeupSlot, int]]]:
+    """"חסר טופס השלמה" של מרכזת: המבחנים שמרכזת המבחן שלהם ב-ids (היא ומי שהיא מחליפה, החלטה 256), כל מבחן פעם
+    אחת, עם המועדים הקרובים שלו (מהקרוב לרחוק) ומספר הנבחנות בכל מועד. הכלל היחיד לאזור 1, למונה ולרשימה
+    (FIX56, החלטה 1260)."""
+    out: dict[int, list[tuple[MakeupSlot, int]]] = {}
+    for s, e, n in (missing_forms(db) if rows is None else rows):
+        if exam_coordinator_id(e) in ids:
+            out.setdefault(e.id, []).append((s, n))
     return out
 
 
