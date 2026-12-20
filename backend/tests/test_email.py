@@ -129,7 +129,19 @@ def test_deployment_requires_smtp_settings():
     errs = Settings(**base, email_backend="smtp", smtp_host=None, smtp_password=None).deployment_errors()
     assert any("SMTP_HOST" in e for e in errs) and any("SMTP_PASSWORD" in e for e in errs)
     assert any("EMAIL_BACKEND" in e for e in Settings(**base, email_backend="sendgrid").deployment_errors())
-    assert Settings(**base, email_backend="smtp", smtp_host="smtp.x", smtp_password="p").deployment_errors() == []
+    ok = dict(email_backend="smtp", smtp_host="smtp.x", smtp_password="p", smtp_from="מוסד <exams@school.org.il>")
+    assert Settings(**base, **ok).deployment_errors() == []
+
+
+def test_deployment_requires_real_smtp_from():
+    # FIX20 (#252, החלטה 942): בלי SMTP_FROM המיילים היו יוצאים מכתובת הדוגמה
+    base = dict(app_env="production", jwt_secret="x" * 40, frontend_url="https://a", cors_origins="https://a",
+                email_backend="smtp", smtp_host="smtp.x", smtp_password="p")
+    for bad in ("", "exams@example.org", "מערכת <exams@example.org>"):
+        assert any("SMTP_FROM" in e for e in Settings(**base, smtp_from=bad).deployment_errors()), bad
+    # עם console, או מקומית, אין חובה
+    assert Settings(**{**base, "email_backend": "console"}, smtp_from="").deployment_errors() == []
+    assert Settings(**{**base, "app_env": "local"}, smtp_from="").deployment_errors() == []
 
 
 # ---- מימוש SMTP (מול שרת מדומה) ----
@@ -203,6 +215,20 @@ def test_template_rtl_hebrew_link_and_escaping(monkeypatch):
     assert "שורה 1<br>שורה &lt;2&gt;" in out
     assert '<a href="https://exams.example.org/events/5">כניסה למערכת</a>' in out
     assert "<b>" not in out
+
+
+@pytest.mark.parametrize("raw", ["exam-web.onrender.com", "exam-web.onrender.com/", " exam-web.onrender.com "])
+def test_email_link_gets_https_when_frontend_url_is_a_bare_host(monkeypatch, raw):
+    # FIX20 (#252, החלטה 940): Render מעביר ב-FRONTEND_URL שם מארח בלי סכמה
+    monkeypatch.setattr(settings, "frontend_url", raw)
+    assert '<a href="https://exam-web.onrender.com/events/5">' in render_email("כותרת", None, "/events/5")
+    assert 'href="https://exam-web.onrender.com/"' in render_email("כותרת", None, None)
+    assert "כניסה למערכת: https://exam-web.onrender.com/events/5" in render_email_text("כותרת", None, "events/5")
+
+
+def test_email_link_keeps_explicit_http_localhost(monkeypatch):
+    monkeypatch.setattr(settings, "frontend_url", "http://localhost:5173/")
+    assert 'href="http://localhost:5173/events/5"' in render_email("כותרת", None, "/events/5")
 
 
 def test_template_without_link_points_to_system_root(monkeypatch):
