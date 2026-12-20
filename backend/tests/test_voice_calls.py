@@ -166,6 +166,70 @@ def test_call_before_a_sunday_exam_goes_out_on_a_school_day(tx):
     assert call.send_date == sd.add(sunday, -1)
 
 
+# ---------------- FIX17 (#249): צינתוק "יום לפני" למועד אחרי שבת או חג ----------------
+
+@pytest.fixture()
+def rest_on(monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "rest_guard", True)
+
+
+def _sunday_after_open_friday(db):
+    """יום ראשון (יום לימודים) שיום הלימודים שלפניו הוא יום שישי, ויום חמישי לפניו גם יום לימודים."""
+    sd = SchoolDays(db)
+    return next(d for d in (today() + timedelta(days=i) for i in range(10, 120)) if d.weekday() == 6
+                and sd.is_school_day(d) and sd.add(d, -1) == d - timedelta(days=2)
+                and sd.is_school_day(d - timedelta(days=3)))
+
+
+def test_call_before_a_sunday_exam_is_not_set_for_friday_evening(tx, rest_on):
+    """בשחזור מ-#249: צינתוק לשישי ב-17:00 לא יוצא (המערכת סגורה מ-13:00). הוא נקבע ליום הפתוח הקודם (החלטה 930)."""
+    from app.services import rest_days
+    sunday = _sunday_after_open_friday(tx)
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], sunday))
+    call = _call_of(tx, mr)
+    assert call.send_date < sunday - timedelta(days=2) and not call.send_morning
+    assert not rest_days.is_rest_time(tx, datetime.combine(call.send_date, time(17, 0)))
+
+
+def _friday_call(tx):
+    """צינתוק שנקבע ליום שישי ב-17:00 (נוצר לפני התיקון, או שובץ ביום שישי עצמו), והמרכזת כבר הותרעה."""
+    sunday = _sunday_after_open_friday(tx)
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], sunday))
+    call = _call_of(tx, mr)
+    call.send_date = sunday - timedelta(days=2)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    tx.flush()
+    return mr, call, sunday
+
+
+def test_call_missed_because_of_shabbat_goes_out_on_the_exam_morning(tx, fake, rest_on):
+    """במקום להתבטל בשקט ביום ראשון ב-07:00 – יוצא בבוקר המועד, ב-voice.morning_send_time (החלטה 931)."""
+    mr, call, sunday = _friday_call(tx)
+    with clock.frozen(datetime.combine(sunday, time(7, 0))):
+        out = voice_calls.dispatch(tx)
+    assert out["expired"] == 0 and out["sent"] == 0 and call.status == VoiceCallStatus.planned
+    with clock.frozen(datetime.combine(sunday, time(7, 31))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+    assert call.status == VoiceCallStatus.sent and mr.debt.event.title in fake.sent[0][1]
+
+
+def test_call_missed_because_of_shabbat_expires_after_the_exam_time(tx, fake, rest_on):
+    mr, call, sunday = _friday_call(tx)
+    with clock.frozen(datetime.combine(sunday, time(10, 0))):  # המועד ב-10:00
+        assert voice_calls.dispatch(tx)["expired"] == 1
+    assert call.status == VoiceCallStatus.cancelled and fake.sent == []
+
+
+def test_call_missed_on_an_open_day_still_expires(tx, fake, rest_on):
+    """צינתוק שהוחמץ ביום פתוח (למשל ה-Worker היה למטה) – כמו קודם: פג ביום המועד (החלטה 723)."""
+    mr, call, sunday = _friday_call(tx)
+    call.send_date = sunday - timedelta(days=3)  # יום חמישי
+    with clock.frozen(datetime.combine(sunday, time(7, 31))):
+        assert voice_calls.dispatch(tx)["expired"] == 1
+    assert fake.sent == []
+
+
 @pytest.mark.parametrize("pref,morning,offset", [("2_days", False, -2), ("morning", True, 0)])
 def test_call_timing_follows_the_request_timing(tx, pref, morning, offset):
     from app.models import CallPref
@@ -598,68 +662,4 @@ def test_coordinator_turning_the_setting_off_later_drops_her_exam(tx, fake):
     assert call.status == VoiceCallStatus.cancelled and call.coordinator_notified_at is None
     with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
         assert voice_calls.dispatch(tx)["sent"] == 0
-    assert fake.sent == []
-
-
-# ---------------- FIX17 (#249): צינתוק "יום לפני" למועד אחרי שבת או חג ----------------
-
-@pytest.fixture()
-def rest_on(monkeypatch):
-    from app.config import settings
-    monkeypatch.setattr(settings, "rest_guard", True)
-
-
-def _sunday_after_open_friday(db):
-    """יום ראשון (יום לימודים) שיום הלימודים שלפניו הוא יום שישי, ויום חמישי לפניו גם יום לימודים."""
-    sd = SchoolDays(db)
-    return next(d for d in (today() + timedelta(days=i) for i in range(10, 120)) if d.weekday() == 6
-                and sd.is_school_day(d) and sd.add(d, -1) == d - timedelta(days=2)
-                and sd.is_school_day(d - timedelta(days=3)))
-
-
-def test_call_before_a_sunday_exam_is_not_set_for_friday_evening(tx, rest_on):
-    """בשחזור מ-#249: צינתוק לשישי ב-17:00 לא יוצא (המערכת סגורה מ-13:00). הוא נקבע ליום הפתוח הקודם (החלטה 930)."""
-    from app.services import rest_days
-    sunday = _sunday_after_open_friday(tx)
-    mr, st, slot = _placed(tx, slot=_slot(tx, [], sunday))
-    call = _call_of(tx, mr)
-    assert call.send_date < sunday - timedelta(days=2) and not call.send_morning
-    assert not rest_days.is_rest_time(tx, datetime.combine(call.send_date, time(17, 0)))
-
-
-def _friday_call(tx):
-    """צינתוק שנקבע ליום שישי ב-17:00 (נוצר לפני התיקון, או שובץ ביום שישי עצמו), והמרכזת כבר הותרעה."""
-    sunday = _sunday_after_open_friday(tx)
-    mr, st, slot = _placed(tx, slot=_slot(tx, [], sunday))
-    call = _call_of(tx, mr)
-    call.send_date = sunday - timedelta(days=2)
-    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
-    tx.flush()
-    return mr, call, sunday
-
-
-def test_call_missed_because_of_shabbat_goes_out_on_the_exam_morning(tx, fake, rest_on):
-    """במקום להתבטל בשקט ביום ראשון ב-07:00 – יוצא בבוקר המועד, ב-voice.morning_send_time (החלטה 931)."""
-    mr, call, sunday = _friday_call(tx)
-    with clock.frozen(datetime.combine(sunday, time(7, 0))):
-        out = voice_calls.dispatch(tx)
-    assert out["expired"] == 0 and out["sent"] == 0 and call.status == VoiceCallStatus.planned
-    with clock.frozen(datetime.combine(sunday, time(7, 31))):
-        assert voice_calls.dispatch(tx)["sent"] == 1
-    assert call.status == VoiceCallStatus.sent and mr.debt.event.title in fake.sent[0][1]
-
-
-def test_call_missed_because_of_shabbat_expires_after_the_exam_time(tx, fake, rest_on):
-    mr, call, sunday = _friday_call(tx)
-    with clock.frozen(datetime.combine(sunday, time(10, 0))):  # המועד ב-10:00
-        assert voice_calls.dispatch(tx)["expired"] == 1
-    assert call.status == VoiceCallStatus.cancelled and fake.sent == []
-
-
-def test_call_missed_on_an_open_day_still_expires(tx, fake, rest_on):
-    """צינתוק שהוחמץ ביום פתוח (למשל ה-Worker היה למטה) – כמו קודם: פג ביום המועד (החלטה 723)."""
-    mr, call, sunday = _friday_call(tx)
-    call.send_date = sunday - timedelta(days=3)  # יום חמישי
-    with clock.frozen(datetime.combine(sunday, time(7, 31))):
-        assert voice_calls.dispatch(tx)["expired"] == 1
     assert fake.sent == []
