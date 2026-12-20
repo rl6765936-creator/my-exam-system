@@ -256,6 +256,7 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
     _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
+    svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
     findings = svc.check_event(db, e)
     a = _analysis(db, user, e, findings)
     others = svc.approvers_needed(findings, e.owner)
@@ -351,6 +352,8 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
                                  new={"date": body.date.isoformat()}, target_date=body.date)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
+    # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
+    approvals.record_self_approval(db, e, findings, requester, typed_by)
     svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}

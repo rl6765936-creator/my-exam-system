@@ -101,7 +101,10 @@ def _create_close(db, req, outcome, actor):
 
 
 def _create_recheck(db, req):
-    return new_clash_reason(db, req, _events().check_event(db, req.event))
+    # FIX23 (#264): היום הפך בינתיים לחג או לחופשה – לא מפרסמים בו (טכנולוגי §5.1, החלטה 182)
+    ev = _events()
+    return (ev.school_day_error(db, req.event.type, req.event.date)
+            or new_clash_reason(db, req, ev.check_event(db, req.event)))
 
 
 # --- שינוי תאריך ---
@@ -111,7 +114,10 @@ def _date_apply(db, req, approver):
 
 
 def _date_recheck(db, req):
-    return new_clash_reason(db, req, _events().check_event(db, req.event, on_date=_target_date(req)))
+    # FIX23 (#264): כללי התאריך נבדקים שוב לפני הביצוע, ובהם "יום לימודים" (היום החדש הפך בינתיים לחג)
+    ev, target = _events(), _target_date(req)
+    return (ev.date_rules_error(db, req.event, target)
+            or new_clash_reason(db, req, ev.check_event(db, req.event, on_date=target)))
 
 
 # --- שינוי רשימה ---

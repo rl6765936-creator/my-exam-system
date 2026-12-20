@@ -24,7 +24,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from datetime import date, timedelta
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.orm import Session
 
 from ..clock import today
@@ -66,7 +66,12 @@ def calendar_window(db: Session, ref: date | None = None) -> tuple[date, date]:
 
 
 def rebuild_school_days(db: Session, ref: date | None = None) -> int:
-    """בונה מחדש את school_days בחלון הלוח. מחזירה את מספר ימי הלימודים. בלי commit."""
+    """בונה מחדש את school_days בחלון הלוח. מחזירה את מספר ימי הלימודים. בלי commit.
+
+    נעילת advisory עד סוף הטרנזקציה: שתי בניות במקביל (שינוי בלוח ו-calendar.recompute) רצות
+    אחת אחרי השנייה, ולא נכשלות על school_days.date (FIX26, החלטה 995).
+    """
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext('school_days'))"))
     start, end = calendar_window(db, ref)
     off = set(db.execute(select(InstitutionDay.date).where(InstitutionDay.date.between(start, end))).scalars())
     rows = []
