@@ -35,7 +35,7 @@ from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
     History, User,
 )
-from ..security import acting_ids, bad, can_manage_event, forbid, has_role, is_secretary, my_subject_ids
+from ..security import ManageScope, bad, can_manage_event, forbid, has_role, is_secretary, manage_scope
 from . import app_settings, bus, rest_days
 from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed, secretary_allowed_map
 from . import clash as engine
@@ -566,8 +566,7 @@ def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
     return can_manage_event(db, user, req.event) or any(can_vote(db, user, v) for v in req.decisions)
 
 
-def can_cancel(db: Session, user: User, req: ApprovalRequest, *,
-               scope: tuple[set[int], set[int]] | None = None) -> bool:
+def can_cancel(db: Session, user: User, req: ApprovalRequest, *, scope: ManageScope | None = None) -> bool:
     return user.id == req.requester_id or can_manage_event(db, user, req.event, scope=scope)
 
 
@@ -951,13 +950,13 @@ def _recorded_by(db: Session, v) -> str | None:
 
 def requests_out(db: Session, reqs: list[ApprovalRequest], viewer: User) -> list[dict]:
     """request_out לרשימה: התחום של הצופה מחושב פעם אחת, ולא לכל בקשה (FIX75, החלטה 1470)."""
-    scope = (acting_ids(db, viewer), my_subject_ids(db, viewer)) if has_role(viewer, Role.coordinator) else None
+    scope = manage_scope(db, viewer) if has_role(viewer, Role.coordinator) else None
     allowed = secretary_allowed_for(db, reqs) if is_secretary(viewer) else None
     return [request_out(db, r, viewer, scope=scope, allowed=allowed) for r in reqs]
 
 
 def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None, *,
-                scope: tuple[set[int], set[int]] | None = None, allowed: dict[int, bool] | None = None) -> dict:
+                scope: ManageScope | None = None, allowed: dict[int, bool] | None = None) -> dict:
     e = req.event
     approvers = []
     for v in req.decisions:

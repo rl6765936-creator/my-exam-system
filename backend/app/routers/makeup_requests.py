@@ -1,7 +1,6 @@
 """בקשות השלמה וזכאות (משימה M3, #148). נקודות הקצה לפי טכנולוגי §10.2:
 
 - GET  /me/duties                    – כרטיסי החובות הפתוחות של התלמידה (028)
-- POST /makeup-requests              – פתיחת בקשה לחובה אחת או כמה: התלמידה, או המזכירות בשמה (029, 030)
 - GET  /makeup-requests/eligibility  – הבקשות שממתינות לזכאות בתחום של המרכזת (031)
 - POST /makeup-requests/eligibility  – אישור מרוכז, או דחייה אחת עם נימוק (031)
 
@@ -10,8 +9,8 @@ M4 (#153): הבקשה כוללת יום וסיבה, והאישור משבץ (ה�
 - POST /makeup-requests/changes/{id}/decide    – החלפת יום או ביטול של שיבוץ מאושר
 - GET  /makeup-requests/by-student?national_id – "חובה להגיע אליה": הבקשות של תלמידה לפי ת"ז
 
-FIX7 (#207): המזכירות פותחת בשם תלמידה באותו מסלול של התלמידה (יום וסיבה, החלטה 312), ולא ב-POST /makeup-requests
-הישן, שנשאר לתלמידה בלבד ומסומן כמיושן (החלטה 795):
+FIX7 (#207): המזכירות פותחת בשם תלמידה באותו מסלול של התלמידה (יום וסיבה, החלטה 312). ה-POST /makeup-requests
+הישן (בלי יום ובלי סיבה) הוסר לגמרי (R4, #388, החלטה 1410):
 - GET  /makeup-requests/duties/{id}/slots    – הימים האפשריים לחובה, ורשימת הסיבות
 - POST /makeup-requests/duties/{id}/request  – בקשה בשם התלמידה: יום וסיבה בשלב אחד
 """
@@ -27,7 +26,6 @@ from ..services import secretary_approval as sa
 from ..services.makeup import subject_coordinator
 from ..services import makeup_requests as svc
 from ..services.school_calendar import SchoolDays
-from ..services.util import MR_STATUS_LABEL
 
 router = APIRouter()
 STUDENT = require_roles(Role.student)
@@ -52,35 +50,6 @@ def my_duties(user: User = Depends(STUDENT), db: Session = Depends(get_db)):
 def my_makeups_legacy(user: User = Depends(STUDENT), db: Session = Depends(get_db)):
     """השם של אב הטיפוס. נשאר זמנית לענפים מקבילים; קוד חדש משתמש ב-/me/duties (החלטה 261)."""
     return _cards(db, user)
-
-
-class OpenIn(BaseModel):
-    duty_ids: list[int]
-    student_id: int | None = None  # נשאר לתאימות: תלמידה פותחת רק לעצמה
-
-
-def request_out(mr: MakeupRequest) -> dict:
-    return {"id": mr.id, "duty_id": mr.debt_id, "attempt": mr.attempt_no, "status": mr.status.value,
-            "status_label": MR_STATUS_LABEL[mr.status.value], "batch_id": mr.batch_id,
-            "opened_by": mr.opened_by.full_name if mr.opened_by else None, "created_at": mr.created_at.isoformat()}
-
-
-@router.post("/makeup-requests", deprecated=True)
-def open_requests(body: OpenIn, user: User = Depends(STUDENT), db: Session = Depends(get_db)):
-    """המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
-    המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795)."""
-    if body.student_id not in (None, user.student_id):
-        forbid()
-    if not body.duty_ids:
-        bad("יש לסמן חובות")
-    duties = db.query(Debt).filter(Debt.id.in_(body.duty_ids)).all()
-    if len(duties) != len(set(body.duty_ids)):
-        raise HTTPException(404, "חובה לא נמצאה")
-    if any(d.student_id != user.student_id for d in duties):
-        forbid()
-    mrs = svc.open_requests(db, duties, user)
-    db.commit()
-    return {"batch_id": mrs[0].batch_id, "requests": [request_out(m) for m in mrs]}
 
 
 # ---------------- FIX7: המזכירות פותחת בשם התלמידה במסלול של M4 ----------------
