@@ -12,14 +12,14 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, GradStatus,
+    AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event,
     MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
 )
 from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad
 from . import bus
 from .history import record
-from .notify import notify, secretaries
+from .notify import notify
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date, fmt_time
 
 
@@ -431,16 +431,4 @@ def cancel_call_item(db: Session, item: CallItem, actor: User) -> None:
         item.call.status = "cancelled"
 
 
-# ---------------- בוגרות: תעודה (047) ----------------
-
-@bus.subscribe(bus.DutyClosed)
-def _on_debt_closed(db: Session, ev: bus.DutyClosed) -> None:
-    st = ev.debt.student
-    if st.status != StudentStatus.graduate or st.grad_status != GradStatus.no_cert:
-        return
-    still = db.query(Debt).filter(Debt.student_id == st.id, Debt.status.in_(list(OPEN_DEBT))).count()
-    if still == 0:
-        st.grad_status = GradStatus.waiting_cert
-        record(db, "student", st.id, "ממתינה לתעודה")
-        for s in secretaries(db):
-            notify(db, s, "grad_done", f"כל החובות של {st.full_name} נסגרו – ממתינה לתעודה", link="/secretary/graduates")
+# בוגרות: המעבר ל"ממתינה לתעודה" כשהחובה האחרונה נסגרת (047) עבר ל-services/graduates.py (G1, #164).

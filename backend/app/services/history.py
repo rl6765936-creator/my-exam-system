@@ -34,6 +34,7 @@ ENTITY_TYPES: dict[str, str] = {
     "calendar": "לוח המוסד",
     "setting": "הגדרת מערכת",
     "import": "ייבוא",
+    "grad_reminder": "תזכורת לבוגרות",  # G1 (#164). מזכירות בלבד (can_view: מרכזת והנהלה – לא)
 }
 
 

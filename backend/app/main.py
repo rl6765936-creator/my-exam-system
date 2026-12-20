@@ -76,3 +76,9 @@ def _start_scheduler():
 from .routers import approvals as _approvals_router  # noqa: E402
 
 app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+# בוגרות (G1, #164). הייבוא של השירות רושם גם את המאזין ל-DutyClosed
+from .routers import graduates as _graduates_router  # noqa: E402
+from .services import graduates as _graduates  # noqa: E402,F401
+
+app.include_router(_graduates_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

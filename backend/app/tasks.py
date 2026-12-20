@@ -29,8 +29,8 @@ def approvals_tick(db):
 
 @job("lifecycle.daily", daily_at=daily_jobs_time)
 def lifecycle_daily(db):
-    """המשימות היומיות של אב הטיפוס: צינתוקים, בוגרות. שאר המשימות היומיות (טופס חסר, תזכורות זכאות, רשימות
-    שלא אושרו) הן משימות נפרדות לפי §6."""
+    """המשימות היומיות של אב הטיפוס: צינתוקים ומועדים שעברו. שאר המשימות היומיות (טופס חסר, תזכורות זכאות,
+    רשימות שלא אושרו, תזכורת לבוגרות) הן משימות נפרדות לפי §6."""
     return run_daily(db)
 
 
@@ -85,3 +85,11 @@ def makeups_expire_requests(db):
     יום שלא אושרה עד היום החדש. אידמפוטנטית: רק בקשות שעדיין ממתינות (החלטה 316)."""
     from .services.makeup_placement import expire_pending
     return expire_pending(db)
+
+
+@job("graduates.semiannual", daily_at=daily_jobs_time)
+def graduates_semiannual(db):
+    """תזכורת חצי-שנתית לבוגרות (§6, עסקי §7.1.9 #4). התאריכים: graduates.reminder_dates. שבוע לפני – הרשימה
+    למזכירות, ובתאריך – שליחה בכל הערוצים. אידמפוטנטית: תזכורת אחת לכל תאריך, ותזכורת שנשלחה לא נשלחת שוב."""
+    from .services.graduates import run_semiannual
+    return run_semiannual(db)

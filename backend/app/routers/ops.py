@@ -369,6 +369,12 @@ def demo_run_daily(user: User = Depends(require_roles(*WORKERS))):
         raise HTTPException(500, "הרצת המשימות נכשלה. הפרטים נשמרו ביומן הריצות")
     res = dict(daily.result)
     res["digest"] = digest.result["sent"]
+    # התזכורת לבוגרות יצאה מ-lifecycle.daily למשימה משלה (G1, #164); כלי הדמו ממשיך להכין אותה
+    from ..services.jobs import registry
+    if "graduates.semiannual" in registry():
+        grads = run_job("graduates.semiannual", trigger="manual")
+        if grads.status != "ok":
+            raise HTTPException(500, "הרצת המשימות נכשלה. הפרטים נשמרו ביומן הריצות")
     return res
 
 

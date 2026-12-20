@@ -983,6 +983,34 @@
         "title": "CommentIn",
         "type": "object"
       },
+      "ContactIn": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "title": "ContactIn",
+        "type": "object"
+      },
       "CoordinatorPrefsIn": {
         "properties": {
           "values": {
@@ -1468,22 +1496,6 @@
           "type"
         ],
         "title": "HolidayOut",
-        "type": "object"
-      },
-      "IdsIn": {
-        "properties": {
-          "ids": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "ids"
-        ],
-        "title": "IdsIn",
         "type": "object"
       },
       "ListIn": {
@@ -2370,6 +2382,22 @@
           "to_user_id"
         ],
         "title": "TransferIn",
+        "type": "object"
+      },
+      "TransitionIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "TransitionIn",
         "type": "object"
       },
       "UserIn": {
@@ -5921,6 +5949,7 @@
     },
     "/api/graduates/reminders/recipients/{rid}/toggle": {
       "post": {
+        "description": "הורדת בוגרת מהרשימה (או החזרה), רק לפני השליחה.",
         "operationId": "grad_reminder_toggle_api_graduates_reminders_recipients__rid__toggle_post",
         "parameters": [
           {
@@ -5963,6 +5992,7 @@
     },
     "/api/graduates/reminders/{rid}/send-now": {
       "post": {
+        "description": "שליחה מיידית (כלי הדמו ומקרה חריג). בדרך כלל המשימה graduates.semiannual שולחת בתאריך.",
         "operationId": "grad_reminder_send_api_graduates_reminders__rid__send_now_post",
         "parameters": [
           {
@@ -6036,12 +6066,13 @@
     },
     "/api/graduates/transition": {
       "post": {
+        "description": "מעבר מרוכז. הכול או כלום (400 עם שמות התלמידות שלא מתאימות).",
         "operationId": "grads_transition_api_graduates_transition_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IdsIn"
+                "$ref": "#/components/schemas/TransitionIn"
               }
             }
           },
@@ -6073,6 +6104,59 @@
           }
         ],
         "summary": "Grads Transition"
+      }
+    },
+    "/api/graduates/{sid}": {
+      "patch": {
+        "description": "עריכת טלפון ומייל של בוגרת (עסקי §7.1.9 #2).",
+        "operationId": "grad_contact_api_graduates__sid__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Grad Contact"
       }
     },
     "/api/graduates/{sid}/assign": {

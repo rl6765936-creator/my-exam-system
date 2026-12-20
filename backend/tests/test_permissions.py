@@ -68,6 +68,9 @@ MATRIX = [
     # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
     ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
     ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
+    # בוגרות (G1 #164): מזכירות בלבד. הכתיבה (מעבר, פרטי קשר, תעודה, תזכורות) לכל תפקיד – tests/test_graduates.py
+    ("/api/graduates/suggested", {SEC, SUPER}),
+    ("/api/graduates/reminders", {SEC, SUPER}),
 ]
 
 
