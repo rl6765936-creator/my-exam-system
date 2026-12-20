@@ -23,7 +23,7 @@ export function CallsList({ calls, onCancel }: { calls: VoiceCallOut[]; onCancel
   return (
     <div className="stack">
       {calls.map((c) => (
-        <section key={c.id} className="card" aria-label={c.student} style={c.status === 'cancelled' ? { opacity: 0.6 } : undefined}>
+        <section key={c.id} className={'card' + (c.status === 'cancelled' ? ' dimmed' : '')} aria-label={c.student}>
           <div className="row wrap" style={{ justifyContent: 'space-between' }}>
             <div>
               <strong>{c.student}</strong>
