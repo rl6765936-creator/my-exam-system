@@ -168,11 +168,13 @@ def test_new_date_today_or_yesterday_is_refused_and_tomorrow_is_allowed(client, 
     tomorrow = sd.add(today(), 1)
     pv = client.post(f"/api/events/{e.id}/change-date/preview", headers=as_("chana"),
                      json={"date": tomorrow.isoformat()})
-    assert pv.json().get("rule_error") is None, pv.text
-    r = _change(client, as_, "chana", e.id, tomorrow)
+    assert pv.json().get("rule_error") is None, pv.text  # מחר עובר את כלל התאריך (גם אם יש שם התנגשות בנתוני הדמו)
+    # ההזזה בפועל – ליום רחוק ופנוי, כדי שהבדיקה לא תלויה בנתוני הדמו ובסדר הבדיקות (FIX15)
+    free = _day(db)
+    r = _change(client, as_, "chana", e.id, free)
     assert r.status_code == 200 and r.json()["status"] == "published", r.text
     db.expire_all()
-    assert db.get(Event, e.id).date == tomorrow
+    assert db.get(Event, e.id).date == free
 
 
 def test_an_exam_that_already_took_place_cannot_be_moved(client, as_, db, no_availability):
