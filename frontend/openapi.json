@@ -2480,6 +2480,7 @@
         "type": "object"
       },
       "StudentIn": {
+        "description": "קלט תלמידה. בדיקות תקינות ואורכי עמודות ב-`services/input_rules.py` (QA397/QA398): שגיאה היא 400 בעברית.",
         "properties": {
           "email": {
             "anyOf": [
@@ -2645,6 +2646,7 @@
         "type": "object"
       },
       "UserIn": {
+        "description": "קלט משתמשת. בדיקות תקינות ואורכי עמודות ב-`services/input_rules.py` (QA397/QA398): שגיאה היא 400 בעברית.",
         "properties": {
           "email": {
             "anyOf": [
