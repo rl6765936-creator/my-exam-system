@@ -367,3 +367,40 @@ def exam_coordinator(db: Session, e: Event) -> User | None:
     if e.subject and e.subject.coordinator_id:
         return db.get(User, e.subject.coordinator_id)
     return e.owner
+
+
+def teacher_of(mr: MakeupRequest) -> str | None:
+    """המורה של הנבחנת: המורה שנרשמה בחובה, ואם אין – המורה של המבחן (כמו בערכת ה-PDF)."""
+    return mr.debt.teacher_name or mr.debt.event.teacher_name
+
+
+# ---------------- רשימה למזכירה לפני יום ההשלמה (FIX54, #318; החלטה 1240) ----------------
+
+def remind_day_list(db: Session) -> dict:
+    """המשימה makeups.day_list: ביום הלימודים שלפני יום ההשלמה, כל מזכירה מקבלת הודעה עם קישור לדף המועד,
+    שבו רשימת הנבחנות (אקסל) וערכת ה-PDF, עם המקצוע והמורה של כל נבחנת, כדי להכין לכל אחת את המבחן שלה
+    (הערת המרכזות, 20.12). רק מועד פתוח עם נבחנות משובצות. אידמפוטנטית: הודעה אחת למזכירה לכל מועד ותאריך,
+    ומועד שהוזז מקבל הודעה שוב לקראת התאריך החדש."""
+    sd = SchoolDays(db)
+    if not sd.is_school_day(today()):
+        return {"notified": 0, "skipped": "not_school_day"}
+    until = sd.add(today(), 1)  # יום הלימודים הבא (אחרי שבת או חג – היום שאחריהם)
+    sent = 0
+    slots = (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date > today(),
+                                         MakeupSlot.date <= until).order_by(MakeupSlot.date, MakeupSlot.id).all())
+    for s in slots:
+        exs = slot_examinees(db, s, ASSIGNED)
+        if not exs:
+            continue
+        key = f"makeup-day-list-{s.id}-{s.date.isoformat()}"
+        subjects = sorted({m.debt.subject.name for m in exs if m.debt.subject})
+        for sec in secretaries(db):
+            if db.query(Notification.id).filter(Notification.group_key == key, Notification.user_id == sec.id).first():
+                continue
+            notify(db, sec, "makeup_day_list", f"יום השלמה {_when(s)}: רשימת הנבחנות",
+                   body=f"{len(exs)} נבחנות" + (f" · {', '.join(subjects)}" if subjects else "") +
+                        " · ברשימה המקצוע והמורה של כל נבחנת, להכנת המבחנים",
+                   link=f"/slots/{s.id}", channels=("in_app", "email"), group_key=key,
+                   action_label="להורדת הרשימה", ref_type="slot", ref_id=s.id)
+            sent += 1
+    return {"notified": sent}
