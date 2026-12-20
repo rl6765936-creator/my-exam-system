@@ -352,18 +352,20 @@ def test_correction_sends_a_separate_notification(client, as_, db):
 
 
 def test_the_student_never_sees_a_grade(client, as_, db):
-    """אין ציון בשום מקום אצל התלמידה: לא בהודעה, לא בכרטיס, וגם לא כששרת קיבל ציון (החלטה 712)."""
+    """אין ציון בשום מקום אצל התלמידה: לא בהודעה, לא בכרטיס, וגם לא כששרת קיבל ציון (החלטה 712).
+    הציון ייחודי (913.27): "57.5" נמצא במקרה בחותמות זמן (שניות עם שבריר), ולכן הבדיקה נפלה מדי פעם (#244)."""
+    grade = "913.27"
     s, (mr,) = _ready(db)
     st_user = db.query(User).filter(User.student_id == mr.debt.student_id).first()
     with _day_of(s):
-        mk.set_result(db, mr, "failed", _user(db, SEC), grade=57.5)
+        mk.set_result(db, mr, "failed", _user(db, SEC), grade=float(grade))
         db.commit()
     texts = json.dumps([(n.title, n.body, n.link) for n in _notes(db, mr)], ensure_ascii=False)
-    assert "57.5" not in texts and "ציון" not in texts
+    assert grade not in texts and "ציון" not in texts
     if st_user is not None:
         for path in ("/api/me/duties", "/api/me/notifications"):
             body = client.get(path, headers=as_(st_user.username)).text
-            assert "57.5" not in body and '"grade"' not in body and '"score"' not in body
+            assert grade not in body and '"grade"' not in body and '"score"' not in body
 
 
 # ---------------- ייבוא תוצאות מאקסל ----------------
