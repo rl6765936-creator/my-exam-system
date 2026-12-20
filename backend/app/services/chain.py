@@ -332,6 +332,7 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
     if typed_by is not None:
         record(db, "approval", req.id, "נשלחה בשם המרכזת", actor=actor, typed_by=typed_by)
     if not approvers:
+        db.flush()  # autoflush כבוי: בלי זה apply לא מוצא את ה-Chain ושום מבחן לא זז (FIX3)
         req.status = RequestStatus.approved
         ev_svc.apply_request(db, req, actor)
     return req
