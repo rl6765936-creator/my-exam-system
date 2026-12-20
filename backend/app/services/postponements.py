@@ -121,8 +121,9 @@ def submit(db: Session, event: Event, student: Student, reason: str | None, reas
                body=f"{event.title}, {fmt_date(event.date)}", link="/", channels=("in_app", "email"), urgent=True,
                ref_type="postpone", ref_id=r.id, needs_action=True)
     else:
+        # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק postpone (החלטות 205, 1160)
         notify(db, coord, "postpone_new", f"בקשת דחייה: {student.full_name}",
-               body=f"{event.title}, {fmt_date(event.date)}", link="/", channels=("digest",),
+               body=f"{event.title}, {fmt_date(event.date)}", link="/", channels=("in_app",),
                ref_type="postpone", ref_id=r.id)
     return r
 
