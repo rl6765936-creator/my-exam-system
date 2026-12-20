@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { post } from '../../api'
 import { useAuth } from '../../auth'
 import { todayIso } from '../../dates'
 import { useApi } from '../../hooks'

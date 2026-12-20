@@ -114,7 +114,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
 
       {data.stage !== 'done' && <div className="card flat row wrap">
         <b>{X.importTitle}</b>
-        <button className="btn sm" onClick={() => act(() => download(`/events/${eventId}/results/template.xlsx`, `נוכחות-${eventId}.xlsx`))}>
+        <button className="btn sm" onClick={() => act(() => download(`/events/${eventId}/results/template.xlsx`, X.templateFile(eventId)))}>
           {X.template}
         </button>
         <input type="file" accept=".xlsx" aria-label={X.importTitle}
