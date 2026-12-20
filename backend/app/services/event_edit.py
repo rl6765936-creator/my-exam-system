@@ -135,12 +135,13 @@ def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by:
     visible = [f for f in new if f not in STAFF_ONLY]
     if notify_students and visible:
         from .events import student_event_link, students_of
+        from .student_updates import merge_details
         what = ", ".join(EDITABLE[f] for f in visible)
         for s in students_of(db, participant_ids(event)):
             notify(db, s, "event_details", f"עודכנו פרטים ב{event.title}",
                    body=f"מה עודכן: {what}. {fmt_date(event.date)} בשעה {fmt_time(event.time)}",
                    link=student_event_link(event), group_key=f"event-change-{event.id}",
-                   ref_type="event", ref_id=event.id)
+                   ref_type="event", ref_id=event.id, merge=merge_details)
     # השותפה לקודש (ברכה / פסי) שתיקנה: הבעלים מקבלת "kodesh_partner" מנקודת הקצה, בלי הודעה שנייה "בשמך"
     partner = typed_by is not None and is_kodesh(typed_by) and is_kodesh_domain(event)
     if typed_by is not None and typed_by.id != event.owner_id and not partner:

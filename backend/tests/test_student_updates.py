@@ -373,3 +373,76 @@ def test_yesterdays_unread_new_notice_does_not_keep_a_dead_link_after_cancel(wor
     assert r.status_code == 200, r.text
     (n,) = world.notes()
     assert n.kind == "event_cancelled" and n.link == "/me"
+
+
+# ======================= [295] הודעה חדשה מתמזגת להודעה שלא נקראה =======================
+
+def _fix_details(client, as_, e: Event, **fields):
+    r = client.patch(f"/api/events/{e.id}/details", headers=as_(COORD), json={**fields, "notify_students": True})
+    assert r.status_code == 200, r.text
+
+
+def _read_all(client, as_):
+    client.post("/api/me/notifications/read-all", headers=as_(STUDENT))
+
+
+def test_details_then_move_keeps_the_details_and_only_the_new_date(world, client, as_):
+    e = world.event()
+    _read_all(client, as_)
+    _fix_details(client, as_, e, teacher_name="מורה חדשה")
+    new = world.day()
+    assert _change_date(client, as_, e, new).status_code == 200
+    n = world.notes()[-1]
+    assert n.kind == "event_moved" and n.title == f"{e.title} הוזז"
+    assert n.body.splitlines() == ["מה עודכן: מורה", f"המועד החדש: {fmt_date(new)} בשעה 09:00"]
+    last = world.day()
+    assert _change_date(client, as_, e, last).status_code == 200
+    n = world.notes()[-1]
+    assert n.body.splitlines() == ["מה עודכן: מורה", f"המועד החדש: {fmt_date(last)} בשעה 09:00"]
+
+
+@pytest.mark.parametrize("details_between", [False, True])
+def test_added_to_list_then_move_says_both(world, client, as_, details_between):
+    e = world.event()
+    _read_all(client, as_)
+    svc.change_list(world.db, e, set(), {world.me.id}, "סיבה", world.coord)
+    world.db.commit()
+    _read_all(client, as_)
+    svc.change_list(world.db, e, {world.me.id}, set(), "סיבה", world.coord)
+    world.db.commit()
+    if details_between:
+        _fix_details(client, as_, e, teacher_name="מורה חדשה")
+    new = world.day()
+    assert _change_date(client, as_, e, new).status_code == 200
+    n = world.notes()[-1]
+    assert n.kind == "event_moved" and not n.read
+    assert n.body.splitlines() == ["נוספת למבחן פנימי", *(["מה עודכן: מורה"] if details_between else []),
+                                   f"המועד החדש: {fmt_date(new)} בשעה 09:00"]
+
+
+def test_new_exam_then_move_says_both(world, client, as_):
+    e = world.event()
+    new = world.day()
+    assert _change_date(client, as_, e, new).status_code == 200
+    (n,) = world.notes()
+    assert n.body == f"מבחן פנימי חדש\nהמועד החדש: {fmt_date(new)} בשעה 09:00"
+
+
+def test_move_after_the_first_message_was_read_is_a_separate_message(world, client, as_):
+    e = world.event()
+    _read_all(client, as_)
+    new = world.day()
+    assert _change_date(client, as_, e, new).status_code == 200
+    rows = world.notes()
+    assert [n.read for n in rows] == [True, False]
+    assert rows[1].body == f"המועד החדש: {fmt_date(new)} בשעה 09:00"
+
+
+def test_kind_changes_on_merge_only_for_students(world):
+    from app.services.notify import notify
+    key = f"merge-{world.tag}"
+    for to, expected in ((world.coord, "a"), (world.me, "b")):
+        notify(world.db, to, "a", "ראשונה", group_key=key)
+        n = notify(world.db, to, "b", "שנייה", group_key=key)
+        assert n.kind == expected and n.title == "שנייה"
+    world.db.rollback()

@@ -23,6 +23,7 @@ from .notify import notify, users_with
 from .event_edit import check_limits, record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
+from .student_updates import NEW_DATE_PREFIX, merge_date_change
 from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time
 
 NOTIFY_ON_PUBLISH = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
@@ -386,9 +387,9 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     channels = ("in_app", "call") if new_date < old and app_settings.get("changes.call_on_advance", db) else ("in_app",)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
-               body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
+               body=f"{NEW_DATE_PREFIX} {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
                link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
-               ref_type="event", ref_id=event.id, replace=True, any_day=True)
+               ref_type="event", ref_id=event.id, merge=merge_date_change, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
