@@ -10,7 +10,7 @@ import { useIdleLogout } from './idle'
 import { STUDENT_NAV } from './studentNav'
 
 const user = (roles: string[]) => ({ roles, settings: {} }) as unknown as Me
-const OTHERS = ['coordinator', 'secretary', 'super_secretary', 'management']
+const OTHERS = ['coordinator', 'secretary', 'super_role']
 
 describe('תפריט התלמידה', () => {
   it('תלמידה נוחתת במסך הבית שלה, שהוא הפריט הראשון בתפריט', () => {

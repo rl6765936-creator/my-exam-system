@@ -60,7 +60,7 @@ def event_out(db: Session, viewer: User, e: Event) -> dict:
 
 
 def is_staff(u: User) -> bool:
-    return has_role(u, "coordinator", "secretary", "management")
+    return has_role(u, "coordinator", "secretary", "super_role")
 
 
 __all__ = ["user_out", "student_out", "event_out", "is_staff", "is_secretary"]

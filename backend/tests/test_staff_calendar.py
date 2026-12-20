@@ -19,7 +19,7 @@ from app.services.groups import group_students
 from app.services.school_calendar import SchoolDays
 from tests.test_clash_engine import _event, _home_class, _placed_makeup, _quiet_sunday, _spec, _students, _user
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 
 
 @pytest.fixture()

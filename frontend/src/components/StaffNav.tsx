@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom'
 import { T } from '../texts'
 
 /**
- * התפריט של הצוות לפי תפקיד (013): מרכזת, מזכירות, הנהלה, ניהול המערכת.
+ * התפריט של הצוות לפי תפקיד (013): מרכזת, מזכירות, תפקיד-על, ניהול המערכת.
  * רק הסתרה – ההרשאות נבדקות בשרת, וכל קישור כאן מופיע ב-ROUTE_ROLES לאותו תפקיד (בדיקה ב-StaffNav.test.tsx).
  */
 export default function StaffNav({ has, homeCount }: { has: (...roles: string[]) => boolean; homeCount?: number }) {
@@ -58,23 +58,24 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {!has('coordinator') && L('/approvals', T.approvals.nav)}
         </>
       )}
-      {has('management') && (
+      {has('super_role') && !has('secretary') && (
         <>
-          <div className="nav-sec">{T.nav.sections.management}</div>
-          {L('/reports/missing', T.nav.management.missingReport)}
-          {!has('coordinator', 'secretary') && L('/quiz-records', T.quizzes.nav)}
-          {L('/debts', T.nav.management.openDebts)}
+          <div className="nav-sec">{T.nav.sections.superView}</div>
+          {L('/reports/missing', T.nav.superView.missingReport)}
+          {!has('coordinator') && L('/quiz-records', T.quizzes.nav)}
+          {L('/debts', T.nav.superView.openDebts)}
         </>
       )}
-      {has('super_secretary') && (
+      {has('super_role') && (
         <>
           <div className="nav-sec">{T.nav.sections.admin}</div>
+          {L('/super/requests', T.superRole.nav)}
           {L('/admin', T.nav.admin.users)}
           {L('/admin/settings', T.nav.admin.systemSettings)}
         </>
       )}
       <div className="nav-sec">{T.nav.sections.general}</div>
-      {has('coordinator', 'secretary', 'management') && L('/settings', T.nav.settings)}
+      {has('coordinator', 'secretary', 'super_role') && L('/settings', T.nav.settings)}
       {L('/demo', T.nav.demo)}
     </>
   )

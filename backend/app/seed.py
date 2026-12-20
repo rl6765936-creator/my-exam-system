@@ -112,8 +112,8 @@ def run():
         db.flush()
         return u
 
-    rivka = user("rivka", "רבקה אלון", [Role.super_secretary.value], phone="052-7000001")
-    leah = user("leah", "לאה ברנד", [Role.super_secretary.value], phone="052-7000002")
+    rivka = user("rivka", "רבקה אלון", [Role.super_role.value, Role.secretary.value], phone="052-7000001")
+    leah = user("leah", "לאה ברנד", [Role.super_role.value], phone="052-7000002")
     sara = user("sara", "שרה גבאי", [Role.secretary.value], phone="052-7000003")
     miriam = user("miriam", "מרים דהן", [Role.coordinator.value], phone="052-7100001", specs_=[S["חינוך מיוחד"]])
     chana = user("chana", "חנה וולף", [Role.coordinator.value], phone="052-7100002", specs_=[S["מחשבים"], S["גרפיקה"]])
@@ -122,7 +122,6 @@ def run():
     dvora = user("dvora", "דבורה חזן", [Role.coordinator.value], phone="052-7100004", specs_=[S["גננות"]])
     bracha = user("bracha", "ברכה שרייבר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200001")
     pessi = user("pessi", "פסי קינסטלכר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200002")
-    hanhala = user("hanhala", "הנהלת הסמינר", [Role.management.value], phone="052-7300001")
 
     subjects = {}
     for name, spec, coord, kod in [
@@ -322,15 +321,16 @@ def run():
     # ---------- שורת ייבוא לטיפול ----------
     job = ImportJob(kind="quiz", filename="בחנים-תכנות.xlsx", file_hash="seed", user_id=chana.id,
                     status=ImportStatus.committed, committed_at=datetime.now() - timedelta(days=8),
-                    counts={"total": 7, "valid": 6, "unmatched": 1, "duplicate": 0, "error": 0, "saved": 6, "queued": 1})
+                    counts={"total": 3, "valid": 2, "unmatched": 1, "duplicate": 0, "error": 0, "saved": 2, "queued": 1})
     db.add(job)
     db.flush()
     db.add(ImportRow(import_id=job.id, row_no=8, status="unmatched", error="ת\"ז לא קיימת במערכת",
                      raw={"ת\"ז": "999999999", "פריט": "בוחן 3", "תאריך": sday(-8).isoformat(),
-                          "מקצוע": "תכנות", "נכחה": "לא"}))
+                          "מקצוע": "תכנות"}))
     for j, st in enumerate([s for s in students if S["מחשבים"] in s.specializations][:6]):
-        db.add(QuizRecord(kind="quiz", item_name="בוחן 3", date=sday(-8), subject_id=sub["תכנות"].id, student_id=st.id,
-                          present=j % 3 != 0, import_id=job.id))
+        if j % 3 == 0:  # בבוחן נרשמת רק מי שלא עברה (R1)
+            db.add(QuizRecord(kind="quiz", item_name="בוחן 3", date=sday(-8), subject_id=sub["תכנות"].id,
+                              student_id=st.id, present=True, result="fail", import_id=job.id))
         db.add(QuizRecord(kind="viewing", item_name="צפייה בשיעור לדוגמה", date=sday(-7), subject_id=sub["לקויות למידה"].id,
                           student_id=st.id, present=j % 2 == 0))
 

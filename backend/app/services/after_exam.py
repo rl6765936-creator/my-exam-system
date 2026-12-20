@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    Attendance, AttendanceResult, Debt, DebtReason, DebtStatus, Event, EventStatus, ListStatus, MakeupRequest,
+    Attendance, AttendanceResult, Debt, DebtReason, DebtStatus, Event, EventStatus, ExamOutcome, ListStatus, MakeupRequest,
     MRStatus, PostponeRequest, PostponeStatus, QuizRecord, ResultStatus, Student, Subject, User,
 )
 from ..security import bad, in_scope
@@ -34,7 +34,8 @@ from .attendance import (  # noqa: E402,F401
 
 # ---------------- בחנים ונוכחות בצפייה (052) ----------------
 
-QUIZ_COLUMNS = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]
+QUIZ_COLUMNS = ["ת\"ז", "פריט", "תאריך", "מקצוע"]  # בוחן: רק מי שלא עברה (R1 #201, החלטה 804)
+VIEWING_COLUMNS = [*QUIZ_COLUMNS, "נכחה"]
 PRESENT_VALUES = {"כן", "נכחה", "1", "v", "✓", "+"}
 ABSENT_VALUES = {"לא", "חסרה", "נעדרה", "0", "x", "-"}
 QUIZ_KIND_LABEL = {"quiz": "בוחן", "viewing": "צפייה"}
@@ -70,8 +71,16 @@ def parse_day(value) -> date | None:
 
 class _QuizBase(Template):
     """בחנים ונוכחות בצפייה: שורה לכל תלמידה ופריט (אפיון עסקי §6.1.6, אפיון טכנולוגי §4.5)."""
-    columns = QUIZ_COLUMNS
-    rec_kind = "quiz"
+    columns = VIEWING_COLUMNS
+    rec_kind = "viewing"
+
+    def outcome(self, row) -> tuple[dict | None, str]:
+        """(מה נרשם, שגיאה). בצפייה: נכחה / חסרה."""
+        raw = (row.get("נכחה") or "").strip()
+        present = parse_presence(raw)
+        if present is None:
+            return None, ("חסר ערך" if not raw else "ערך לא מוכר") + " בעמודה נכחה (כן / לא)"
+        return {"present": present, "result": None}, ""
 
     def key(self, row):
         return (normalize_nid(row.get("ת\"ז")), (row.get("פריט") or "").strip(), parse_day(row.get("תאריך")),
@@ -92,10 +101,9 @@ class _QuizBase(Template):
         uploader = db.get(User, ctx.get("uploader_id")) if ctx.get("uploader_id") else None
         if uploader is None or not in_scope(db, uploader, subj.id):
             return "error", "המקצוע אינו באחריותך"
-        raw_presence = (row.get("נכחה") or "").strip()
-        present = parse_presence(raw_presence)
-        if present is None:
-            return "error", ("חסר ערך" if not raw_presence else "ערך לא מוכר") + " בעמודה נכחה (כן / לא)"
+        outcome, err = self.outcome(row)
+        if outcome is None:
+            return "error", err
         st = student_by_nid(db, row.get("ת\"ז"))
         if st is None:
             return "unknown", "ת\"ז לא קיימת במערכת"
@@ -103,7 +111,7 @@ class _QuizBase(Template):
                                              item_name=item[:200], date=d).first():
             return "duplicate", "השורה כבר נקלטה בייבוא קודם"
         return "ok", {"student_id": st.id, "item": item[:200], "date": d.isoformat(), "subject_id": subj.id,
-                      "subject": subj.name, "present": present, "name": st.full_name}
+                      "subject": subj.name, **outcome, "name": st.full_name}
 
     def save(self, db, items, ctx, user):
         """הוספה בלבד. שורה שנקלטה בינתיים (ייבוא מקביל) מדולגת ולא נספרת (ON CONFLICT DO NOTHING)."""
@@ -112,6 +120,7 @@ class _QuizBase(Template):
             res = db.execute(pg_insert(QuizRecord).values(
                 kind=self.rec_kind, item_name=it["item"], date=date.fromisoformat(it["date"]),
                 subject_id=it["subject_id"], student_id=it["student_id"], present=it["present"],
+                result=it.get("result"),
                 import_id=ctx.get("import_id"),
             ).on_conflict_do_nothing(constraint="uq_quiz_records_fact").returning(QuizRecord.id))
             saved += res.first() is not None
@@ -123,6 +132,14 @@ class QuizTemplate(_QuizBase):
     kind = "quiz"
     title = "בחנים"
     rec_kind = "quiz"
+    columns = QUIZ_COLUMNS
+
+    def outcome(self, row):
+        """כל שורה היא תלמידה שלא עברה. עמודת ציון לא נדרשת, ואם היא קיימת היא לא נשמרת.
+        קובץ בתבנית הישנה (עם "נכחה") נדחה, כי הוא כולל גם את מי שעברו."""
+        if "נכחה" in row:
+            return None, "התבנית השתנתה: הקובץ כולל רק את מי שלא עברה, בלי העמודה נכחה"
+        return {"present": True, "result": ExamOutcome.fail.value}, ""
 
 
 @register

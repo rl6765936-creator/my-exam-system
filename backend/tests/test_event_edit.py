@@ -239,7 +239,7 @@ def test_owner_removes_an_attached_file_and_it_is_recorded(client, as_, db):
 
 # ---------------- 077: הרשאות לכל תפקיד ----------------
 
-ROLES = [("miriam", 200), ("chana", 403), ("bracha", 403), ("sara", 403), ("rivka", 403), ("hanhala", 403),
+ROLES = [("miriam", 200), ("chana", 403), ("bracha", 403), ("sara", 403), ("rivka", 403), ("leah", 403),
          ("talmida", 403)]
 
 
@@ -250,7 +250,7 @@ def test_details_fix_permissions_per_role(client, as_, db, who, code):
     assert r.status_code == code, r.text
 
 
-@pytest.mark.parametrize("who,code", [("sara", 200), ("rivka", 200), ("miriam", 200), ("chana", 403), ("hanhala", 403)])
+@pytest.mark.parametrize("who,code", [("sara", 200), ("rivka", 200), ("miriam", 200), ("chana", 403), ("leah", 403)])
 def test_details_fix_on_event_created_on_behalf(client, as_, db, who, code):
     """אירוע שמזכירה הקלידה בשם מרכזת: המרכזת והמזכירות (can_manage_event, created_on_behalf) – כן; אחרות – לא."""
     eid = _published(client, as_, db, 432, who="sara", on_behalf_of=_user(db, "miriam").id)
@@ -359,7 +359,7 @@ def test_audit_unknown_entity_is_404(client, as_, db):
 
 
 @pytest.mark.parametrize("who,code", [("miriam", 200), ("chana", 403), ("bracha", 403), ("sara", 200),
-                                      ("rivka", 200), ("hanhala", 200), ("talmida", 403)])
+                                      ("rivka", 200), ("leah", 200), ("talmida", 403)])
 def test_audit_permissions_per_role(client, as_, db, who, code):
     eid = _published(client, as_, db, 446)
     assert _audit(client, as_, eid, who=who).status_code == code
@@ -389,13 +389,13 @@ def test_draft_history_is_private_like_the_draft(client, as_, db, offset, path):
     """מועד לא סופי (החלטות 405, 534): ההיסטוריה רק לבעלת האירוע ולמי שהקלידה אותו. אחרי הפרסום – כרגיל."""
     eid = _event(client, as_, db, offset, who="sara", on_behalf_of=_user(db, "miriam").id, draft=True)
     codes = {w: client.get(path.format(eid), headers=as_(w)).status_code
-             for w in ("miriam", "sara", "rivka", "hanhala", "chana", "bracha", "talmida")}
-    assert codes == {"miriam": 200, "sara": 200, "rivka": 404, "hanhala": 404, "chana": 404, "bracha": 404,
+             for w in ("miriam", "sara", "rivka", "leah", "chana", "bracha", "talmida")}
+    assert codes == {"miriam": 200, "sara": 200, "rivka": 404, "leah": 404, "chana": 404, "bracha": 404,
                      "talmida": 403}
     r = client.post(f"/api/events/{eid}/publish", headers=as_("miriam"), json={"confirm_load": True})
     assert r.status_code == 200 and r.json()["status"] == "published", r.text
     assert client.get(path.format(eid), headers=as_("rivka")).status_code == 200
-    assert client.get(path.format(eid), headers=as_("hanhala")).status_code == 200
+    assert client.get(path.format(eid), headers=as_("leah")).status_code == 200
 
 
 def test_audit_unauthenticated_is_401(client):

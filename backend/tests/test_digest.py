@@ -234,7 +234,7 @@ def test_owner_marks_notification_handled(client, as_, db, rec, make_user):
         assert digest.collect(db, u) == []
 
 
-@pytest.mark.parametrize("who", ["talmida", "miriam", "bracha", "sara", "rivka", "hanhala"])
+@pytest.mark.parametrize("who", ["talmida", "miriam", "bracha", "sara", "rivka", "leah"])
 def test_only_owner_can_mark_handled(client, as_, db, make_user, who):
     u = make_user()
     n = _digest_note(db, u, "לא שלך", needs_action=True)
@@ -345,7 +345,7 @@ def test_failed_email_is_not_recorded_and_items_wait(db, monkeypatch, make_user)
 
 # ---------- רק מרכזות (הרשאות בשרת) ----------
 
-@pytest.mark.parametrize("role", ["secretary", "super_secretary", "management", "student"])
+@pytest.mark.parametrize("role", ["secretary", "secretary_super", "super_role", "student"])
 def test_only_coordinators_get_digest(db, rec, make_user, role):
     u = make_user(role)
     _digest_note(db, u, "התראה לסיכום")

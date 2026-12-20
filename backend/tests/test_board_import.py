@@ -29,7 +29,7 @@ assert _spec and _spec.loader
 fx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fx)
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 HEADER = fx.BOARD_HEADER
 _uniq = itertools.count(1)
@@ -136,7 +136,26 @@ def test_template_has_all_board_columns(client, as_):
     r = client.get("/api/imports/templates/board.xlsx", headers=as_(SEC))
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
-    assert [c.value for c in ws[1]] == HEADER
+    assert [c.value for c in ws[1]] == [*HEADER, "משך משוער"]
+
+
+@pytest.mark.parametrize("cell,minutes", [("1.5", 90), (2, 120), ("1:30", 90), ("", None)])
+def test_optional_duration_column_is_saved(client, as_, db, cell, minutes):
+    """R1 (#201): "משך משוער" בשעות. רשות; ריק = בלי משך."""
+    rows = list(load_workbook(io.BytesIO(fx.board_sample(_day(db, 70 + next(_uniq)), _teacher()))).active.values)
+    p = _preview(client, as_, _xlsx([[*rows[0], "משך משוער"], [*rows[1], cell]]))
+    assert len(p["ok"]) == 1, p
+    assert _commit(client, as_, p)["saved"] == 1
+    db.expire_all()
+    ev = db.query(Event).filter(Event.source == EventSource.imported).order_by(Event.id.desc()).first()
+    assert ev.duration_minutes == minutes
+
+
+@pytest.mark.parametrize("cell", ["שעתיים", "-1", "0", "30", "1:75"])
+def test_invalid_duration_is_an_error_row(client, as_, db, cell):
+    rows = list(load_workbook(io.BytesIO(fx.board_sample(_day(db, 100 + next(_uniq)), _teacher()))).active.values)
+    p = _preview(client, as_, _xlsx([[*rows[0], "משך משוער"], [*rows[1], cell]]))
+    assert not p["ok"] and "משך משוער" in p["errors"][0]["error"]
 
 
 # ---------------- 080: שמירה – מקור "ייבוא", שיוך למרכזת, "גמיש" ----------------

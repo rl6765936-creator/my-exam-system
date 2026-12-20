@@ -65,7 +65,7 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
          "editable": s.status in ms.OPEN_SESSION}
     if not full:
         return d
-    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות והנהלה – הכול
+    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול
     exs = [m for m in mk.slot_examinees(db, s, SHOWN)
            if user is None or in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
     forms = {f.event_id: f for f in db.query(MakeupForm).filter(MakeupForm.event_id.in_(ms.session_exam_ids(db, s)))}

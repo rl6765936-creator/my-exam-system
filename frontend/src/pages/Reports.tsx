@@ -23,7 +23,7 @@ export function MissingReport() {
   const { data, error } = useApi<any[]>(`/reports/missing?${q}`)
   return (
     <div>
-      <PageHead title="מה חסר" sub={has('secretary', 'management') ? 'כל המוסד: מבחנים, בחנים וצפייה שהתלמידות לא השלימו' : 'במקצועות שלך בלבד'}>
+      <PageHead title="מה חסר" sub={has('secretary', 'super_role') ? 'כל המוסד: מבחנים, בחנים וצפייה שהתלמידות לא השלימו' : 'במקצועות שלך בלבד'}>
         <button className="btn" onClick={() => act(() => download(`/reports/missing?${q}&export=true`, 'דוח-חוסרים.xlsx'))}>ייצוא ל-Excel</button>
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>
@@ -42,7 +42,7 @@ export function MissingReport() {
                   <tr onClick={() => setOpen(open === r.student_id ? null : r.student_id)} style={{ cursor: 'pointer' }}>
                     <td><b>{r.name}</b></td><td>{r.home_class}</td>
                     <td className="num">{r.exam || ''}</td><td className="num">{r.quiz || ''}</td><td className="num">{r.viewing || ''}</td><td className="num faint">{r.completed || ''}</td>
-                    <td>{has('management') && <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); setNoteFor(r) }}>הערה</button>}</td>
+                    <td>{has('super_role') && <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); setNoteFor(r) }}>הערה</button>}</td>
                   </tr>
                   {open === r.student_id && (
                     <tr><td colSpan={7} style={{ background: 'var(--sheet-2)' }}>
@@ -56,7 +56,7 @@ export function MissingReport() {
         </div>
       )}
       {noteFor && (
-        <Modal title={`הערת הנהלה על ${noteFor.name}`} onClose={() => setNoteFor(null)}>
+        <Modal title={`הערת תפקיד-על על ${noteFor.name}`} onClose={() => setNoteFor(null)}>
           <ReasonBox label="הערה (מגיעה למרכזות בסיכום היומי)" sendText="שמירה" onCancel={() => setNoteFor(null)}
             onSend={async (t) => { if (await act(() => post(`/students/${noteFor.student_id}/notes`, { text: t }), 'נשלח')) setNoteFor(null) }} />
         </Modal>

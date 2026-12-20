@@ -21,6 +21,7 @@ from ..services import after_exam as ae
 from ..services import home as hm
 from ..services import makeup as mk
 from ..services import importer
+from ..services.board_import import OPTIONAL_COLUMNS
 from ..services.digest import info_items
 from ..services import files
 from ..services.jobs import run_job
@@ -131,7 +132,7 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
         forbid()  # תבנית רק למי שמורשית לייבא את הסוג
     cols = list(t.columns)
     if kind == "board":
-        cols += ["מורה", "ימים חסומים לפני"]
+        cols += OPTIONAL_COLUMNS
     return _xlsx(importer.template_xlsx(cols, []), f"{kind}-template.xlsx")
 
 
@@ -186,7 +187,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
                  q: str | None = None, start: date | None = None, end: date | None = None,
                  present: bool | None = None, limit: int = 500,
                  user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.
     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות."""
     if kind is not None and kind not in ae.QUIZ_KIND_LABEL:
         bad("סוג לא מוכר (quiz / viewing)")
@@ -217,7 +218,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
         {"id": r.id, "kind": r.kind, "kind_label": ae.QUIZ_KIND_LABEL[r.kind], "item": r.item_name,
          "date": r.date.isoformat(), "subject_id": r.subject_id, "subject": r.subject.name if r.subject else None,
          "student_id": r.student_id, "student": r.student.full_name, "national_id": r.student.national_id,
-         "present": r.present, "import_id": r.import_id,
+         "present": r.present, "result": r.result.value if r.result else None, "import_id": r.import_id,
          "filename": r.import_job.filename if r.import_job else None} for r in rows]}
 
 
@@ -227,7 +228,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
 # ---------------- דוחות (049, 054) ----------------
 
 def _report_subjects(db: Session, user: User) -> set[int] | None:
-    if is_secretary(user) or has_role(user, Role.management):
+    if is_secretary(user) or has_role(user, Role.super_role):
         return None
     return my_subject_ids(db, user)
 
@@ -235,7 +236,7 @@ def _report_subjects(db: Session, user: User) -> set[int] | None:
 @router.get("/reports/missing")
 def missing_report(start: date | None = None, end: date | None = None, home_class_id: int | None = None,
                    specialization_id: int | None = None, export: bool = False,
-                   user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
+                   user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
                    db: Session = Depends(get_db)):
     """שורה לכל תלמידה עם מספר החוסרים לפי סוג. מרכזת – רק המקצוע שלה."""
     subj = _report_subjects(db, user)
@@ -263,10 +264,10 @@ def missing_report(start: date | None = None, end: date | None = None, home_clas
 
 @router.get("/reports/old-debts")
 def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,
-              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
+              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
               db: Session = Depends(get_db)):
     """049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-    מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
+    מזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
     months, cutoff = mk.old_duty_cutoff(db)
     q = (db.query(Debt).join(Debt.event).join(Debt.student)
          .filter(Debt.status.in_(list(mk.OPEN_DEBT)), Debt.created_at < cutoff))

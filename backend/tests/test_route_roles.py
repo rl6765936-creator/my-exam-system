@@ -20,16 +20,16 @@ USERS = {
     "student": "talmida",
     "coordinator": "miriam",
     "secretary": "sara",
-    "super_secretary": "rivka",
-    "management": "hanhala",
+    "secretary_super": "rivka",
+    "super_role": "leah",
 }
 
 
 def _client_roles(role_list: list[str]) -> set[str]:
-    """כמו hasRole בלקוח: מזכירת-על נחשבת גם מזכירה."""
+    """secretary_super = רבקה: מזכירה שיש לה גם תפקיד-על."""
     out = set(role_list)
-    if "secretary" in out:
-        out.add("super_secretary")
+    if out & {"secretary", "super_role"}:
+        out.add("secretary_super")
     return out
 
 
@@ -84,6 +84,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
     "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
+    "/super/requests": ("/api/super/requests", True),  # R1 (#201)
     "/approvals": ("/api/approvals/mine", True),  # E4
     "/approvals/:id": ("/api/approvals/{approval}", True),
 }

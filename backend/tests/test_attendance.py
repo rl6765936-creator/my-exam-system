@@ -21,7 +21,7 @@ from app.services.groups import build_participants, participant_ids
 from app.services.history import record
 from app.services.school_calendar import SchoolDays
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT, OTHER = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala", "chana"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT, OTHER = "talmida", "miriam", "bracha", "sara", "rivka", "leah", "chana"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT, OTHER)
 _n = count(1)
 

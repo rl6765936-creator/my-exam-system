@@ -169,7 +169,7 @@ def test_api_process_does_not_run_scheduler_by_default():
 
 def test_demo_run_daily_permissions(client, as_):
     assert client.post("/api/demo/run-daily").status_code == 401
-    for u in ("talmida", "hanhala"):
+    for u in ("talmida", "leah"):
         assert client.post("/api/demo/run-daily", headers=as_(u)).status_code == 403
 
 

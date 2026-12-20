@@ -18,7 +18,7 @@ from app.models import (
 )
 from app.services import student_calendar as cal
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 NOW = datetime(2026, 12, 17, 10, 0)  # שנת הלימודים: 1.9.2026 – 31.8.2027
 WIN = (date(2027, 6, 1), date(2027, 6, 30))  # חלון בדיקה בתוך השנה
 D1 = date(2027, 6, 14)

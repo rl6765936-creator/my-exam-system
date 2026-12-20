@@ -399,13 +399,17 @@ def can_vote(db: Session, user: User, v: ApprovalDecision) -> bool:
     return False
 
 
+def unanswered_in_time(req: ApprovalRequest) -> bool:
+    """המרכזת לא ענתה בזמן: עבר חצי מזמן התגובה (החלטה 505). אחרי היעד הבקשה כבר פקעה."""
+    return now() >= (req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2))
+
+
 def secretary_may_approve(db: Session, req: ApprovalRequest) -> bool:
     """מרכזת שלא עונה בזמן, גם בבקשה דחופה – המזכירה רשאית לאשר (הצעת האפיון 18.12 §6.2, החלטה 505).
     "לא עונה בזמן" = עבר חצי מזמן התגובה (מועד התזכורת) ועוד אין תשובה. אחרי היעד הבקשה כבר פקעה."""
     if req.status != RequestStatus.pending or not any(v.decision is None for v in req.decisions):
         return False
-    half = req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2)
-    return now() >= half
+    return unanswered_in_time(req)
 
 
 def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
@@ -413,8 +417,9 @@ def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
 
 
 def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
-    """המבקשת, המאשרות והמחליפות, מי שמנהלת את האירוע, ומזכירות (שמתבקשות לפנות למאשרת – עסקי §8.2 #6)."""
-    if is_secretary(user):
+    """המבקשת, המאשרות והמחליפות, מי שמנהלת את האירוע, מזכירות (שמתבקשות לפנות למאשרת –
+    עסקי §8.2 #6) ותפקיד-על."""
+    if is_secretary(user) or has_role(user, Role.super_role):
         return True
     if not has_role(user, Role.coordinator):
         return False
@@ -534,6 +539,15 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
     execute(db, req, user)
     db.flush()
     return req
+
+
+def approve_instead(db: Session, req: ApprovalRequest, user: User, reason: str) -> None:
+    """תפקיד-על מאשרת את כל הקולות הפתוחים. ההרשאה, הסיבה וההודעה למרכזת – services/super_role. בלי commit."""
+    for v in req.decisions:
+        if v.decision is None:
+            v.decision, v.note, v.decided_at, v.recorded_by_id = "approved", reason, now(), user.id
+    execute(db, req, user)
+    db.flush()
 
 
 def _cancel_stale(db: Session, req: ApprovalRequest, actor: User | None, stale: str, *, voters_title: str) -> None:
