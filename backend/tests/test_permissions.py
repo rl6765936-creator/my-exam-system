@@ -30,6 +30,8 @@ MATRIX = [
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
     # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
+    # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
+    # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
     ("/api/graduates", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא

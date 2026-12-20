@@ -1627,6 +1627,41 @@
         "title": "NoteIn",
         "type": "object"
       },
+      "OnBehalfIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot_id"
+        ],
+        "title": "OnBehalfIn",
+        "type": "object"
+      },
       "OpenIn": {
         "properties": {
           "duty_ids": {
@@ -6739,7 +6774,8 @@
     },
     "/api/makeup-requests": {
       "post": {
-        "description": "בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום.",
+        "deprecated": true,
+        "description": "המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).\nהמזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).",
         "operationId": "open_requests_api_makeup_requests_post",
         "requestBody": {
           "content": {
@@ -6873,6 +6909,102 @@
           }
         ],
         "summary": "Change Decide"
+      }
+    },
+    "/api/makeup-requests/duties/{did}/request": {
+      "post": {
+        "description": "המזכירות פותחת בשם התלמידה בדיוק כמו התלמידה (החלטה 312): \"נעדרה\" – ממתינה לאישור המרכזת עם היום\nוהסיבה; \"לא עברה\" ו\"דחייה מאושרת\" – שובצה מיד. ההיסטוריה וההודעה לתלמידה רושמות שהמזכירות פתחה.",
+        "operationId": "request_on_behalf_api_makeup_requests_duties__did__request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnBehalfIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request On Behalf"
+      }
+    },
+    "/api/makeup-requests/duties/{did}/slots": {
+      "get": {
+        "description": "מה שהתלמידה רואה בכפתור \"השלמה\": הימים שכוללים את המבחן (יום מלא מסומן), והסיבות לבחירה.",
+        "operationId": "duty_slots_api_makeup_requests_duties__did__slots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Duty Slots"
       }
     },
     "/api/makeup-requests/eligibility": {
