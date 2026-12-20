@@ -155,13 +155,15 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
                 "exams": [x.title for x in events]})
     for mr in plan.release:
         _release(db, mr, actor, reason, f"המבחן ב{mr.debt.event.title} הוצא ממועד ההשלמה")
-    if plan.pending_release:
-        from .makeup_placement import release_pending
+    from .makeup_placement import release_pending
+    if plan.date_changed:
+        # בקשה שממתינה לאישור עם היום שזז: נשארת ממתינה בלי יום, והתלמידה מתבקשת לבחור יום אחר.
+        # כך המרכזת לא תאשר שיבוץ לתאריך שהתלמידה לא בחרה, ובלי בדיקת max_per_day (החלטות 319, 971)
+        release_pending(db, s, actor, reason)
+    elif plan.pending_release:
         release_pending(db, s, actor, reason, only=plan.pending_release)
     if plan.date_changed:
-        # גם מי שממתינה לאישור המרכזת עם היום הזה (M4): היום שלה זז
-        waiting = [m for m in slot_examinees(db, s, PENDING) if m not in plan.pending_release]
-        for mr in plan.keep + waiting:
+        for mr in plan.keep:
             notify(db, mr.debt.student, "session_changed", f"מועד ההשלמה ב{mr.debt.event.title} שונה",
                    body=f"המועד החדש: {_when(s)}. {reason}", link="/me/makeups", group_key=f"session-change-{s.id}")
             if mr.status == MRStatus.placed:

@@ -224,11 +224,16 @@ def test_change_date_notifies_examinees_and_coordinators_and_is_recorded(client,
     db.expire_all()
     s = db.get(MakeupSlot, s.id)
     assert s.status == SlotStatus.changed and s.date == new_day and s.reason == "חופשה"
-    # השיבוצים נשארים
+    # השיבוצים נשארים (החלטה 252)
     assert db.get(MakeupRequest, placed.id).status == MRStatus.placed
-    assert db.get(MakeupRequest, waiting.id).status == MRStatus.awaiting_eligibility
     students = {n.student_id for n in _notes(db, "session_changed") if n.student_id}
-    assert {placed.debt.student_id, waiting.debt.student_id} <= students
+    assert placed.debt.student_id in students
+    # בקשה ממתינה: נשארת ממתינה בלי יום, והתלמידה מתבקשת לבחור יום אחר (החלטות 319, 971)
+    w = db.get(MakeupRequest, waiting.id)
+    assert w.status == MRStatus.awaiting_eligibility and w.slot_id is None
+    assert waiting.debt.student_id not in students
+    assert any(n.student_id == waiting.debt.student_id and "לבחור יום אחר" in (n.body or "")
+               for n in _notes(db, "session_cancelled"))
     assert {n.user_id for n in _notes(db, "session_changed", s.id)} >= {c.id for c in coordinators(db)}
     h = db.query(History).filter_by(entity_type="slot", entity_id=s.id, action="שינוי מועד השלמה").one()
     assert h.reason == "חופשה" and h.old_value["time"] == "14:30" and h.new_value["time"] == "09:00"
