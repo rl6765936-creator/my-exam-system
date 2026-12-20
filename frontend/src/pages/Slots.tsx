@@ -217,7 +217,7 @@ export function SlotPage() {
         {s.reason && <span className="faint">{S.lastReason} {s.reason}</span>}
       </span>}>
         {has('coordinator', 'secretary') && <KitButton sessionId={s.id} />}
-        {has('coordinator', 'secretary') && <button className="btn" onClick={() => act(() => download(`/makeup-sessions/${s.id}/examinees.xlsx`, `נבחנות-${s.date}.xlsx`))}>{S.results.examineesExcel}</button>}
+        {has('coordinator', 'secretary') && <button className="btn" onClick={() => act(() => download(`/makeup-sessions/${s.id}/examinees.xlsx`, S.examineesFile(s.date)))}>{S.results.examineesExcel}</button>}
         {sec && s.editable && <button className="btn" onClick={() => setEdit(true)}>{S.change}</button>}
         {sec && s.editable && <button className="btn danger" onClick={() => setCancel(true)}>{S.cancel}</button>}
       </PageHead>
@@ -245,10 +245,10 @@ export function SlotPage() {
           {sec && <ResultsByIdCard sessionId={s.id} open={s.results_open} onDone={reload} />}
           {sec && (
             <div className="card flat row wrap">
-              <b>תוצאות מקובץ:</b>
-              <button className="btn sm" onClick={() => act(() => download(`/makeup-sessions/${s.id}/results-template.xlsx`, `תוצאות-${s.date}.xlsx`))}>תבנית</button>
+              <b>{S.resultsFromFile}</b>
+              <button className="btn sm" onClick={() => act(() => download(`/makeup-sessions/${s.id}/results-template.xlsx`, S.resultsFile(s.date)))}>{S.resultsTemplate}</button>
               <input type="file" accept=".xlsx" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-              <button className="btn sm" disabled={!file} onClick={importResults}>תצוגה מקדימה</button>
+              <button className="btn sm" disabled={!file} onClick={importResults}>{S.resultsPreview}</button>
             </div>
           )}
           {preview && <ImportPreview p={preview} onDone={() => { setPreview(null); reload() }} />}

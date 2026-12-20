@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react'
 import { API } from '../api'
+import { T } from '../texts'
 
 type State = 'checking' | 'ok' | 'down'
 
-const TEXT: Record<State, string> = {
-  checking: 'בדיקת חיבור לשרת…',
-  ok: 'השרת פעיל',
-  down: 'אין חיבור לשרת',
-}
+const TEXT: Record<State, string> = T.health
 
 /** מצב השרת לפי נקודת הקצה /health. מוצג בדף הכניסה. */
 export default function HealthStatus() {
