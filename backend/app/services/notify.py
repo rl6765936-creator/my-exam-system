@@ -192,9 +192,11 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
            needs_action: bool = False, action_label: str | None = None, replace: bool = False,
-           any_day: bool = False) -> Notification | None:
+           any_day: bool = False, merged_title: str | None = None) -> Notification | None:
     """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
-    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2)."""
+    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2).
+    merged_title: הכותרת כשההתראה מתאחדת לשורה קיימת עם תוכן אחר (למשל "בקשות השלמה חדשות" במקום שם
+    התלמידה האחרונה, החלטה 1036)."""
     if to is None:
         return None
     user: User | None = None
@@ -228,7 +230,9 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
                     n.body = line
                 elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
-                n.title, n.kind = title, kind  # התווית בחלונית העדכונים לפי השינוי האחרון
+                # התווית בחלונית העדכונים לפי השינוי האחרון. כמה שורות שונות: כותרת כללית, אם נשלחה
+                several = merged_title is not None and len((n.body or "").splitlines()) > 1
+                n.title, n.kind = (merged_title if several else title), kind
                 if link is not None:
                     n.link = link
                 n.created_at = now()
@@ -286,7 +290,17 @@ def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind:
                                       Notification.needs_action.is_(True), Notification.handled_at.is_(None))
     if kind is not None:
         q = q.filter(Notification.kind == kind)
-    rows = q.all()
+    return _set_handled(db, q.all(), by)
+
+
+def mark_handled_by_key(db: Session, kind: str, key_prefix: str, by: User | None) -> int:
+    """כמו mark_handled, לפי תחילת ה-group_key (למשל כל ההתראות "חסר טופס" של מבחן, בכל המועדים, החלטה 1030)."""
+    rows = db.query(Notification).filter(Notification.kind == kind, Notification.group_key.startswith(key_prefix, autoescape=True),
+                                         Notification.needs_action.is_(True), Notification.handled_at.is_(None)).all()
+    return _set_handled(db, rows, by)
+
+
+def _set_handled(db: Session, rows: list[Notification], by: User | None) -> int:
     for n in rows:
         n.handled_at = now()
         n.handled_by_id = by.id if by else None

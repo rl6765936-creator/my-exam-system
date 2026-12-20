@@ -475,6 +475,49 @@ def test_missing_form_ignores_cancelled_sessions(db):
     assert s.id not in {x.id for x, _, _ in ms.missing_forms(db)}
 
 
+def _missing_form_alert(db, s: MakeupSlot) -> tuple[MakeupRequest, Notification]:
+    mr = _placed(db, s)
+    db.query(MakeupForm).filter_by(event_id=mr.debt.event_id).delete()
+    db.commit()
+    ms.notify_missing_forms(db)
+    db.commit()
+    key = f"missing-form-{mr.debt.event_id}-{s.id}-{s.date.isoformat()}"
+    n = db.query(Notification).filter_by(group_key=key).one()
+    assert n.needs_action and n.handled_at is None
+    return mr, n
+
+
+def test_missing_form_alert_handled_after_upload(client, as_, db):
+    """החלטה 1030: הטופס הועלה – ההתראה "חסר טופס השלמה" טופלה, ולא חוזרת בסיכום היומי."""
+    s = _session(db, offset=1)
+    mr, n = _missing_form_alert(db, s)
+    assert _upload(client, as_(SEC), mr.debt.event_id).status_code == 200
+    db.expire_all()
+    n = db.get(Notification, n.id)
+    assert n.handled_at is not None and n.handled_by_id == _user(db, SEC).id
+
+
+def test_missing_form_alert_handled_when_session_cancelled(db):
+    s = _session(db, offset=1)
+    _mr, n = _missing_form_alert(db, s)
+    ms.cancel_session(db, s, "בוטל", _user(db, SEC))
+    db.commit()
+    db.expire_all()
+    assert db.get(Notification, n.id).handled_at is not None
+
+
+def test_missing_form_job_closes_stale_alerts(db):
+    """רשת ביטחון: הנבחנת שוחררה מהמועד (אין יותר טופס חסר), וההרצה הבאה של המשימה סוגרת את ההתראה."""
+    s = _session(db, offset=1)
+    mr, n = _missing_form_alert(db, s)
+    mk.cancel_debt(db, mr.debt, _user(db, SEC), "בדיקה")
+    db.commit()
+    out = ms.notify_missing_forms(db)
+    db.commit()
+    db.expire_all()
+    assert out["closed"] >= 1 and db.get(Notification, n.id).handled_at is not None
+
+
 # ---------------- הרשאות לכל תפקיד ----------------
 
 @pytest.mark.parametrize("who", ALL)
