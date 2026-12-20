@@ -201,6 +201,8 @@ def test_unknown_key_is_404(client, as_):
     ("chain.max_swaps", "--5"),
     ("chain.max_swaps", "²"),
     ("chain.max_swaps", "9" * 5000),
+    ("jobs.daily_time", "07:00\n"),
+    ("jobs.daily_time", "0\u0667:00"),  # ספרה שאינה ASCII
 ])
 def test_invalid_values_are_rejected_in_hebrew(client, as_, key, value, restore):
     r = client.put(f"/api/settings/{key}", json={"value": value}, headers=as_("rivka"))
@@ -303,6 +305,24 @@ def test_read_between_flush_and_commit_does_not_poison_cache(db, restore):
     assert app_settings.get("jobs.daily_time") == "07:00"  # חיבור אחר עוד לא רואה – והערך הישן נכנס למטמון
     db.commit()
     assert app_settings.get("jobs.daily_time") == "05:15"
+
+
+def test_savepoint_commit_does_not_run_listeners(db, restore):
+    seen = []
+
+    def fn(_v):
+        seen.append(app_settings.get("jobs.daily_time"))
+
+    app_settings.on_change("jobs.daily_time", fn)
+    try:
+        root = db.query(User).filter_by(username="rivka").one()
+        with db.begin_nested():
+            app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+        assert seen == []
+        db.commit()
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(fn)
+    assert seen == ["05:15"]
 
 
 def test_rollback_does_not_run_listeners(db, restore):

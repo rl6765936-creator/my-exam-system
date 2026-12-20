@@ -238,6 +238,8 @@ _PENDING = "app_settings.changed"  # מפתח ב-Session.info: ההגדרות ש
 
 @event.listens_for(Session, "after_commit")
 def _after_commit(session: Session) -> None:
+    if session.in_nested_transaction():
+        return  # commit של SAVEPOINT: השינוי עוד לא נשמר, וחיבור אחר לא רואה אותו
     changed: dict[str, Any] | None = session.info.pop(_PENDING, None)
     if not changed:
         return
@@ -258,7 +260,7 @@ def _after_rollback(session: Session) -> None:
 
 # ---------------- כתיבה ----------------
 
-_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 # מספר שלם בטקסט: ספרות ASCII בלבד ואורך מוגבל. isdigit() מאשרת גם "²" ו-"--5" (אחרי lstrip),
 # ו-int() נכשלת עליהן ב-ValueError שאינה SettingError – 500 במקום 422 (FIX55)
 _INT = re.compile(r"-?[0-9]{1,9}")
@@ -296,7 +298,7 @@ def validate(key: str, value: Any) -> Any:
             raise SettingError("צריך להיות כן או לא")
         return value
     if d.kind == "time":
-        if not isinstance(value, str) or not _TIME.match(value):
+        if not isinstance(value, str) or not _TIME.fullmatch(value):
             raise SettingError("שעה בפורמט HH:MM, למשל 07:00")
         return value
     if d.kind == "choice":
