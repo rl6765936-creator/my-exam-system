@@ -25,6 +25,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 settings_table = sa.table('settings', sa.column('key', sa.String), sa.column('value', sa.JSON))
 KEY = "chain.max_swaps"
+NEW_SETTINGS = {KEY: 3}  # הערך החדש (בדיקת ההתאמה לרישום ב-tests/test_settings.py)
 
 
 def _set(old: int, new: int) -> None:

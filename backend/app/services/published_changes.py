@@ -82,7 +82,7 @@ def count_student_requests(db: Session, event: Event) -> dict:
 
 # ---------------- תלמידה שמשובצת להשלמה ביום שאליו המבחן זז ----------------
 
-_PLACED_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.awaiting_exception)
+_PLACED_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_eligibility)  # אחרי M4: שובצה, או ממתינה לאישור המרכזת עם היום
 
 
 def _other_slot(db: Session, mr: MakeupRequest, avoid: date) -> MakeupSlot | None:
@@ -116,6 +116,7 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
     """מבחן זז ליום שבו תלמידה שלו כבר משובצת להשלמה (של מבחן אחר): היא עוברת אוטומטית ליום השלמה אחר, עם
     הודעה וצינתוק. אין יום מתאים – השיבוץ מתבטל והיא חוזרת לבחור יום. היא יכולה לבחור גם את יום המבחן."""
     from . import makeup
+    from . import makeup_placement as placement
 
     if not app_settings.get("changes.auto_move_makeup", db):
         return []
@@ -123,28 +124,28 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
     for mr in rows:
         student, exam = mr.debt.student, mr.debt.event
         alt = _other_slot(db, mr, new_date)
-        makeup.cancel_calls_for(db, mr)
-        ex = makeup.pending_exception(db, mr)
-        if ex and ex.status == "pending":
-            ex.status = "cancelled"
+        pending = mr.status == MRStatus.awaiting_eligibility  # ממתינה לאישור המרכזת: היום יורד והיא ממשיכה לחכות
         if alt is not None:
-            mr.slot_id = alt.id
-            if mr.status == MRStatus.awaiting_exception:
-                makeup.set_mr_status(db, mr, MRStatus.awaiting_placement, actor, "המבחן הוזז ליום ההשלמה")
-            if mr.status == MRStatus.placed:
-                makeup.schedule_call(db, mr)
-            record(db, "makeup_request", mr.id, "הועברה ליום השלמה אחר (מבחן הוזז ליום ההשלמה)", actor=actor,
-                   new={"slot_id": alt.id, "date": alt.date})
+            if pending:
+                mr.slot_id = alt.id
+                record(db, "makeup_request", mr.id, "היום הוחלף (מבחן הוזז ליום ההשלמה)", actor=actor,
+                       new={"slot_id": alt.id, "date": alt.date})
+            else:
+                placement._move(db, mr, alt, actor, "המבחן הוזז ליום ההשלמה")
             notify(db, student, "makeup_auto_moved", f"יום ההשלמה שלך ב{exam.title} הוחלף",
                    body=f"{event.title} הוזז ל-{fmt_date(new_date)}, יום ההשלמה שלך. עברת ל-{fmt_date(alt.date)} "
                         f"בשעה {fmt_time(alt.time)}. אפשר לבחור יום אחר",
                    link="/me/makeups", channels=("in_app", "call"), action_label="לבחירת יום אחר",
                    ref_type="event", ref_id=event.id)
         else:
-            makeup.set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "המבחן הוזז ליום ההשלמה")
-            mr.slot_id = None
-            mr.placement_approved_by_id = None
-            mr.placement_approved_at = None
+            if pending:
+                mr.slot_id = None
+            else:
+                makeup.cancel_calls_for(db, mr)
+                makeup.set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "המבחן הוזז ליום ההשלמה")
+                mr.slot_id = None
+                mr.placement_approved_by_id = None
+                mr.placement_approved_at = None
             notify(db, student, "makeup_auto_moved", f"יום ההשלמה שלך ב{exam.title} בוטל",
                    body=f"{event.title} הוזז ל-{fmt_date(new_date)}, יום ההשלמה שלך, ואין יום השלמה אחר שמתאים. "
                         "אפשר לבחור יום",

@@ -72,6 +72,7 @@ SETTINGS_MIGRATIONS = {
     "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
     "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
     "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
+    "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
     "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
