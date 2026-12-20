@@ -6,6 +6,8 @@ export const T = {
     brand: 'לוח מבחנים',
     tagline: 'מערכת ניהול מבחנים והשלמות',
     loading: 'טוען…',
+    restTitle: 'המערכת סגורה',
+    restRetry: 'לבדוק שוב',
     logout: 'יציאה',
     newEvent: 'אירוע חדש',
     notifications: 'התראות',

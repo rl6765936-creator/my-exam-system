@@ -73,6 +73,7 @@ SETTINGS_MIGRATIONS = {
     "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
     "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
     "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
+    "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
 }
 
 
