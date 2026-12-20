@@ -289,8 +289,12 @@ def _fail(db: Session, call: VoiceCall, why: str) -> None:
     call.status = FAILED
     call.error = why
     st = call.student
+    try:
+        text = call_text(call)
+    except Exception:  # noqa: BLE001 – הטקסט אולי מקור התקלה; ההתראה חייבת לצאת בכל מקרה
+        text = ""
     for sec in secretaries(db):
-        notify(db, sec, "call_failed", f"צינתוק לא יצא: {st.full_name}", body=f"{why}. כדאי ליצור קשר ידנית.\n{call_text(call)}",
+        notify(db, sec, "call_failed", f"צינתוק לא יצא: {st.full_name}", body=f"{why}. כדאי ליצור קשר ידנית.\n{text}",
                channels=("in_app",), urgent=True, ref_type="voice_call", ref_id=call.id)
 
 
