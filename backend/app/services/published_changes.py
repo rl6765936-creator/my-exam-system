@@ -11,8 +11,7 @@
 - `EventPublished` / `EventDateChanged` של טיול או מחנה: מרכזות של מבחנים שנפגעים מקבלות התראה, בלי הזזה
   אוטומטית. כל מקרה לגופו (החלטה 20.12, #183 פרק ט; החלטה 765).
 
-`record_published_change` היא נקודת הרישום היחידה של שלושת השינויים בהיסטוריה. כש-E6 (#155) ימוזג,
-מחליפים את גוף הפונקציה (או את הקריאות אליה) ב-`services/event_edit.record_change` (החלטה 766).
+רישום השינויים בהיסטוריה ובטבלת `event_changes` נעשה ב-`services/event_edit.record_change` (E6, החלטה 766).
 """
 from __future__ import annotations
 
@@ -32,15 +31,6 @@ from .notify import notify
 from .util import fmt_date, fmt_time
 
 
-# ---------------- רישום ----------------
-
-def record_published_change(db: Session, event: Event, action: str, *, actor: User | None, typed_by: User | None = None,
-                            old=None, new=None, reason: str | None = None, approver: User | None = None) -> None:
-    """רושמת שינוי באירוע שפורסם (תאריך, ביטול, רשימה) בהיסטוריה, באותה טרנזקציה. להחלפה ב-`record_change` של E6."""
-    record(db, "event", event.id, action, actor=actor, typed_by=typed_by, old=old, new=new, reason=reason,
-           approver=approver)
-
-
 # ---------------- בקשות של תלמידות על מבחן שזז או בוטל ----------------
 
 def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
@@ -56,6 +46,7 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
     for p in pq.all():
         p.status = PostponeStatus.cancelled
         out["postpone"] += 1
+        record(db, "postpone", p.id, f"הבקשה בוטלה: {what}", actor=actor, new={"status": p.status})
         notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
                body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me/events/{event.id}",
                ref_type="event", ref_id=event.id)
@@ -82,19 +73,19 @@ def count_student_requests(db: Session, event: Event) -> dict:
 
 # ---------------- תלמידה שמשובצת להשלמה ביום שאליו המבחן זז ----------------
 
-_PLACED_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_eligibility)  # אחרי M4: שובצה, או ממתינה לאישור המרכזת עם היום
+# משובצת, או ממתינה לאישור המרכזת עם יום שנבחר (מאז M4 אין שלבים נוספים)
+_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_eligibility)
 
 
 def _other_slot(db: Session, mr: MakeupRequest, avoid: date) -> MakeupSlot | None:
-    """יום השלמה אחר לאותה בקשה: מועד פתוח שמתאים לחובה, לא ביום `avoid`, ושלא עובר את מכסת מבחני ההשלמה ביום.
+    """יום השלמה אחר לאותה בקשה: מועד פתוח שמתאים לחובה, לא ביום `avoid`, ושאינו מלא לתלמידה (makeups.max_per_day).
     מעדיפה את הקרוב ביותר אחרי המועד הקודם, ואם אין – את הקרוב לפניו."""
     from . import makeup
 
-    limit = app_settings.get("makeups.max_per_day", db)
     old = mr.slot.date if mr.slot else avoid
     options = [s for s in makeup.slots_for(db, mr.debt)
                if s.date != avoid and s.id != mr.slot_id
-               and len(makeup.makeups_on_day(db, mr.debt.student_id, s.date, exclude_mr=mr.id)) < limit]
+               and not makeup.day_is_full(db, mr.debt.student_id, s.date, exclude_mr=mr.id)]
     after = sorted((s for s in options if s.date >= old), key=lambda s: (s.date, s.time))
     before = sorted((s for s in options if s.date < old), key=lambda s: (s.date, s.time), reverse=True)
     ordered = after or before
@@ -109,14 +100,13 @@ def makeups_on_day_of(db: Session, event: Event, d: date) -> list[MakeupRequest]
     return (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
             .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
             .filter(Debt.student_id.in_(ids), Debt.event_id != event.id, MakeupSlot.date == d,
-                    MakeupRequest.status.in_(_PLACED_ON_SLOT)).all())
+                    MakeupRequest.status.in_(_ON_SLOT)).all())
 
 
 def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User | None) -> list[MakeupRequest]:
     """מבחן זז ליום שבו תלמידה שלו כבר משובצת להשלמה (של מבחן אחר): היא עוברת אוטומטית ליום השלמה אחר, עם
     הודעה וצינתוק. אין יום מתאים – השיבוץ מתבטל והיא חוזרת לבחור יום. היא יכולה לבחור גם את יום המבחן."""
     from . import makeup
-    from . import makeup_placement as placement
 
     if not app_settings.get("changes.auto_move_makeup", db):
         return []
@@ -124,28 +114,28 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
     for mr in rows:
         student, exam = mr.debt.student, mr.debt.event
         alt = _other_slot(db, mr, new_date)
-        pending = mr.status == MRStatus.awaiting_eligibility  # ממתינה לאישור המרכזת: היום יורד והיא ממשיכה לחכות
+        placed = mr.status == MRStatus.placed
+        makeup.cancel_calls_for(db, mr)
         if alt is not None:
-            if pending:
-                mr.slot_id = alt.id
-                record(db, "makeup_request", mr.id, "היום הוחלף (מבחן הוזז ליום ההשלמה)", actor=actor,
-                       new={"slot_id": alt.id, "date": alt.date})
-            else:
-                placement._move(db, mr, alt, actor, "המבחן הוזז ליום ההשלמה")
+            mr.slot_id = alt.id
+            db.flush()
+            db.refresh(mr, ["slot"])
+            if placed:
+                makeup.schedule_call(db, mr)
+            record(db, "makeup_request", mr.id, "הועברה ליום השלמה אחר (מבחן הוזז ליום ההשלמה)", actor=actor,
+                   new={"slot_id": alt.id, "date": alt.date})
             notify(db, student, "makeup_auto_moved", f"יום ההשלמה שלך ב{exam.title} הוחלף",
                    body=f"{event.title} הוזז ל-{fmt_date(new_date)}, יום ההשלמה שלך. עברת ל-{fmt_date(alt.date)} "
                         f"בשעה {fmt_time(alt.time)}. אפשר לבחור יום אחר",
                    link="/me/makeups", channels=("in_app", "call"), action_label="לבחירת יום אחר",
                    ref_type="event", ref_id=event.id)
         else:
-            if pending:
-                mr.slot_id = None
-            else:
-                makeup.cancel_calls_for(db, mr)
+            if placed:
                 makeup.set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "המבחן הוזז ליום ההשלמה")
-                mr.slot_id = None
-                mr.placement_approved_by_id = None
-                mr.placement_approved_at = None
+            mr.slot_id = None
+            mr.placement_approved_by_id = None
+            mr.placement_approved_at = None
+            record(db, "makeup_request", mr.id, "היום הוסר: מבחן הוזז ליום ההשלמה", actor=actor)
             notify(db, student, "makeup_auto_moved", f"יום ההשלמה שלך ב{exam.title} בוטל",
                    body=f"{event.title} הוזז ל-{fmt_date(new_date)}, יום ההשלמה שלך, ואין יום השלמה אחר שמתאים. "
                         "אפשר לבחור יום",

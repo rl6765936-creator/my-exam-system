@@ -10,14 +10,16 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.clock import frozen, today
 from app.models import (
     Debt, DebtReason, DebtStatus, Event, EventParticipant, EventStatus, EventType, GroupType, History,
-    MakeupRequest, MRStatus, Notification, Student, Subject, User,
+    MakeupRequest, MakeupSlot, MRStatus, Notification, Student, Subject, User,
 )
 from app.services import app_settings, digest, home, jobs
 from app.services import makeup as mk
+from app.services import makeup_placement as pl
+from app.services import makeup_sessions as ms
 from app.services import makeup_requests as mr_svc
 from app.services.school_calendar import SchoolDays
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 OTHER_COORD = "esther"  # מרכזת (וגם מזכירה) של מקצועות אחרים
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
@@ -214,41 +216,100 @@ def test_each_coordinator_gets_only_her_request(client, as_, db):
     assert rid[mine.id] in rows and rid[theirs.id] not in rows
 
 
-# ---------------- 030: המזכירות פותחת בשם התלמידה ----------------
+# ---------------- 030: המזכירות פותחת בשם התלמידה (FIX7, #207: במסלול של M4) ----------------
 
-def test_secretary_opens_on_behalf_and_who_opened_is_saved(client, as_, db):
+def _session(db, coord: str = COORD, days: int = 30) -> MakeupSlot:
+    """יום השלמה שכולל את המקצוע של המרכזת, בעוד כמה ימים."""
+    return ms.create_session(db, today() + timedelta(days=days), time(14, 30), [_subject_of(db, coord).id], [],
+                             _user(db, SEC))
+
+
+def _on_behalf(client, as_, duty_id, slot_id, who=SEC, reason="מחלה", text=None):
+    return client.post(f"/api/makeup-requests/duties/{duty_id}/request", headers=as_(who),
+                       json={"slot_id": slot_id, "reason": reason, "reason_text": text})
+
+
+def test_secretary_opens_absent_with_day_and_reason_for_coordinator_approval(client, as_, db):
+    """"נעדרה": ממתינה לאישור המרכזת, עם היום והסיבה – כמו בקשה של התלמידה, ולכן גם פגה ביום ההשלמה."""
     st = _user(db, STUDENT).student
-    a, b = _duty(db), _duty(db)
-    r = client.post("/api/makeup-requests", headers=as_(SEC), json={"duty_ids": [a.id, b.id], "student_id": st.id})
+    d, slot = _duty(db), _session(db, days=31)
+    db.commit()
+    r = _on_behalf(client, as_, d.id, slot.id)
     assert r.status_code == 200, r.text
-    assert {x["opened_by"] for x in r.json()["requests"]} == {_user(db, SEC).full_name}
+    assert r.json()["status"] == "awaiting_eligibility"
     db.expire_all()
-    reqs = db.query(MakeupRequest).filter(MakeupRequest.debt_id.in_([a.id, b.id])).all()
-    assert {x.opened_by_id for x in reqs} == {_user(db, SEC).id}
-    assert {x.status for x in reqs} == {MRStatus.awaiting_eligibility}
-    h = db.query(History).filter_by(entity_type="makeup_request", entity_id=reqs[0].id).first()
+    mr = db.get(MakeupRequest, r.json()["request_id"])
+    assert mr.slot_id == slot.id and mr.request_reason == "מחלה"
+    assert mr.opened_by_id == _user(db, SEC).id
+    h = db.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id).first()
     assert h is not None and h.actor_id == _user(db, SEC).id and "מזכירות" in h.action
     # התלמידה יודעת שנפתחה בשמה בקשה
-    n = db.query(Notification).filter_by(student_id=st.id, kind="makeup_request_by_secretary").order_by(
-        Notification.id.desc()).first()
-    assert n is not None
+    assert db.query(Notification).filter_by(student_id=st.id, kind="makeup_request_by_secretary").count() > 0
     # המזכירות רואה את מי שפתחה ברשימת החובות של התלמידה
     rows = client.get(f"/api/students/{st.id}/debts", headers=as_(SEC)).json()
-    row = next(x for x in rows if x["id"] == a.id)
+    row = next(x for x in rows if x["id"] == d.id)
     assert row["active_request"]["opened_by"] == _user(db, SEC).full_name
+    # בקשה עם יום פגה כשהמרכזת לא אישרה עד היום (expire_pending מצטרף לפי היום)
+    with frozen(datetime.combine(slot.date, time(8))):
+        pl.expire_pending(db)
+    db.expire_all()
+    assert db.get(MakeupRequest, mr.id).status == MRStatus.expired
 
 
-def test_secretary_must_choose_student_and_duties_must_be_hers(client, as_, db):
-    st = _user(db, STUDENT).student
-    other = db.query(Student).filter(Student.id != st.id, Student.status == "active").first()
-    d = _duty(db, student=other)
-    assert client.post("/api/makeup-requests", headers=as_(SEC), json={"duty_ids": [d.id]}).status_code == 400
-    r = client.post("/api/makeup-requests", headers=as_(SEC), json={"duty_ids": [d.id], "student_id": st.id})
-    assert r.status_code == 400
+def test_secretary_on_behalf_of_failed_is_placed_without_approval(client, as_, db):
+    """"לא עברה" בשם התלמידה: משובצת מיד, בלי אישור מרכזת (החלטה 312). במסלול הישן נשלחה לאישור."""
+    d = _duty(db, reason=DebtReason.failed)
+    a = mk.active_request(d)
+    if a is not None:  # השיבוץ האוטומטי: מבטלים, כמו אחרי "לא עברה" גם בהשלמה (החלטה 715)
+        mk.set_mr_status(db, a, MRStatus.cancelled, None, "בדיקה")
+        mk.set_debt_status(db, d, DebtStatus.open, None)
+    slot = _session(db, days=32)
+    db.commit()
+    r = _on_behalf(client, as_, d.id, slot.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "placed"
+    db.expire_all()
+    assert db.get(MakeupRequest, r.json()["request_id"]).slot_id == slot.id
+
+
+def test_secretary_request_needs_day_and_reason(client, as_, db):
+    d, slot = _duty(db), _session(db, days=33)
+    db.commit()
+    assert _on_behalf(client, as_, d.id, slot.id, reason=None).status_code == 400
+    assert _on_behalf(client, as_, d.id, 999999).status_code == 404
+    assert _on_behalf(client, as_, 999999, slot.id).status_code == 404
     assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 0
 
 
-@pytest.mark.parametrize("who,expected", [(STUDENT, 200), (SEC, 200), (SUPER, 200), (COORD, 403), (KODESH, 403),
+def test_secretary_slot_options_show_days_and_reasons(client, as_, db):
+    d, slot = _duty(db), _session(db, days=34)
+    db.commit()
+    r = client.get(f"/api/makeup-requests/duties/{d.id}/slots", headers=as_(SEC))
+    assert r.status_code == 200, r.text
+    assert slot.id in {s["id"] for s in r.json()["slots"]}
+    assert r.json()["reasons"] and r.json()["other_reason"] == pl.OTHER_REASON
+
+
+def test_secretary_can_no_longer_use_the_old_route(client, as_, db):
+    """המסלול הישן (בלי יום ובלי סיבה) נשאר לתלמידה בלבד (החלטה 795)."""
+    st = _user(db, STUDENT).student
+    d = _duty(db)
+    r = client.post("/api/makeup-requests", headers=as_(SEC), json={"duty_ids": [d.id], "student_id": st.id})
+    assert r.status_code == 403
+    assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 0
+
+
+@pytest.mark.parametrize("who,expected", [(STUDENT, 403), (SEC, 200), (SUPER, 200), (COORD, 403), (KODESH, 403),
+                                          (MGMT, 403)])
+def test_on_behalf_request_roles(client, as_, db, who, expected):
+    d, slot = _duty(db), _session(db, days=35 + ALL.index(who))
+    db.commit()
+    assert _on_behalf(client, as_, d.id, slot.id, who=who).status_code == expected
+    r = client.get(f"/api/makeup-requests/duties/{d.id}/slots", headers=as_(who))
+    assert r.status_code == expected, r.text
+
+
+@pytest.mark.parametrize("who,expected", [(STUDENT, 200), (SEC, 403), (SUPER, 403), (COORD, 403), (KODESH, 403),
                                           (MGMT, 403)])
 def test_open_request_roles(client, as_, db, who, expected):
     st = _user(db, STUDENT).student

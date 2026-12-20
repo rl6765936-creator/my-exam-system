@@ -70,10 +70,11 @@ SETTINGS_MIGRATIONS = {
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
     "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
     "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
+    "f1a9d2c7b3e5_postponements_p1.py": "NEW_SETTINGS",  # P1: postponement.urgent_days
     "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
+    "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
     "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
     "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
-    "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {
@@ -138,7 +139,7 @@ def test_cache_is_refreshed_after_change(db, as_, client, restore):
     ("miriam", 403),  # מרכזת
     ("bracha", 403),  # אחראית קודש
     ("sara", 403),  # מזכירה
-    ("hanhala", 403),  # הנהלה
+    ("leah", 200),  # תפקיד-על
     ("rivka", 200),  # מזכירת-על = admin
 ])
 def test_permissions_per_role(client, as_, username, code, restore):

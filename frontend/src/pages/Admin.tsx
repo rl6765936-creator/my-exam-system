@@ -3,7 +3,7 @@ import { post, put } from '../api'
 import { useApi } from '../hooks'
 import { Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
 
-const ROLES: [string, string][] = [['coordinator', 'מרכזת'], ['secretary', 'מזכירה'], ['super_secretary', 'מזכירת-על'], ['management', 'הנהלה']]
+const ROLES: [string, string][] = [['coordinator', 'מרכזת'], ['secretary', 'מזכירה'], ['super_role', 'תפקיד-על']]
 
 export default function Admin() {
   const [tab, setTab] = useState<'users' | 'subjects' | 'specs'>('users')

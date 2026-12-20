@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 
 from app.db import SessionLocal
 from app.main import app
-from app.models import Attendance, AttendanceResult, Debt, Event, ExamOutcome, History, ListStatus
+from app.models import Attendance, AttendanceResult, Debt, Event, History, ListStatus
 from app.services import after_exam as ae
+from app.services import attendance as att
 from app.services import bus
 from tests.conftest import login
 
@@ -92,13 +93,17 @@ def _present_student(db, e):
 
 
 def _pending_list_event(db):
-    return (db.query(Event).filter(Event.list_status != ListStatus.approved)
-            .join(AttendanceResult, AttendanceResult.event_id == Event.id)
-            .filter((AttendanceResult.attendance == Attendance.absent) | (AttendanceResult.result == ExamOutcome.fail))
-            # U1: בשלב השני מסמנים "לא עברה" רק למי שנכחה, ולכן צריך אירוע עם משתתפת אחת לפחות שנכחה
-            .filter(Event.id.in_(db.query(AttendanceResult.event_id)
-                                 .filter(AttendanceResult.attendance == Attendance.present)))
-            .first())
+    """אירוע ש-enter_failed תקבל: בשלב "ממתינה לרשימת מי שלא עברה", נוכחות מלאה ומשתתפת אחת לפחות שנכחה.
+    בסדר קבוע (id), כדי שהבחירה לא תהיה תלויה בסדר השורות במסד (FIX8 #208: נכשל ב-CI בלבד)."""
+    candidates = (db.query(Event).filter(Event.list_status == ListStatus.pending)
+                  .filter(Event.id.in_(db.query(AttendanceResult.event_id)
+                                       .filter(AttendanceResult.attendance == Attendance.present)))
+                  .order_by(Event.id).all())
+    for e in candidates:
+        res = att.results_for(db, e)
+        if att.approval_of(db, e) is None and res and all(r.outcome != att.AttStatus.not_entered for r in res):
+            return e
+    return None
 
 
 def test_listeners_run_in_same_transaction(temp_listener):

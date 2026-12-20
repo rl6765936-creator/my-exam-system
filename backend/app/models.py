@@ -25,8 +25,7 @@ class Role(str, enum.Enum):
     """תפקידים בסיסיים (אפיון הרשאות, 2.1). משתמשת יכולה להחזיק כמה תפקידים."""
     coordinator = "coordinator"  # מרכזת
     secretary = "secretary"  # מזכירה
-    super_secretary = "super_secretary"  # מזכירת-על
-    management = "management"  # הנהלה
+    super_role = "super_role"  # תפקיד-על (R1 #201): נוסף לכל תפקיד אחר, ואינו כולל את עבודת המזכירות
     student = "student"  # תלמידה
 
 
@@ -156,7 +155,7 @@ class CoordinatorSpecialization(Base):
 
 
 class Note(Base):
-    """הערת הנהלה על אירוע או על תלמידה. תלמידות לא רואות אותן."""
+    """הערת תפקיד-על על אירוע או על תלמידה. תלמידות לא רואות אותן."""
     __tablename__ = "notes"
     id: Mapped[int] = mapped_column(primary_key=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -673,14 +672,33 @@ class Chain(Base):
 # ---------------- נושא 2: אחרי המבחן ----------------
 
 class PostponeStatus(str, enum.Enum):
-    pending = "pending"
-    approved = "approved"
-    rejected = "rejected"
-    cancelled = "cancelled"
+    pending = "pending"  # ממתינה
+    approved = "approved"  # אושרה
+    rejected = "rejected"  # נדחתה
+    cancelled = "cancelled"  # בוטלה (התלמידה, או המבחן בוטל)
+    expired = "expired"  # לא טופלה: ביום המבחן המרכזת עוד לא החליטה, והמבחן מתקיים במועדו (P1, F2)
+
+
+# מכונת המצבים של בקשת דחייה (UML §10.3). None = יצירה. כל מעבר אחר אסור (409), והבדיקה רצה בכל השמה ל-status.
+POSTPONE_TRANSITIONS: dict[PostponeStatus | None, frozenset[PostponeStatus]] = {
+    None: frozenset({PostponeStatus.pending}),
+    PostponeStatus.pending: frozenset({PostponeStatus.approved, PostponeStatus.rejected, PostponeStatus.cancelled,
+                                       PostponeStatus.expired}),
+    PostponeStatus.approved: frozenset(),
+    PostponeStatus.rejected: frozenset(),
+    PostponeStatus.cancelled: frozenset(),
+    PostponeStatus.expired: frozenset(),
+}
+# בקשה פעילה = ממתינה או שאושרה: אחת לכל מבחן ותלמידה (טכנולוגי §4.5). אחרי ביטול אפשר להגיש שוב, אחרי דחייה לא
+ACTIVE_POSTPONE_SQL = "status IN ('pending', 'approved')"
 
 
 class PostponeRequest(Base):
     __tablename__ = "postpone_requests"
+    __table_args__ = (
+        Index("uq_postpone_requests_active", "event_id", "student_id", unique=True,
+              postgresql_where=text(ACTIVE_POSTPONE_SQL)),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
@@ -688,12 +706,17 @@ class PostponeRequest(Base):
     reason_text: Mapped[str | None] = mapped_column(Text)
     submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מזכירה שהגישה בשם התלמידה
     status: Mapped[PostponeStatus] = mapped_column(E(PostponeStatus), default=PostponeStatus.pending)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # הוגשה קרוב למבחן (F2)
     decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     decision_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime)
     student: Mapped[Student] = relationship()
     event: Mapped[Event] = relationship()
+
+    @validates("status")
+    def _check_status(self, _key: str, new: PostponeStatus | str) -> PostponeStatus:
+        return _checked("postpone", PostponeStatus, POSTPONE_TRANSITIONS, self.status, new)
 
 
 class AttStatus(str, enum.Enum):
@@ -807,6 +830,7 @@ class QuizRecord(Base):
     __table_args__ = (
         UniqueConstraint("kind", "student_id", "subject_id", "item_name", "date", name="uq_quiz_records_fact"),
         CheckConstraint("kind IN ('quiz', 'viewing')", name="ck_quiz_records_kind"),
+        CheckConstraint("result IS NULL OR " + _in_values("result", ExamOutcome), name="ck_quiz_records_result"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # quiz / viewing
@@ -815,6 +839,8 @@ class QuizRecord(Base):
     subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
     present: Mapped[bool] = mapped_column(Boolean)
+    # בוחן (R1 #201, החלטה 804): נרשמת רק מי שלא עברה, בלי ציון. ציון בעתיד = עמודה נוספת לצד result
+    result: Mapped[ExamOutcome | None] = mapped_column(E(ExamOutcome))
     import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"), index=True)
     student: Mapped[Student] = relationship()
     subject: Mapped[Subject | None] = relationship()
@@ -892,7 +918,8 @@ DUTY_TRANSITIONS: dict[DebtStatus | None, frozenset[DebtStatus]] = {
     # בתהליך ← פתוחה: לא עברה, הזכאות נדחתה או בקשת ביטול אושרה – צריך בקשה חדשה (החלטה 173)
     DebtStatus.in_progress: frozenset({DebtStatus.open, DebtStatus.closed_passed, DebtStatus.closed_manual,
                                        DebtStatus.cancelled}),
-    DebtStatus.closed_passed: frozenset(),
+    # תיקון תוצאת השלמה שהוזנה בטעות (M5, החלטה 710): "עברה" שגויה פותחת את החובה מחדש, עם נימוק
+    DebtStatus.closed_passed: frozenset({DebtStatus.in_progress}),
     DebtStatus.closed_manual: frozenset(),
     DebtStatus.cancelled: frozenset(),
 }
@@ -913,8 +940,9 @@ REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
                                 MRStatus.awaiting_session_choice}) | _CANCEL,
     MRStatus.no_show: frozenset({MRStatus.awaiting_session_choice}),  # הזכאות בתוקף (BR-17)
     MRStatus.eligibility_rejected: frozenset(),
-    MRStatus.passed: frozenset(),
-    MRStatus.failed: frozenset(),  # ניסיון חדש = בקשה חדשה
+    # חזרה ל"שובצה" רק בתיקון תוצאה עם נימוק (M5, החלטה 710): הבקשה חוזרת לרשימת המועד והתוצאה מוזנת מחדש
+    MRStatus.passed: frozenset({MRStatus.placed}),
+    MRStatus.failed: frozenset({MRStatus.placed}),  # ניסיון חדש = בקשה חדשה (או תיקון תוצאה)
     MRStatus.cancelled: frozenset(),
     MRStatus.expired: frozenset(),  # ניסיון חדש = בקשה חדשה
 }

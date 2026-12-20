@@ -263,7 +263,7 @@ def users_with(db: Session, *roles: str) -> list[User]:
 
 
 def secretaries(db: Session) -> list[User]:
-    return users_with(db, Role.secretary, Role.super_secretary)
+    return users_with(db, Role.secretary)
 
 
 def coordinators(db: Session) -> list[User]:

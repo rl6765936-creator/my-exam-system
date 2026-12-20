@@ -16,7 +16,7 @@ describe('רשימת מועדי השלמה', () => {
   })
 
   it('פתוחה לכל הצוות ולא לתלמידה', () => {
-    for (const r of ['coordinator', 'secretary', 'super_secretary', 'management']) {
+    for (const r of ['coordinator', 'secretary', 'super_role']) {
       expect(canAccess({ roles: [r] } as unknown as Me, '/makeup-sessions')).toBe(true)
     }
     expect(canAccess({ roles: ['student'] } as unknown as Me, '/makeup-sessions')).toBe(false)

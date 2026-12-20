@@ -2,6 +2,13 @@
 // מסכים חדשים מוסיפים כאן את הטקסטים שלהם; מסכים קיימים עוברים לכאן בהדרגה (DECISIONS.md, החלטה 49).
 
 export const T = {
+  secretaryToday: {
+    title: 'מה מחכה לי היום',
+    sub: 'כל מה שמחכה למזכירות, במקום אחד',
+    empty: 'אין משימות להיום',
+    all: 'לרשימה המלאה',
+    nothing: 'אין כרגע',
+  },
   app: {
     brand: 'לוח מבחנים',
     tagline: 'מערכת ניהול מבחנים והשלמות',
@@ -35,7 +42,7 @@ export const T = {
     sections: {
       coordinator: 'ההתמחות שלי',
       secretary: 'מזכירות',
-      management: 'הנהלה',
+      superView: 'כל המוסד',
       admin: 'ניהול המערכת',
       general: 'כללי',
     },
@@ -57,7 +64,7 @@ export const T = {
       calendar: 'לוח שנה מוסדי',
       oldDebts: 'חובות ותיקות',
     },
-    management: {
+    superView: {
       openDebts: 'חובות פתוחים',
     },
     admin: { users: 'משתמשות ומקצועות', systemSettings: 'הגדרות מערכת' },
@@ -267,16 +274,42 @@ export const T = {
     nav: 'בחנים וצפייה',
     kinds: { quiz: 'בחנים', viewing: 'נוכחות בצפייה' },
     importTitle: (k: string) => `ייבוא ${k}`,
-    importHint: 'עמודות: ת"ז, פריט, תאריך, מקצוע, נכחה (כן / לא). שורה שכבר נקלטה מסומנת ככפולה ולא נשמרת שוב, ות"ז לא מוכרת עוברת לתור המזכירות',
+    importHint: {
+      quiz: 'רק מי שלא עברה, בלי ציון. עמודות: ת"ז, פריט, תאריך, מקצוע. שורה שכבר נקלטה מסומנת ככפולה ולא נשמרת שוב, ות"ז לא מוכרת עוברת לתור המזכירות',
+      viewing: 'עמודות: ת"ז, פריט, תאריך, מקצוע, נכחה (כן / לא). שורה שכבר נקלטה מסומנת ככפולה ולא נשמרת שוב, ות"ז לא מוכרת עוברת לתור המזכירות',
+    },
     template: 'הורדת תבנית',
     result: { saved: 'נשמרו', queued: 'לתור', duplicates: 'כפולות', errors: 'שגיאות' },
     filters: { search: 'חיפוש (פריט או תלמידה)', subject: 'מקצוע', allSubjects: 'כל המקצועות', presence: 'נוכחות', all: 'הכול', from: 'מתאריך', to: 'עד תאריך' },
     present: 'נכחה',
     absent: 'חסרה',
+    failed: 'לא עברה',
     manual: 'לא ידוע',
     empty: 'אין רשומות',
     total: (shown: number, total: number) => (shown < total ? `מוצגות ${shown} מתוך ${total} רשומות` : `${total} רשומות`),
-    cols: { student: 'תלמידה', nid: 'ת״ז', item: 'פריט', subject: 'מקצוע', date: 'תאריך', presence: 'נוכחות', file: 'קובץ' },
+    cols: { student: 'תלמידה', nid: 'ת״ז', item: 'פריט', subject: 'מקצוע', date: 'תאריך', presence: 'נוכחות', result: 'תוצאה', file: 'קובץ' },
+  },
+  // R1 (#201): תפקיד-על מאשרת במקום מרכזת
+  superRole: {
+    nav: 'החלטה במקום מרכזת',
+    title: 'החלטה במקום מרכזת',
+    sub: 'כל הבקשות שממתינות למרכזות. אפשר לאשר או לדחות רק בקשה דחופה, או בקשה שהמרכזת לא ענתה עליה בזמן. המרכזת תקבל הודעה',
+    empty: 'אין בקשות שממתינות',
+    waitingFor: (names: string) => `ממתינה ל${names}`,
+    noCoordinator: 'אין מרכזת משויכת',
+    urgent: 'דחופה',
+    late: 'לא נענתה בזמן',
+    notYet: 'המרכזת עוד בזמן התגובה',
+    approve: 'אישור',
+    reject: 'דחייה',
+    confirmApprove: 'אישור במקום המרכזת',
+    confirmReject: 'דחייה במקום המרכזת',
+    own: 'בקשה ששלחת בעצמך',
+    reason: 'סיבה (חובה)',
+    reasonHint: 'הסיבה נשמרת בהיסטוריה ונשלחת למרכזת. התלמידה רואה רק את ההחלטה.',
+    approved: 'הבקשה אושרה, והמרכזת קיבלה הודעה',
+    rejected: 'הבקשה נדחתה, והמרכזת קיבלה הודעה',
+    details: 'פרטים',
   },
   // E6 (#155): תיקון פרטים אחרי הפרסום ומסך היסטוריה
   eventEdit: {
@@ -351,6 +384,22 @@ export const T = {
     cols: { student: 'נבחנת', exam: 'מבחן', teacher: 'מורה', form: 'טופס', status: 'מצב', result: 'תוצאה' },
     hasForm: 'יש',
     noForm: 'חסר',
+    // תוצאות, תיקון וערכת PDF (M5, #158)
+    results: {
+      passed: 'עברה', failed: 'לא עברה', noShow: 'לא הגיעה',
+      saved: 'התוצאה נשמרה', save: 'שמירה',
+      noShowTitle: (name: string) => `לא הגיעה: ${name}`,
+      noShowReason: 'סיבה (חובה)',
+      correct: 'תיקון', corrected: 'התוצאה תוקנה והתלמידה קיבלה הודעה',
+      correctTitle: (name: string) => `תיקון תוצאה: ${name}`,
+      correctNote: 'התיקון נרשם בהיסטוריה עם הנימוק. "עברה" שגויה פותחת את החובה מחדש, והתלמידה מקבלת הודעה על התוצאה הנכונה.',
+      rightResult: 'התוצאה הנכונה', correctReason: 'נימוק לתיקון (חובה)', correctSave: 'תיקון התוצאה',
+      byIdTitle: 'הזנת תוצאות לפי ת"ז', nid: 'ת"ז', result: 'תוצאה', add: 'הוספה', remove: 'הסרה',
+      saveAll: (n: number) => `שמירת ${n} תוצאות`,
+      notYet: 'אפשר להזין תוצאות מיום המועד',
+      kit: 'ערכת מבחן (PDF)', kitBusy: 'מפיקה את הערכה...', kitDownload: 'הורדת הערכה', kitFailed: 'ההפקה נכשלה, אפשר לנסות שוב',
+      examineesExcel: 'רשימת נבחנות (Excel)',
+    },
   },
   // בקשת השלמה וזכאות (M3, #148)
   makeups: {
@@ -433,10 +482,12 @@ export const T = {
     // המזכירות פותחת בשם תלמידה
     onBehalf: 'בקשת השלמה בשמה',
     onBehalfTitle: (name: string) => `פתיחת בקשת השלמה בשם ${name}`,
-    onBehalfHint: 'סמני את החובות. לכל חובה נפתחת בקשה נפרדת אצל מרכזת המקצוע, ונרשם שהמזכירות פתחה. התלמידה מקבלת הודעה.',
+    // FIX7 (#207): בשם התלמידה – יום וסיבה, כמו אצל התלמידה (החלטה 312)
+    onBehalfHint: 'לכל חובה בוחרים יום וסיבה, כמו אצל התלמידה. "נעדרה" עוברת לאישור מרכזת המקצוע; "לא עברה" ו"דחייה מאושרת" משובצות מיד. נרשם שהמזכירות פתחה, והתלמידה מקבלת הודעה.',
     onBehalfNone: 'אין לתלמידה חובות שאפשר לפתוח להן בקשה',
-    onBehalfSend: (n: number) => `פתיחת בקשה (${n})`,
-    onBehalfDone: 'נפתחה בקשה בשם התלמידה',
+    onBehalfOpen: (exam: string) => `השלמה בשמה: ${exam}`,
+    onBehalfPending: 'נפתחה בקשה בשם התלמידה. היא ממתינה לאישור המרכזת',
+    onBehalfPlaced: 'נפתחה בקשה בשם התלמידה, והיא שובצה',
     activeRequest: 'יש בקשה פעילה',
   },
   // נוכחות ותוצאות של המבחן המקורי (Issue #144: 019–021, 056)
@@ -602,6 +653,38 @@ export const T = {
     createHintMonth: 'לחיצה כפולה על יום ריק פותחת אירוע חדש',
     minutes: (n: number) => `${n} דקות`,
     partialClass: 'לחלק מהכיתה',
+  },
+  // בקשות דחייה (P1, #161)
+  postponements: {
+    button: 'בקשת דחייה',
+    waiting: 'עד שתתקבל תשובה, המבחן מתקיים במועדו.',
+    status: { pending: 'הבקשה ממתינה לתשובת המרכזת', approved: 'הבקשה אושרה', rejected: 'הבקשה נדחתה', cancelled: 'הבקשה בוטלה', expired: 'הבקשה לא טופלה, והמבחן מתקיים במועדו' } as Record<string, string>,
+    label: { pending: 'ממתינה', approved: 'אושרה', rejected: 'נדחתה', cancelled: 'בוטלה', expired: 'לא טופלה' } as Record<string, string>,
+    reasonLabel: 'עילה',
+    pick: 'בחרי',
+    other: 'אחר',
+    freeText: 'או כתבי סיבה אחרת',
+    send: 'שליחה',
+    cancel: 'ביטול',
+    cancelRequest: 'ביטול הבקשה',
+    cancelled: 'הבקשה בוטלה',
+    deadline: (d: string) => `אפשר לבקש דחייה עד ${d}, סוף יום הלימודים האחרון לפני המבחן`,
+    toMakeup: 'לבחירת מועד השלמה',
+    byStaff: 'הוגשה על ידי המזכירות',
+    urgent: 'דחופה',
+    mineTitle: 'הבקשות שלי',
+    mineSub: 'בקשות דחייה ששלחת והתשובות עליהן',
+    mineEmpty: 'לא שלחת בקשות',
+    cols: { exam: 'מבחן', date: 'תאריך', reason: 'עילה', status: 'מצב' },
+    staffTitle: 'בקשות דחייה',
+    staffSub: 'בקשה שלא טופלה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו. אם המבחן כבר עבר, אישור נחשב דחייה מאושרת',
+    staffEmpty: 'אין בקשות',
+    staffCols: { student: 'תלמידה', exam: 'מבחן', reason: 'עילה', status: 'מצב' },
+    approve: 'אישור',
+    reject: 'דחייה',
+    rejectReason: 'נימוק (חובה, מוצג לתלמידה)',
+    approved: 'אושר',
+    rejected: 'נדחה',
   },
   // בקשות אישור על התנגשות (E4, #154)
   approvals: {

@@ -639,7 +639,7 @@ def test_kodesh_student_cannot_return_when_hours_overlap(client, as_, db, no_ava
     ("bracha", 403),  # אחראית קודש: המבחן לא של כיתת אם
     ("sara", 403),  # מזכירה: רק על אירוע שהוקלד בשם מרכזת
     ("rivka", 403),  # מזכירת-על, כמו מזכירה
-    ("hanhala", 403),  # הנהלה: צפייה בלבד
+    ("leah", 403),  # הנהלה: צפייה בלבד
     ("talmida", 403),
 ])
 def test_permissions_per_role(client, as_, db, who, code):
