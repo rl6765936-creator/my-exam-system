@@ -4173,7 +4173,7 @@
     },
     "/api/conflicts/load-map": {
       "get": {
-        "description": "לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים\n(event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן\nבכל יום מה יקרה אם האירוע ייקבע בו (expected).",
+        "description": "לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים\n(event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן\nבכל יום מה יקרה אם האירוע ייקבע בו (expected).\nexclude_event_id: עריכה של אירוע קיים לפי המשתתפות שבטופס – האירוע עצמו לא נספר בעומס, כמו ב-/conflicts/check\n(FIX67, החלטה 1376). רק מי שמנהלת אותו.",
         "operationId": "load_map_api_conflicts_load_map_get",
         "parameters": [
           {
@@ -4342,6 +4342,22 @@
                 }
               ],
               "title": "Duration Minutes"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Event Id"
             }
           }
         ],
