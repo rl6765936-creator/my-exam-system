@@ -184,9 +184,18 @@ def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str
     return mr
 
 
+def _not_on_or_after_placed_day(mr: MakeupRequest) -> None:
+    """ביום ההשלמה או אחריו השיבוץ נעול: אחרת התלמידה נעלמת מרשימת היום שעבר,
+    ואי אפשר לסמן לה "לא הגיעה" (FIX4, #204; כמו ב-withdraw)."""
+    if mr.slot is not None and mr.slot.date <= today():
+        bad("אי אפשר להחליף או לבטל ביום ההשלמה עצמו או אחריו")
+
+
 def pick(db: Session, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -> dict:
     """בחירת יום (או החלפת יום) לבקשה פעילה. מחזיר מה קרה: placed / pending / change_requested."""
     debt = mr.debt
+    if mr.status == MRStatus.placed:
+        _not_on_or_after_placed_day(mr)
     slot = check_slot(db, debt, slot, exclude_mr=mr.id)
     if mr.status == MRStatus.awaiting_session_choice:
         _place(db, mr, slot, actor)
@@ -346,6 +355,8 @@ def decide_change(db: Session, cr: SlotChangeRequest, actor: User, approve: bool
     if mr.status != MRStatus.placed:
         raise HTTPException(409, "השיבוץ כבר לא בתוקף, ואין מה לאשר")  # למשל: כבר הוזנה תוצאה (FIX5)
     note = (note or "").strip() or None
+    if approve:
+        _not_on_or_after_placed_day(mr)
     if approve and cr.kind == "change":
         check_slot(db, mr.debt, cr.new_slot, exclude_mr=mr.id)
     cr.status = "approved" if approve else "rejected"
