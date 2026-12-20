@@ -10,7 +10,7 @@ from datetime import date, time, timedelta
 from itertools import count
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import insert, text
 
 from app.models import (
     Debt, DebtReason, Event, EventParticipant, EventStatus, EventType, GroupType, HomeClass, MakeupRequest,
@@ -452,6 +452,19 @@ def test_load_level_thresholds():
 
 # ---------------- ביצועים (טכנולוגי §5.2: פחות מ-200 מ"ש) ----------------
 
+# זמן פעולת הבסיס (_calibration) במחשב פיתוח פנוי. מאפשר לשנות דרך משתנה סביבה במכונה איטית יותר
+CALIBRATION_REF_MS = float(os.getenv("CLASH_PERF_CALIBRATION_MS", "40"))
+
+
+def _calibration(tx) -> float:
+    """פעולת בסיס קבועה שמורכבת כמו בדיקת ההתנגשויות: חישוב בפייתון ושאילתה במסד. לפי הזמן שלה יודעים כמה
+    המכונה עמוסה עכשיו (בהרצה המלאה רצות במקביל עוד בדיקות ועוד תהליכים)."""
+    t0 = _time.perf_counter()
+    sum(i * i for i in range(100_000))
+    tx.execute(text("SELECT count(*) FROM generate_series(1, 100000)")).scalar()
+    return _time.perf_counter() - t0
+
+
 def test_performance_under_200ms(tx, sun):
     """~1,000 תלמידות, 600 אירועים ו-60,000 שורות משתתפות. בדיקה לכל התלמידות מתחת ל-200 מ"ש."""
     sts = _students(tx, 1000)
@@ -468,14 +481,18 @@ def test_performance_under_200ms(tx, sun):
     tx.flush()
     sd = SchoolDays(tx)
     p = ProposedEvent(date=sun, student_ids=ids, type=EventType.internal_exam, blocked_before=2, blocked_after=2)
-    best = float("inf")
+    best = calib = float("inf")
     for _ in range(3):
+        calib = min(calib, _calibration(tx))  # מיד לפני כל מדידה, כדי שהעומס יהיה אותו עומס
         t0 = _time.perf_counter()
         found = clash.check(tx, p, sd=sd)
         best = min(best, _time.perf_counter() - t0)
     assert found and clash.has_clash(found)
-    limit_ms = float(os.getenv("CLASH_PERF_MS", "200"))  # היעד 200 מ"ש; במכונת CI עמוסה אפשר להגדיל (החלטה 237)
-    assert best * 1000 < limit_ms, f"{best * 1000:.0f}ms"
+    base_ms = float(os.getenv("CLASH_PERF_MS", "200"))  # היעד 200 מ"ש; במכונת CI עמוסה אפשר להגדיל (החלטה 237)
+    # במכונה פנויה (הכיול לא איטי מהייחוס) הסף נשאר בדיוק base_ms. תחת עומס הוא גדל באותו יחס שבו
+    # האטה פעולת הבסיס, ולא יותר (FIX81, החלטה 1530)
+    limit_ms = base_ms * max(1.0, calib * 1000 / CALIBRATION_REF_MS)
+    assert best * 1000 < limit_ms, f"{best * 1000:.0f}ms (סף {limit_ms:.0f}, כיול {calib * 1000:.0f}ms)"
 
 
 # ---------------- מיגרציה קדימה ואחורה (טכנולוגי §15.3) ----------------
