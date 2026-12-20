@@ -40,7 +40,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 from datetime import time as Time
 from typing import TYPE_CHECKING, Any
@@ -181,9 +181,13 @@ class Existing:
                    student_ids=frozenset(participant_ids(e)), time=e.time, duration_minutes=e.duration_minutes)
 
 
+MAX_ID = 2**31 - 1  # הערך הגבוה ביותר בעמודת integer של PostgreSQL
+
+
 def _among(col: Any, ids: Iterable[int]) -> Any:
-    """col = ANY(:מערך) – פרמטר אחד במקום אלף (IN עם 1,000 תלמידות מאט את השאילתה)."""
-    return col == any_(bindparam(None, sorted(ids), type_=ARRAY(Integer)))
+    """col = ANY(:מערך) – פרמטר אחד במקום אלף (IN עם 1,000 תלמידות מאט את השאילתה).
+    מזהה שלא נכנס ל-integer לא קיים ממילא, ולא נשלח (אחרת השאילתה נופלת, FIX68)."""
+    return col == any_(bindparam(None, sorted(i for i in ids if 0 < i <= MAX_ID), type_=ARRAY(Integer)))
 
 
 # ---------------- הסיווג (פונקציה טהורה) ----------------
@@ -229,10 +233,17 @@ def classify(p: ProposedEvent, e: Existing, sd: SchoolDays) -> str | None:
     return None
 
 
-def _finding(db: Session, sub: str, e: Existing, overlap: set[int]) -> Finding:
+GroupNames = dict[tuple[GroupType, int | None], str]
+
+
+def _finding(db: Session, sub: str, e: Existing, overlap: set[int], names: GroupNames) -> Finding:
+    """names – מטמון שמות הקבוצות (group_name ניגשת למסד), משותף לכל הימים במסלול ה"יבש" (FIX74)."""
     kind = LOAD if sub.startswith("load") or sub == "same_day_ok" else CLASH
+    key = (e.group_type, e.group_id)
+    if key not in names:
+        names[key] = group_name(db, e.group_type, e.group_id)
     return Finding(kind=kind, subkind=sub, event_id=e.id, title=e.title, date=e.date, type=e.type.value,
-                   group=group_name(db, e.group_type, e.group_id), student_ids=sorted(overlap),
+                   group=names[key], student_ids=sorted(overlap),
                    approver_id=e.owner_id if kind == CLASH else None, owner_name=e.owner_name)
 
 
@@ -335,14 +346,18 @@ def _makeup_findings(db: Session, p: ProposedEvent) -> list[Finding]:
 
 def check(db: Session, proposed: ProposedEvent | None = None, *, exclude_event_ids: set[int] | None = None,
           overrides: dict[int, date] | None = None, sd: SchoolDays | None = None,
-          events_cache: list[Event] | None = None, **legacy: Any) -> list[Finding]:
+          events_cache: list[Event] | None = None, existing_cache: list[Existing] | None = None,
+          group_names: GroupNames | None = None, **legacy: Any) -> list[Finding]:
     """בודק אירוע מוצע מול כל האירועים הפעילים ומועדי ההשלמה, ומחזיר רשימת ממצאים (התנגשויות ועומסים).
 
     proposed – האירוע המוצע (ProposedEvent). לא כותבת כלום למסד.
     exclude_event_ids – אירועים שלא נבדקים מולם (בנוסף ל-proposed.event_id).
     overrides – {event_id: תאריך}: תחזית "על יבש" – אירועים קיימים נבדקים כאילו הוזזו (שרשרת החלפות).
     sd – מחשבון ימי לימודים קיים (כדי לא לטעון את הלוח שוב בלולאה).
-    events_cache – אירועים שכבר נטענו (מועדים חלופיים: אותה רשימה לכל התאריכים בחלון).
+    events_cache – אירועים (Event) שכבר נטענו – אותה רשימה לכל הבדיקות (סנכרון אחרי שינוי בלוח).
+    existing_cache – כמו events_cache, אבל Existing שכבר נבנו פעם אחת (מועדים חלופיים והלוח הצבוע,
+      _events_around). מסלול מהיר: בלי לבנות מחדש Existing מאובייקטי ORM בכל יום (FIX74, החלטה 1460).
+    group_names – מטמון שמות קבוצות לממצאים, משותף לכמה קריאות (אותו מסלול).
 
     תאימות: הקריאה הישנה עם מילות מפתח (date=, student_ids=, event_type=, blocked_before=, blocked_after=)
     עדיין נתמכת (החלטה 230).
@@ -363,7 +378,15 @@ def check(db: Session, proposed: ProposedEvent | None = None, *, exclude_event_i
     students = set(proposed.student_ids)
 
     existing: list[Existing]
-    if events_cache is not None:
+    if existing_cache is not None:
+        # המסלול ה"יבש" עם Existing מוכנים: רק סינון לפי התאריך, ותאריך חדש לאירוע שזז. זוג שאינו שני
+        # מבחנים נותן ממצא רק באותו יום (classify), ולכן אירועים בימים אחרים מדולגים כבר כאן
+        d = proposed.date
+        existing = [x for x in ((replace(e, date=overrides[e.id]) if e.id in overrides else e)
+                                for e in existing_cache if e.id not in exclude)
+                    if x.date == d or (proposed.is_exam and x.type in EXAM_TYPES
+                                       and abs((x.date - d).days) <= WINDOW)]
+    elif events_cache is not None:
         # המסלול ה"יבש" עם רשימה שכבר נטענה (מועדים חלופיים)
         existing = [x for x in (Existing.of(e, overrides.get(e.id, e.date)) for e in events_cache
                                 if e.id not in exclude)
@@ -377,14 +400,15 @@ def check(db: Session, proposed: ProposedEvent | None = None, *, exclude_event_i
     else:
         existing = _query_existing(db, proposed, exclude, sd)
 
+    names: GroupNames = {} if group_names is None else group_names
     out: list[Finding] = []
     for e in existing:
-        overlap = set(e.student_ids) & students
+        overlap = e.student_ids & students
         if not overlap:
             continue
         sub = classify(proposed, e, sd)
         if sub:
-            out.append(_finding(db, sub, e, overlap))
+            out.append(_finding(db, sub, e, overlap, names))
     if proposed.is_exam:
         out += _makeup_findings(db, proposed)
     return out
@@ -471,12 +495,36 @@ def events_by_day(db: Session, start: date, end: date, student_ids: set[int],
     return {d: n for d, n in db.execute(stmt)}
 
 
-def _events_around(db: Session, first: date, last: date, exclude: set[int]) -> list[Event]:
-    """האירועים הפעילים שעשויים להשפיע על ימים ב-[first, last] (כולל ימים חסומים) – למסלול ה"יבש"."""
-    events = db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner)).filter(
-        Event.status.in_(ACTIVE),
-        Event.date.between(first - timedelta(days=WINDOW), last + timedelta(days=WINDOW))).all()
-    return [e for e in events if e.id not in exclude]
+def _events_around(db: Session, first: date, last: date, exclude: set[int], student_ids: Iterable[int],
+                   margin: int = WINDOW) -> list[Existing]:
+    """האירועים הפעילים שעשויים להשפיע על ימים ב-[first, last] (כולל ימים חסומים) – למסלול ה"יבש".
+
+    שאילתת Core אחת, בלי אובייקטי ORM (FIX74, החלטה 1460): לכל אירוע רק המשתתפות מתוך student_ids, כי check
+    משתמש רק בחיתוך עם התלמידות המוצעות. אירוע בלי משתתפת משותפת לא מוחזר, כי הוא ממילא לא נותן ממצא.
+    margin – ימים קלנדריים מעבר לטווח: WINDOW כשהמוצע מבחן (ימים חסומים), 0 כשלא (רק אותו יום נספר).
+    """
+    sids = func.array_agg(EventParticipant.student_id).label("sids")
+    stmt = (
+        select(Event.id, Event.title, Event.type, Event.date, Event.blocked_before, Event.blocked_after,
+               Event.time, Event.duration_minutes, Event.group_type, Event.group_id, Event.owner_id, User.full_name,
+               sids)
+        .join(EventParticipant, EventParticipant.event_id == Event.id)
+        .outerjoin(User, User.id == Event.owner_id)
+        .where(Event.status.in_(ACTIVE),
+               Event.date.between(first - timedelta(days=margin), last + timedelta(days=margin)),
+               _among(EventParticipant.student_id, student_ids),
+               EventParticipant.manually_excluded.is_(False),
+               EventParticipant.pending_add.is_(False))
+        .group_by(Event.id, User.full_name)
+        .order_by(Event.date, Event.id)
+    )
+    if exclude:
+        stmt = stmt.where(Event.id.not_in(exclude))
+    return [Existing(id=r.id, title=r.title, type=EventType(r.type), date=r.date,
+                     blocked_before=r.blocked_before or 0, blocked_after=r.blocked_after or 0,
+                     group_type=GroupType(r.group_type), group_id=r.group_id, owner_id=r.owner_id,
+                     owner_name=r.full_name, student_ids=frozenset(r.sids), time=r.time,
+                     duration_minutes=r.duration_minutes) for r in db.execute(stmt)]
 
 
 def expected_by_day(db: Session, days: Iterable[date], *, student_ids: set[int], event_type: EventType,
@@ -492,12 +540,14 @@ def expected_by_day(db: Session, days: Iterable[date], *, student_ids: set[int],
         return {d: None for d in days}
     sd = sd or SchoolDays(db)
     exclude = set(exclude_event_ids or ())
-    events = _events_around(db, days[0], days[-1], exclude)
+    margin = WINDOW if EventType(event_type) in EXAM_TYPES else 0
+    cache = _events_around(db, days[0], days[-1], exclude, student_ids, margin)
+    names: GroupNames = {}
     out: dict[date, str | None] = {}
     for d in days:
         p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
                           blocked_after=blocked_after, time=time, duration_minutes=duration_minutes)
-        found = check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)
+        found = check(db, p, exclude_event_ids=exclude, sd=sd, existing_cache=cache, group_names=names)
         out[d] = CLASH if has_clash(found) else (LOAD if found else None)
     return out
 
@@ -524,14 +574,17 @@ def alternatives(db: Session, *, target: date, student_ids: set[int], event_type
     first, last = max(sd.add(target, -window), first_allowed), sd.add(target, window)
     if first > last:
         return []
-    events = _events_around(db, first, last, exclude)
+    margin = WINDOW if EventType(event_type) in EXAM_TYPES else 0
+    cache = _events_around(db, first, last, exclude, student_ids, margin)
+    names: GroupNames = {}
     found: list[date] = []
     d = first
     while d <= last:
         if d != target and sd.is_school_day(d) and (allowed is None or allowed(d)):
             p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
                               blocked_after=blocked_after, time=time, duration_minutes=duration_minutes)
-            if not has_clash(check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)):
+            if not has_clash(check(db, p, exclude_event_ids=exclude, sd=sd, existing_cache=cache,
+                                   group_names=names)):
                 found.append(d)
         d += timedelta(days=1)
     scores = load_by_day(db, first, last, student_ids, exclude) if found else {}
