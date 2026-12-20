@@ -146,14 +146,14 @@ def _place(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User | None,
 
 
 def _new_request(db: Session, debt: Debt, status: MRStatus, actor: User | None, *, slot: MakeupSlot | None = None,
-                 reason: str | None = None) -> MakeupRequest:
+                 reason: str | None = None, action: str = "נפתחה בקשת השלמה") -> MakeupRequest:
     mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id if actor else None,
                        status=status, call_pref=default_call_pref(), request_reason=reason,
                        slot_id=slot.id if slot and status == MRStatus.awaiting_eligibility else None)
     db.add(mr)
     db.flush()
     debt.requests.append(mr)
-    record(db, "makeup_request", mr.id, "נפתחה בקשת השלמה", actor=actor,
+    record(db, "makeup_request", mr.id, action, actor=actor,
            new={"status": status, "attempt_no": mr.attempt_no, "session_id": mr.slot_id, "reason": reason})
     if debt.status == DebtStatus.open:
         set_debt_status(db, debt, DebtStatus.in_progress, actor)
@@ -169,12 +169,13 @@ def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str
     text = reason_text(db, reason, free_text)
     student = debt.student
     by_secretary = actor.student_id != student.id
+    action = "נפתחה בקשת השלמה" + (" על ידי המזכירות בשם התלמידה" if by_secretary else "")  # FIX7
     if needs_approval(debt):
-        mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text)
+        mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text, action=action)
         db.refresh(mr, ["slot"])
         _notify_approvers(db, mr, f"בקשת השלמה: {student.full_name}")
     else:
-        mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text)
+        mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text, action=action)
         _place(db, mr, slot, actor)
         notify(db, student, "assigned", f"שובצת להשלמה: {debt.event.title}", body=_when(slot), link="/me/makeups")
     if by_secretary:
