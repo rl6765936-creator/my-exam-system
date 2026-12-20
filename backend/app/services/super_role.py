@@ -69,9 +69,11 @@ def _approval(db: Session, r: ApprovalRequest, sd: SchoolDays) -> Pending:
                for v in r.decisions if v.decision is None}
     return Pending(
         "approval", r.id, f"{REQ_KIND_LABEL.get(r.kind.value, r.kind.value)}: {r.event.title}",
-        f"{r.requester.full_name} · {fmt_date(r.event.date)}", r.created_at, r.urgent,
+        f"{r.requester.full_name} · {fmt_date(approvals._target_date(r))}", r.created_at, r.urgent,
         approvals.half_time_passed(r), [u for uid in sorted(waiting) if (u := waiting[uid])],
-        {r.requester_id, r.event.typed_by_id if r.kind == RequestKind.create else None}, ("approval", r.id), approvals.request_link(r),
+        # מי שהגישה: המבקשת ומי שהקלידה בשמה (החלטה 1221). ביצירה – גם מי שהקלידה את האירוע
+        {r.requester_id, r.typed_by_id, r.event.typed_by_id if r.kind == RequestKind.create else None},
+        ("approval", r.id), approvals.request_link(r),
         lambda actor, ok, reason: approvals.decide_instead(db, r, actor, ok, reason))
 
 
@@ -169,6 +171,8 @@ def decide(db: Session, type_: str, id_: int, actor: User, approve: bool, reason
     """אישור או דחייה במקום המרכזת. בלי commit.
     מחזירה את התוצאה: approved, ‏rejected, או cancelled כשהבדיקה החוזרת (F5) ביטלה את הבקשה במקום לאשר.
     בביטול אין "אישור" בהיסטוריה ואין "אישרה במקומך": כולן כבר קיבלו הודעה שהבקשה בוטלה (החלטות 502, 1001)."""
+    if type_ == "approval":
+        approvals.lock_decisions(db)  # לפני הבדיקה: המרכזת אולי עונה באותו רגע (החלטה 1220)
     p = _load(db, type_, id_)
     if actor.id in p.submitters:
         forbid(OWN_REQUEST)
