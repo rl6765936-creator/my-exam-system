@@ -97,18 +97,20 @@ def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coo
 def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
                   db: Session = Depends(get_db)):
     out = []
+    mine = acting_ids(db, user)
     for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).yield_per(200):
         if len(out) >= LIST_LIMIT:
             break
         appr = approver_for_list(db, r.event)
-        if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
+        in_scope = appr is not None and appr.id in mine
+        if not is_secretary(user) and not in_scope:
             continue  # הסינון לפי היקף קודם למגבלה, כדי שבקשות של מקצועות אחרים לא יסתירו את שלה
         out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
                     "decision_note": r.decision_note, "urgent": r.urgent,
                     "by_secretary": r.submitted_by_id is not None,
-                    "can_decide": not sa.acts_as_secretary(user),  # מזכירה: רק "אישור בשם המרכזת", אם היא מורשית
+                    "can_decide": not sa.acts_as_secretary(user) and in_scope,  # כמו ב-decide, גם למרכזת שהיא גם מזכירה
                     # R2 (#241): מזכירה רשאית לאשר בשם מרכזת המקצוע, אם היא התירה בקשות דחייה
                     "secretary_can_approve": bool(sa.acts_as_secretary(user) and r.status == PostponeStatus.pending
                                                   and appr is not None
