@@ -17,8 +17,7 @@ const USERS: Record<string, Me> = {
   student: user(['student']),
   coordinator: user(['coordinator']),
   secretary: user(['secretary']),
-  super_secretary: user(['super_secretary']),
-  management: user(['management']),
+  super_role: user(['super_role']),
 }
 
 /** אותו מבנה כמו ב-App.tsx, עם מסך מדומה לכל כתובת. */
@@ -46,8 +45,8 @@ describe('ניתוב לפי תפקיד', () => {
     expect(landingPath(USERS.coordinator)).toBe('/home')
     expect(landingPath(user(['coordinator'], { landing: 'board' }))).toBe('/board')
     expect(landingPath(USERS.secretary)).toBe('/secretary/today')
-    expect(landingPath(USERS.super_secretary)).toBe('/secretary/today')
-    expect(landingPath(USERS.management)).toBe('/board')
+    expect(landingPath(USERS.super_role)).toBe('/super/requests')
+    expect(landingPath(user(['secretary', 'super_role']))).toBe('/secretary/today')
   })
 
   it('הכתובת הראשית מפנה לאזור של התפקיד', () => {
@@ -72,22 +71,22 @@ describe('ניתוב לפי תפקיד', () => {
     expect(screen.getByText('מסך /home')).toBeTruthy()
   })
 
-  it('הנהלה צופה בלוח ובאירוע, אבל לא יוצרת ולא עורכת', () => {
-    renderAt(USERS.management, '/events/12')
+  it('תפקיד-על צופה בלוח ובאירוע, אבל לא יוצרת ולא עורכת', () => {
+    renderAt(USERS.super_role, '/events/12')
     expect(screen.getByText('מסך /events/:id')).toBeTruthy()
     cleanup()
-    renderAt(USERS.management, '/events/new')
-    expect(screen.getByText('מסך /board')).toBeTruthy()
+    renderAt(USERS.super_role, '/events/new')
+    expect(screen.getByText('מסך /super/requests')).toBeTruthy()
     cleanup()
-    renderAt(USERS.management, '/events/12/edit')
-    expect(screen.getByText('מסך /board')).toBeTruthy()
+    renderAt(USERS.super_role, '/events/12/edit')
+    expect(screen.getByText('מסך /super/requests')).toBeTruthy()
   })
 
-  it('מזכירת-על נחשבת גם מזכירה, ורק היא מנהלת משתמשות', () => {
-    renderAt(USERS.super_secretary, '/secretary/today')
-    expect(screen.getByText('מסך /secretary/today')).toBeTruthy()
+  it('תפקיד-על מנהלת משתמשות ואינה נחשבת מזכירה', () => {
+    renderAt(USERS.super_role, '/secretary/today')
+    expect(screen.getByText('מסך /super/requests')).toBeTruthy()
     cleanup()
-    renderAt(USERS.super_secretary, '/admin')
+    renderAt(USERS.super_role, '/admin')
     expect(screen.getByText('מסך /admin')).toBeTruthy()
     cleanup()
     renderAt(USERS.secretary, '/admin')
@@ -95,7 +94,7 @@ describe('ניתוב לפי תפקיד', () => {
   })
 
   it('צוות לא נכנס למסכי התלמידה', () => {
-    for (const role of ['coordinator', 'secretary', 'management']) {
+    for (const role of ['coordinator', 'secretary', 'super_role']) {
       expect(canAccess(USERS[role], '/me')).toBe(false)
       expect(canAccess(USERS[role], '/me/makeups')).toBe(false)
     }
@@ -106,7 +105,7 @@ describe('ניתוב לפי תפקיד', () => {
     for (const [pattern, roles] of Object.entries(ROUTE_ROLES)) {
       const path = pattern.replace(':id', '1')
       for (const [role, me] of Object.entries(USERS)) {
-        const expected = roles.includes(role as never) || (role === 'super_secretary' && roles.includes('secretary'))
+        const expected = roles.includes(role as never)
         expect(canAccess(me, path), `${role} ${path}`).toBe(expected)
       }
     }

@@ -2,7 +2,6 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -10,7 +9,7 @@ from ..clock import today
 from ..db import get_db
 from ..models import (
     Call, CallItem, Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
-    MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, Student,
+    MakeupRequest, MakeupSlot, MRStatus, Role, Student,
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
@@ -19,10 +18,7 @@ from ..security import (
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
-from .makeup_sessions import session_out
 from ..services.history import record
-from ..services.importer import template_xlsx
-from ..services.kit import build_kit
 from ..services.lifecycle import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
 from ..services.notify import notify
 from ..services.util import (
@@ -112,57 +108,7 @@ def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get
 
 # ---------------- מועדי השלמה ----------------
 # יצירה, צפייה, שינוי, ביטול, הערות וטופס מבחן: routers/makeup_sessions.py (/makeup-sessions, M2 #147).
-# כאן נשארו רק התוצאות וההפקות של מועד (משימות 037–038).
-
-class ResultIn(BaseModel):
-    request_id: int
-    result: str
-    reason: str | None = None
-
-
-@router.post("/slots/{sid}/results")
-def slot_result(sid: int, body: ResultIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """רק מזכירה מזינה תוצאות השלמה (038)."""
-    mr = db.get(MakeupRequest, body.request_id)
-    if mr is None or mr.slot_id != sid:
-        bad("הנבחנת לא שייכת למועד")
-    mk.set_result(db, mr, body.result, user, body.reason)
-    db.commit()
-    return session_out(db, db.get(MakeupSlot, sid), user, full=True)
-
-
-@router.get("/slots/{sid}/kit.pdf")
-def slot_kit(sid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    exs = mk.slot_examinees(db, s, (MRStatus.placed,))
-    forms = {}
-    for m in exs:
-        f = db.query(MakeupForm).filter_by(event_id=m.debt.event_id).first()
-        if f:
-            forms[m.debt.event_id] = f
-    pdf = build_kit(s, exs, forms)
-    return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f"attachment; filename=kit-{s.date.isoformat()}.pdf"})
-
-
-@router.get("/slots/{sid}/examinees.xlsx")
-def slot_excel(sid: int, user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.event.title, m.debt.teacher_name or "",
-             MR_STATUS_LABEL[m.status.value]] for m in mk.slot_examinees(db, s, (MRStatus.placed,))]
-    data = template_xlsx(["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"], rows)
-    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f"attachment; filename=examinees-{s.date.isoformat()}.xlsx"})
-
-
-@router.get("/slots/{sid}/results-template.xlsx")
-def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    s = db.get(MakeupSlot, sid)
-    rows = [[m.debt.student.national_id, m.debt.student.full_name, m.debt.event.title, "", ""]
-            for m in mk.slot_examinees(db, s, (MRStatus.placed,))]
-    data = template_xlsx(["ת\"ז", "שם", "מבחן", "תוצאה", "סיבה"], rows)
-    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": "attachment; filename=results-template.xlsx"})
+# תוצאות, ערכת PDF, רשימת נבחנות ותבנית ייבוא של מועד (M5 #158): שם, תחת /makeup-sessions/{id}/results ו-/kit.
 
 
 # ---------------- שיבוצים (033, 035) ----------------
@@ -295,21 +241,21 @@ def grad_reminder_send(rid: int, user: User = Depends(SEC), db: Session = Depend
     return {"sent": n}
 
 
-# ---------------- הערות הנהלה על תלמידה ----------------
+# ---------------- הערות תפקיד-על על תלמידה ----------------
 
 class NoteIn(BaseModel):
     text: str
 
 
 @router.post("/students/{sid}/notes")
-def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role.management)), db: Session = Depends(get_db)):
+def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role.super_role)), db: Session = Depends(get_db)):
     """מגיעה למרכזות של המקצועות שבהם יש לה חובות, בסיכום היומי."""
     s = db.get(Student, sid)
     db.add(Note(author_id=user.id, target_type="student", target_id=sid, text=body.text))
     subj_ids = {d.subject_id for d in db.query(Debt).filter(Debt.student_id == sid).all() if d.subject_id}
     coords = {x.coordinator_id for x in db.query(Subject).filter(Subject.id.in_(subj_ids)).all() if x.coordinator_id}
     for cid in coords:
-        notify(db, db.get(User, cid), "management_note", f"הערת הנהלה על {s.full_name}", body=body.text,
+        notify(db, db.get(User, cid), "management_note", f"הערת תפקיד-על על {s.full_name}", body=body.text,
                channels=("digest",))
     db.commit()
     return {"sent_to": len(coords)}

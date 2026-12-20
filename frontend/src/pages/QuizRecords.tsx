@@ -23,6 +23,7 @@ export type QuizRecordRow = {
   student: string
   national_id: string
   present: boolean
+  result: 'pass' | 'fail' | null
   import_id: number | null
   filename: string | null
 }
@@ -57,14 +58,14 @@ export function QuizRecords() {
 
   return (
     <div className="stack">
-      <PageHead title={Q.title} sub={has('secretary', 'management') ? Q.subAll : Q.subMine} />
+      <PageHead title={Q.title} sub={has('secretary', 'super_role') ? Q.subAll : Q.subMine} />
       <Tabs value={kind} tabs={[['quiz', Q.kinds.quiz], ['viewing', Q.kinds.viewing]]}
-        onChange={(k) => { setKind(k); setPreview(null); setResult(null) }} />
+        onChange={(k) => { setKind(k); setPresence(''); setPreview(null); setResult(null) }} />
 
       {canImport && (
         <div className="card stack-sm">
           <h3>{Q.importTitle(Q.kinds[kind])}</h3>
-          <div className="muted">{Q.importHint}</div>
+          <div className="muted">{Q.importHint[kind]}</div>
           <div className="row wrap">
             <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, `תבנית-${kind}.xlsx`))}>{Q.template}</button>
             <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={['.xlsx']}
@@ -91,13 +92,13 @@ export function QuizRecords() {
             {base.data?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </Field>
-        <Field label={Q.filters.presence}>
+        {kind === 'viewing' && <Field label={Q.filters.presence}>
           <select value={presence} onChange={(e) => setPresence(e.target.value)}>
             <option value="">{Q.filters.all}</option>
             <option value="true">{Q.present}</option>
             <option value="false">{Q.absent}</option>
           </select>
-        </Field>
+        </Field>}
         <Field label={Q.filters.from}><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
         <Field label={Q.filters.to}><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
       </div>
@@ -109,7 +110,7 @@ export function QuizRecords() {
             <table className="t">
               <thead><tr>
                 <th>{Q.cols.student}</th><th>{Q.cols.nid}</th><th>{Q.cols.item}</th><th>{Q.cols.subject}</th>
-                <th>{Q.cols.date}</th><th>{Q.cols.presence}</th><th>{Q.cols.file}</th>
+                <th>{Q.cols.date}</th><th>{kind === 'quiz' ? Q.cols.result : Q.cols.presence}</th><th>{Q.cols.file}</th>
               </tr></thead>
               <tbody>{records.data.items.map((r) => (
                 <tr key={r.id}>
@@ -118,7 +119,7 @@ export function QuizRecords() {
                   <td>{r.item}</td>
                   <td>{r.subject}</td>
                   <td className="num">{short(r.date)}</td>
-                  <td>{r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
+                  <td>{r.result === 'fail' ? <span className="tag bad">{Q.failed}</span> : r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
                   <td className="faint">{r.filename ?? Q.manual}</td>
                 </tr>
               ))}</tbody>

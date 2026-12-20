@@ -527,11 +527,11 @@ class NoteIn(BaseModel):
 
 
 @router.post("/events/{eid}/notes")
-def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.management)), db: Session = Depends(get_db)):
-    """הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי."""
+def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.super_role)), db: Session = Depends(get_db)):
+    """הערת תפקיד-על על אירוע – מגיעה למרכזת של האירוע בסיכום היומי."""
     e = _get_event(db, eid)
     db.add(Note(author_id=user.id, target_type="event", target_id=e.id, text=body.text))
-    notify(db, e.owner, "management_note", f"הערת הנהלה על {e.title}", body=body.text, link=f"/events/{e.id}",
+    notify(db, e.owner, "management_note", f"הערת תפקיד-על על {e.title}", body=body.text, link=f"/events/{e.id}",
            channels=("digest",))
     db.commit()
     return {"ok": True}
@@ -591,8 +591,7 @@ def cancel_my_request(rid: int, user: User = Depends(require_roles(*WORKERS)), d
         raise HTTPException(404, "לא נמצא")
     if req.requester_id != user.id and not can_manage_event(db, user, req.event):
         forbid()
-    req_user = req.requester if req.requester_id != user.id else user
-    svc.cancel_request(db, req, req_user)
+    svc.cancel_request(db, req, user)  # user = מי שביטלה בפועל; ההיסטוריה בשם המבקשת (FIX9)
     db.commit()
     return {"ok": True}
 

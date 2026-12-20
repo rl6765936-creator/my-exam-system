@@ -153,7 +153,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
                  q: str | None = None, start: date | None = None, end: date | None = None,
                  present: bool | None = None, limit: int = 500,
                  user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.
     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות."""
     if kind is not None and kind not in ae.QUIZ_KIND_LABEL:
         bad("סוג לא מוכר (quiz / viewing)")
@@ -184,7 +184,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
         {"id": r.id, "kind": r.kind, "kind_label": ae.QUIZ_KIND_LABEL[r.kind], "item": r.item_name,
          "date": r.date.isoformat(), "subject_id": r.subject_id, "subject": r.subject.name if r.subject else None,
          "student_id": r.student_id, "student": r.student.full_name, "national_id": r.student.national_id,
-         "present": r.present, "import_id": r.import_id,
+         "present": r.present, "result": r.result.value if r.result else None, "import_id": r.import_id,
          "filename": r.import_job.filename if r.import_job else None} for r in rows]}
 
 
@@ -195,10 +195,10 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
 
 @router.get("/reports/old-debts")
 def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,
-              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
+              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
               db: Session = Depends(get_db)):
     """049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-    מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
+    מזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
     months, cutoff = mk.old_duty_cutoff(db)
     q = (db.query(Debt).join(Debt.event).join(Debt.student)
          .filter(Debt.status.in_(list(mk.OPEN_DEBT)), Debt.created_at < cutoff))
@@ -248,14 +248,13 @@ def home_count(user: User = Depends(require_roles(*STAFF)), db: Session = Depend
     if has_role(user, Role.coordinator):
         return {"count": len(hm.action_items(db, user))}
     if is_secretary(user):
-        return {"count": sum(x["value"] for x in hm.secretary_today(db))}
+        return {"count": hm.secretary_today(db)["total"]}
     return {"count": 0}
 
 
 @router.get("/home/secretary")
 def secretary_home(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    groups = hm.secretary_today(db)
-    return {"groups": groups, "empty": all(g["value"] == 0 for g in groups)}
+    return hm.secretary_today(db)
 
 
 # ---------------- קבצים ----------------

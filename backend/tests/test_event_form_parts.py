@@ -78,7 +78,7 @@ def test_student_api_never_returns_files_or_internal_notes(client, as_, db):
 @pytest.mark.parametrize("who,code", [
     ("miriam", 200),  # בעלת האירוע
     ("sara", 403), ("rivka", 403),  # מזכירה: רק באירוע שהיא יצרה בשם המרכזת (החלטה 125)
-    ("chana", 403), ("bracha", 403), ("hanhala", 403), ("talmida", 403),
+    ("chana", 403), ("bracha", 403), ("leah", 403), ("talmida", 403),
 ])
 def test_attach_file_permissions_per_role(client, as_, db, who, code):
     eid = _published(client, as_, db, 324, draft=True)
@@ -143,7 +143,7 @@ def test_regular_coordinator_cannot_choose_the_whole_institution(client, as_, db
 
 
 @pytest.mark.parametrize("who,code", [
-    ("bracha", 200), ("miriam", 403), ("chana", 403), ("sara", 400), ("rivka", 400), ("hanhala", 403), ("talmida", 403),
+    ("bracha", 200), ("miriam", 403), ("chana", 403), ("sara", 400), ("rivka", 400), ("leah", 403), ("talmida", 403),
 ])
 def test_institution_event_permissions_per_role(client, as_, db, who, code):
     body = _kodesh_body(db, "institution", None, _day(db, 338), type_="trip")

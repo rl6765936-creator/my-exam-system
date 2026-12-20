@@ -276,6 +276,47 @@ def test_requester_can_cancel_her_request(client, as_, db, no_availability):
     assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("chana")).status_code == 409
 
 
+def test_cancel_on_behalf_records_the_real_canceller_as_typed_by(client, as_, db, no_availability):
+    """FIX9: מזכירה שמבטלת בקשה של מרכזת נרשמת כמקלידה (typed_by); ההיסטוריה בשם המבקשת."""
+    d = _day(db)
+    req, eid = _request(client, as_, db, d)
+    db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
+    db.commit()
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("sara")).status_code == 200
+    db.expire_all()
+    assert db.get(ApprovalRequest, req.id).status == RequestStatus.cancelled
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert h.actor_id == _user(db, "chana").id
+    assert h.typed_by_id == _user(db, "sara").id
+
+
+def test_cancel_permission_by_role_on_an_event_made_on_behalf(client, as_, db, no_availability):
+    d = _day(db)
+    req, eid = _request(client, as_, db, d)
+    db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
+    db.commit()
+    for who in ("talmida", "miriam", "dvora", "bracha", "leah"):
+        assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
+    assert client.post(f"/api/approvals/{req.id}/cancel").status_code == 401
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("rivka")).status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert (h.actor_id, h.typed_by_id) == (_user(db, "chana").id, _user(db, "rivka").id)
+
+
+def test_cancel_by_the_requester_herself_has_no_typed_by(client, as_, db, no_availability):
+    d = _day(db)
+    req, _ = _request(client, as_, db, d)
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("chana")).status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert h.actor_id == _user(db, "chana").id
+    assert h.typed_by_id in (None, h.actor_id)
+
+
 # ======================= [071] זמני תגובה, דחיפות ופקיעה =======================
 
 def _sd_free_week(db) -> date:
@@ -520,7 +561,7 @@ def test_delete_draft_and_pending_by_owner_only(client, as_, db, no_availability
 
 # ======================= הרשאות לכל תפקיד =======================
 
-ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "hanhala")
+ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "leah")
 
 
 @pytest.mark.parametrize("who", ALL)
@@ -534,16 +575,16 @@ def test_pending_and_mine_by_role(client, as_, who):
 def test_request_detail_vote_and_cancel_permissions(client, as_, db, no_availability):
     d = _day(db)
     req, _ = _request(client, as_, db, d)
-    # צפייה: המבקשת, המאשרת, מזכירות; לא מרכזת אחרת, לא תלמידה, לא הנהלה
+    # צפייה: המבקשת, המאשרת, מזכירות; תפקיד-על; לא מרכזת אחרת, לא תלמידה
     for who, code in (("chana", 200), ("miriam", 200), ("sara", 200), ("rivka", 200), ("dvora", 403),
-                      ("talmida", 403), ("hanhala", 403)):
+                      ("talmida", 403), ("leah", 200)):
         assert client.get(f"/api/approvals/{req.id}", headers=as_(who)).status_code == code, who
     # הצבעה: רק מרכזת שהבקשה ממתינה לה
-    for who, code in (("talmida", 403), ("sara", 403), ("hanhala", 403), ("dvora", 403), ("chana", 403)):
+    for who, code in (("talmida", 403), ("sara", 403), ("leah", 403), ("dvora", 403), ("chana", 403)):
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_(who), json={"decision": "approved"})
         assert r.status_code == code, (who, r.text)
-    # ביטול: המבקשת (או מזכירה שמנהלת את האירוע בשמה); לא המאשרת, לא תלמידה, לא הנהלה
-    for who in ("miriam", "talmida", "hanhala"):
+    # ביטול: המבקשת (או מזכירה שמנהלת את האירוע בשמה); לא המאשרת, לא תלמידה, לא תפקיד-על
+    for who in ("miriam", "talmida", "leah"):
         assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
     assert client.get("/api/approvals/999999", headers=as_("chana")).status_code == 404
     db.query(ApprovalRequest).filter_by(id=req.id).update({"status": RequestStatus.cancelled})
@@ -551,7 +592,7 @@ def test_request_detail_vote_and_cancel_permissions(client, as_, db, no_availabi
 
 
 def test_availability_permissions(client, as_, db, no_availability):
-    for who in ("talmida", "sara", "hanhala"):
+    for who in ("talmida", "sara", "leah"):
         r = client.put("/api/me/availability", headers=as_(who), json={"until": None})
         assert r.status_code == 403, who
     assert client.put("/api/me/availability", json={"until": None}).status_code == 401
@@ -602,12 +643,16 @@ def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(cli
         assert r.status_code == 403, r.text
         assert req.id not in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
         assert not client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()["can_vote"]
+        sec = next(x for x in client.get("/api/home/secretary", headers=as_("sara")).json()["sections"]
+                   if x["key"] == "overdue_requests")
+        assert req.id not in [i["id"] for i in sec["items"]]
     with clock.frozen(datetime.combine(sun + timedelta(days=1), time(9, 0))):  # עבר חצי הזמן ואין תשובה
         assert req.id in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
         out = client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()
         assert out["can_vote"] and out["approve_only"]
-        today_ = {c["key"]: c["value"] for c in client.get("/api/home/secretary", headers=as_("sara")).json()["groups"]}
-        assert today_["approvals_overdue"] >= 1
+        sec = next(x for x in client.get("/api/home/secretary", headers=as_("sara")).json()["sections"]
+                   if x["key"] == "overdue_requests")
+        assert req.id in [i["id"] for i in sec["items"]]
         # דחייה – רק המרכזת
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
                         json={"decision": "rejected", "note": "לא"})
