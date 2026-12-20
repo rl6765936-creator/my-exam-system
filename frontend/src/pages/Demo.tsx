@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { post } from '../api'
+import { useAuth } from '../auth'
 import { dateTime } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Loading, Modal, PageHead, useAct } from '../ui'
@@ -9,12 +10,16 @@ const CALL_STATUS: Record<string, string> = { scheduled: 'מתוזמנת', sent:
 
 export default function Demo() {
   const act = useAct()
+  const { has } = useAuth()
   const { data, error, reload } = useApi<any>('/demo/outbox')
   const [mail, setMail] = useState<any>(null)
   return (
     <div className="stack">
       <PageHead title="כלי דמו" sub="באב הטיפוס מיילים וצינתוקים לא יוצאים החוצה. הם נשמרים כאן כדי שאפשר יהיה לראות מה נשלח">
-        <button className="btn primary" onClick={async () => { if (await act(() => post('/demo/run-daily'), 'המשימות היומיות רצו: תזכורות, תפוגות, צינתוקים וסיכום יומי')) reload() }}>הרצת המשימות היומיות עכשיו</button>
+        {/* ההרצה בשרת פתוחה רק למרכזת ולמזכירה (WORKERS). תפקיד-על לבדו רואה את התיבה בלבד (FIX31, #282) */}
+        {(has('coordinator') || has('secretary')) && (
+          <button className="btn primary" onClick={async () => { if (await act(() => post('/demo/run-daily'), 'המשימות היומיות רצו: תזכורות, תפוגות, צינתוקים וסיכום יומי')) reload() }}>הרצת המשימות היומיות עכשיו</button>
+        )}
       </PageHead>
       {!data ? <Loading error={error} /> : (
         <div className="grid2" style={{ alignItems: 'start' }}>

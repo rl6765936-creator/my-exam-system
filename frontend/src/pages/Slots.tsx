@@ -1,6 +1,6 @@
 // מועדי השלמה (M2, #147): רשימה עם סינון, יצירה ופרסום, שינוי עם תצוגת השפעה, ביטול, הערות וטופסי מבחן.
 // השרת: /api/makeup-sessions (routers/makeup_sessions.py), כולל תוצאות, ערכת PDF ורשימת נבחנות (M5, #158).
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, download, patch, post } from '../api'
 import { useAuth } from '../auth'
@@ -99,16 +99,26 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
   const toggle = (list: number[], set: (v: number[]) => void, id: number, on: boolean) => { set(on ? [...list, id] : list.filter((x) => x !== id)); setImpact(null) }
   // מבחנים שכבר במועד מוצגים גם אם אין להם עוד חובות פתוחות
   const examRows = [...(exams.data || []), ...(session?.events || []).filter((e: any) => !(exams.data || []).some((x) => x.id === e.id))]
-  const save = async () => {
+  // נעילה בזמן שבקשה רצה (FIX31, #282): לחיצה כפולה על "פרסום המועד" יצרה שני מועדים, שתי סדרות התראות ושני שיבוצים.
+  // ה-ref חוסם גם לחיצה שנייה שמגיעה לפני שהכפתור הספיק להיות מושבת.
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const locked = async (f: () => Promise<void>) => {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try { await f() } finally { running.current = false; setBusy(false) }
+  }
+  const save = () => locked(async () => {
     const ok = session
       ? await act(() => patch(`/makeup-sessions/${session.id}`, { ...body, reason }), S.changed)
       : await act(() => post('/makeup-sessions', body), S.published)
     if (ok) onClose(true)
-  }
-  const preview = async () => {
+  })
+  const preview = () => locked(async () => {
     const r = await act(() => post<Impact>(`/makeup-sessions/${session.id}/preview`, body))
     if (r) setImpact(r)
-  }
+  })
   return (
     <Modal title={session ? S.editTitle : S.createTitle} onClose={() => onClose(false)} wide>
       <div className="stack">
@@ -141,7 +151,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
           <>
             <Field label={S.reason}><textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <div className="row wrap">
-              <button className="btn" disabled={!date || (!subs.length && !evs.length)} onClick={preview}>{S.preview}</button>
+              <button className="btn" disabled={busy || !date || (!subs.length && !evs.length)} onClick={preview}>{S.preview}</button>
             </div>
             {impact && (
               <div className="note" role="status">
@@ -152,7 +162,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
             )}
           </>
         )}
-        <button className="btn primary" disabled={!date || (!subs.length && !evs.length) || (session && !reason.trim())} onClick={save}>
+        <button className="btn primary" disabled={busy || !date || (!subs.length && !evs.length) || (session && !reason.trim())} onClick={save}>
           {session ? S.saveChange : S.publish}
         </button>
       </div>

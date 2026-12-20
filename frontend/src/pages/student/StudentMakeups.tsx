@@ -165,7 +165,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
   }
   return (
     <Modal title={mode === 'request' ? M.requestTitle(card.subject) : changing || card.next_action === 'pending' ? M.changeTitle(card.subject) : `${M.pick}: ${card.subject}`} onClose={onClose}>
-      {!data ? <Loading /> : !data.length ? <Empty>{M.noDays}</Empty> : (
+      {!data ? <Loading error={res.error} /> : !data.length ? <Empty>{M.noDays}</Empty> : (
         <div className="stack-sm">
           <div className="faint">{M.chooseDay}</div>
           {data.map((s) => (
