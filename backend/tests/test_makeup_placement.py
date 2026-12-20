@@ -7,6 +7,7 @@ import itertools
 from datetime import datetime, time, timedelta
 
 import pytest
+from fastapi import HTTPException
 
 from app.clock import frozen, today
 from app.models import (
@@ -21,7 +22,7 @@ from app.services import makeup_sessions as ms
 from app.services.coordinator_prefs import APPROVAL_IN_PERSON
 from app.services.util import with_check_digit
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 _n = itertools.count(1)
@@ -388,6 +389,46 @@ def test_cancel_of_approved_placement_needs_reason_and_approval(db):
     db.rollback()
 
 
+@pytest.mark.parametrize("days_after", [0, 1])
+def test_no_day_change_on_or_after_the_placed_day(db, days_after):
+    """FIX4 (#204): ביום ההשלמה או אחריו אי אפשר להחליף יום – אחרת התלמידה נעלמת מרשימת היום שעבר."""
+    st, subj = _student(db), _fresh_subject(db)
+    first = _slot(db, subject=subj)
+    d = _duty(db, st, reason=DebtReason.failed, subject=subj)
+    a = mk.active_request(d)
+    assert a.slot_id == first.id and a.status == MRStatus.placed
+    later = _slot(db, days=(first.date - today()).days + 30, subject=subj)  # יום חדש שעוד לא עבר
+    with frozen(datetime.combine(first.date + timedelta(days=days_after), time(8))):
+        with pytest.raises(HTTPException) as ei:
+            pl.pick(db, a, later, _user(db, STUDENT))
+    assert ei.value.status_code == 400
+    assert "יום ההשלמה" in str(ei.value.detail)
+    assert a.slot_id == first.id and a.status == MRStatus.placed
+    db.rollback()
+
+
+@pytest.mark.parametrize("kind", ["change", "cancel"])
+def test_coordinator_cannot_approve_change_on_or_after_the_placed_day(db, kind):
+    """FIX4 (#204): בקשת החלפה או ביטול שממתינה לא מאושרת ביום ההשלמה או אחריו. דחייה עדיין אפשרית."""
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    placed_day = mr.slot
+    if kind == "change":
+        far = (placed_day.date - today()).days + 30  # יום חדש רחוק, כדי שהוא עצמו עוד לא עבר
+        pl.pick(db, mr, _slot(db, days=far), _user(db, SEC))
+    else:
+        pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")
+    cr = pl.pending_change(db, mr)
+    with frozen(datetime.combine(placed_day.date + timedelta(days=1), time(8))):
+        with pytest.raises(HTTPException) as ei:
+            pl.decide_change(db, cr, _user(db, COORD), True, None)
+        assert ei.value.status_code == 400 and "יום ההשלמה" in str(ei.value.detail)
+        assert cr.status == "pending" and mr.slot_id == placed_day.id and mr.status == MRStatus.placed
+        pl.decide_change(db, cr, _user(db, COORD), False, None)
+    assert cr.status == "rejected" and mr.slot_id == placed_day.id
+    db.rollback()
+
+
 def test_change_request_expires_on_the_new_day(db):
     mr = _pending(db)
     pl.decide(db, [mr], _user(db, COORD), True, None)
@@ -397,6 +438,55 @@ def test_change_request_expires_on_the_new_day(db):
     with frozen(datetime.combine(new.date, time(7))):
         assert pl.expire_pending(db)["changes_expired"] >= 1
     assert cr.status == "expired" and mr.status == MRStatus.placed
+    db.rollback()
+
+
+# ---------------- בקשת שינוי אחרי תוצאה (FIX5, #205) ----------------
+
+def test_result_closes_pending_cancel_request(db):
+    """תרחיש א: ביקשה ביטול, ואחר כך נבחנה ועברה. הבקשה נסגרת ויוצאת מהבקשות הממתינות של המרכזת."""
+    mr = _pending(db)
+    coord = _user(db, COORD)
+    pl.decide(db, [mr], coord, True, None)
+    assert pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")["result"] == "change_requested"
+    cr = pl.pending_change(db, mr)
+    mk.set_result(db, mr, "passed", _user(db, SEC))
+    assert cr.status == "cancelled" and mr.status == MRStatus.passed
+    assert not any(it["id"] == cr.id for it in home.p_makeup_changes(db, coord, {coord.id}))
+    assert any("הוזנה תוצאה" in h.action for h in db.query(History).filter_by(entity_type="makeup_request",
+                                                                               entity_id=mr.id))
+    db.rollback()
+
+
+def test_change_request_cannot_be_approved_after_no_show(db):
+    """תרחיש ב: ביקשה החלפה, ואחר כך סומנה "לא הגיעה". הבקשה נסגרת, ואישור מאוחר נדחה ב-409."""
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    old = mr.slot_id
+    pl.pick(db, mr, _slot(db), _user(db, SEC))
+    cr = pl.pending_change(db, mr)
+    mk.set_result(db, mr, "no_show", _user(db, SEC), reason="חולה")
+    assert cr.status == "cancelled" and mr.status == MRStatus.awaiting_session_choice and mr.slot_id == old
+    cr.status = "pending"  # גם אם נשארה בקשה פתוחה – אי אפשר לאשר שינוי לשיבוץ שכבר לא בתוקף
+    with pytest.raises(HTTPException) as e:
+        pl.decide_change(db, cr, _user(db, COORD), True, None)
+    assert e.value.status_code == 409 and mr.slot_id == old
+    db.rollback()
+
+
+def test_cancel_request_expires_on_the_makeup_day(db):
+    """בקשת ביטול שלא אושרה עד יום ההשלמה – פגה, כמו בקשת החלפה (החלטה 316)."""
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")
+    cr = pl.pending_change(db, mr)
+    with frozen(datetime.combine(mr.slot.date - timedelta(days=1), time(7))):
+        pl.expire_pending(db)
+    assert cr.status == "pending"
+    with frozen(datetime.combine(mr.slot.date, time(7))):
+        assert pl.expire_pending(db)["changes_expired"] >= 1
+    assert cr.status == "expired" and mr.status == MRStatus.placed
+    assert _notes(db, mr.debt.student, "slot_change")
     db.rollback()
 
 
@@ -477,3 +567,22 @@ def test_change_decide_roles(client, as_, db, who, expected):
     if expected == 200:
         db.expire_all()
         assert db.get(SlotChangeRequest, cr.id).status == "rejected"
+
+
+def test_urgency_counts_school_days_not_calendar_days(db):
+    """FIX6 (#206): דחיפות בקשת השלמה נספרת בימי לימודים, באותו כלל כמו בקשת אישור ("יומיים או פחות")."""
+    from app.services.school_calendar import SchoolDays
+    sd = SchoolDays(db)
+    sun = today() + timedelta(days=60)
+    while not (sun.weekday() == 6 and all(sd.is_school_day(sun + timedelta(days=i)) for i in range(6))):
+        sun += timedelta(days=1)
+    mon, wed, fri = sun + timedelta(days=1), sun + timedelta(days=3), sun + timedelta(days=5)
+
+    def urgent(on, slot_day):
+        with frozen(datetime.combine(on, time(9))):
+            return pl.is_urgent(db, MakeupSlot(date=slot_day, time=time(14)))
+
+    assert urgent(mon, wed)  # שני לרביעי: בדיוק שני ימי לימודים, הגבול נחשב דחוף
+    assert urgent(fri, sun + timedelta(days=7))  # שישי לראשון: שבת לא נספרת, יום לימודים אחד
+    assert not urgent(sun, wed)  # ראשון לרביעי: שלושה ימי לימודים
+    assert not pl.is_urgent(db, None)

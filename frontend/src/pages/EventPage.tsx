@@ -41,7 +41,7 @@ export default function EventPage() {
     if (isExam && published) tabs.push(['attendance', 'נוכחות ותוצאות'])
     tabs.push(['files', 'קבצים, טופס השלמה והערות'])
     tabs.push(['history', 'היסטוריה'])
-  } else if (has('management')) tabs.push(['files', 'הערות הנהלה'])
+  } else if (has('super_role')) tabs.push(['files', 'הערות תפקיד-על'])
 
   return (
     <div>
@@ -287,12 +287,12 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         </div>
       )}
       <div className="card stack-sm">
-        <h3>הערות הנהלה</h3>
+        <h3>הערות תפקיד-על</h3>
         {!e.notes?.length && <div className="faint">אין הערות</div>}
         {e.notes?.map((n: any, i: number) => (
           <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint">{dateTime(n.created_at)}</span><div>{n.text}</div></div>
         ))}
-        {has('management') && (
+        {has('super_role') && (
           <div className="stack-sm">
             <textarea placeholder="הערה למרכזת (תגיע אליה בסיכום היומי, התלמידות לא רואות)" value={note} onChange={(x) => setNote(x.target.value)} />
             <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), 'ההערה נשמרה')) { setNote(''); reload() } }}>שמירת הערה</button>

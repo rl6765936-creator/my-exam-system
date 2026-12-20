@@ -12,7 +12,7 @@ from app.models import EXAM_TYPES, Event, EventStatus, History, MakeupForm, Stor
 from app.security import can_manage_event, full_event_view
 from app.services import files
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 PDF = b"%PDF-1.4\n%test\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"

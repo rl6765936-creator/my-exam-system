@@ -151,6 +151,41 @@ def test_postpone_and_advance_rules_are_enforced_on_the_server(client, as_, db, 
     assert text in (r.json().get("rule_error") or ""), r.text
 
 
+# FIX11 (#228): תאריך חדש בעבר, והזזת אירוע שכבר התקיים
+
+PAST_NEW_DATE = "התאריך החדש חייב להיות אחרי היום"
+PAST_EVENT = "האירוע כבר התקיים"
+
+
+def test_new_date_today_or_yesterday_is_refused_and_tomorrow_is_allowed(client, as_, db, no_availability):
+    e = _event(db, "chana", _day(db))
+    sd = SchoolDays(db)
+    for bad_day in (today(), today() - timedelta(days=1), sd.add(today(), -1)):
+        r = _change(client, as_, "chana", e.id, bad_day)
+        assert r.status_code == 400 and PAST_NEW_DATE in r.text, (bad_day, r.text)
+        pv = client.post(f"/api/events/{e.id}/change-date/preview", headers=as_("chana"),
+                         json={"date": bad_day.isoformat()})
+        assert PAST_NEW_DATE in (pv.json().get("rule_error") or ""), pv.text
+    tomorrow = sd.add(today(), 1)
+    pv = client.post(f"/api/events/{e.id}/change-date/preview", headers=as_("chana"),
+                     json={"date": tomorrow.isoformat()})
+    assert pv.json().get("rule_error") is None, pv.text
+    r = _change(client, as_, "chana", e.id, tomorrow)
+    assert r.status_code == 200 and r.json()["status"] == "published", r.text
+    db.expire_all()
+    assert db.get(Event, e.id).date == tomorrow
+
+
+def test_an_exam_that_already_took_place_cannot_be_moved(client, as_, db, no_availability):
+    past = _event(db, "chana", today() - timedelta(days=3))
+    r = _change(client, as_, "chana", past.id, _day(db))
+    assert r.status_code == 400 and PAST_EVENT in r.text, r.text
+    db.expire_all()
+    assert db.get(Event, past.id).date == today() - timedelta(days=3)
+    assert not _notes(db, "adjacent_change", ref_id=past.id)
+
+
+
 # ---------- הצעת האפיון 18.12 §6: הקדמה ----------
 
 def test_advance_sends_in_app_and_a_call(client, as_, db, calls, no_availability):
@@ -500,6 +535,35 @@ def test_cancelled_exam_cannot_be_changed_again(client, as_, db, no_availability
     assert _change(client, as_, "chana", e.id, _day(db)).status_code == 400
 
 
+def _open_request_on(client, as_, db) -> Event:
+    """אירוע של חנה עם בקשת שינוי תאריך פתוחה (מתנגש עם מבחן של מרים)."""
+    d, target = _day(db), _day(db)
+    e = _event(db, "chana", d)
+    _event(db, "miriam", target)
+    r = _change(client, as_, "chana", e.id, target, send_request=True)
+    assert r.status_code == 200 and r.json()["status"] == "pending", r.text
+    return e
+
+
+def _assert_locked(r):
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "event_locked", r.text
+
+
+def test_open_request_locks_change_date_with_409_event_locked(client, as_, db, no_availability):
+    e = _open_request_on(client, as_, db)
+    _assert_locked(_change(client, as_, "chana", e.id, _day(db)))
+    db.expire_all()
+    assert db.get(Event, e.id).status == EventStatus.published
+
+
+def test_open_request_locks_cancel_with_409_event_locked(client, as_, db, no_availability):
+    e = _open_request_on(client, as_, db)
+    _assert_locked(_cancel(client, as_, "chana", e.id))
+    db.expire_all()
+    assert db.get(Event, e.id).status == EventStatus.published
+
+
 def test_cancel_closes_a_pending_approval_request_of_the_event(client, as_, db, no_availability):
     d, target = _day(db), _day(db)
     e = _event(db, "chana", d)
@@ -675,7 +739,7 @@ def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availabi
 
 # ======================= הרשאות לכל תפקיד =======================
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 
 
 def _calls_for(eid, d):

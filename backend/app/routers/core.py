@@ -439,13 +439,13 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
     return student_out(s)
 
 
-# ---------------- ניהול משתמשות ורשימת מקצועות (מזכירת-על) ----------------
+# ---------------- ניהול משתמשות ורשימת מקצועות (תפקיד-על) ----------------
 
-SUPER = require_roles(Role.super_secretary)
+SUPER = require_roles(Role.super_role)
 
 
 # ---------------- הגדרות מערכת (משימה 106; אפיון טכנולוגי §14) ----------------
-# תפקיד admin = מזכירת-על (DECISIONS.md, החלטה 73)
+# תפקיד admin = תפקיד-על (DECISIONS.md, החלטה 73)
 
 class SettingIn(BaseModel):
     value: Any = None
@@ -496,7 +496,7 @@ class UserIn(BaseModel):
 def _notify_perm_change(db: Session, target: User, actor: User, what: str):
     notify(db, target, "perm_change", f"ההרשאות שלך עודכנו: {what}", channels=("in_app", "digest"))
     if target.id == actor.id:
-        for u in users_with(db, Role.super_secretary):
+        for u in users_with(db, Role.super_role):
             if u.id != actor.id:
                 notify(db, u, "perm_change", f"{actor.full_name} שינתה הרשאות של עצמה: {what}")
 
@@ -507,7 +507,7 @@ def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = D
         bad("שם המשתמשת תפוס")
     if not body.password:
         bad("יש לקבוע סיסמה ראשונית")
-    # הסיסמה שמזכירת-העל קובעת היא זמנית: חובה להחליף בכניסה הראשונה (משימה 107)
+    # הסיסמה שנקבעת כאן היא זמנית: חובה להחליף בכניסה הראשונה (משימה 107)
     u = User(username=body.username, full_name=body.full_name, password_hash=hash_password(body.password),
              must_change_password=True, roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
              perms=[p for p in body.perms if p in Perm._value2member_map_], phone=body.phone, email=body.email)
@@ -525,9 +525,9 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
     if u is None:
         raise HTTPException(404, "לא נמצא")
     new_roles = [r for r in body.roles if r in Role._value2member_map_ and r != "student"]
-    if Role.super_secretary.value in (u.roles or []) and Role.super_secretary.value not in new_roles:
-        if len(users_with(db, Role.super_secretary)) <= 2:
-            bad("במערכת צריכות להיות לפחות שתי מזכירות-על")
+    if Role.super_role.value in (u.roles or []) and Role.super_role.value not in new_roles:
+        if len(users_with(db, Role.super_role)) <= 2:
+            bad("במערכת צריכות להיות לפחות שתי בעלות תפקיד-על")
     old = {"roles": u.roles, "perms": u.perms, "specializations": [s.id for s in u.specializations]}
     u.full_name, u.phone, u.email = body.full_name, body.phone, body.email
     u.roles = new_roles
@@ -549,8 +549,8 @@ def admin_deactivate(uid: int, user: User = Depends(SUPER), db: Session = Depend
     u = db.get(User, uid)
     if db.query(Subject).filter(Subject.coordinator_id == uid).count():
         bad("אי אפשר להשבית מרכזת שעדיין יש לה מקצועות. קודם מעבירים אותם")
-    if u.has(Role.super_secretary) and len(users_with(db, Role.super_secretary)) <= 2:
-        bad("במערכת צריכות להיות לפחות שתי מזכירות-על")
+    if u.has(Role.super_role) and len(users_with(db, Role.super_role)) <= 2:
+        bad("במערכת צריכות להיות לפחות שתי בעלות תפקיד-על")
     u.active = False
     record(db, "user", u.id, "השבתת חשבון", actor=user)
     for a in db.query(Availability).filter(Availability.substitute_id == uid).all():

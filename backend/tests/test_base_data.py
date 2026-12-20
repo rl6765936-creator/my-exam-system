@@ -122,7 +122,7 @@ def test_students_list_per_role(client, as_):
     assert "phone" in r.json()[0]  # מזכירה רואה פרטי קשר
     r = client.get("/api/students", headers=as_("miriam"))
     assert r.status_code == 200 and "phone" not in r.json()[0]
-    assert client.get("/api/students", headers=as_("hanhala")).status_code == 200
+    assert client.get("/api/students", headers=as_("leah")).status_code == 200
     assert client.get("/api/students", headers=as_("talmida")).status_code == 403
     assert client.get("/api/students").status_code == 401
 
@@ -142,7 +142,7 @@ def test_group_with_students_api_per_role(client, as_, db):
 def test_only_secretary_creates_students(client, as_):
     body = _body(with_check_digit("7654321"))
     assert client.post("/api/students", headers=as_("miriam"), json=body).status_code == 403
-    assert client.post("/api/students", headers=as_("hanhala"), json=body).status_code == 403
+    assert client.post("/api/students", headers=as_("leah"), json=body).status_code == 403
     assert client.post("/api/students", headers=as_("talmida"), json=body).status_code == 403
 
 

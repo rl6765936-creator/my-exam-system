@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
@@ -270,6 +270,11 @@ def expire_and_remind(db: Session) -> dict:
 # ---------------- שינוי תאריך (082, 083) ----------------
 
 def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
+    # FIX11 (#228): לא מזיזים אירוע שכבר התקיים, ולא מזיזים אל היום או אל העבר (תלמידות היו מקבלות "הוקדם")
+    if event.date < today():
+        return "האירוע כבר התקיים ואי אפשר להזיז אותו"
+    if new_date <= today():
+        return "התאריך החדש חייב להיות אחרי היום"
     day_err = school_day_error(db, event.type, new_date)
     if day_err:
         return day_err
@@ -379,11 +384,6 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
-    for p in db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending).all():
-        p.status = PostponeStatus.cancelled  # המבחן בוטל: הבקשה מתבטלת (P1; מכונת המצבים במודל)
-        record(db, "postpone", p.id, "הבקשה בוטלה: המבחן בוטל", actor=actor, new={"status": p.status})
-        notify(db, p.student, "postpone_decision", f"בקשת הדחייה ב{event.title} בוטלה", body="המבחן בוטל",
-               ref_type="postpone", ref_id=p.id)
     notify_kodesh_partner(db, event, actor, "ביטלה")
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,

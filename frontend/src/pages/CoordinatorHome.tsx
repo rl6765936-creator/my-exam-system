@@ -47,7 +47,7 @@ const INFO_GROUP: [string, string, (k: string) => boolean][] = [
   ['decisions', 'החלטות על בקשות שלי', (k) => k.startsWith('request_') || k.startsWith('approval') || k === 'back'],
   ['events', 'שינויים באירועים', (k) => k.startsWith('event_') || k.startsWith('draft') || k === 'on_behalf' || k.startsWith('kodesh')],
   ['makeup', 'השלמות ותלמידות', (k) => k.includes('eligib') || k.includes('postpone') || k.includes('makeup') || k.includes('debt') || k.includes('membership')],
-  ['notes', 'הערות הנהלה', (k) => k.includes('note')],
+  ['notes', 'הערות תפקיד-על', (k) => k.includes('note')],
 ]
 
 export default function CoordinatorHome() {
