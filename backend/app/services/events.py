@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
