@@ -565,7 +565,7 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
         evs = [e for e in evs if e.list_status == ListStatus.pending]
     elif filter == "missing_form":
         from ..services.makeup_sessions import missing_forms, missing_forms_by_event
-        if has_role(user, Role.coordinator):
+        if scope == "mine" and has_role(user, Role.coordinator):
             # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
             ids = set(missing_forms_by_event(db, acting_ids(db, user)))
         else:

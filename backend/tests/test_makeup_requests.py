@@ -511,3 +511,20 @@ def test_lifecycle_daily_no_longer_sends_its_own_reminder():
     # התזכורת עברה למשימה משלה, כדי שלא תישלח פעמיים
     assert '"eligibility_reminder"' not in inspect.getsource(lifecycle.run_daily)
 
+
+
+# ---------------- בקשת זכאות מרובה: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+def test_batch_request_is_once_in_the_daily_digest(db):
+    """החלטה 205: הבקשות מופיעות בסיכום היומי פעם אחת, דרך "בקשות ממתינות", ולא גם כהתראה."""
+    db.query(Notification).filter(Notification.kind == "eligibility_new").delete()
+    db.flush()
+    a, b = _duty(db), _duty(db)
+    mrs = mr_svc.open_requests(db, [a, b], _user(db, STUDENT))
+    coord = _user(db, COORD)
+    [n] = db.query(Notification).filter_by(user_id=coord.id, kind="eligibility_new").all()
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    rows = {r["id"] for it in home.action_items(db, coord) if it["type"] == "eligibility" for r in it["data"]["rows"]}
+    assert {mr.id for mr in mrs} <= rows
+    db.rollback()
