@@ -64,7 +64,10 @@ def test_results_template_with_formula_like_name_stays_text_and_reimports(client
         h = as_(SEC)
         p = client.post(f"/api/events/{eid}/results/import", headers=h, files={"file": ("results.xlsx", buf.getvalue())})
         assert p.status_code == 200, p.text
-        assert len(p.json()["ok"]) == 1 and not p.json()["errors"], p.json()
+        # שאר התלמידות בתבנית בלי נוכחות ולכן בשגיאות; התלמידה עם השם נקלטה כרגיל
+        ok = p.json()["ok"]
+        assert len(ok) == 1 and ok[0]["row"]["ת\"ז"] == st.national_id, p.json()
+        assert all(e["row"]["ת\"ז"] != st.national_id for e in p.json()["errors"])
         c = client.post(f"/api/imports/{p.json()['import_id']}/commit", headers=h)
         assert c.status_code == 200 and c.json()["saved"] == 1, c.text
     finally:

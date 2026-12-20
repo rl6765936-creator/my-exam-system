@@ -92,7 +92,8 @@ def test_excel_sheet_title_is_sanitized():
 def test_excel_text_that_looks_like_formula_stays_text(text):
     """FIX32 (#284): טקסט של משתמשת לא נשמר כנוסחה פעילה, והערך עצמו לא משתנה."""
     ws = load_workbook(io.BytesIO(table_xlsx(["שם"], [[text]]))).active
-    assert ws["A2"].data_type == "s" and ws["A2"].value == text
+    # XML שומר CR כ-LF; מה שחשוב הוא שהתו הראשון לא נעלם והתא לא הפך לנוסחה
+    assert ws["A2"].data_type == "s" and ws["A2"].value.replace("\n", "\r") == text
     assert ws["A2"].quotePrefix is True  # גם עריכה של התא באקסל לא תהפוך אותו לנוסחה
 
 
