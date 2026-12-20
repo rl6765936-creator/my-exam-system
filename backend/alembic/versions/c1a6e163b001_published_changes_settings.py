@@ -24,8 +24,9 @@ down_revision: Union[str, Sequence[str], None] = 'e4a1b2c3d154'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-KEYS = ["changes.call_on_advance", "changes.cancel_approved_postponement_duties", "changes.auto_move_makeup",
-        "changes.late_trip_alert"]
+NEW_SETTINGS = {"changes.call_on_advance": True, "changes.cancel_approved_postponement_duties": True,
+                "changes.auto_move_makeup": True, "changes.late_trip_alert": True}
+KEYS = list(NEW_SETTINGS)
 
 settings_table = sa.table('settings', sa.column('key', sa.String), sa.column('value', sa.JSON))
 
