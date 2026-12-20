@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "ActiveIn": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "ActiveIn",
+        "type": "object"
+      },
       "AttStatus": {
         "description": "מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results\n(attendance, result, status) דרך AttendanceResult.outcome (החלטה 200).",
         "enum": [
@@ -2498,6 +2511,35 @@
         "title": "StudentStatus",
         "type": "string"
       },
+      "SubjectEditIn": {
+        "properties": {
+          "is_kodesh": {
+            "default": false,
+            "title": "Is Kodesh",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "specialization_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specialization Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SubjectEditIn",
+        "type": "object"
+      },
       "SubjectIn": {
         "properties": {
           "is_kodesh": {
@@ -2869,6 +2911,59 @@
         "summary": "Admin Update Spec"
       }
     },
+    "/api/admin/specializations/{sid}/active": {
+      "post": {
+        "description": "הורדת התמחות מהבחירה (active=false) או החזרה, באותם כללים כמו מקצוע.",
+        "operationId": "admin_spec_active_api_admin_specializations__sid__active_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Spec Active"
+      }
+    },
     "/api/admin/subjects": {
       "post": {
         "operationId": "admin_create_subject_api_admin_subjects_post",
@@ -2908,6 +3003,111 @@
           }
         ],
         "summary": "Admin Create Subject"
+      }
+    },
+    "/api/admin/subjects/{sid}": {
+      "put": {
+        "operationId": "admin_update_subject_api_admin_subjects__sid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Update Subject"
+      }
+    },
+    "/api/admin/subjects/{sid}/active": {
+      "post": {
+        "description": "הורדת מקצוע מהבחירה (active=false) או החזרה. אי אפשר להוריד כשיש מבחנים עתידיים או חובות פתוחות.",
+        "operationId": "admin_subject_active_api_admin_subjects__sid__active_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Subject Active"
       }
     },
     "/api/admin/subjects/{sid}/transfer": {
