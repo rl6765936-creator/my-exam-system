@@ -63,7 +63,7 @@ export default function StudentMakeups() {
               <div className="body stack-sm">
                 <div className="row spread top">
                   <div>
-                    <h3>{c.subject}</h3>
+                    <h2 id={`duty-${c.id}`}>{c.subject}</h2>
                     <div className="faint">{c.event} · {M.originalDate} {short(c.event_date)} · {M.reason}: {c.reason}</div>
                     <div className="faint">
                       {M.attempts}: <span className="num">{c.attempts}</span>
@@ -73,8 +73,8 @@ export default function StudentMakeups() {
                   <span className={'stamp'} style={{ color: c.next_action === 'pick' || c.next_action === 'request' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
                 </div>
                 {c.slot && (
-                  <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19, opacity: c.slot.pending ? 0.6 : 1 }}>
-                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span>
+                  <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19 }}>
+                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> {M.atTime} <span className="num">{c.slot.time}</span>
                     {c.slot.pending && <span className="tag" style={{ marginRight: 8 }}>{M.pendingNote}</span>}
                   </div>
                 )}
@@ -86,12 +86,12 @@ export default function StudentMakeups() {
                     <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
                   </div>
                 )}
-                {c.next_action === 'request' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
-                {c.next_action === 'pick' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
+                {c.next_action === 'request' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
+                {c.next_action === 'pick' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
                 {c.next_action === 'pending' && (
                   <div className="row wrap">
-                    <button className="btn sm" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
-                    <button className="btn sm ghost" onClick={() => withdraw(c)}>{M.withdrawRequest}</button>
+                    <button className="btn sm" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
+                    <button className="btn sm ghost" aria-describedby={`duty-${c.id}`} onClick={() => withdraw(c)}>{M.withdrawRequest}</button>
                   </div>
                 )}
                 {c.next_action === 'assigned' && (
@@ -100,12 +100,12 @@ export default function StudentMakeups() {
                     {c.change_request_pending ? (
                       <>
                         <span className="tag mark">{c.change_to ? M.changePending(short(c.change_to.date)) : M.cancelPending}</span>
-                        <button className="btn sm ghost" onClick={() => withdraw(c)}>{M.withdrawChange}</button>
+                        <button className="btn sm ghost" aria-describedby={`duty-${c.id}`} onClick={() => withdraw(c)}>{M.withdrawChange}</button>
                       </>
                     ) : c.can_request_change && (
                       <>
-                        <button className="btn sm" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
-                        <button className="btn sm ghost" onClick={() => (c.needs_approval ? setCancelOf(c) : withdraw(c))}>{M.cancelPlaced}</button>
+                        <button className="btn sm" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
+                        <button className="btn sm ghost" aria-describedby={`duty-${c.id}`} onClick={() => (c.needs_approval ? setCancelOf(c) : withdraw(c))}>{M.cancelPlaced}</button>
                       </>
                     )}
                   </div>
@@ -116,7 +116,7 @@ export default function StudentMakeups() {
         </div>
       )}
       {dialog && (
-        <DayDialog card={dialog.card} mode={dialog.mode} reasons={data.reasons ?? []} other={data.other_reason ?? 'אחר'}
+        <DayDialog card={dialog.card} mode={dialog.mode} reasons={data.reasons ?? []} other={data.other_reason ?? M.otherFallback}
           onClose={() => { setDialog(null); reload() }} />
       )}
       {cancelOf && (
@@ -147,7 +147,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
   const data = !res.data ? undefined : Array.isArray(res.data) ? res.data : res.data.slots
   const srv = res.data && !Array.isArray(res.data) ? res.data : null
   const reasonList = srv ? srv.reasons : reasons ?? []
-  const otherReason = srv ? srv.other_reason : other ?? 'אחר'
+  const otherReason = srv ? srv.other_reason : other ?? M.otherFallback
   const [slot, setSlot] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
@@ -165,7 +165,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
   }
   return (
     <Modal title={mode === 'request' ? M.requestTitle(card.subject) : changing || card.next_action === 'pending' ? M.changeTitle(card.subject) : `${M.pick}: ${card.subject}`} onClose={onClose}>
-      {!data ? <Loading /> : !data.length ? <Empty>{M.noDays}</Empty> : (
+      {!data ? <Loading error={res.error} /> : !data.length ? <Empty>{M.noDays}</Empty> : (
         <div className="stack-sm">
           <div className="faint">{M.chooseDay}</div>
           {data.map((s) => (
@@ -191,7 +191,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
           {changing && card.needs_approval && <div className="note plain">{M.changeNeedsApproval}</div>}
           <div className="row">
             <button className="btn primary" disabled={slot == null || !reasonOk} onClick={send}>{M.sendRequest}</button>
-            <button className="btn ghost" onClick={onClose}>ביטול</button>
+            <button className="btn ghost" onClick={onClose}>{M.dialogCancel}</button>
           </div>
         </div>
       )}

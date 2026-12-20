@@ -16,16 +16,16 @@ export function StudentRequests() {
       <PageHead title={X.mineTitle} sub={X.mineSub} />
       {!data ? <Loading error={error} /> : !data.length ? <Empty>{X.mineEmpty}</Empty> : (
         <div className="t-wrap"><table className="t">
-          <thead><tr><th>{X.cols.exam}</th><th>{X.cols.date}</th><th>{X.cols.reason}</th><th>{X.cols.status}</th><th /></tr></thead>
+          <thead><tr><th>{X.cols.exam}</th><th>{X.cols.date}</th><th>{X.cols.reason}</th><th>{X.cols.status}</th><th><span className="sr-only">{X.cols.actions}</span></th></tr></thead>
           <tbody>{data.map((r) => (
             <tr key={r.id}>
-              <td>{r.event}{r.by_secretary && <div className="faint">{X.byStaff}</div>}</td>
+              <td id={`req-${r.id}`}>{r.event}{r.by_secretary && <div className="faint">{X.byStaff}</div>}</td>
               <td className="num">{short(r.event_date)}</td>
               <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}</td>
               <td><span className={'tag ' + tone(r.status)}>{r.status_label}</span>
                 {r.decision_note && <div className="faint">{r.decision_note}</div>}
                 {r.makeup_link && <div><Link to={r.makeup_link}>{X.toMakeup}</Link></div>}</td>
-              <td>{r.can_cancel && <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/postpone/${r.id}/cancel`), X.cancelled)) reload() }}>{X.cancelRequest}</button>}</td>
+              <td>{r.can_cancel && <button className="btn sm" aria-describedby={`req-${r.id}`} onClick={async () => { if (await act(() => post(`/me/postpone/${r.id}/cancel`), X.cancelled)) reload() }}>{X.cancelRequest}</button>}</td>
             </tr>
           ))}</tbody>
         </table></div>

@@ -207,6 +207,29 @@ def mark_postponed(db: Session, event: Event, student_id: int, actor: User | Non
     return r
 
 
+def clear_postponed(db: Session, event: Event, student_id: int, actor: User | None) -> AttendanceResult | None:
+    """הדחייה המאושרת בוטלה (המבחן זז): "נדחה באישור" חוזר ל"טרם הוזן", כדי שאפשר יהיה להזין נוכחות.
+    שורה שכבר אינה "נדחה באישור" לא משתנה."""
+    r = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).first()
+    if r is None or r.outcome != AttStatus.postponed:
+        return r
+    r.set_outcome(AttStatus.not_entered)
+    r.score = None
+    r.source = "manual"
+    r.updated_at = now()
+    r.updated_by_id = actor.id if actor else None
+    db.flush()
+    record(db, "event", event.id, "הדחייה המאושרת בוטלה, הנוכחות חזרה ל'טרם הוזן'", actor=actor,
+           old={"student_id": student_id, "status": ATT_LABEL[AttStatus.postponed.value]},
+           new={"student_id": student_id, "status": ATT_LABEL[AttStatus.not_entered.value]})
+    return r
+
+
+@bus.subscribe(bus.PostponementCancelled)
+def on_postponement_cancelled(db: Session, ev: bus.PostponementCancelled) -> None:
+    clear_postponed(db, ev.request.event, ev.request.student_id, ev.actor)
+
+
 def mark_list_pending(db: Session, event: Event) -> None:
     """אחרי הזנת נוכחות: ממתינים לרשימת מי שלא עברה (אם התוצאות עוד לא סופיות)."""
     if event.list_status == ListStatus.none:

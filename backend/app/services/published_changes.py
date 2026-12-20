@@ -20,26 +20,27 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from ..models import (
-    EXAM_TYPES, Debt, DebtReason, Event, EventStatus, EventType, MakeupRequest, MakeupSlot, MRStatus, OPEN_DEBT,
-    PostponeRequest, PostponeStatus, User,
+    EXAM_TYPES, Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, MakeupRequest, MakeupSlot, MRStatus,
+    OPEN_DEBT, PostponeRequest, PostponeStatus, User,
 )
 from . import app_settings, bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
-from .notify import notify
+from .notify import mark_handled, notify
 from .util import fmt_date, fmt_time
 
 
 # ---------------- בקשות של תלמידות על מבחן שזז או בוטל ----------------
 
 def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
-                          student_ids: set[int] | None = None) -> dict:
+                          student_ids: set[int] | None = None, reset_approved: bool = False) -> dict:
     """בקשת דחייה ממתינה מתבטלת; חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
+    `reset_approved` – רק בהזזת תאריך: גם הבקשה שאושרה מתבטלת, ו"נדחה באישור" מתאפס (FIX16, החלטה 950).
     `what` – "המבחן הוזז ל-…", "המבחן בוטל" או "הוצאת מהרשימה"; `student_ids` – רק התלמידות האלה (הוצאה מהרשימה). התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
     from . import makeup  # ייבוא מאוחר: makeup מייבא את events
 
-    out = {"postpone": 0, "duties": 0}
+    out = {"postpone": 0, "duties": 0, "approved_postpone": 0}
     pq = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending)
     if student_ids is not None:
         pq = pq.filter(PostponeRequest.student_id.in_(student_ids))
@@ -47,6 +48,8 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
         p.status = PostponeStatus.cancelled
         out["postpone"] += 1
         record(db, "postpone", p.id, f"הבקשה בוטלה: {what}", actor=actor, new={"status": p.status})
+        # הטיפול בבקשה הסתיים: ההתראה למרכזת לא נשארת "דורש טיפול" (החלטות 144, 1000)
+        mark_handled(db, "postpone", p.id, actor, kind="postpone_new")
         notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
                body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me?event={event.id}" if event.status == EventStatus.published else "/me",
                ref_type="event", ref_id=event.id)
@@ -58,7 +61,36 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
         for d in dq.all():
             makeup.cancel_debt(db, d, actor, what)  # התלמידה והמרכזת מקבלות הודעה
             out["duties"] += 1
+    if reset_approved:
+        out["approved_postpone"] = _cancel_approved_postponements(db, event, actor, what, student_ids)
     return out
+
+
+def _cancel_approved_postponements(db: Session, event: Event, actor: User | None, what: str,
+                                   student_ids: set[int] | None) -> int:
+    """בהזזת תאריך: בקשת דחייה שאושרה מתבטלת יחד עם החובה שלה (החלטה 950, שאלה ט95). אחרת "נדחה באישור"
+    נשאר, ובמועד החדש אי אפשר להזין לתלמידה נוכחות ואי אפשר להגיש בקשה חדשה.
+    רק כשהחובה אכן בוטלה (ההגדרה `changes.cancel_approved_postponement_duties`): בלי ההגדרה, או כשהחובה כבר
+    נסגרה (למשל עברה את ההשלמה), הדחייה נשארת כמו שהיא. "נדחה באישור" מתאפס במודול הנוכחות (`PostponementCancelled`)."""
+    if not app_settings.get("changes.cancel_approved_postponement_duties", db):
+        return 0
+    aq = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.approved)
+    if student_ids is not None:
+        aq = aq.filter(PostponeRequest.student_id.in_(student_ids))
+    n = 0
+    for p in aq.all():
+        if db.query(Debt).filter(Debt.event_id == event.id, Debt.student_id == p.student_id,
+                                 Debt.reason == DebtReason.postponement_approved,
+                                 Debt.status != DebtStatus.cancelled).first():
+            continue  # החובה עוד פתוחה או כבר נסגרה: לא נוגעים בדחייה
+        p.status = PostponeStatus.cancelled
+        n += 1
+        record(db, "postpone", p.id, f"הדחייה המאושרת בוטלה: {what}", actor=actor, new={"status": p.status})
+        bus.publish(db, bus.PostponementCancelled(request=p, actor=actor))
+        notify(db, p.student, "postpone_cancelled", f"הדחייה שאושרה לך ב{event.title} בוטלה",
+               body=f"{what}. במועד החדש את נבחנת כרגיל. אם צריך, אפשר להגיש בקשת דחייה חדשה",
+               link=f"/me?event={event.id}", ref_type="event", ref_id=event.id)
+    return n
 
 
 def count_student_requests(db: Session, event: Event) -> dict:
@@ -194,7 +226,7 @@ def _alert_late_trip(db: Session, event: Event) -> None:
 @bus.subscribe(bus.EventDateChanged)
 def on_date_changed(db: Session, ev: bus.EventDateChanged) -> None:
     e = ev.event
-    drop_student_requests(db, e, ev.actor, f"המבחן הוזז ל-{fmt_date(ev.new_date)}")
+    drop_student_requests(db, e, ev.actor, f"המבחן הוזז ל-{fmt_date(ev.new_date)}", reset_approved=True)
     if e.type in EXAM_TYPES:
         move_makeups_off_day(db, e, ev.new_date, ev.actor)
     if e.type == EventType.external_exam:

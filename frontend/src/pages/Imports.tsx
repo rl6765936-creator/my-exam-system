@@ -12,9 +12,9 @@ import { maskNationalId, maskRawCell } from '../nationalId'
 import { ClashTable } from './ImportClashes'
 
 const KINDS: [string, string, string][] = [
-  ['board', 'לוח המבחנים', 'ייבוא חד-פעמי של לוח השנה הנוכחית מ-Google Sheets. כל שורה משויכת למרכזת לפי המקצוע או ההתמחות ונבדקת כמו בטופס האירוע. האירועים נשמרים כ"גמיש" (חוץ ממבחן חיצוני) ובלי התראות לתלמידות; התנגשויות לא חוסמות, והמרכזות מקבלות הודעה'],
-  ['quiz', 'בחנים', 'נוכחות בבחנים. שורה עם ת"ז לא מוכרת עוברת לתור הטיפול'],
-  ['viewing', 'צפייה בשיעורים', 'נוכחות בצפייה בשיעורים לדוגמה'],
+  ['board', T.imports.kinds.board.label, T.imports.kinds.board.description],
+  ['quiz', T.imports.kinds.quiz.label, T.imports.kinds.quiz.description],
+  ['viewing', T.imports.kinds.viewing.label, T.imports.kinds.viewing.description],
   ['students', T.imports.kinds.students.label, T.imports.kinds.students.description],
 ]
 
@@ -29,12 +29,12 @@ export function Imports() {
   const hasRecords = kind === 'quiz' || kind === 'viewing'
   return (
     <div className="stack">
-      <PageHead title="ייבוא קבצים" sub="קובץ Excel ← תצוגה מקדימה ← שמירה. קובץ שכבר נקלט לא נשמר שוב" />
+      <PageHead title={T.imports.pageTitle} sub={T.imports.pageSub} />
       <Tabs value={kind} tabs={kinds.map(([k, l]) => [k, l])} onChange={(k) => { setKind(k); setPreview(null); setReport(null) }} />
       <div className="card stack-sm">
         <div className="muted">{KINDS.find((k) => k[0] === kind)![2]}</div>
         <div className="row wrap">
-          <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, `תבנית-${kind}.xlsx`))}>הורדת תבנית</button>
+          <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, T.imports.templateFile(kind)))}>{T.imports.downloadTemplate}</button>
           <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={kind === 'board' ? ['.xlsx', '.csv'] : ['.xlsx']}
             label={T.imports.pick} hint={kind === 'board' ? T.importClashes.boardHint : T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
             onUploaded={(p) => { setReport(null); setPreview(p) }} />
@@ -43,12 +43,12 @@ export function Imports() {
       {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setReport(r ?? null); jobs.reload() }} />}
       {report && (
         <div className="card stack-sm">
-          <h3>תוצאת הייבוא</h3>
+          <h3>{T.imports.resultTitle}</h3>
           <div className="row wrap">
-            <span className="tag ok">נשמרו: <b className="num">{report.saved}</b></span>
-            <span className="tag mark">לתור: <b className="num">{report.queued}</b></span>
-            <span className="tag">כפולות: <b className="num">{report.duplicates}</b></span>
-            <span className="tag bad">שגיאות: <b className="num">{report.errors}</b></span>
+            <span className="tag ok">{T.imports.resultSaved} <b className="num">{report.saved}</b></span>
+            <span className="tag mark">{T.imports.resultQueued} <b className="num">{report.queued}</b></span>
+            <span className="tag">{T.imports.resultDuplicates} <b className="num">{report.duplicates}</b></span>
+            <span className="tag bad">{T.imports.resultErrors} <b className="num">{report.errors}</b></span>
           </div>
           {report.report && (report.report.length ? (
             <>
@@ -63,10 +63,10 @@ export function Imports() {
       {hasRecords && <Link to="/quiz-records">{T.quizzes.title}: {T.quizzes.subAll}</Link>}
       {jobs.data && (
         <>
-          <h2>ייבואים אחרונים</h2>
+          <h2>{T.imports.recent}</h2>
           <div className="t-wrap">
             <table className="t">
-              <thead><tr><th>מתי</th><th>סוג</th><th>קובץ</th><th>מי</th><th>תוצאה</th></tr></thead>
+              <thead><tr><th>{T.imports.colWhen}</th><th>{T.imports.colKind}</th><th>{T.imports.colFile}</th><th>{T.imports.colWho}</th><th>{T.imports.colResult}</th></tr></thead>
               <tbody>{jobs.data.map((j) => (
                 <tr key={j.id}><td className="num">{dateTime(j.at)}</td><td>{j.title}</td><td>{j.filename}</td><td>{j.user}</td>
                   <td className="faint">{j.status === 'committed' && j.counts ? T.imports.counts(j.counts) : (j.error || T.imports.status[j.status] || j.status)}

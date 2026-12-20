@@ -123,6 +123,68 @@ def test_queue_runs_only_after_commit_and_only_once(reg, db):
         jobs.enqueue(db, "no.such.job")
 
 
+def test_queued_job_waits_while_same_job_is_running(reg, db):
+    """FIX26 (#267): ריצה מהתור לוקחת את נעילת שם המשימה, כמו run_job. כשהיא תפוסה – נשארת בתור."""
+    run = jobs.enqueue(db, reg["echo"], value=9)
+    db.commit()
+    with jobs._lock(reg["echo"]) as got:
+        assert got
+        assert [r for r in jobs.run_queued() if r.name == reg["echo"]] == []
+    db.refresh(run)
+    assert (run.status, run.started_at) == ("queued", None)
+    assert reg["calls"] == []
+    done = [r for r in jobs.run_queued() if r.name == reg["echo"]]
+    assert [(r.id, r.status, r.result) for r in done] == [(run.id, "ok", {"value": 9})]
+
+
+def _wait_for_blocked_backend(timeout: float = 10.0) -> bool:
+    """מחכה עד שחיבור אחר במסד ממתין לנעילה (pg_locks שלא ניתנה)."""
+    import time as _t
+
+    from sqlalchemy import text
+    deadline = _t.monotonic() + timeout
+    with engine.connect() as conn:
+        while _t.monotonic() < deadline:
+            if conn.execute(text("SELECT count(*) FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()")).scalar():
+                return True
+            conn.rollback()
+            _t.sleep(0.05)
+    return False
+
+
+def test_queued_calendar_recompute_during_concurrent_rebuild(monkeypatch, db):
+    """FIX26 (#267): שינוי בלוח (school_days נבנה מחדש, הטרנזקציה עוד פתוחה) במקביל ל-calendar.recompute
+    מהתור. הריצה מהתור מחכה עד שהשינוי נשמר, ושתיהן מצליחות (בלי IntegrityError על school_days.date)."""
+    import threading
+
+    from app.db import SessionLocal
+    from app.models import SchoolDay
+    from app.services.school_calendar import rebuild_school_days
+
+    spec = jobs.get("calendar.recompute")
+    monkeypatch.setattr(jobs, "_registry", {spec.name: spec})
+    queued = jobs.enqueue(db, spec.name)
+    db.commit()
+
+    other = SessionLocal()  # כמו שינוי בלוח בבקשת API: DELETE + INSERT, עוד בלי commit
+    results: list = []
+    worker = threading.Thread(target=lambda: results.extend(jobs.run_queued()), daemon=True)
+    try:
+        rebuild_school_days(other)
+        worker.start()
+        assert _wait_for_blocked_backend(), "הריצה מהתור לא חיכתה לבנייה מחדש שבמקביל"
+        other.commit()
+    finally:
+        other.rollback()
+        other.close()
+        worker.join(timeout=30)
+    assert not worker.is_alive()
+    mine = [r for r in results if r.id == queued.id]
+    assert [r.status for r in mine] == ["ok"], (mine[0].error or "")[-300:] if mine else results
+    n = db.query(SchoolDay).count()
+    assert n and mine[0].result["school_days"] == n
+
+
 def test_catch_up_runs_missed_daily_job_once(reg):
     # לפני השעה – לא רצה
     assert jobs.catch_up(at=datetime(2031, 8, 3, 6, 59)) == []

@@ -224,14 +224,34 @@ def test_change_date_notifies_examinees_and_coordinators_and_is_recorded(client,
     db.expire_all()
     s = db.get(MakeupSlot, s.id)
     assert s.status == SlotStatus.changed and s.date == new_day and s.reason == "חופשה"
-    # השיבוצים נשארים
+    # השיבוצים נשארים (החלטה 252)
     assert db.get(MakeupRequest, placed.id).status == MRStatus.placed
-    assert db.get(MakeupRequest, waiting.id).status == MRStatus.awaiting_eligibility
     students = {n.student_id for n in _notes(db, "session_changed") if n.student_id}
-    assert {placed.debt.student_id, waiting.debt.student_id} <= students
+    assert placed.debt.student_id in students
+    # בקשה ממתינה: נשארת ממתינה בלי יום, והתלמידה מתבקשת לבחור יום אחר (החלטות 319, 971)
+    w = db.get(MakeupRequest, waiting.id)
+    assert w.status == MRStatus.awaiting_eligibility and w.slot_id is None
+    assert waiting.debt.student_id not in students
+    assert any(n.student_id == waiting.debt.student_id and "לבחור יום אחר" in (n.body or "")
+               for n in _notes(db, "session_cancelled"))
     assert {n.user_id for n in _notes(db, "session_changed", s.id)} >= {c.id for c in coordinators(db)}
     h = db.query(History).filter_by(entity_type="slot", entity_id=s.id, action="שינוי מועד השלמה").one()
     assert h.reason == "חופשה" and h.old_value["time"] == "14:30" and h.new_value["time"] == "09:00"
+
+
+def test_time_only_change_keeps_pending_on_the_day(client, as_, db):
+    """שינוי שעה בלבד: הבקשה הממתינה נשארת על אותו יום ומקבלת הודעה על השעה החדשה (החלטה 971)."""
+    s = _session(db)
+    waiting = _placed(db, s, approve=False)
+    db.commit()
+    r = client.patch(f"/api/makeup-sessions/{s.id}", headers=as_(SEC),
+                     json=_body(db, date=s.date.isoformat(), time="10:00", reason="שעה"))
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    w = db.get(MakeupRequest, waiting.id)
+    assert w.status == MRStatus.awaiting_eligibility and w.slot_id == s.id
+    assert any(n.student_id == waiting.debt.student_id for n in _notes(db, "session_changed"))
+    assert not any(n.student_id == waiting.debt.student_id for n in _notes(db, "session_cancelled"))
 
 
 def test_second_change_keeps_status_changed(client, as_, db):
@@ -453,6 +473,19 @@ def test_missing_form_ignores_cancelled_sessions(db):
     ms.cancel_session(db, s, "בוטל", _user(db, SEC))
     db.commit()
     assert s.id not in {x.id for x, _, _ in ms.missing_forms(db)}
+
+
+def test_missing_form_home_link_opens_files_tab(db):
+    """FIX30 (#281): הקישור ממסך הבית פותח את לשונית הקבצים, שבה טופס ההשלמה (לשונית makeup לא קיימת)."""
+    from app.services import home
+
+    s = _session(db, offset=1)
+    mr = _placed(db, s)
+    db.query(MakeupForm).filter_by(event_id=mr.debt.event_id).delete()
+    db.commit()
+    coord = mk.subject_coordinator(db, mr.debt)
+    items = [i for i in home.p_missing_forms(db, coord, {coord.id}) if i["id"] == mr.debt.event_id]
+    assert items and items[0]["link"] == f"/events/{mr.debt.event_id}?tab=files"
 
 
 # ---------------- הרשאות לכל תפקיד ----------------

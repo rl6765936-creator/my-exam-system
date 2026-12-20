@@ -14,6 +14,7 @@ from ..models import (
 )
 from ..security import (
     STAFF, WORKERS, acting_for, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
+    require_visible_event,
 )
 from ..serializers import event_out
 from ..services import clash as engine
@@ -183,13 +184,14 @@ def _get_event(db: Session, eid: int) -> Event:
 
 
 def _visible(db: Session, user: User, e: Event) -> None:
-    """מועד לא סופי הוא טיוטה פרטית (עסקי §5.1.2): רק בעלת האירוע, ומי שהקלידה אותו בשמה (החלטה 405)."""
-    if e.status == EventStatus.draft and user.id not in (e.owner_id, e.typed_by_id):
-        raise HTTPException(404, "האירוע לא נמצא")
+    """טיוטה פרטית של אחרת: 404 (security.require_visible_event)."""
+    require_visible_event(user, e)
 
 
 def _manage(db: Session, user: User, e: Event) -> User | None:
-    """מחזיר typed_by (אם מזכירה פועלת בשם מרכזת)."""
+    """בדיקת ניהול לכל פעולה על אירוע: קודם נראות (טיוטה פרטית של אחרת – 404, החלטה 985), ואז
+    can_manage_event (403). מחזיר typed_by (אם מזכירה פועלת בשם מרכזת)."""
+    _visible(db, user, e)
     if not can_manage_event(db, user, e):
         forbid("רק המרכזת האחראית רשאית לשנות את האירוע")
     return user if user.id != e.owner_id else None
@@ -251,10 +253,10 @@ class PublishDraftIn(BaseModel):
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
     e = _get_event(db, eid)
-    _visible(db, user, e)
     _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
+    svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
     findings = svc.check_event(db, e)
     a = _analysis(db, user, e, findings)
     others = svc.approvers_needed(findings, e.owner)
@@ -351,6 +353,8 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
                                  new={"date": body.date.isoformat()}, target_date=body.date)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
+    # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
+    approvals.record_self_approval(db, e, findings, requester, typed_by)
     svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
@@ -531,6 +535,7 @@ class NoteIn(BaseModel):
 def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.super_role)), db: Session = Depends(get_db)):
     """הערת תפקיד-על על אירוע – מגיעה למרכזת של האירוע בסיכום היומי."""
     e = _get_event(db, eid)
+    _visible(db, user, e)  # טיוטה פרטית של אחרת: 404 (החלטה 985)
     db.add(Note(author_id=user.id, target_type="event", target_id=e.id, text=body.text))
     notify(db, e.owner, "management_note", f"הערת תפקיד-על על {e.title}", body=body.text, link=f"/events/{e.id}",
            channels=("digest",))

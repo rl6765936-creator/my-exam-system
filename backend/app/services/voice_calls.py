@@ -31,6 +31,7 @@ from .history import record
 from .notify import notify, secretaries
 from .rest_days import last_open_day_before
 from .school_calendar import SchoolDays, school_year_bounds
+from .rest_days import MAX_RUN, is_rest_time
 from .util import fmt_date, fmt_time
 
 log_ = logging.getLogger("voice_calls")
@@ -50,13 +51,22 @@ def default_call_pref() -> CallPref:
 
 
 def _open_day_hook(db: Session, d: date) -> date:
-    """צינתוק שנופל בשבת או בחג יוצא ביום הפתוח שלפניו (שכבת שבת וחג, החלטה 900)."""
-    return last_open_day_before(db, d)
+    """צינתוק שנופל בשבת או בחג יוצא ביום הפתוח שלפניו (שכבת שבת וחג, החלטה 900). גם יום שהשעה `voice.send_time`
+    בו כבר בזמן מנוחה (ערב שבת או חג אחרי `rest.start_time`) מוחלף ביום הפתוח שלפניו, אחרת הצינתוק לא יוצא
+    (החלטה 930)."""
+    d = last_open_day_before(db, d)
+    send_at = _hhmm("voice.send_time")
+    for _ in range(MAX_RUN):
+        if not is_rest_time(db, datetime.combine(d, send_at)):
+            break
+        d = last_open_day_before(db, d - timedelta(days=1))
+    return d
 
 
 def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, bool]:
     """תאריך השליחה ואם היא בבוקר. "יום לפני" ו"יומיים לפני" נספרים בימי לימודים (N ימי לימודים לפני),
-    כך שלמועד ביום ראשון הצינתוק יוצא ביום חמישי ולא בשבת. לא לפני היום."""
+    ומשם ליום הפתוח שבו `voice.send_time` אינה בזמן מנוחה (`_open_day_hook`): למועד ביום ראשון הצינתוק יוצא
+    ביום חמישי, לא בשבת ולא בערב שבת אחרי הסגירה (החלטה 930). לא לפני היום."""
     sd = SchoolDays(db)
     if pref == CallPref.morning:
         return slot_date, True
@@ -273,15 +283,29 @@ def _due_time(call: VoiceCall) -> time:
     return _hhmm("voice.morning_send_time" if call.send_morning else "voice.send_time")
 
 
-def _expired(call: VoiceCall) -> bool:
-    """צינתוק תזכורת שכל מועדי ההשלמה שלו כבר עברו (השרת היה למטה, או שנוצר מאוחר מדי): אין טעם לשלוח."""
+def _missed_for_rest(db: Session, call: VoiceCall) -> bool:
+    """צינתוק תזכורת שיום השליחה שלו עבר כי שעת השליחה נפלה בשבת או בחג (נוצר לפני החלטה 930, או שובץ בערב
+    שבת כשהיום הפתוח הקודם כבר עבר). הוא לא פג בשקט אלא יוצא בבוקר (`voice.morning_send_time`, החלטה 931)."""
+    return (call.kind == VoiceCallKind.reminder and call.send_date < today()
+            and is_rest_time(db, datetime.combine(call.send_date, _due_time(call))))
+
+
+def _expired(call: VoiceCall, missed_for_rest: bool = False) -> bool:
+    """צינתוק תזכורת שכל מועדי ההשלמה שלו כבר עברו (השרת היה למטה, או שנוצר מאוחר מדי): אין טעם לשלוח.
+    missed_for_rest: הוחמץ בגלל שבת או חג – מועד של היום עוד לא "עבר" עד שעת המבחן (החלטה 931)."""
     live = [i for i in call.items if not i.cancelled]
     if call.kind != VoiceCallKind.reminder or not live:
         return False
     def over(i: VoiceCallItem) -> bool:
         slot = i.request.slot if i.request is not None else None
-        # יום ההשלמה עבר; או שהוא היום והצינתוק אינו של הבוקר (אחרי המבחן אין טעם בתזכורת)
-        return slot is None or slot.date < today() or (slot.date == today() and not call.send_morning)
+        if slot is None or slot.date < today():
+            return True
+        if slot.date > today():
+            return False
+        if missed_for_rest:
+            return now().time() >= slot.time
+        # המועד היום והצינתוק אינו של הבוקר (אחרי המבחן אין טעם בתזכורת)
+        return not call.send_morning
     return all(over(i) for i in live)
 
 
@@ -324,7 +348,8 @@ def _dispatch_one(db: Session, call: VoiceCall, t: datetime, lead: timedelta, li
     _drop_disabled(db, call)
     if call.status != PLANNED:
         return False
-    if _expired(call):
+    missed_for_rest = _missed_for_rest(db, call)
+    if _expired(call, missed_for_rest):
         call.status = CANCELLED
         call.cancelled_at = t
         record(db, "call", call.id, "צינתוק פג (מועד ההשלמה עבר)", new={"status": call.status})
@@ -332,6 +357,8 @@ def _dispatch_one(db: Session, call: VoiceCall, t: datetime, lead: timedelta, li
         return False
     if t.time() < _due_time(call) and call.send_date == today():
         return False
+    if missed_for_rest and t.time() < _hhmm("voice.morning_send_time"):
+        return False  # הוחמץ בגלל שבת או חג: יוצא בבוקר שאחריהם (החלטה 931)
     if not _in_window(t):
         out["waiting"] += 1
         return False

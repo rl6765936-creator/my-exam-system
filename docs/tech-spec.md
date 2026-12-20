@@ -82,6 +82,7 @@
 | `AttendanceListApproved` | attendance | makeups | יצירת חובה לכל "נעדרה" / "לא עברה" (🔶 עסקי §12 #1) |
 | `AttendanceStatusCorrected` | attendance | makeups | ביטול החובה וכל מה שתלוי בה (עסקי §12 #3) |
 | `PostponementApproved` | postponements | makeups, attendance | חובה בעילה "דחייה מאושרת" עם זכאות מאושרת; סימון "נדחה באישור" |
+| `PostponementCancelled` | changes | attendance | בקשת דחייה שאושרה בוטלה כי המבחן זז לתאריך אחר: "נדחה באישור" חוזר ל"טרם הוזן" (FIX16, החלטה 950) |
 | `EventDateChanged` / `EventCancelled` | changes | conflicts, notifications, makeups | בדיקה מחדש, התראות |
 | `InstitutionCalendarChanged` | calendar | conflicts | חישוב מחדש של ימים חסומים והתנגשויות |
 | `GroupMembershipChanged` | core | events | עדכון משתתפות באירועים עתידיים |

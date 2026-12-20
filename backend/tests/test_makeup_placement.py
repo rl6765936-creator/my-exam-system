@@ -586,3 +586,55 @@ def test_urgency_counts_school_days_not_calendar_days(db):
     assert urgent(fri, sun + timedelta(days=7))  # שישי לראשון: שבת לא נספרת, יום לימודים אחד
     assert not urgent(sun, wed)  # ראשון לרביעי: שלושה ימי לימודים
     assert not pl.is_urgent(db, None)
+
+
+# ---------------- תזכורת זכאות נסגרת בכל סיום של הבקשה (FIX21, #261, החלטה 970) ----------------
+
+def _with_reminder(db, monkeypatch) -> tuple[MakeupRequest, User]:
+    """בקשה ממתינה עם תזכורת זכאות פתוחה אצל המרכזת (makeups.eligibility_reminder_days=0)."""
+    from app.services import app_settings
+    from app.services import makeup_requests as mr_svc
+    from app.services.school_calendar import SchoolDays
+    mr = _pending(db)
+    orig = app_settings.get
+    monkeypatch.setattr(app_settings, "get",
+                        lambda k, db=None: 0 if k == "makeups.eligibility_reminder_days" else orig(k, db))
+    with frozen(datetime.combine(SchoolDays(db).next_school_day(today()), time(7))):
+        mr_svc.run_eligibility_reminders(db)
+    coord = _user(db, COORD)
+    assert _open_reminders(db, coord, mr)
+    return mr, coord
+
+
+def _open_reminders(db, coord: User, mr: MakeupRequest) -> list[Notification]:
+    from app.services import digest
+    return [n for n in digest._digest_notifications(db, coord)
+            if n.kind == "eligibility_reminder" and n.ref_type == "makeup_request" and n.ref_id == mr.id]
+
+
+def test_withdraw_marks_eligibility_reminder_handled(db, monkeypatch):
+    mr, coord = _with_reminder(db, monkeypatch)
+    pl.withdraw(db, mr, _user(db, SEC), None)
+    assert not _open_reminders(db, coord, mr)
+    db.rollback()
+
+
+def test_expire_marks_eligibility_reminder_handled(db, monkeypatch):
+    mr, coord = _with_reminder(db, monkeypatch)
+    with frozen(datetime.combine(mr.slot.date, time(7))):
+        pl.expire_pending(db)
+    assert mr.status == MRStatus.expired
+    assert not _open_reminders(db, coord, mr)
+    db.rollback()
+
+
+@pytest.mark.parametrize("how", ["cancel", "close"])
+def test_cancel_or_close_duty_marks_eligibility_reminder_handled(db, monkeypatch, how):
+    mr, coord = _with_reminder(db, monkeypatch)
+    if how == "cancel":
+        mk.cancel_debt(db, mr.debt, _user(db, SEC), "בוטל")
+    else:
+        mk.close_manually(db, mr.debt, coord, "פטור")
+    assert mr.status == MRStatus.cancelled
+    assert not _open_reminders(db, coord, mr)
+    db.rollback()

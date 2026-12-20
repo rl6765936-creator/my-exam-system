@@ -32,10 +32,10 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
-    User,
+    History, User,
 )
 from ..security import bad, can_manage_event, forbid, has_role, is_secretary
-from . import app_settings
+from . import app_settings, rest_days
 from . import clash as engine
 from .history import record
 from .notify import notify
@@ -101,7 +101,10 @@ def _create_close(db, req, outcome, actor):
 
 
 def _create_recheck(db, req):
-    return new_clash_reason(db, req, _events().check_event(db, req.event))
+    # FIX23 (#264): היום הפך בינתיים לחג או לחופשה – לא מפרסמים בו (טכנולוגי §5.1, החלטה 182)
+    ev = _events()
+    return (ev.school_day_error(db, req.event.type, req.event.date)
+            or new_clash_reason(db, req, ev.check_event(db, req.event)))
 
 
 # --- שינוי תאריך ---
@@ -111,7 +114,10 @@ def _date_apply(db, req, approver):
 
 
 def _date_recheck(db, req):
-    return new_clash_reason(db, req, _events().check_event(db, req.event, on_date=_target_date(req)))
+    # FIX23 (#264): כללי התאריך נבדקים שוב לפני הביצוע, ובהם "יום לימודים" (היום החדש הפך בינתיים לחג)
+    ev, target = _events(), _target_date(req)
+    return (ev.date_rules_error(db, req.event, target)
+            or new_clash_reason(db, req, ev.check_event(db, req.event, on_date=target)))
 
 
 # --- שינוי רשימה ---
@@ -185,20 +191,32 @@ register_executor(RequestKind.chain, apply=_chain_apply, close=_chain_close, rec
 # ======================= זמני תגובה (071, F4) =======================
 
 def deadline_after(db: Session, start: datetime, hours: float, sd: SchoolDays | None = None) -> datetime:
-    """start + hours, כשסופרים רק שעות של ימי לימודים (F4, החלטה 503): שבת, חג וחופשה לא נספרים.
-    כשההגדרה approval.school_hours_only כבויה – שעות שעון רגילות."""
+    """start + hours, כשסופרים רק שעות שבהן המערכת פתוחה בימי לימודים (F4, החלטות 503 ו-960):
+    חופשה לא נספרת, ושבת וחג לא נספרים לפי `rest_days` (החלטה 900) – ביום שלפני שבת או חג סופרים רק עד
+    `rest.start_time`, ובמוצאי שבת או חג סופרים מ-`rest.end_time`. היעד לא נופל אף פעם בזמן מנוחה: יעד שנגמר
+    בדיוק בשעת הסגירה עובר לשעת הפתיחה, כדי ש-tick יוכל לפעול בו (ושהתזכורת תצא לפני הפקיעה).
+    כשההגדרה approval.school_hours_only כבויה – שעות שעון רגילות. כש-rest כבוי – כל היום נספר."""
     left = timedelta(hours=hours)
     if not app_settings.get("approval.school_hours_only", db):
         return start + left
     sd = sd or SchoolDays(db)
+    rest_on = rest_days.enabled(db)
     cur = start
-    for _ in range(800):  # מעל שנה של ימים לא-לימודיים ברצף לא קורה; הגנה מלולאה אינסופית
-        day_end = datetime.combine(cur.date() + timedelta(days=1), time())
-        if sd.is_school_day(cur.date()):
-            if left <= day_end - cur:
+    for _ in range(1600):  # מעל שנה של ימים לא-לימודיים ברצף לא קורה; הגנה מלולאה אינסופית
+        if rest_on and (opens := rest_days.reopens_at(db, cur)):
+            cur = opens  # זמן מנוחה לא נספר
+            continue
+        d = cur.date()
+        day_end = datetime.combine(d + timedelta(days=1), time())
+        closes = rest_days.closes_at(db, d) if rest_on else None
+        seg_end = closes if closes and cur < closes else day_end
+        # יום לימודים, או מוצאי שבת/חג אחרי שעת הפתיחה (המערכת פתוחה, אף שזה לא יום לימודים)
+        if sd.is_school_day(d) or (rest_on and rest_days.is_rest_day(db, d)):
+            span = seg_end - cur
+            if left < span or (left == span and seg_end == day_end):
                 return cur + left
-            left -= day_end - cur
-        cur = day_end
+            left -= span
+        cur = seg_end
     return start + timedelta(hours=hours)
 
 
@@ -248,17 +266,41 @@ def is_unavailable(db: Session, user_id: int) -> bool:
     return _active_availability(db, user_id) is not None
 
 
+_AWAY, _BACK = "לא זמינה עד", "חזרה מהיעדרות"  # פעולות ההיסטוריה של set_availability
+
+
+def _absence_started_at(db: Session, user_id: int) -> datetime | None:
+    """מתי התחילה ההיעדרות הנוכחית, לפי ההיסטוריה (FIX28, החלטה 1005). רשומת "לא זמינה עד" עם old היא עדכון
+    של היעדרות פעילה (הארכה או החלפת מחליפה), ובלי old – תחילת היעדרות. הולכות אחורה מהרשומה האחרונה עד
+    תחילת ההיעדרות, ולא עוברות את "חזרה מהיעדרות". None – אין רשומה (שורה שנוצרה בלי היסטוריה): סופרים הכול."""
+    rows = (db.query(History)
+            .filter(History.entity_type == "user", History.entity_id == user_id, History.action.in_((_AWAY, _BACK)))
+            .order_by(History.id.desc()).all())  # לפי סדר הרישום
+    start: datetime | None = None
+    for h in rows:
+        if h.action == _BACK:
+            break
+        start = h.created_at
+        if not h.old_value:
+            break
+    return start
+
+
 def set_availability(db: Session, user: User, until: date | None, substitute_id: int | None) -> None:
     """"לא זמינה עד" ומחליפה (עסקי §8.2 #9, BR-05, F6). until=None – "חזרתי". בלי commit."""
     av = db.query(Availability).filter_by(user_id=user.id).first()
     if until is None:
         if av:
-            decided = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
-                                                        ApprovalDecision.acting_id == av.substitute_id,
-                                                        ApprovalDecision.decided_at.isnot(None)).count()
+            # רק החלטות מההיעדרות הנוכחית (§8.2 #2, BR-05; FIX28)
+            q = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
+                                                  ApprovalDecision.acting_id == av.substitute_id,
+                                                  ApprovalDecision.decided_at.isnot(None))
+            if (since := _absence_started_at(db, user.id)) is not None:
+                q = q.filter(ApprovalDecision.decided_at >= since)
+            decided = q.count()
             if decided:
                 notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/approvals")
-            record(db, "user", user.id, "חזרה מהיעדרות", actor=user)
+            record(db, "user", user.id, _BACK, actor=user)
             db.delete(av)
             db.flush()
             reroute_votes(db)
@@ -279,13 +321,16 @@ def set_availability(db: Session, user: User, until: date | None, substitute_id:
             bad("הבחירה יוצרת מעגל מחליפות")
         seen.add(cur)
         cur = nxt.substitute_id
+    # old רק כשמעדכנות היעדרות שעדיין פעילה; היעדרות חדשה (או אחרי שהקודמת פגה) – בלי old (_absence_started_at)
+    old = ({"until": av.unavailable_until, "substitute": av.substitute.full_name}
+           if av is not None and av.unavailable_until >= today() else None)
     if av is None:
         av = Availability(user_id=user.id, unavailable_until=until, substitute_id=sub.id)
         db.add(av)
     else:
         av.unavailable_until, av.substitute_id = until, sub.id
     db.flush()
-    record(db, "user", user.id, "לא זמינה עד", actor=user, new={"until": until, "substitute": sub.full_name})
+    record(db, "user", user.id, _AWAY, actor=user, old=old, new={"until": until, "substitute": sub.full_name})
     notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {until.strftime('%d.%m.%Y')}", link="/approvals")
     reroute_votes(db)
 
@@ -305,8 +350,10 @@ def reroute_votes(db: Session) -> int:
         kind = "approval_returned" if want is None else "approval_request"
         title = (f"בקשת אישור חזרה אלייך: {req.event.title}" if want is None
                  else f"בקשת אישור על התנגשות (במקום {v.approver.full_name}): {req.event.title}")
+        # כמו ביצירת הבקשה: דחופה – גם מייל מיד, גם למחליפה (החלטות 507, 1002)
+        channels = ("in_app", "email") if _wants_email(target, req.urgent) else ("in_app",)
         notify(db, target, kind, title, body=f"יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
-               link=request_link(req), urgent=req.urgent, ref_type="approval", ref_id=req.id)
+               link=request_link(req), channels=channels, urgent=req.urgent, ref_type="approval", ref_id=req.id)
         n += 1
     db.flush()
     return n
@@ -533,18 +580,21 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
     return req
 
 
-def decide_instead(db: Session, req: ApprovalRequest, user: User, approve: bool, reason: str) -> None:
+def decide_instead(db: Session, req: ApprovalRequest, user: User, approve: bool, reason: str) -> bool:
     """תפקיד-על מכריעה בכל הקולות הפתוחים במקום המרכזות. ההרשאה, הסיבה, ההיסטוריה וההודעה למרכזת –
-    services/super_role. בלי commit."""
+    services/super_role. בלי commit.
+    מחזירה False כשהאישור לא בוצע: הבדיקה החוזרת (F5) מצאה שהמצב השתנה, והבקשה בוטלה (החלטות 502, 1001)."""
     for v in req.decisions:
         if v.decision is None:
             v.decision = "approved" if approve else "rejected"
             v.note, v.decided_at, v.recorded_by_id = reason, now(), user.id
     if approve:
-        execute(db, req, user)
+        done = execute(db, req, user)
     else:
         _reject(db, req, user, reason)
+        done = True
     db.flush()
+    return done
 
 
 def _reject(db: Session, req: ApprovalRequest, user: User, note: str | None) -> None:

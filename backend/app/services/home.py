@@ -18,15 +18,15 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
+    EXAM_TYPES, OPEN_DEBT, ApprovalRequest, Availability, Clash, Debt, Event, EventStatus,
     GroupType, InstitutionDay, ListStatus, MakeupSlot,
     MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
 )
-from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, my_subject_ids
+from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, my_subject_ids, scope_filter
 from . import clash as engine
 from .events import can_decide
 from .groups import group_name, participant_ids
-from .makeup import slot_examinees
+from .makeup import old_duty_cutoff, slot_examinees
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date, fmt_time
 
@@ -174,7 +174,7 @@ def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
             continue
         out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}",
                          f"מועד ההשלמה {fmt_date(slot.date)} · {cnt} נבחנות",
-                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=makeup",
+                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=files",
                          actions=["upload"], for_name=_for_name(db, user, coord_id)))
     return out
 
@@ -392,15 +392,18 @@ def event_brief(db: Session, e: Event) -> dict:
 def counters(db: Session, user: User) -> list[dict]:
     subj = my_subject_ids(db, user)
     ids = acting_ids(db, user)
-    debts = db.query(Debt).filter(Debt.subject_id.in_(subj), Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).all() if subj else []
-    old_limit = now() - timedelta(days=30 * app_settings.get("makeups.old_duty_months", db))
+    # אותה שאילתה כמו הרשימה /api/debts והדוח /reports/old-debts: גם חובות של מבחנים בלי מקצוע שהאירוע
+    # שלהם של המרכזת, והוותיקות לפי חודשים קלנדריים (החלטות 306, 975)
+    open_debts = scope_filter(db, user, db.query(Debt).join(Debt.event), subject_col=Debt.subject_id,
+                              owner_col=Event.owner_id).filter(Debt.status.in_(list(OPEN_DEBT)))
+    _, old_limit = old_duty_cutoff(db)
     no_att = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
                                     Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none).count()
     from .makeup_sessions import missing_forms
     mf = len({e.id for slot, e, c in missing_forms(db) if (e.subject_id in subj) or e.owner_id in ids})
     return [
-        {"key": "debts", "label": "חובות השלמה פתוחות", "value": len(debts), "link": "/coordinator/debts"},
-        {"key": "old_debts", "label": "מתוכן – ותיקות", "value": len([d for d in debts if d.created_at < old_limit]),
+        {"key": "debts", "label": "חובות השלמה פתוחות", "value": open_debts.count(), "link": "/coordinator/debts"},
+        {"key": "old_debts", "label": "מתוכן – ותיקות", "value": open_debts.filter(Debt.created_at < old_limit).count(),
          "link": "/reports/old-debts"},
         {"key": "no_attendance", "label": "מבחנים שעברו בלי נוכחות", "value": no_att, "link": "/coordinator/events?filter=no_attendance"},
         {"key": "missing_forms", "label": "מבחנים קרובים בלי טופס השלמה", "value": mf, "link": "/coordinator/events?filter=missing_form"},
