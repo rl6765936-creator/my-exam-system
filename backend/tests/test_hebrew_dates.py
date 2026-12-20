@@ -147,3 +147,5 @@ def test_student_updates_recognizes_new_format(d):
     from app.services.student_updates import _WHEN
     assert _WHEN.fullmatch(f"{fmt_date(d)} בשעה 09:00")
     assert _WHEN.fullmatch(fmt_date(d))
+    # הודעה שנשמרה לפני FIX80 ועוד לא נקראה
+    assert _WHEN.fullmatch(f"יום שני, {d.day}.{d.month}.{d.year} בשעה 09:00")

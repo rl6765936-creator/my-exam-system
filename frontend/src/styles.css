@@ -323,3 +323,7 @@ table.t tr:hover td { background: #fbfbf3; }
 .hdate .greg, .greg { font-size: 0.78em; font-weight: 400; color: var(--ink-3); font-family: var(--mono); margin-inline-start: 2px; }
 .date-input { display: flex; flex-direction: column; gap: 2px; }
 .date-input[data-heb]::after { content: attr(data-heb); font-size: 13px; font-weight: 400; color: var(--ink-3); }
+.week .dh { flex-wrap: wrap; }
+.month .dn { gap: 6px; }
+.month .dn > span:first-child { white-space: nowrap; }
+.heat button .greg { color: inherit; }
