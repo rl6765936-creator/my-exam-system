@@ -18,13 +18,15 @@ U1 (#184, הצעת אפיון 18.12 §4): שני שלבים של המזכירה,
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, Student, User,
+    EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, ResultStatus, Student,
+    User,
 )
 from ..security import bad
 from . import app_settings, bus
@@ -79,6 +81,25 @@ def list_counts(db: Session, event: Event) -> dict[str, int]:
     for r in results_for(db, event):
         c[r.outcome.value] += 1
     return c
+
+
+def all_postponed(db: Session, events: list[Event]) -> set[int]:
+    """מזהי המבחנים שכל המשתתפות בהם "נדחה באישור": אין להן מה להזין, ולכן הם לא מחכים לנוכחות
+    (הצעת האפיון §5, FIX34, החלטה 1041). מבחן בלי משתתפות לא נכלל. כשדחייה מתבטלת (`clear_postponed`)
+    השורה חוזרת ל"טרם הוזן", והמבחן חוזר להמתין לנוכחות בלי שום שינוי במבחן עצמו."""
+    if not events:
+        return set()
+    postponed: dict[int, set[int]] = {}
+    for eid, sid in (db.query(AttendanceResult.event_id, AttendanceResult.student_id)
+                     .filter(AttendanceResult.event_id.in_([e.id for e in events]),
+                             AttendanceResult.status == ResultStatus.postponed_approved)):
+        postponed.setdefault(eid, set()).add(sid)
+    out = set()
+    for e in events:
+        pids = participant_ids(e)
+        if pids and pids <= postponed.get(e.id, set()):
+            out.add(e.id)
+    return out
 
 
 def approver_for_list(db: Session, event: Event) -> User | None:
@@ -144,10 +165,17 @@ def _row(db: Session, event: Event, student_id: int, actor: User | None) -> Atte
 
 def _apply(db: Session, event: Event, r: AttendanceResult, status: AttStatus, actor: User | None, source: str,
            score: float | None, import_row_id: int | None, reason: str | None, action: str,
-           publish: bool) -> None:
+           publish: bool, keep_score: bool = False) -> None:
+    """keep_score – הציון לא נשלח (תיקון סטטוס בלבד): הציון הקיים נשאר (FIX37, החלטה 1070)."""
     old = r.outcome
-    if not app_settings.get("results.store_score", db):
+    old_score = r.score
+    store = bool(app_settings.get("results.store_score", db))
+    if not store:
         score = None  # ⏳ שאלה 11: ציון נשמר רק אם הוגדר
+    elif keep_score:
+        score = old_score
+    elif score is not None and (not math.isfinite(score) or score < 0):
+        bad("ציון חייב להיות מספר, 0 ומעלה")
     r.set_outcome(status)
     if status in (AttStatus.passed, AttStatus.failed):
         r.score = score
@@ -157,21 +185,25 @@ def _apply(db: Session, event: Event, r: AttendanceResult, status: AttStatus, ac
     r.import_row_id = import_row_id if source == "import" else r.import_row_id
     r.updated_at = now()
     r.updated_by_id = actor.id if actor else None
-    if old != status:
+    score_changed = store and r.score != old_score
+    if old != status or score_changed:
         name = r.student.full_name if r.student else None
-        record(db, "event", event.id, action, actor=actor, reason=reason,
-               old={"student_id": r.student_id, "student": name, "status": ATT_LABEL[old.value]},
-               new={"student_id": r.student_id, "student": name, "status": ATT_LABEL[status.value]})
-        if publish:
-            # U1: הנוכחות בתוקף מיד – "נעדרה" פותחת חובה, ותיקון ל"נכחה" מבטל אותה (מודול ההשלמות מאזין)
-            bus.publish(db, bus.AttendanceStatusCorrected(event=event, result=r, old_status=old, actor=actor))
+        o = {"student_id": r.student_id, "student": name, "status": ATT_LABEL[old.value]}
+        n = {"student_id": r.student_id, "student": name, "status": ATT_LABEL[status.value]}
+        if store:
+            o["score"], n["score"] = old_score, r.score
+        record(db, "event", event.id, action, actor=actor, reason=reason, old=o, new=n)
+    if old != status and publish:
+        # U1: הנוכחות בתוקף מיד – "נעדרה" פותחת חובה, ותיקון ל"נכחה" מבטל אותה (מודול ההשלמות מאזין)
+        bus.publish(db, bus.AttendanceStatusCorrected(event=event, result=r, old_status=old, actor=actor))
 
 
 def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus, actor: User, source: str,
                    score: float | None = None, import_row_id: int | None = None,
-                   reason: str | None = None) -> AttendanceResult | None:
+                   reason: str | None = None, keep_score: bool = False) -> AttendanceResult | None:
     """נוכחות של תלמידה אחת (ייבוא או ידני), ואחרי שהתוצאות סופיות – תיקון התוצאה. מחזירה None אם השורה
-    לא שונתה בגלל דחייה מאושרת בייבוא (F3). כל שינוי נרשם בהיסטוריה ונשלח למודול ההשלמות מיד."""
+    לא שונתה בגלל דחייה מאושרת בייבוא (F3). כל שינוי נרשם בהיסטוריה ונשלח למודול ההשלמות מיד.
+    keep_score – הציון לא נשלח, והציון הקיים נשאר (החלטה 1070)."""
     status = AttStatus(status)
     if status == AttStatus.postponed:
         bad("\"נדחה באישור\" נקבע רק מבקשת דחייה")
@@ -186,7 +218,8 @@ def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus
     elif status not in BEFORE_FINAL:
         bad("קודם מזינים נוכחות (נכחה / נעדרה). מי שלא עברה מוזנת ברשימת מי שלא עברה")
     action = ("תיקון נוכחות/תוצאה" if source == "manual" else "ייבוא נוכחות") if not is_final(event) else "תיקון תוצאה"
-    _apply(db, event, r, status, actor, source, score, import_row_id, reason, action, publish=True)
+    _apply(db, event, r, status, actor, source, score, import_row_id, reason, action, publish=True,
+           keep_score=keep_score)
     return r
 
 

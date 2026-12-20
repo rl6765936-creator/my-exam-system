@@ -930,7 +930,7 @@ REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
     # M4 (החלטה 311): בקשה עם יום וסיבה נולדת ב"ממתינה לאישור המרכזת". דחייה מאושרת, או "לא עברה" בלי יום
     # השלמה פנוי – ב"לבחור מועד". "לא עברה" עם יום פנוי ובוגרת שהמזכירות משבצת – ישר "שובצה"
     None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed}),
-    # אישור עם יום ← שובצה; אישור בלי יום (היום בוטל בינתיים) ← לבחור מועד; פקיעה ביום ההשלמה ← פגה
+    # אישור עם יום ← שובצה; אישור בלי יום (היום בוטל בינתיים) ← לבחור מועד; פקיעה יום לפני ההשלמה ← פגה
     MRStatus.awaiting_eligibility: frozenset({MRStatus.eligibility_rejected, MRStatus.awaiting_session_choice,
                                               MRStatus.placed, MRStatus.expired}) | _CANCEL,
     MRStatus.awaiting_session_choice: frozenset({MRStatus.placed}) | _CANCEL,

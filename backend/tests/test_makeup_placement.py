@@ -804,4 +804,45 @@ def test_single_request_keeps_the_student_name_in_the_title(db):
     mr = _pending(db)
     [n] = _notes(db, _user(db, COORD), "makeup_request_new")
     assert n.title == f"בקשת השלמה: {mr.debt.student.full_name}"
+def test_substitute_of_substitute_gets_the_request(db):
+    """FIX35 (החלטה 1045): מרים לא זמינה ← דבורה, וגם דבורה לא זמינה ← אסתר. הבקשה מגיעה לאסתר והיא מאשרת."""
+    from app.security import acting_ids
+    from app.services import makeup_requests as mreq
+    miriam, dvora, esther = (_user(db, u) for u in (COORD, "dvora", "esther"))
+    db.query(Availability).delete()
+    until = today() + timedelta(days=3)
+    db.add(Availability(user_id=miriam.id, unavailable_until=until, substitute_id=dvora.id))
+    db.add(Availability(user_id=dvora.id, unavailable_until=until, substitute_id=esther.id))
+    db.flush()
+    mr = _pending(db)
+    assert [u.id for u in pl.approvers(db, mr.debt)] == [miriam.id, dvora.id, esther.id]
+    assert [u.id for u in mreq._approvers(db, mr.debt)] == [miriam.id, dvora.id, esther.id]
+    assert _notes(db, esther, "makeup_request_new")
+    ids = acting_ids(db, esther)
+    assert {miriam.id, dvora.id} <= ids
+    assert any(r["id"] == mr.id for it in home.p_eligibility(db, esther, ids) for r in it["data"]["rows"])
+    pl.decide(db, [mr], esther, True, None)
+    assert mr.status == MRStatus.placed
+    db.rollback()
+
+
+# ---------------- בקשת החלפה או ביטול של שיבוץ: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+@pytest.mark.parametrize("how", ["change", "cancel"])
+def test_slot_change_request_is_once_in_the_daily_digest(db, how):
+    from app.services import digest
+    mr = _pending(db)
+    coord = _user(db, COORD)
+    pl.decide(db, [mr], coord, True, None)
+    db.query(Notification).filter(Notification.kind == "makeup_change_new").delete()
+    db.flush()
+    if how == "change":
+        assert pl.pick(db, mr, _slot(db), _user(db, SEC))["result"] == "change_requested"
+    else:
+        assert pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")["result"] == "change_requested"
+    [n] = _notes(db, coord, "makeup_change_new")
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    cr = pl.pending_change(db, mr)
+    assert any(it["type"] == "makeup_change" and it["id"] == cr.id for it in home.action_items(db, coord))
     db.rollback()

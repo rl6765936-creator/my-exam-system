@@ -73,7 +73,7 @@ export default function CoordinatorHome() {
 
   return (
     <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear}</div>}
+      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
 
       <Z n={1} id="actions" title={T.coordinatorHome.actionsTitle} extra={<span className="tag ink num">{data.actions.length}</span>}>
