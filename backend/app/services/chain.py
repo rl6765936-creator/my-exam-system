@@ -470,18 +470,18 @@ def _back_to_kodesh(db: Session, debt: Debt, actor: User | None, reason: str, *,
 
 
 def _kodesh_plans(db: Session) -> list[dict]:
-    """כל העברות התלמידות להשלמת קודש שבוצעו (רשומות `Chain` של בקשה שאושרה, עם החובות שנפתחו). כל העברה כזו,
-    בשרשרת או בהזזה של מבחן אחד, נשמרת ב-`Chain.kodesh_makeups` (החלטה 834)."""
-    rows = (db.query(Chain).join(ApprovalRequest, ApprovalRequest.id == Chain.request_id)
-            .filter(ApprovalRequest.status == RequestStatus.approved).all())
-    return [k for c in rows for k in (c.kodesh_makeups or []) if k.get("debt_ids")]
+    """כל העברות התלמידות להשלמת קודש שבוצעו, בשרשרת או בהזזה של מבחן אחד, נשמרות ב-`Chain.kodesh_makeups`
+    (החלטה 834). `debt_ids` נכתב רק בביצוע, ולכן אין תלות בבקשת האישור (הזזה שנשמרה מיד היא בלי בקשה, FIX69)."""
+    return [k for c in db.query(Chain).filter(Chain.kodesh_makeups.isnot(None)).all()
+            for k in (c.kodesh_makeups or []) if k.get("debt_ids")]
 
 
-def _other_exam_that_day(db: Session, kodesh: Event, student_id: int) -> bool:
-    """האם לתלמידה יש עוד מבחן פעיל (פורסם או ממתין לאישור) ביום של מבחן הקודש."""
-    rows = (db.query(Event).filter(Event.date == kodesh.date, Event.id != kodesh.id,
-                                   Event.status.in_(engine.ACTIVE), Event.type.in_(list(EXAM_TYPES))).all())
-    return any(student_id in participant_ids(e) for e in rows)
+def _busy_that_day(db: Session, kodesh: Event) -> set[int]:
+    """התלמידות שיש להן עוד מבחן פעיל (פורסם או ממתין לאישור) ביום של מבחן הקודש."""
+    rows = (db.query(Event).options(selectinload(Event.participants))
+            .filter(Event.date == kodesh.date, Event.id != kodesh.id, Event.status.in_(engine.ACTIVE),
+                    Event.type.in_(list(EXAM_TYPES))).all())
+    return {sid for e in rows for sid in participant_ids(e)}
 
 
 def release_kodesh_makeups(db: Session, moved: Event, old_date: date, actor: User | None, why: str) -> int:
@@ -495,27 +495,28 @@ def release_kodesh_makeups(db: Session, moved: Event, old_date: date, actor: Use
         kodesh = db.get(Event, k["event_id"])
         if kodesh is None or kodesh.date != old_date or kodesh.date <= today() or kodesh.status not in engine.ACTIVE:
             continue
+        busy = _busy_that_day(db, kodesh)
         for debt_id in k["debt_ids"]:
             debt = db.get(Debt, debt_id)
             if (debt is None or debt.student_id not in mine
                     or debt.status not in (DebtStatus.open, DebtStatus.in_progress)
                     or any(r.result is not None for r in debt.requests)
-                    or _other_exam_that_day(db, kodesh, debt.student_id)):
+                    or debt.student_id in busy):
                 continue
             back.setdefault(kodesh.id, []).append(debt)
     total = 0
     for kid, debts in back.items():
         kodesh = db.get(Event, kid)
         assert kodesh is not None
-        reason = (f"המבחן ב{moved.title} {why}, ולכן חזרת לרשימת הנבחנות של {kodesh.title} "
+        reason = (f"המבחן {moved.title} {why}, ולכן חזרת לרשימת הנבחנות של {kodesh.title} "
                   f"ב-{fmt_date(kodesh.date)}. אין צורך בהשלמה.")
         for debt in debts:
-            _back_to_kodesh(db, debt, actor, reason, quiet=True)
+            _back_to_kodesh(db, debt, actor, f"המבחן {moved.title} {why}, והתלמידה חזרה ל{kodesh.title}", quiet=True)
             notify(db, debt.student, "kodesh_back", f"חזרת למבחן ב{kodesh.title}", body=reason,
                    link="/me", ref_type="event", ref_id=kodesh.id)
         names = ", ".join(sorted(d.student.full_name for d in debts))
         notify(db, kodesh.owner, "kodesh_back", f"תלמידות חזרו למבחן {kodesh.title}",
-               body=f"המבחן ב{moved.title} {why}, ולכן {len(debts)} תלמידות חזרו לרשימת הנבחנות וההשלמה שלהן "
+               body=f"המבחן {moved.title} {why}, ולכן {len(debts)} תלמידות חזרו לרשימת הנבחנות וההשלמה שלהן "
                     f"בוטלה: {names}", link=f"/events/{kodesh.id}", ref_type="event", ref_id=kodesh.id)
         record(db, "event", kodesh.id, "תלמידות חזרו למבחן הקודש", actor=actor,
                new={"students": sorted(d.student_id for d in debts), "moved_event_id": moved.id,
