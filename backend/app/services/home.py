@@ -24,6 +24,7 @@ from ..models import (
 )
 from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, my_subject_ids, scope_filter
 from . import clash as engine
+from .attendance import all_postponed
 from .events import can_decide
 from .groups import group_name, participant_ids
 from .makeup import old_duty_cutoff, slot_examinees
@@ -174,7 +175,7 @@ def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
             continue
         out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}",
                          f"מועד ההשלמה {fmt_date(slot.date)} · {cnt} נבחנות",
-                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=makeup",
+                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=files",
                          actions=["upload"], for_name=_for_name(db, user, coord_id)))
     return out
 
@@ -398,8 +399,11 @@ def counters(db: Session, user: User) -> list[dict]:
     open_debts = scope_filter(db, user, db.query(Debt).join(Debt.event), subject_col=Debt.subject_id,
                               owner_col=Event.owner_id).filter(Debt.status.in_(list(OPEN_DEBT)))
     _, old_limit = old_duty_cutoff(db)
-    no_att = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
-                                    Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none).count()
+    no_att_q = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
+                                      Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none)
+    # בלי מבחנים שכל הנבחנות בהם "נדחה באישור": אין בהם מה להזין (FIX34, החלטה 1041)
+    no_att_evs = no_att_q.all()
+    no_att = len(no_att_evs) - len(all_postponed(db, no_att_evs))
     from .makeup_sessions import missing_forms
     mf = len({e.id for slot, e, c in missing_forms(db) if (e.subject_id in subj) or e.owner_id in ids})
     return [
@@ -418,8 +422,11 @@ def _s_lists(db: Session) -> list[dict]:
     out: list[dict] = []
     exams = db.query(Event).filter(Event.status == EventStatus.published, Event.type.in_(list(EXAM_TYPES)),
                                    Event.date < today(), Event.list_status.in_([ListStatus.none, ListStatus.pending]))
-    for e in exams.order_by(Event.date, Event.id).all():
-        if not participant_ids(e):
+    exams_l = exams.order_by(Event.date, Event.id).all()
+    # מבחן בשלב הנוכחות שכל הנבחנות בו "נדחה באישור" לא מחכה להזנה (FIX34, החלטה 1041)
+    nothing = all_postponed(db, [e for e in exams_l if e.list_status == ListStatus.none])
+    for e in exams_l:
+        if not participant_ids(e) or e.id in nothing:
             continue
         link = f"/events/{e.id}?tab=attendance"
         due = datetime.combine(e.date, datetime.min.time())
@@ -459,7 +466,7 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 
 def _s_overdue_requests(db: Session) -> list[dict]:
-    """חלק 3: בקשות שהמרכזת לא ענתה להן בזמן, והמזכירה רשאית לאשר במקומה (#154, החלטה 505)."""
+    """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
     from .approvals import secretary_may_approve
     out = []
     for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).order_by(ApprovalRequest.due_at).all():
