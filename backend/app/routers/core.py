@@ -155,6 +155,7 @@ def me_payload(db: Session, u: User) -> dict:
     # ניתוק אחרי חוסר פעילות (החלטה 92): רק לתלמידה, כי היא נכנסת ממחשבים משותפים
     idle = app_settings.get("auth.student_idle_logout_minutes", db) if "student" in d.get("roles", []) else None
     d["idle_logout_minutes"] = idle or None
+    d["coordinator_setup_needed"] = coordinator_prefs.setup_needed(db, u)  # כניסה ראשונה של מרכזת (R2, #241)
     return d
 
 
@@ -192,6 +193,19 @@ def save_my_coordinator_settings(body: CoordinatorPrefsIn, user: User = Depends(
                                  db: Session = Depends(get_db)):
     try:
         coordinator_prefs.set_values(db, user, body.values, actor=user)
+    except coordinator_prefs.PrefError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return coordinator_prefs.listing(db, user)
+
+
+@router.post("/me/coordinator-settings/onboarding")
+def complete_my_onboarding(body: CoordinatorPrefsIn, user: User = Depends(require_roles(Role.coordinator)),
+                           db: Session = Depends(get_db)):
+    """הכניסה הראשונה (R2, #241): שומרת את הבחירות וסוגרת את המסך. פעם אחת בחיי החשבון (ט62)."""
+    try:
+        coordinator_prefs.complete_setup(db, user, body.values)
     except coordinator_prefs.PrefError as exc:
         db.rollback()
         raise HTTPException(422, str(exc))
@@ -451,15 +465,21 @@ class SettingIn(BaseModel):
     value: Any = None
 
 
+# FIX36 (#289, החלטה 1060): גם מזכירה, אבל רק להגדרות שב-app_settings.SECRETARY_EDITABLE (צינתוק סוף השנה)
+SETTINGS_EDITORS = require_roles(Role.super_role, Role.secretary)
+
+
 @router.get("/settings")
-def settings_list(user: User = Depends(SUPER), db: Session = Depends(get_db)):
-    return app_settings.listing(db)
+def settings_list(user: User = Depends(SETTINGS_EDITORS), db: Session = Depends(get_db)):
+    return [x for x in app_settings.listing(db) if app_settings.can_edit(user, x["key"])]
 
 
 @router.put("/settings/{key}")
-def settings_update(key: str, body: SettingIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+def settings_update(key: str, body: SettingIn, user: User = Depends(SETTINGS_EDITORS), db: Session = Depends(get_db)):
     if key not in app_settings.REGISTRY:
         raise HTTPException(404, "הגדרה לא מוכרת")
+    if not app_settings.can_edit(user, key):
+        forbid()
     try:
         app_settings.set_value(db, key, body.value, actor=user)
     except app_settings.SettingError as exc:

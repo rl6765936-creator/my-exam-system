@@ -350,19 +350,20 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
     evs = my_scope_events(db, user, start - timedelta(days=30), end + timedelta(days=30))
     my_students = set().union(*[participant_ids(e) for e in evs]) if evs else set()
     blocked = set()
+    # ימים חסומים ועומס – כמו המנוע: מבחנים שפורסמו וגם ממתינים לאישור, ומבחני השלמה (החלטה 1153)
     for e in evs:
-        if e.type in EXAM_TYPES and e.status == EventStatus.published:
+        if e.type in EXAM_TYPES and e.status in engine.ACTIVE:
             for i in range(1, e.blocked_before + 1):
                 blocked.add(sd.add(e.date, -i))
             for i in range(1, e.blocked_after + 1):
                 blocked.add(sd.add(e.date, i))
     subj = my_subject_ids(db, user)
     off = {d.date: d for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()}
+    scores = engine.load_by_day(db, start, end, my_students)
     days_out = []
     for d in span:
         day_evs = [e for e in evs if e.date == d]
-        score = sum(len(participant_ids(e)) * (2 if e.type in EXAM_TYPES else 1)
-                    for e in day_evs if e.status == EventStatus.published)
+        score = scores.get(d, 0)
         slots = []
         for s in db.query(MakeupSlot).filter(MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled).all():
             cnt = len([m for m in slot_examinees(db, s, (MRStatus.placed,))
@@ -465,7 +466,7 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 
 def _s_overdue_requests(db: Session) -> list[dict]:
-    """חלק 3: בקשות שהמרכזת לא ענתה להן בזמן, והמזכירה רשאית לאשר במקומה (#154, החלטה 505)."""
+    """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
     from .approvals import secretary_may_approve
     out = []
     for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).order_by(ApprovalRequest.due_at).all():

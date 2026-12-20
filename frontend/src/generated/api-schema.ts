@@ -1525,6 +1525,7 @@ export interface paths {
         /**
          * Change Decide
          * @description מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).
+         *     מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.
          */
         post: operations["change_decide_api_makeup_requests_changes__cid__decide_post"];
         delete?: never;
@@ -1590,8 +1591,30 @@ export interface paths {
         /**
          * Eligibility Decide
          * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
+         *     מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.
          */
         post: operations["eligibility_decide_api_makeup_requests_eligibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/on-behalf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * On Behalf Queue
+         * @description מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,
+         *     רק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.
+         */
+        get: operations["on_behalf_queue_api_makeup_requests_on_behalf_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1883,6 +1906,26 @@ export interface paths {
         /** Save My Coordinator Settings */
         put: operations["save_my_coordinator_settings_api_me_coordinator_settings_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/coordinator-settings/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete My Onboarding
+         * @description הכניסה הראשונה (R2, #241): שומרת את הבחירות וסוגרת את המסך. פעם אחת בחיי החשבון (ט62).
+         */
+        post: operations["complete_my_onboarding_api_me_coordinator_settings_onboarding_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2960,6 +3003,11 @@ export interface components {
             /** Blocked Before */
             blocked_before?: number | null;
             /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
+            /**
              * Confirm Load
              * @default false
              */
@@ -3072,6 +3120,11 @@ export interface components {
         /** DateIn */
         DateIn: {
             /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
+            /**
              * Date
              * Format: date
              */
@@ -3168,6 +3221,11 @@ export interface components {
             blocked_after?: number | null;
             /** Blocked Before */
             blocked_before?: number | null;
+            /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
             /**
              * Confirm Load
              * @default false
@@ -3405,6 +3463,11 @@ export interface components {
         };
         /** PublishDraftIn */
         PublishDraftIn: {
+            /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
             /**
              * Confirm Load
              * @default false
@@ -6712,6 +6775,35 @@ export interface operations {
             };
         };
     };
+    on_behalf_queue_api_makeup_requests_on_behalf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     see_me_api_makeup_requests__rid__see_me_post: {
         parameters: {
             query?: never;
@@ -7297,6 +7389,39 @@ export interface operations {
         };
     };
     save_my_coordinator_settings_api_me_coordinator_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoordinatorPrefsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    complete_my_onboarding_api_me_coordinator_settings_onboarding_post: {
         parameters: {
             query?: never;
             header?: never;
