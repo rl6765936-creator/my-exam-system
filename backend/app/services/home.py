@@ -404,6 +404,9 @@ def secretary_today(db: Session) -> list[dict]:
     changes = db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").count()
     rem = db.query(GradReminder).filter(GradReminder.status == "prepared").count()
     lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
+    from .approvals import secretary_may_approve
+    overdue = sum(1 for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).all()
+                  if secretary_may_approve(db, r))
     return [
         {"key": "assignments", "label": "שיבוצים לאישור", "value": assign, "link": "/secretary/assignments"},
         {"key": "missing_forms", "label": "מועדים קרובים בלי טופס", "value": len(missing_forms(db)), "link": "/makeup-sessions"},
@@ -412,4 +415,7 @@ def secretary_today(db: Session) -> list[dict]:
         {"key": "queue", "label": "שורות ייבוא לטיפול", "value": rows, "link": "/secretary/queue"},
         {"key": "slot_changes", "label": "בקשות שינוי וביטול שיבוץ", "value": changes, "link": "/secretary/assignments"},
         {"key": "lists", "label": "רשימות שלא אושרו 3 ימי לימודים", "value": lists, "link": "/board"},
+        # E4 (#154, החלטה 505): מרכזת שלא ענתה בזמן – המזכירה רשאית לאשר במקומה
+        {"key": "approvals_overdue", "label": "בקשות אישור שהמרכזת לא ענתה בזמן", "value": overdue,
+         "link": "/approvals"},
     ]

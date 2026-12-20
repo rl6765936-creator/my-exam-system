@@ -55,6 +55,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/secretary/calendar', T.nav.secretary.calendar)}
           {L('/reports/missing', T.nav.secretary.missingReport)}
           {L('/reports/old-debts', T.nav.secretary.oldDebts)}
+          {!has('coordinator') && L('/approvals', T.approvals.nav)}
         </>
       )}
       {has('management') && (

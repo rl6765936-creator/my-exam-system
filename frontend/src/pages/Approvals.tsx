@@ -12,6 +12,7 @@ import { T } from '../texts'
 export type ApprovalVote = {
   user_id: number; name: string; phone?: string | null; own_phone?: string | null; substitute?: string | null
   substitute_phone?: string | null; decision?: 'approved' | 'rejected' | null; note?: string | null; decided_at?: string | null
+  decided_by?: string | null
 }
 export type ApprovalRequestView = {
   id: number; kind: string; kind_label: string; status: string; status_label: string; urgent: boolean
@@ -19,7 +20,7 @@ export type ApprovalRequestView = {
   target_date: string; event: { id: number; title: string; date: string; time: string; status: string }
   requester: { id: number; name: string; phone?: string | null }; approvers: ApprovalVote[]
   clashes: { event_id: number; title: string; date: string; owner_name: string; count: number; subkind_label: string }[]
-  can_vote: boolean; can_cancel: boolean
+  can_vote: boolean; can_cancel: boolean; approve_only?: boolean
 }
 
 export function statusTag(r: Pick<ApprovalRequestView, 'status' | 'urgent'>): string {
@@ -30,6 +31,12 @@ export function statusTag(r: Pick<ApprovalRequestView, 'status' | 'urgent'>): st
 
 export function voteText(v: Pick<ApprovalVote, 'decision'>): string {
   return v.decision === 'approved' ? T.approvals.approved : v.decision === 'rejected' ? T.approvals.rejected : T.approvals.waiting
+}
+
+// "מייל על בקשת אישור רגילה" במסך /settings (ט18, החלטה 507): אב הטיפוס שמר "now" – זה "מיד".
+// בלי בחירה – רק בסיכום היומי (בקשה דחופה מגיעה תמיד במייל מיד)
+export function approvalEmailValue(v: unknown): 'immediate' | 'digest' {
+  return v === 'immediate' || v === 'now' ? 'immediate' : 'digest'
 }
 
 export function ApprovalPage() {
@@ -67,6 +74,7 @@ export function ApprovalPage() {
           <div key={a.user_id} className="row wrap" style={{ fontSize: 16 }}>
             <span>{a.name}{a.substitute ? ` (${T.approvals.substitute} ${a.substitute})` : ''}:</span>
             <b>{voteText(a)}</b>
+            {a.decided_by && <span className="tag">{T.approvals.decidedBy(a.decided_by)}</span>}
             {a.note && <span className="faint">"{a.note}"</span>}
             <Phone n={a.phone} />
           </div>
@@ -80,10 +88,11 @@ export function ApprovalPage() {
           ))}
         </div>
       )}
+      {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}</div>}
       {r.can_vote && (
         <div className="row wrap">
-          <button className="btn primary" onClick={() => vote('approved')}>{T.approvals.approve}</button>
-          {!rejecting && <button className="btn danger" onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
+          <button className="btn primary" onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>
+          {!rejecting && !r.approve_only && <button className="btn danger" onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
           {rejecting && <ReasonBox label={T.approvals.rejectReason} danger sendText={T.approvals.reject} onSend={(t) => vote('rejected', t)} onCancel={() => setRejecting(false)} />}
         </div>
       )}
@@ -105,15 +114,17 @@ function RequestRow({ r }: { r: ApprovalRequestView }) {
 
 export function ApprovalsList() {
   const { has } = useAuth()
-  const pending = useApi<ApprovalRequestView[]>(has('coordinator') ? '/approvals/pending' : null)
+  const canPending = has('coordinator') || has('secretary')
+  const pending = useApi<ApprovalRequestView[]>(canPending ? '/approvals/pending' : null)
   const mine = useApi<ApprovalRequestView[]>('/approvals/mine')
   return (
     <div className="stack">
       <PageHead title={T.approvals.title} />
-      {has('coordinator') && (
+      {canPending && (
         <div className="stack-sm">
-          <h2>{T.approvals.pendingForMe}</h2>
-          {!pending.data ? <Loading error={pending.error} /> : pending.data.length ? pending.data.map((r) => <RequestRow key={r.id} r={r} />) : <Empty>{T.approvals.nonePending}</Empty>}
+          <h2>{has('coordinator') ? T.approvals.pendingForMe : T.approvals.overdueTitle}</h2>
+          {!has('coordinator') && <div className="faint">{T.approvals.overdueSub}</div>}
+          {!pending.data ? <Loading error={pending.error} /> : pending.data.length ? pending.data.map((r) => <RequestRow key={r.id} r={r} />) : <Empty>{has('coordinator') ? T.approvals.nonePending : T.approvals.noneOverdue}</Empty>}
         </div>
       )}
       <div className="stack-sm">

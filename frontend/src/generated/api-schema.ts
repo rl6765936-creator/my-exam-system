@@ -127,6 +127,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/approvals/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mine
+         * @description בקשות ששלחתי (מזכירה: ששלחה בשם מרכזת), מהחדשה לישנה.
+         */
+        get: operations["mine_api_approvals_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending
+         * @description בקשות שממתינות לאישור שלי (כולל כמחליפה), לפי יעד התשובה. מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן.
+         */
+        get: operations["pending_api_approvals_pending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{rid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail */
+        get: operations["detail_api_approvals__rid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/approvals/{rid}/cancel": {
         parameters: {
             query?: never;
@@ -155,6 +212,26 @@ export interface paths {
         put?: never;
         /** Decide Request */
         post: operations["decide_request_api_approvals__rid__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{rid}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vote
+         * @description מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505).
+         */
+        post: operations["vote_api_approvals__rid__vote_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1596,7 +1673,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set Availability */
+        /**
+         * Set Availability
+         * @description "לא זמינה עד" ומחליפה (072). המימוש: services/approvals.set_availability (E4).
+         */
         put: operations["set_availability_api_me_availability_put"];
         post?: never;
         delete?: never;
@@ -3228,6 +3308,13 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** VoteIn */
+        VoteIn: {
+            /** Decision */
+            decision: string;
+            /** Note */
+            note?: string | null;
+        };
         /** WorkPeriodOut */
         WorkPeriodOut: {
             /** From */
@@ -3529,6 +3616,95 @@ export interface operations {
             };
         };
     };
+    mine_api_approvals_mine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    pending_api_approvals_pending_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    detail_api_approvals__rid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     cancel_my_request_api_approvals__rid__cancel_post: {
         parameters: {
             query?: never;
@@ -3572,6 +3748,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["app__routers__events__DecideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    vote_api_approvals__rid__vote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoteIn"];
             };
         };
         responses: {

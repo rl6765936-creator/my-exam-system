@@ -205,9 +205,10 @@ def deadline_after(db: Session, start: datetime, hours: float, sd: SchoolDays | 
 
 
 def is_auto_urgent(db: Session, target: date, sd: SchoolDays | None = None) -> bool:
-    """דחופה אוטומטית כשהמבחן בעוד פחות מ-approval.urgent_if_days_before ימי לימודים (החלטה 504)."""
+    """דחופה אוטומטית כשהמבחן בעוד approval.urgent_if_days_before ימי לימודים או פחות ("יומיים או פחות",
+    הצעת האפיון 18.12 §3; החלטה 504). between(היום, המבחן) סופר את ימי הלימודים מהיום ועד לפני המבחן."""
     sd = sd or SchoolDays(db)
-    return sd.between(today(), target) < app_settings.get("approval.urgent_if_days_before", db)
+    return sd.between(today(), target) <= app_settings.get("approval.urgent_if_days_before", db)
 
 
 def response_due(db: Session, target: date, urgent_flag: bool) -> tuple[bool, datetime]:
@@ -336,9 +337,14 @@ def record_self_approval(db: Session, event: Event, findings: list[engine.Findin
     return True
 
 
+# הערכים של "מייל על בקשת אישור" במסך /settings. הלקוח שומר "immediate"; אב הטיפוס שמר "now" (ט18, החלטה 507)
+EMAIL_NOW_VALUES = ("immediate", "now")
+
+
 def _wants_email(user: User, urgent: bool) -> bool:
-    """מסך + מייל (עסקי §11). המרכזת יכולה לבחור "רק בסיכום היומי" (approval_email=digest); דחופה – תמיד מייל."""
-    return urgent or (user.settings or {}).get("approval_email") != "digest"
+    """הצעת האפיון 18.12 §3, §5 (החלטה 507): דחופה – מייל מיד, תמיד. רגילה – רק בסיכום היומי (הספק "approval"
+    במסך הבית), אלא אם המרכזת בחרה בהגדרות "מיד" (approval_email = immediate, או now מאב הטיפוס)."""
+    return urgent or (user.settings or {}).get("approval_email") in EMAIL_NOW_VALUES
 
 
 def create_approval_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
@@ -391,6 +397,19 @@ def can_vote(db: Session, user: User, v: ApprovalDecision) -> bool:
         approver = db.get(User, v.approver_id)
         return bool(approver and approver.has_perm("kodesh"))
     return False
+
+
+def secretary_may_approve(db: Session, req: ApprovalRequest) -> bool:
+    """מרכזת שלא עונה בזמן, גם בבקשה דחופה – המזכירה רשאית לאשר (הצעת האפיון 18.12 §6.2, החלטה 505).
+    "לא עונה בזמן" = עבר חצי מזמן התגובה (מועד התזכורת) ועוד אין תשובה. אחרי היעד הבקשה כבר פקעה."""
+    if req.status != RequestStatus.pending or not any(v.decision is None for v in req.decisions):
+        return False
+    half = req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2)
+    return now() >= half
+
+
+def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
+    return is_secretary(user) and secretary_may_approve(db, req)
 
 
 def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
@@ -464,6 +483,9 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
         if mine or can_view_request(db, user, req):
             _closed(req)
         forbid()
+    by_secretary = not mine and is_secretary(user)
+    if by_secretary:
+        return _vote_by_secretary(db, req, user, decision, note)
     if not mine:
         forbid("הבקשה לא ממתינה לאישור שלך")
     note = (note or "").strip() or None
@@ -490,21 +512,72 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
     return req
 
 
+def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: str,
+                       note: str | None) -> ApprovalRequest:
+    """המזכירה מאשרת במקום מרכזת שלא ענתה בזמן (החלטה 505): כל הקולות הפתוחים, כל אחד נרשם בנפרד בהיסטוריה –
+    מי אישרה (המזכירה) ובשם מי (המרכזת). דחייה – רק המרכזת עצמה. בלי commit."""
+    if decision != "approved":
+        forbid("המזכירות יכולות רק לאשר במקום מרכזת שלא ענתה. דחייה – רק המרכזת")
+    if not secretary_may_approve(db, req):
+        forbid("המזכירות יכולות לאשר רק כשהמרכזת לא ענתה בזמן (מחצי זמן התגובה)")
+    note = (note or "").strip() or None
+    t = now()
+    for v in [v for v in req.decisions if v.decision is None]:
+        v.decision, v.note, v.decided_at, v.recorded_by_id = "approved", note, t, user.id
+        coordinator = db.get(User, v.acting_id or v.approver_id)  # מי שהקול חיכה לה (המאשרת או המחליפה)
+        record(db, "approval", req.id, "אישור של המזכירות במקום המרכזת", actor=v.approver, typed_by=user,
+               approver=user, reason=note, new={"on_behalf_of": v.approver.full_name, "by_secretary": user.full_name})
+        notify(db, coordinator, "approval_by_secretary",
+               f"{user.full_name} אישרה במקומך את בקשת האישור: {req.event.title}",
+               body="לא הגיעה תשובה בזמן, והמזכירות אישרו במקומך", link=request_link(req),
+               ref_type="approval", ref_id=req.id)
+    execute(db, req, user)
+    db.flush()
+    return req
+
+
+def _cancel_stale(db: Session, req: ApprovalRequest, actor: User | None, stale: str, *, voters_title: str) -> None:
+    _close(db, req, RequestStatus.cancelled, STALE, actor, reason=stale)
+    record(db, "approval", req.id, CLOSE_TEXT[STALE], reason=stale)
+    event = req.event
+    notify(db, req.requester, "approval_stale", f"הבקשה בוטלה כי המצב השתנה: {event.title}",
+           body=f"{stale}. אפשר לשלוח בקשה חדשה.\n{_alternatives_text(db, req)}", link=request_link(req),
+           ref_type="approval", ref_id=req.id)
+    for v in req.decisions:
+        notify(db, db.get(User, v.acting_id or v.approver_id), "approval_cancelled",
+               f"{voters_title}: {event.title}", body=stale, link=request_link(req),
+               ref_type="approval", ref_id=req.id)
+
+
+def recheck_others(db: Session, done: ApprovalRequest, actor: User | None) -> int:
+    """שתי מרכזות ביקשו באותו זמן את אותו יום (הצעת האפיון 18.12 §6.2, החלטה 502): הראשונה שמאושרת תופסת,
+    וכל בקשה פתוחה אחרת בטווח של המנוע עוברת מיד חישוב מחדש. אם נוצרה לה התנגשות חדשה – היא מתבטלת
+    (כמו בבדיקה החוזרת לפני ביצוע), והמבקשת מקבלת מועדים חלופיים. בלי commit."""
+    db.flush()
+    days = {_target_date(done), done.event.date}
+    chain = _chain(db, done)
+    days |= {date.fromisoformat(s["to"]) for s in (chain.steps if chain else [])}
+    n = 0
+    for other in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending,
+                                                  ApprovalRequest.id != done.id).all():
+        if other.kind != RequestKind.chain and \
+                min(abs((_target_date(other) - d).days) for d in days) > engine.WINDOW + 7:
+            continue  # רחוק מדי מהיום שנתפס – לא יכולה להיווצר התנגשות (ימים חסומים עד WINDOW)
+        ex = EXECUTORS.get(other.kind)
+        stale = ex.recheck(db, other) if ex and ex.recheck else None
+        if stale:
+            _cancel_stale(db, other, actor, stale, voters_title="הבקשה בוטלה כי היום נתפס בינתיים")
+            n += 1
+    return n
+
+
 def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
     """כולן אישרו: בדיקה חוזרת (F5), ואז ביצוע. אם המצב השתנה – הבקשה מתבטלת וכולן מקבלות הודעה."""
     ex = EXECUTORS.get(req.kind)
     event = req.event
     stale = ex.recheck(db, req) if ex and ex.recheck else None
     if stale:
-        _close(db, req, RequestStatus.cancelled, STALE, approver, reason=stale)
-        record(db, "approval", req.id, CLOSE_TEXT[STALE], reason=stale)
-        notify(db, req.requester, "approval_stale", f"הבקשה בוטלה כי המצב השתנה: {event.title}",
-               body=f"{stale}. אפשר לשלוח בקשה חדשה.\n{_alternatives_text(db, req)}", link=request_link(req),
-               ref_type="approval", ref_id=req.id)
-        for v in req.decisions:
-            notify(db, db.get(User, v.acting_id or v.approver_id), "approval_cancelled",
-                   f"הבקשה שאישרת בוטלה כי המצב השתנה: {event.title}", body=stale, link=request_link(req),
-                   ref_type="approval", ref_id=req.id)
+        _cancel_stale(db, req, approver, stale, voters_title="הבקשה שאישרת בוטלה כי המצב השתנה")
         return False
     req.status = RequestStatus.approved
     req.closed_at = now()
@@ -512,6 +585,7 @@ def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
         ex.apply(db, req, approver)
     notify(db, req.requester, "approval_result", f"הבקשה אושרה: {event.title}", body=fmt_date(_target_date(req)),
            link=request_link(req), ref_type="approval", ref_id=req.id)
+    recheck_others(db, req, approver)
     return True
 
 
@@ -598,6 +672,8 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
             "own_phone": v.approver.phone, "substitute": sub.full_name if sub else None,
             "substitute_phone": sub.phone if sub else None, "decision": v.decision, "note": v.note,
             "decided_at": v.decided_at.isoformat() if v.decided_at else None,
+            "decided_by": (rec.full_name if (rec := db.get(User, v.recorded_by_id)) is not None
+                           and v.recorded_by_id not in (v.approver_id, v.acting_id) else None),
         })
     clashes = [{"event_id": c.get("event_id"), "title": c.get("title"), "date": c.get("date"),
                 "owner_name": c.get("owner_name"), "count": len(c.get("student_ids") or []),
@@ -615,18 +691,23 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
         "event": {"id": e.id, "title": e.title, "date": e.date.isoformat(), "time": e.time.strftime("%H:%M"),
                   "status": e.status.value},
         "requester": _person(req.requester), "approvers": approvers, "clashes": clashes,
-        "can_vote": False, "can_cancel": False,
+        "can_vote": False, "can_cancel": False, "approve_only": False,
     }
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
         out["can_cancel"] = can_cancel(db, viewer, req)
+        if not out["can_vote"] and can_secretary_vote(db, viewer, req):
+            out["can_vote"] = out["approve_only"] = True  # מזכירה: רק אישור, במקום מרכזת שלא ענתה
     return out
 
 
 def pending_for(db: Session, user: User) -> list[ApprovalRequest]:
-    """בקשות פתוחות שממתינות לקול שלי (כולל כמחליפה). מרכזת שלא זמינה – הכול אצל המחליפה."""
+    """בקשות פתוחות שממתינות לקול שלי (כולל כמחליפה). מרכזת שלא זמינה – הכול אצל המחליפה.
+    מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן, ושהיא רשאית לאשר במקומה (החלטה 505)."""
     reqs = db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending) \
         .order_by(ApprovalRequest.due_at).all()
+    if is_secretary(user) and not has_role(user, Role.coordinator):
+        return [r for r in reqs if secretary_may_approve(db, r)]
     return [r for r in reqs if any(v.decision is None and can_vote(db, user, v) for v in r.decisions)]
 
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statusTag, voteText } from './Approvals'
+import { approvalEmailValue, statusTag, voteText } from './Approvals'
 
 describe('בקשות אישור (E4)', () => {
   it('צבע הסטטוס: דחופה בולטת, אושרה ירוקה', () => {
@@ -13,5 +13,12 @@ describe('בקשות אישור (E4)', () => {
     expect(voteText({ decision: 'approved' })).toBe('אישרה')
     expect(voteText({ decision: 'rejected' })).toBe('דחתה')
     expect(voteText({ decision: null })).toBe('ממתינה')
+  })
+
+  it('ט18: "now" מאב הטיפוס ו-"immediate" – מיד; בלי בחירה – רק בסיכום היומי', () => {
+    expect(approvalEmailValue('immediate')).toBe('immediate')
+    expect(approvalEmailValue('now')).toBe('immediate')
+    expect(approvalEmailValue('digest')).toBe('digest')
+    expect(approvalEmailValue(undefined)).toBe('digest')
   })
 })

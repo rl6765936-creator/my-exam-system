@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC_14 = {
     "approval.response_hours.normal": 48,
     "approval.response_hours.urgent": 12,
-    "approval.urgent_if_days_before": 3,
+    "approval.urgent_if_days_before": 2,  # E4 (#154): הצעת האפיון 18.12 §3 (היה 3)
     "alternatives.count": 3,
     "alternatives.window_school_days": 20,
     "chain.max_swaps": 2,
@@ -208,7 +208,7 @@ def test_approval_due_follows_settings(db, as_, client, restore):
         far = today() + timedelta(days=30)
         urgent, due = response_due(db, far, False)
         assert not urgent and due == deadline_after(db, now(), 48)  # בשעות של ימי לימודים (F4, החלטה 503)
-        urgent, due = response_due(db, today() + timedelta(days=1), False)  # פחות מ-3 ימים ← דחופה
+        urgent, due = response_due(db, today() + timedelta(days=1), False)  # יומיים או פחות ← דחופה
         assert urgent and due == deadline_after(db, now(), 12)
         client.put("/api/settings/approval.response_hours.normal", json={"value": 24}, headers=as_("rivka"))
         db.expire_all()

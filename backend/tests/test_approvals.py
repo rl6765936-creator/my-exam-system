@@ -25,7 +25,7 @@ _counter = count()
 def _day(db) -> date:
     """יום לימודים פנוי משלו לכל קריאה, רחוק מנתוני הדמו (ובלי ימים חסומים, כי blocked_before=0)."""
     sd = SchoolDays(db)
-    return sd.add(today(), 150 + 2 * next(_counter))
+    return sd.add(today(), 450 + 2 * next(_counter))
 
 
 SPEC_OF = {"miriam": ("דידקטיקה בחינוך המיוחד", "חינוך מיוחד"), "chana": ("מבני נתונים", "מחשבים"),
@@ -81,7 +81,7 @@ def no_availability(db):
 
 # ======================= [069] בקשת אישור =======================
 
-def test_request_goes_to_every_affected_coordinator_on_screen_and_by_email(client, as_, db, no_availability):
+def test_request_goes_to_every_affected_coordinator_on_screen_and_in_digest(client, as_, db, no_availability):
     d = _day(db)
     req, eid = _request(client, as_, db, d, others=("miriam", "esther", "dvora"))
     approvers = {v.approver_id for v in req.decisions}
@@ -96,29 +96,40 @@ def test_request_goes_to_every_affected_coordinator_on_screen_and_by_email(clien
         # בפעמון ובמייל, עם קישור לדף הבקשה
         n = db.query(Notification).filter_by(user_id=_user(db, u).id, kind="approval_request", ref_id=req.id).all()
         assert n and n[0].link == f"/approvals/{req.id}"
-        mails = db.query(EmailOutbox).filter(EmailOutbox.to == f"{u}@example.org",
-                                             EmailOutbox.subject.like(f"%{_body(db, 'chana', d)['title']}%")).all()
-        assert mails, u
-        assert f"/approvals/{req.id}" in mails[0].html
+        # בקשה רגילה: בלי מייל מיד – היא מגיעה במייל היומי (הצעת האפיון 18.12 §5, החלטה 507)
+        assert not _mails(db, u, _body(db, "chana", d)["title"]), u
+    # והיא בסיכום היומי של המאשרת (אותה שאילתה של מסך הבית)
+    from app.services import digest
+    assert any(req.event.title in it.title for it in digest.collect(db, _user(db, "miriam")))
 
 
-def test_email_preference_digest_skips_immediate_mail_but_urgent_always_mails(client, as_, db, no_availability):
+def _mails(db, username, title):
+    return db.query(EmailOutbox).filter(EmailOutbox.to == f"{username}@example.org",
+                                        EmailOutbox.subject.like(f"%{title}%")).all()
+
+
+def test_urgent_request_mails_immediately_with_link(client, as_, db, no_availability):
+    """דחופה (יומיים או פחות, או שסומנה): מייל מיד למרכזת שצריכה לאשר, עם קישור לדף הבקשה."""
+    d = _day(db)
+    req, _ = _request(client, as_, db, d, urgent=True)
+    mails = _mails(db, "miriam", _body(db, "chana", d)["title"])
+    assert mails and f"/approvals/{req.id}" in mails[0].html
+
+
+@pytest.mark.parametrize("pref,mailed", [("immediate", True), ("now", True), ("digest", False), (None, False)])
+def test_email_preference_values_for_regular_request(client, as_, db, no_availability, pref, mailed):
+    """ט18: הלקוח שומר "immediate" ואב הטיפוס שמר "now" – שניהם "מיד". בלי בחירה / digest – רק בסיכום."""
     miriam = _user(db, "miriam")
-    miriam.settings = {**(miriam.settings or {}), "approval_email": "digest"}
+    old = dict(miriam.settings or {})
+    miriam.settings = {**{k: v for k, v in old.items() if k != "approval_email"},
+                       **({"approval_email": pref} if pref else {})}
     db.commit()
     try:
         d = _day(db)
-        req, _ = _request(client, as_, db, d)
-        title = _body(db, "chana", d)["title"]
-        assert not db.query(EmailOutbox).filter(EmailOutbox.to == "miriam@example.org",
-                                                EmailOutbox.subject.like(f"%{title}%")).count()
-        d2 = _day(db)
-        _request(client, as_, db, d2, urgent=True)
-        title2 = _body(db, "chana", d2)["title"]
-        assert db.query(EmailOutbox).filter(EmailOutbox.to == "miriam@example.org",
-                                            EmailOutbox.subject.like(f"%{title2}%")).count()
+        _request(client, as_, db, d)
+        assert bool(_mails(db, "miriam", _body(db, "chana", d)["title"])) is mailed
     finally:
-        miriam.settings = {k: v for k, v in (miriam.settings or {}).items() if k != "approval_email"}
+        miriam.settings = old
         db.commit()
 
 
@@ -184,9 +195,13 @@ def test_recheck_before_publishing_cancels_when_a_new_clash_appeared(client, as_
     if r.json()["status"] == "pending_approval":  # דבורה צריכה אישור של חנה – חנה מאשרת
         client.post(f"/api/approvals/{r.json()['request_id']}/vote", headers=as_("chana"),
                     json={"decision": "approved"})
-    r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("miriam"), json={"decision": "approved"})
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "cancelled"
+    db.expire_all()
+    if db.get(ApprovalRequest, req.id).status == RequestStatus.pending:
+        # דבורה פרסמה בלי בקשה – הבדיקה החוזרת רצה כשמרים מאשרת
+        r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("miriam"), json={"decision": "approved"})
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "cancelled"
+    # אחרת: הבקשה של דבורה אושרה ראשונה ותפסה את היום, והבקשה של חנה חושבה מחדש מיד (recheck_others)
     db.expire_all()
     req = db.get(ApprovalRequest, req.id)
     assert req.status == RequestStatus.cancelled and req.close_reason
@@ -285,14 +300,14 @@ def test_deadline_counts_only_school_hours(db):
         datetime.combine(sat + timedelta(days=1), time(12, 0))
 
 
-def test_due_by_urgency_and_auto_urgent_under_three_days(db, client, as_, no_availability):
+def test_due_by_urgency_and_auto_urgent_two_days_or_less(db, client, as_, no_availability):
     sun = _sd_free_week(db)
     with clock.frozen(datetime.combine(sun, time(9, 0))):
         urgent, due = approvals.response_due(db, sun + timedelta(days=30), False)
         assert not urgent and due == datetime.combine(sun + timedelta(days=2), time(9, 0))  # 48 שעות
         urgent, due = approvals.response_due(db, sun + timedelta(days=30), True)
         assert urgent and due == datetime.combine(sun, time(21, 0))  # 12 שעות
-        # המבחן בעוד יומיים (פחות מ-3 ימי לימודים) – דחופה אוטומטית
+        # המבחן בעוד יומיים (יומיים או פחות, approval.urgent_if_days_before = 2) – דחופה אוטומטית
         urgent, _ = approvals.response_due(db, sun + timedelta(days=2), False)
         assert urgent
         urgent, _ = approvals.response_due(db, sun + timedelta(days=3), False)
@@ -508,7 +523,7 @@ ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "hanhala")
 
 @pytest.mark.parametrize("who", ALL)
 def test_pending_and_mine_by_role(client, as_, who):
-    for url, allowed in (("/api/approvals/pending", {"miriam", "bracha"}),
+    for url, allowed in (("/api/approvals/pending", {"miriam", "bracha", "sara", "rivka"}),
                          ("/api/approvals/mine", {"miriam", "bracha", "sara", "rivka"})):
         r = client.get(url, headers=as_(who))
         assert r.status_code == (200 if who in allowed else 403), (who, url, r.text)
@@ -538,3 +553,113 @@ def test_availability_permissions(client, as_, db, no_availability):
         r = client.put("/api/me/availability", headers=as_(who), json={"until": None})
         assert r.status_code == 403, who
     assert client.put("/api/me/availability", json={"until": None}).status_code == 401
+
+
+def test_auto_urgent_follows_setting(db):
+    """הסף מטבלת settings: עם 3 (הערך הישן) גם מבחן בעוד 3 ימי לימודים דחוף."""
+    from app.models import Setting
+    from app.services import app_settings
+    sun = _sd_free_week(db)
+    row = db.get(Setting, "approval.urgent_if_days_before")
+    assert row.value == 2
+    try:
+        with clock.frozen(datetime.combine(sun, time(9, 0))):
+            assert approvals.is_auto_urgent(db, sun + timedelta(days=2))
+            assert not approvals.is_auto_urgent(db, sun + timedelta(days=3))
+            app_settings.set_value(db, "approval.urgent_if_days_before", 3, _user(db, "rivka"))
+            db.commit()
+            assert approvals.is_auto_urgent(db, sun + timedelta(days=3))
+    finally:
+        row = db.get(Setting, "approval.urgent_if_days_before")
+        row.value = 2
+        db.commit()
+        app_settings.invalidate()
+
+
+# ======================= מזכירה מאשרת כשהמרכזת לא עונה (הצעת 18.12 §6.2) =======================
+
+def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(client, as_, db, no_availability):
+    sun = _sd_free_week(db)
+    d = _day(db)
+    req, eid = _make_request_at(client, as_, db, datetime.combine(sun, time(8, 0)), d)
+    assert req.reminder_at == datetime.combine(sun + timedelta(days=1), time(8, 0))
+    with clock.frozen(datetime.combine(sun, time(10, 0))):  # המרכזת עוד בזמן
+        r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"), json={"decision": "approved"})
+        assert r.status_code == 403, r.text
+        assert req.id not in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
+        assert not client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()["can_vote"]
+    with clock.frozen(datetime.combine(sun + timedelta(days=1), time(9, 0))):  # עבר חצי הזמן ואין תשובה
+        assert req.id in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
+        out = client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()
+        assert out["can_vote"] and out["approve_only"]
+        today_ = {c["key"]: c["value"] for c in client.get("/api/home/secretary", headers=as_("sara")).json()["groups"]}
+        assert today_["approvals_overdue"] >= 1
+        # דחייה – רק המרכזת
+        r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
+                        json={"decision": "rejected", "note": "לא"})
+        assert r.status_code == 403
+        r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
+                        json={"decision": "approved", "note": "מרים לא ענתה בטלפון"})
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "approved"
+    db.expire_all()
+    assert db.get(Event, eid).status == EventStatus.published
+    sara, miriam = _user(db, "sara"), _user(db, "miriam")
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action="אישור של המזכירות במקום המרכזת").one()
+    assert h.approver_id == sara.id and h.actor_id == miriam.id and h.typed_by_id == sara.id
+    assert h.new_value["on_behalf_of"] == miriam.full_name
+    v = db.query(ApprovalDecision).filter_by(request_id=req.id).one()
+    assert v.decision == "approved" and v.recorded_by_id == sara.id
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_id=req.id).count() == 1
+    out = client.get(f"/api/approvals/{req.id}", headers=as_("chana")).json()
+    assert out["approvers"][0]["decided_by"] == sara.full_name
+
+
+def test_secretary_may_approve_urgent_request_too(client, as_, db, no_availability):
+    sun = _sd_free_week(db)
+    d = _day(db)
+    with clock.frozen(datetime.combine(sun, time(8, 0))):
+        req, eid = _request(client, as_, db, d, urgent=True)
+    assert req.urgent and req.reminder_at == datetime.combine(sun, time(14, 0))  # חצי מ-12 שעות
+    with clock.frozen(datetime.combine(sun, time(14, 30))):
+        r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("rivka"), json={"decision": "approved"})
+        assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(Event, eid).status == EventStatus.published
+
+
+def test_same_free_day_first_approved_takes_second_is_recomputed(client, as_, db, no_availability):
+    """שתי מרכזות מבקשות באותו זמן להזיז לאותו יום: הראשונה שמאושרת תופסת, והשנייה עוברת מיד חישוב מחדש
+    (הצעת האפיון 18.12 §6.2), בלי לחכות לקולות שלה: נוצרה לה התנגשות חדשה – היא מתבטלת, עם מועדים חלופיים.
+
+    בנתוני הדמו רק לחנה יש תלמידות משותפות עם האחרות, ולכן: ביום היעד מבחן של מרים ומבחן של חנה (Y).
+    חנה מבקשת להזיז לשם מבחן נוסף (X, צריך את מרים), ואסתר מבקשת להזיז לשם את שלה (צריך את חנה בגלל Y)."""
+    x = _publish(client, as_, db, "chana", _day(db))
+    e = _publish(client, as_, db, "esther", _day(db))
+    target = _day(db)  # אחרי שני המבחנים: דחייה, לא הקדמה
+    _publish(client, as_, db, "miriam", target)
+    y_req, _ = _request(client, as_, db, target, others=())  # Y של חנה, מול מרים – מרים מאשרת
+    assert client.post(f"/api/approvals/{y_req.id}/vote", headers=as_("miriam"),
+                       json={"decision": "approved"}).status_code == 200
+    reqs = {}
+    for who, eid in (("chana", x), ("esther", e)):
+        r = client.post(f"/api/events/{eid}/change-date", headers=as_(who),
+                        json={"date": target.isoformat(), "reason": "הזזה", "send_request": True})
+        assert r.json().get("status") == "pending", (who, r.status_code, r.json())
+        reqs[who] = r.json()["request_id"]
+    db.expire_all()
+    first, second = db.get(ApprovalRequest, reqs["chana"]), db.get(ApprovalRequest, reqs["esther"])
+    assert {v.approver.username for v in second.decisions} == {"chana"}
+    r = client.post(f"/api/approvals/{first.id}/vote", headers=as_("miriam"), json={"decision": "approved"})
+    assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+    db.expire_all()
+    second = db.get(ApprovalRequest, second.id)
+    assert second.status == RequestStatus.cancelled and "נוצרה התנגשות חדשה" in (second.close_reason or "")
+    assert db.get(Event, e).date != target
+    n = db.query(Notification).filter_by(user_id=_user(db, "esther").id, kind="approval_stale",
+                                         ref_id=second.id).one()
+    assert "מועדים חלופיים" in n.body or "אין תאריך פנוי" in n.body
+    # חנה (המאשרת של הבקשה השנייה) יודעת שהבקשה ירדה
+    assert db.query(Notification).filter_by(user_id=_user(db, "chana").id, kind="approval_cancelled",
+                                            ref_id=second.id).count() == 1
