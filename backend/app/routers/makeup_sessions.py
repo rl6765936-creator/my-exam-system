@@ -16,7 +16,7 @@ from ..models import (
     EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
-    STAFF, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles,
+    STAFF, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
 )
 from ..services import makeup as mk
 from ..services import jobs
@@ -324,10 +324,11 @@ def comment_session(sid: int, body: CommentIn, user: User = Depends(WRITE_COMMEN
 
 # ---------------- טופס מבחן השלמה (036) ----------------
 
-def _exam(db: Session, eid: int) -> Event:
+def _exam(db: Session, eid: int, user: User) -> Event:
     e = db.get(Event, eid)
     if e is None:
         raise HTTPException(404, "המבחן לא נמצא")
+    require_visible_event(user, e)  # טיוטה פרטית של אחרת: 404 (החלטה 985)
     return e
 
 
@@ -335,7 +336,7 @@ def _exam(db: Session, eid: int) -> Event:
 async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depends(FORM_ROLES),
                       db: Session = Depends(get_db)):
     """העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה."""
-    e = _exam(db, eid)
+    e = _exam(db, eid, user)
     if not can_upload_form(db, user, e):
         forbid("רק מרכזת המקצוע או מזכירה")
     f = await save_upload(db, file, user, FORM_EXTENSIONS, "PDF או Word (DOCX)")
@@ -347,7 +348,7 @@ async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depen
 @router.get("/events/{eid}/makeup-form")
 def get_form(eid: int, user: User = Depends(VIEW), db: Session = Depends(get_db)):
     """הטופס פתוח לצפייה לכל הצוות, כמו ההורדה שלו (security.can_download_file)."""
-    _exam(db, eid)
+    _exam(db, eid, user)
     form = db.get(MakeupForm, eid)
     out = _form_out(form)
     if out is not None:

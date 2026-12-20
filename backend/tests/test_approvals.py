@@ -503,6 +503,39 @@ def test_pending_votes_move_to_substitute_and_return_automatically(client, as_, 
     db.commit()
 
 
+def test_urgent_request_rerouted_to_substitute_is_mailed(client, as_, db, no_availability):
+    """FIX27 (החלטות 507, 1002): בקשה דחופה שעוברת למחליפה נשלחת אליה גם במייל מיד, כמו ביצירת הבקשה."""
+    dvora = _user(db, "dvora")
+    d = _day(db)
+    req, _ = _request(client, as_, db, d, urgent=True)
+    title = _body(db, "chana", d)["title"]
+    assert not _mails(db, "dvora", title)
+    assert client.put("/api/me/availability", headers=as_("miriam"),
+                      json={"until": (today() + timedelta(days=3)).isoformat(),
+                            "substitute_id": dvora.id}).status_code == 200
+    db.expire_all()
+    assert db.query(Notification).filter_by(user_id=dvora.id, kind="approval_request", ref_id=req.id).count() == 1
+    mails = _mails(db, "dvora", title)
+    assert mails and f"/approvals/{req.id}" in mails[0].html
+    db.query(ApprovalRequest).filter_by(id=req.id).update({"status": RequestStatus.cancelled})
+    db.commit()
+
+
+def test_regular_request_rerouted_to_substitute_is_not_mailed(client, as_, db, no_availability):
+    """בקשה רגילה שעוברת למחליפה: רק בפעמון, והמייל בסיכום היומי (החלטה 507)."""
+    dvora = _user(db, "dvora")
+    d = _day(db)
+    req, _ = _request(client, as_, db, d)
+    assert client.put("/api/me/availability", headers=as_("miriam"),
+                      json={"until": (today() + timedelta(days=3)).isoformat(),
+                            "substitute_id": dvora.id}).status_code == 200
+    db.expire_all()
+    assert db.query(Notification).filter_by(user_id=dvora.id, kind="approval_request", ref_id=req.id).count() == 1
+    assert not _mails(db, "dvora", _body(db, "chana", d)["title"])
+    db.query(ApprovalRequest).filter_by(id=req.id).update({"status": RequestStatus.cancelled})
+    db.commit()
+
+
 def test_substitute_of_substitute_follows_the_chain(db, no_availability):
     miriam, dvora, esther = (_user(db, u) for u in ("miriam", "dvora", "esther"))
     until = today() + timedelta(days=5)
@@ -513,6 +546,78 @@ def test_substitute_of_substitute_follows_the_chain(db, no_availability):
     db.add(Availability(user_id=esther.id, unavailable_until=until, substitute_id=miriam.id))  # מעגל (נתונים ישנים)
     db.commit()
     assert approvals.acting_for(db, miriam.id) in (dvora.id, esther.id)  # לא נתקע בלולאה
+
+
+def _back_notices(db, user: User, after: int) -> list[str]:
+    return [n.title for n in db.query(Notification).filter(Notification.user_id == user.id,
+                                                           Notification.kind == "back", Notification.id > after)]
+
+
+def _last_notification_id(db) -> int:
+    return db.query(Notification.id).order_by(Notification.id.desc()).limit(1).scalar() or 0
+
+
+def test_back_from_absence_counts_only_decisions_of_this_absence(client, as_, db, no_availability):
+    """FIX28 (§8.2 #2, BR-05): "בזמן שלא היית המחליפה החליטה ב-N" – רק החלטות מההיעדרות הנוכחית."""
+    miriam, dvora = _user(db, "miriam"), _user(db, "dvora")
+    until = today() + timedelta(days=5)
+    approvals.set_availability(db, miriam, until, dvora.id)
+    db.commit()
+    req, _ = _request(client, as_, db, _day(db))
+    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("dvora"),
+                       json={"decision": "approved"}).status_code == 200
+    db.expire_all()
+    miriam = _user(db, "miriam")
+    last = _last_notification_id(db)
+    approvals.set_availability(db, miriam, None, None)  # חזרה ראשונה: החלטה אחת
+    db.commit()
+    assert _back_notices(db, miriam, last) == ["בזמן שלא היית המחליפה החליטה ב-1 עניינים"]
+    # היעדרות שנייה, עם אותה מחליפה, שבה המחליפה לא החליטה בכלום
+    approvals.set_availability(db, miriam, until, dvora.id)
+    db.commit()
+    last = _last_notification_id(db)
+    approvals.set_availability(db, miriam, None, None)
+    db.commit()
+    assert _back_notices(db, miriam, last) == []
+
+
+def test_new_absence_after_expired_one_does_not_count_old_decisions(client, as_, db, no_availability):
+    """היעדרות שפגה בלי "חזרתי" ואחריה היעדרות חדשה: ההחלטות מהקודמת לא נספרות בחזרה."""
+    miriam, dvora = _user(db, "miriam"), _user(db, "dvora")
+    approvals.set_availability(db, miriam, today() + timedelta(days=1), dvora.id)
+    db.commit()
+    req, _ = _request(client, as_, db, _day(db))
+    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("dvora"),
+                       json={"decision": "approved"}).status_code == 200
+    db.expire_all()
+    miriam = _user(db, "miriam")
+    later = today() + timedelta(days=3)  # ההיעדרות הראשונה כבר פגה
+    with clock.frozen(datetime.combine(later, time(9, 0))):
+        approvals.set_availability(db, miriam, later + timedelta(days=2), dvora.id)
+        db.commit()
+    with clock.frozen(datetime.combine(later, time(10, 0))):
+        last = _last_notification_id(db)
+        approvals.set_availability(db, miriam, None, None)
+        db.commit()
+    assert _back_notices(db, miriam, last) == []
+
+
+def test_extending_absence_keeps_counting_from_its_start(client, as_, db, no_availability):
+    """הארכת "לא זמינה עד" באמצע ההיעדרות לא מאפסת את הספירה."""
+    miriam, dvora = _user(db, "miriam"), _user(db, "dvora")
+    approvals.set_availability(db, miriam, today() + timedelta(days=3), dvora.id)
+    db.commit()
+    req, _ = _request(client, as_, db, _day(db))
+    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("dvora"),
+                       json={"decision": "approved"}).status_code == 200
+    db.expire_all()
+    miriam = _user(db, "miriam")
+    approvals.set_availability(db, miriam, today() + timedelta(days=6), dvora.id)  # הארכה
+    db.commit()
+    last = _last_notification_id(db)
+    approvals.set_availability(db, miriam, None, None)
+    db.commit()
+    assert _back_notices(db, miriam, last) == ["בזמן שלא היית המחליפה החליטה ב-1 עניינים"]
 
 
 # ======================= [076] עריכה ומחיקה לפני הפרסום =======================

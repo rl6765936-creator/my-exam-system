@@ -19,7 +19,7 @@ from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transiti
 from ..security import bad
 from . import bus
 from .history import record
-from .notify import notify, secretaries
+from .notify import mark_handled, notify, secretaries
 from .voice_calls import call_send_date, cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date
 
@@ -148,6 +148,8 @@ def _cancel_dependents(db: Session, debt: Debt, actor: User | None, reason: str)
         # אחר שצריך לדעת על הביטול מאזין ל-bus.DutyClosed, שנשלח גם בביטול (debt.status == cancelled) – החלטה 303
         cancel_calls_for(db, r)
         set_mr_status(db, r, MRStatus.cancelled, actor, reason)
+        # תזכורת זכאות שעוד פתוחה – הטיפול הסתיים, והיא לא תחזור בסיכום היומי (החלטות 144, 970)
+        mark_handled(db, "makeup_request", r.id, actor, kind="eligibility_reminder")
 
 
 def cancel_debt(db: Session, debt: Debt, actor: User | None, reason: str) -> None:

@@ -31,7 +31,7 @@ from .makeup import (
     active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
     slot_matches, slots_for, subject_coordinator,
 )
-from .notify import notify
+from .notify import mark_handled, notify
 from .util import fmt_date, fmt_time
 
 OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
@@ -265,6 +265,8 @@ def withdraw(db: Session, mr: MakeupRequest, actor: User, reason: str | None) ->
     if mr.status == MRStatus.awaiting_eligibility:
         set_mr_status(db, mr, MRStatus.cancelled, actor, "התלמידה ביטלה את הבקשה")
         set_debt_status(db, debt, DebtStatus.open, actor)
+        # הטיפול בבקשה הסתיים: התזכורת לא תחזור בסיכום היומי (החלטות 144, 970)
+        mark_handled(db, "makeup_request", mr.id, actor, kind="eligibility_reminder")
         return {"result": "cancelled"}
     if mr.status != MRStatus.placed or mr.slot is None:
         bad("אין שיבוץ לבטל")
@@ -302,7 +304,6 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
     באישור בלי יום (היום בוטל בינתיים): אפשר לבחור יום בלי אישור נוסף. יום שכבר הגיע – אי אפשר לאשר.
     private: הסיבה נשמרת רק בהיסטוריה (תפקיד-על, R1).
     typed_by: מזכירה שאישרה בשם המרכזת `actor` (R2, #241)."""
-    from .notify import mark_handled
     note = (note or "").strip() or None
     if not approve:
         if note is None:
@@ -410,6 +411,7 @@ def expire_pending(db: Session) -> dict:
             .filter(MakeupRequest.status == MRStatus.awaiting_eligibility, MakeupSlot.date <= today()).all())
     for mr in rows:
         set_mr_status(db, mr, MRStatus.expired, None, "המרכזת לא אישרה עד יום ההשלמה")
+        mark_handled(db, "makeup_request", mr.id, None, kind="eligibility_reminder")  # החלטה 970
         if mr.debt.status == DebtStatus.in_progress:
             set_debt_status(db, mr.debt, DebtStatus.open, None)
         notify(db, mr.debt.student, "makeup_expired", f"בקשת ההשלמה ב{mr.debt.event.title} לא אושרה בזמן",
