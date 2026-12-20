@@ -3,10 +3,11 @@
 הנתיבים נשארו כמו באב הטיפוס (`/me/postpone`, `/me/requests`, `/postpone`), ולא לפי טכנולוגי §10.2 (החלטה 740)."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
-from ..models import Event, PostponeRequest, PostponeStatus, Role, Student, User
+from ..models import Event, PostponeRequest, PostponeStatus, Role, Student, Subject, User
 from ..services import secretary_approval as sa
 from ..services.coordinator_prefs import SECRETARY_POSTPONE, secretary_allowed
 from ..security import acting_ids, bad, forbid, is_secretary, require_roles
@@ -98,13 +99,23 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
                   db: Session = Depends(get_db)):
     out = []
     mine = acting_ids(db, user)
-    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).yield_per(200):
-        if len(out) >= LIST_LIMIT:
-            break
-        appr = approver_for_list(db, r.event)
+    # המאשרת היא מרכזת המקצוע, ובלי מקצוע – בעלת האירוע (approver_for_list). הסינון לפי היקף נעשה בשאילתה
+    # וקודם למגבלה, כדי שבקשות של מקצועות אחרים לא יסתירו את שלה; האירועים, התלמידות והמאשרות נטענים
+    # יחד, ולא שאילתה לכל בקשה במוסד (FIX77, החלטה 1490)
+    approver_id = func.coalesce(Subject.coordinator_id, Event.owner_id)
+    q = (db.query(PostponeRequest, approver_id).join(Event, Event.id == PostponeRequest.event_id)
+         .outerjoin(Subject, Subject.id == Event.subject_id)
+         .options(selectinload(PostponeRequest.student), selectinload(PostponeRequest.event)))
+    if not is_secretary(user):
+        q = q.filter(approver_id.in_(list(mine)))
+    rows = q.order_by(PostponeRequest.id.desc()).limit(LIST_LIMIT).all()
+    approvers = {u.id: u for u in db.query(User).filter(User.id.in_(list({a for _r, a in rows if a is not None})))}
+    allowed: dict[int, bool] = {}
+    for r, aid in rows:
+        appr = approvers.get(aid) if aid is not None else None
         in_scope = appr is not None and appr.id in mine
-        if not is_secretary(user) and not in_scope:
-            continue  # הסינון לפי היקף קודם למגבלה, כדי שבקשות של מקצועות אחרים לא יסתירו את שלה
+        if appr is not None and appr.id not in allowed and sa.acts_as_secretary(user):
+            allowed[appr.id] = secretary_allowed(db, appr, SECRETARY_POSTPONE)
         out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
@@ -113,6 +124,5 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
                     "can_decide": not sa.acts_as_secretary(user) and in_scope,  # כמו ב-decide, גם למרכזת שהיא גם מזכירה
                     # R2 (#241): מזכירה רשאית לאשר בשם מרכזת המקצוע, אם היא התירה בקשות דחייה
                     "secretary_can_approve": bool(sa.acts_as_secretary(user) and r.status == PostponeStatus.pending
-                                                  and appr is not None
-                                                  and secretary_allowed(db, appr, SECRETARY_POSTPONE))})
+                                                  and appr is not None and allowed[appr.id])})
     return out

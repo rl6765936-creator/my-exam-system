@@ -124,7 +124,9 @@ class IdsIn(BaseModel):
 def graduates(user: User = Depends(SEC), db: Session = Depends(get_db)):
     from ..serializers import student_out
     out = []
-    for s in db.query(Student).filter(Student.status == StudentStatus.graduate).order_by(Student.last_name).all():
+    from ..services.groups import STUDENT_DISPLAY
+    for s in (db.query(Student).options(*STUDENT_DISPLAY).filter(Student.status == StudentStatus.graduate)
+              .order_by(Student.last_name).all()):
         d = student_out(s)
         d["grad_status_label"] = GRAD_STATUS_LABEL[s.grad_status.value] if s.grad_status else ""
         d["remaining"] = remaining_debts(db, s.id)

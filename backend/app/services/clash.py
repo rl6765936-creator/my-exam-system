@@ -55,7 +55,7 @@ from ..models import (
     MRStatus, SchoolDay, SlotStatus, User,
 )
 from . import app_settings
-from .groups import group_name, participant_ids
+from .groups import GroupNames, participant_ids
 from .school_calendar import SchoolDays
 
 if TYPE_CHECKING:
@@ -229,10 +229,10 @@ def classify(p: ProposedEvent, e: Existing, sd: SchoolDays) -> str | None:
     return None
 
 
-def _finding(db: Session, sub: str, e: Existing, overlap: set[int]) -> Finding:
+def _finding(names: GroupNames, sub: str, e: Existing, overlap: set[int]) -> Finding:
     kind = LOAD if sub.startswith("load") or sub == "same_day_ok" else CLASH
     return Finding(kind=kind, subkind=sub, event_id=e.id, title=e.title, date=e.date, type=e.type.value,
-                   group=group_name(db, e.group_type, e.group_id), student_ids=sorted(overlap),
+                   group=names(e.group_type, e.group_id), student_ids=sorted(overlap),
                    approver_id=e.owner_id if kind == CLASH else None, owner_name=e.owner_name)
 
 
@@ -378,13 +378,14 @@ def check(db: Session, proposed: ProposedEvent | None = None, *, exclude_event_i
         existing = _query_existing(db, proposed, exclude, sd)
 
     out: list[Finding] = []
+    names = GroupNames(db)  # שמות הקבוצות נטענים רק אם יש ממצא, ופעם אחת (FIX77)
     for e in existing:
         overlap = set(e.student_ids) & students
         if not overlap:
             continue
         sub = classify(proposed, e, sd)
         if sub:
-            out.append(_finding(db, sub, e, overlap))
+            out.append(_finding(names, sub, e, overlap))
     if proposed.is_exam:
         out += _makeup_findings(db, proposed)
     return out

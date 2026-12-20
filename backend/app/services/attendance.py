@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
@@ -63,12 +63,19 @@ def check_results_event(event: Event) -> None:
 
 def results_for(db: Session, event: Event) -> list[AttendanceResult]:
     """שורה לכל משתתפת (groups.participant_ids). מי שאין לה שורה – נוצרת "טרם הוזן"."""
-    rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id).all()}
+    # התלמידות נטענות יחד עם השורות, ולשורות חדשות בשאילתה אחת – לא שאילתה לכל משתתפת (FIX77, החלטה 1490)
+    rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id)
+            .options(selectinload(AttendanceResult.student)).all()}
+    sids = sorted(participant_ids(event))
+    missing = [sid for sid in sids if sid not in rows]
+    students = {s.id: s for s in db.query(Student).filter(Student.id.in_(missing))} if missing else {}
     out = []
-    for sid in sorted(participant_ids(event)):
+    for sid in sids:
         r = rows.get(sid)
         if r is None:
             r = AttendanceResult(event_id=event.id, student_id=sid)
+            if sid in students:
+                r.student = students[sid]
             db.add(r)
             rows[sid] = r
         out.append(r)

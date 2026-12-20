@@ -16,10 +16,12 @@ import html
 import logging
 import re
 import smtplib
+from collections.abc import Sequence
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 
 from datetime import datetime, time
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -271,8 +273,10 @@ def notify_many(db: Session, recipients, **kw) -> None:
         notify(db, r, **kw)
 
 
-def users_with(db: Session, *roles: str) -> list[User]:
-    return [u for u in db.query(User).filter(User.active.is_(True)).order_by(User.id).all() if u.has(*roles)]
+def users_with(db: Session, *roles: str, options: Sequence[Any] = ()) -> list[User]:
+    """options – טעינה מוקדמת (selectinload) של קשרים שהקוראת צריכה לכל משתמשת (FIX77)."""
+    return [u for u in db.query(User).options(*options).filter(User.active.is_(True)).order_by(User.id).all()
+            if u.has(*roles)]
 
 
 def secretaries(db: Session) -> list[User]:

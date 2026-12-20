@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..db import get_db
@@ -59,20 +59,33 @@ def can_upload_form(db: Session, user: User, e: Event) -> bool:
     return is_secretary(user) or in_coordinator_scope(db, user, e.subject_id, e.owner_id)
 
 
-def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool = False) -> dict:
+def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool = False, *,
+                counts: dict[int, int] | None = None, with_results: set[int] | None = None) -> dict:
+    """counts ו-with_results – מספרי הנבחנות והמועדים עם תוצאות, שחושבו פעם אחת לכל הרשימה (FIX77, החלטה 1490)."""
     d = {"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time), "status": s.status.value,
          "status_label": SLOT_STATUS_LABEL[s.status.value], "reason": s.reason,
          "subjects": [{"id": x.id, "name": x.name} for x in s.subjects],
          "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
-         "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
+         "count": counts.get(s.id, 0) if counts is not None else len(mk.slot_examinees(db, s, (MRStatus.placed,))),
          "pending": 0,  # מאז M4 אין שיבוץ שממתין למזכירות (החלטה 311); השדה נשאר לתאימות הלקוח
-         "editable": ms.is_editable(db, s)}
+         "editable": ms.is_editable(db, s, with_results)}
     if not full:
         return d
-    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול
-    exs = [m for m in mk.slot_examinees(db, s, SHOWN)
-           if user is None or in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
-    forms = {f.event_id: f for f in db.query(MakeupForm).filter(MakeupForm.event_id.in_(ms.session_exam_ids(db, s)))}
+    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול.
+    # התשובה לכל (מקצוע, בעלת מבחן) נשמרת, כדי שלא תהיה בדיקת היקף לכל נבחנת (FIX77)
+    scope: dict[tuple[int | None, int | None], bool] = {}
+
+    def visible(subject_id: int | None, owner_id: int | None) -> bool:
+        if user is None:
+            return True
+        if (subject_id, owner_id) not in scope:
+            scope[(subject_id, owner_id)] = in_scope(db, user, subject_id, owner_id)
+        return scope[(subject_id, owner_id)]
+
+    shown = mk.slot_examinees(db, s, SHOWN, detailed=True)  # החובה, התלמידה והמבחן יחד, לא לכל נבחנת
+    exs = [m for m in shown if visible(m.debt.subject_id, m.debt.event.owner_id)]
+    exam_ids = ms.session_exam_ids(db, s)
+    forms = {f.event_id: f for f in db.query(MakeupForm).filter(MakeupForm.event_id.in_(exam_ids))}
     d["results_open"] = s.status != SlotStatus.cancelled and s.date <= today()
     d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name,
                        "national_id": m.debt.student.national_id, "event": m.debt.event.title,
@@ -83,13 +96,16 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
     d["comments"] = [{"id": c.id, "user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()}
                      for c in sorted(s.comments, key=lambda c: c.id)]
     d["forms"] = []
-    for eid in ms.session_exam_ids(db, s):
-        e = db.get(Event, eid)
-        if user is not None and not in_scope(db, user, e.subject_id, e.owner_id):
+    # מבחנים ומשובצות בשאילתה אחת, לא לכל מבחן (ASSIGNED כלולים ב-SHOWN, ולכן החובות שלהן כבר טעונות)
+    assigned = mk.slot_examinees(db, s, ms.ASSIGNED)
+    exam_events = {e.id: e for e in db.query(Event).options(selectinload(Event.subject)).filter(Event.id.in_(exam_ids))}
+    for eid in exam_ids:
+        e = exam_events[eid]
+        if not visible(e.subject_id, e.owner_id):
             continue
         d["forms"].append({"event_id": e.id, "event": e.title, "event_date": e.date.isoformat(),
                            "subject": e.subject.name if e.subject else None,
-                           "examinees": len([m for m in mk.slot_examinees(db, s, ms.ASSIGNED) if m.debt.event_id == e.id]),
+                           "examinees": len([m for m in assigned if m.debt.event_id == e.id]),
                            "form": _form_out(forms.get(e.id)),
                            "can_upload": user is not None and can_upload_form(db, user, e)})
     return d
@@ -102,7 +118,7 @@ def list_sessions(status: Literal["upcoming", "all", "cancelled", "past"] = "upc
                   date_from: Date | None = None, date_to: Date | None = None,
                   user: User = Depends(VIEW), db: Session = Depends(get_db)):
     """רשימת מועדים עם סינון: קרובים (פורסם / שונה, מהיום), עברו, בוטלו או הכול; מקצוע; טווח תאריכים."""
-    q = db.query(MakeupSlot)
+    q = db.query(MakeupSlot).options(selectinload(MakeupSlot.subjects), selectinload(MakeupSlot.events))
     if status == "upcoming":
         q = q.filter(MakeupSlot.status.in_(list(ms.OPEN_SESSION)), MakeupSlot.date >= today())
     elif status == "past":
@@ -118,7 +134,9 @@ def list_sessions(status: Literal["upcoming", "all", "cancelled", "past"] = "upc
     if subject_id:
         rows = [s for s in rows if any(x.id == subject_id for x in s.subjects)
                 or any(e.subject_id == subject_id for e in s.events)]
-    return [session_out(db, s) for s in rows]
+    ids = [s.id for s in rows]
+    counts, with_results = mk.slot_counts(db, ids), ms.sessions_with_results(db, ids)
+    return [session_out(db, s, counts=counts, with_results=with_results) for s in rows]
 
 
 @router.get("/makeup-sessions/exam-options")
