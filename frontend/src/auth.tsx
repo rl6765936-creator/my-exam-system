@@ -23,6 +23,8 @@ export type Me = {
   idle_logout_minutes?: number | null
   /** נכנסה עם סיסמה זמנית: חובה להחליף לפני כל דבר אחר (משימה 107). */
   must_change_password?: boolean
+  /** מרכזת בכניסה הראשונה: עוד לא עברה על ההגדרות שלה (R2, #241). */
+  coordinator_setup_needed?: boolean
 }
 
 type Ctx = {

@@ -458,7 +458,7 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 
 def _s_overdue_requests(db: Session) -> list[dict]:
-    """חלק 3: בקשות שהמרכזת לא ענתה להן בזמן, והמזכירה רשאית לאשר במקומה (#154, החלטה 505)."""
+    """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
     from .approvals import secretary_may_approve
     out = []
     for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).order_by(ApprovalRequest.due_at).all():

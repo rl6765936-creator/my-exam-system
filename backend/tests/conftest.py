@@ -46,6 +46,17 @@ def _demo_roles(seeded):
             s.commit()
 
 
+@pytest.fixture(autouse=True)
+def _secretary_on_behalf_reset(seeded):
+    """הרשאת המזכירות לאשר בשם מרכזת (R2, #241) חוזרת לברירת המחדל (אף סוג) אחרי כל בדיקה."""
+    yield
+    from app.models import CoordinatorPreference
+    with SessionLocal() as s:
+        s.query(CoordinatorPreference).filter(CoordinatorPreference.key.in_(
+            ["secretary.approve_on_behalf", "onboarding.done"])).delete()
+        s.commit()
+
+
 @pytest.fixture()
 def db():
     s = SessionLocal()

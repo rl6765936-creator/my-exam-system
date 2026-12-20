@@ -17,6 +17,7 @@ from ..clock import today
 from ..models import ACTIVE_MR, OPEN_DEBT, Debt, DebtReason, DebtStatus, MakeupRequest, MRStatus, Notification, User
 from ..security import active_substitute, bad
 from . import app_settings
+from .coordinator_prefs import SECRETARY_ELIGIBILITY, secretary_allowed
 from .history import record
 from . import voice_calls
 from .makeup import active_request, default_call_pref, set_debt_status, subject_coordinator
@@ -189,13 +190,26 @@ def eligibility_queue(db: Session, subject_ids: set[int], owner_ids: set[int]) -
                                   else mr.debt.event.owner_id in owner_ids)]
 
 
-def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
+def eligibility_queue_for_secretary(db: Session) -> list[MakeupRequest]:
+    """בקשות שממתינות לזכאות ושמרכזת המקצוע התירה למזכירות לאשר בשמה (R2, #241)."""
+    rows = (db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility)
+            .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
+    out = []
+    for mr in rows:
+        coord = subject_coordinator(db, mr.debt)
+        if coord is not None and secretary_allowed(db, coord, SECRETARY_ELIGIBILITY):
+            out.append(mr)
+    return out
+
+
+def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None, *,
+                       typed_by: User | None = None) -> None:
     """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה (עסקי §7.1.3 #3).
 
     מאז M4 זה אישור בקשת ההשלמה עצמה (יום וסיבה): באישור – שובצה ליום שבחרה (makeup_placement.decide).
     """
     from .makeup_placement import decide
-    decide(db, mrs, actor, approve, note)
+    decide(db, mrs, actor, approve, note, typed_by=typed_by)
 
 
 # ---------------- 048: תזכורת ----------------
