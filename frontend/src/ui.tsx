@@ -108,11 +108,13 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
+  // נשמר ברינדור הראשון: autoFocus של שדה בפנים רץ לפני ה-effect, ואז הפוקוס כבר לא על הכפתור שפתח
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null
-    box.current?.focus() // הפוקוס על החלונית עצמה: קורא המסך מכריז את שמה, ו-Tab הבא מגיע לכפתור הסגירה
-    return () => { if (opener && opener.isConnected) opener.focus() }
-  }, [])
+    // הפוקוס על החלונית עצמה: קורא המסך מכריז את שמה, ו-Tab הבא מגיע לכפתור הסגירה. שדה עם autoFocus שומר על הפוקוס
+    if (!box.current?.contains(document.activeElement)) box.current?.focus()
+    return () => { if (opener?.isConnected) opener.focus() }
+  }, [opener])
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
     if (e.key !== 'Tab' || !box.current) return

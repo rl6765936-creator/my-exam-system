@@ -383,6 +383,17 @@ def stale_reason(db: Session, req: ApprovalRequest) -> str | None:
     return None
 
 
+def _kodesh_now(db: Session, steps: list[dict]) -> list[dict]:
+    """תלמידות הקודש שעוברות להשלמה לפי הרשימות והשעות ברגע הביצוע, ולא לפי מה שנשמר בשליחה (החלטה 1011).
+    מחושב לפני ההזזות. מבחן קודש שלא היה בבקשה לא מגיע לכאן: `stale_reason` מבטלת אותה קודם."""
+    moves = {int(s["event_id"]): date.fromisoformat(s["to"]) for s in steps}
+    first = db.get(Event, steps[0]["event_id"])
+    assert first is not None
+    ev = World(db, first, moves[first.id]).evaluate(moves)
+    return [{"event_id": kid, "student_ids": sorted(students), "can_return": back}
+            for kid, (students, back) in sorted(ev.kodesh.items())]
+
+
 def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
     """כולן אישרו: כל ההזזות באותה טרנזקציה (הכול או כלום – חריגה באמצע מבטלת את הכול), ואחריהן ההשלמות של מבחן
     הקודש. כל הזזה היא `events.apply_date_change`, עם כל מה שהיא גוררת (הודעות, ביטול בקשות, צינתוק, התראות)."""
@@ -391,6 +402,7 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
     if chain is None:
         return
     steps = chain.steps
+    kodesh = _kodesh_now(db, steps)
     for s in steps:
         e = db.get(Event, s["event_id"])
         assert e is not None
@@ -398,11 +410,10 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
                                  approver=approver, by_chain=True)
     db.flush()
     applied = []
-    for k in chain.kodesh_makeups or []:
+    for k in kodesh:
         debt_ids = _send_to_kodesh_makeup(db, req, k, approver)
         applied.append({**k, "debt_ids": debt_ids})
-    if applied:
-        chain.kodesh_makeups = applied
+    chain.kodesh_makeups = applied or None
     record(db, "approval", req.id, "שרשרת בוצעה", actor=req.requester, approver=approver,
            new={"steps": [{"event_id": s["event_id"], "to": s["to"]} for s in steps]})
 

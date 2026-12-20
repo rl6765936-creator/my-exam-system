@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, Notification, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
@@ -25,6 +25,7 @@ from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, fmt_date, fmt_time
 
+MOVED_PREFIX = "המועד החדש: "
 NOTIFY_ON_PUBLISH = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
 POSTPONE_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
 
@@ -333,6 +334,19 @@ def change_date_impact(db: Session, event: Event, new_date: date) -> dict:
     }
 
 
+def _lines_without_date(n: Notification, old: date) -> list[str]:
+    """מה נשאר מהודעה שלא נקראה כשהמבחן זז: מה שעוד נכון (אילו פרטים עודכנו, שנוספה לרשימה), בלי התאריך הקודם
+    בשום מקום (עסקי §5.2.5, החלטות 812, 1010)."""
+    kept = [n.title] if n.kind == "list_added" else []
+    for line in (n.body or "").splitlines():
+        before, found, _ = line.partition(fmt_date(old))
+        if found and before.startswith(MOVED_PREFIX):
+            continue
+        if before.strip():
+            kept.append(before.strip())
+    return kept
+
+
 def apply_date_change(db: Session, event: Event, new_date: date, reason: str | None, actor: User, *,
                       typed_by: User | None = None, approver: User | None = None, by_chain: bool = False) -> None:
     old = event.date
@@ -346,9 +360,10 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     channels = ("in_app", "call") if new_date < old and app_settings.get("changes.call_on_advance", db) else ("in_app",)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
-               body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
+               body=f"{MOVED_PREFIX}{fmt_date(new_date)} בשעה {fmt_time(event.time)}",
                link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
-               ref_type="event", ref_id=event.id, replace=True, any_day=True)
+               ref_type="event", ref_id=event.id, keep=lambda n: _lines_without_date(n, old),
+               any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",

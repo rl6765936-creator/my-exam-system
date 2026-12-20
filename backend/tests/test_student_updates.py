@@ -337,6 +337,38 @@ def test_requires_login(client):
     assert client.get("/api/me/events/1").status_code == 401
 
 
+def test_move_keeps_the_unread_details_update_without_the_old_date(world, client, as_):
+    """FIX35 (החלטה 1010): פרטים עודכנו, ולפני שנקרא המבחן הוזז – נשאר מה עודכן, והתאריך הקודם לא."""
+    e = world.event()
+    old, new = e.date, world.day()
+    r = client.patch(f"/api/events/{e.id}/details", headers=as_(COORD), json={"teacher_name": "המורה לאה"})
+    assert r.status_code == 200, r.text
+    assert _change_date(client, as_, e, new).status_code == 200
+    (n,) = world.notes()
+    assert n.kind == "event_moved"
+    assert n.body.splitlines() == ["מה עודכן: מורה.", f"המועד החדש: {fmt_date(new)} בשעה 09:00"]
+    assert fmt_date(old) not in n.body
+    last = world.day()  # הזזה נוספת: עדיין שורת פרטים אחת, ורק התאריך האחרון
+    assert _change_date(client, as_, e, last).status_code == 200
+    (n,) = world.notes()
+    assert n.body.splitlines() == ["מה עודכן: מורה.", f"המועד החדש: {fmt_date(last)} בשעה 09:00"]
+
+
+def test_move_keeps_that_the_student_was_added_to_the_list(world):
+    """FIX35 (החלטה 1010): נוספה לרשימה, ולפני שקראה המבחן הוזז – ההודעה עדיין אומרת שנוספה."""
+    e = world.event()
+    world.db.query(Notification).filter_by(group_key=f"event-change-{e.id}").delete()
+    added = f"נוספת למבחן פנימי: {e.title}"
+    old, new = e.date, world.day()
+    svc.notify(world.db, world.me, "list_added", added, body=f"{fmt_date(old)} בשעה 09:00",
+               group_key=f"event-change-{e.id}", ref_type="event", ref_id=e.id)
+    world.db.flush()
+    svc.apply_date_change(world.db, e, new, "סיבה", world.coord)
+    world.db.commit()
+    (n,) = world.notes()
+    assert n.body.splitlines() == [added, f"המועד החדש: {fmt_date(new)} בשעה 09:00"]
+
+
 def test_cancelled_postpone_request_notice_links_to_a_page_that_exists(world, client, as_):
     e = world.event(max_postpone_days=None)
     r = client.post("/api/me/postpone", headers=as_(STUDENT), json={"event_id": e.id, "reason": "אחר",

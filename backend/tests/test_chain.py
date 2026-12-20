@@ -13,8 +13,8 @@ import pytest
 
 from app.clock import today
 from app.models import (
-    ApprovalRequest, Availability, Chain, Debt, DebtReason, DebtStatus, Event, EventStatus, EventType,
-    GroupType, History, HomeClass, Notification, RequestStatus, Specialization, Subject, User,
+    ApprovalRequest, Availability, Chain, Debt, DebtReason, DebtStatus, Event, EventParticipant, EventStatus,
+    EventType, GroupType, History, HomeClass, Notification, ParticipantOrigin, RequestStatus, Specialization, Subject, User,
 )
 from app.services import app_settings, chain
 from app.services import events as ev_svc
@@ -594,6 +594,41 @@ def test_kodesh_students_go_to_makeup_after_everyone_approved(client, as_, db, n
     assert db.query(Notification).filter_by(kind="chain_kodesh_makeup").count() >= len(shared)
     row = db.query(Chain).filter_by(request_id=rid).one()
     assert sorted(i for m in row.kodesh_makeups for i in m["debt_ids"]) == sorted(x.id for x in debts)
+
+
+def test_kodesh_students_are_recomputed_when_the_lists_changed_while_waiting(client, as_, db, no_availability):
+    """FIX35 (החלטה 1011): בזמן ההמתנה תלמידה נוספה למבחן שזז ואחרת הוצאה ממבחן הקודש. בביצוע הנוספת עוברת
+    להשלמה, ולמי שהוצאה לא נפתחת חובה."""
+    d, a, b, k, rid = _kodesh_chain(client, as_, db)
+    shared = participant_ids(a) & participant_ids(k)
+    removed = min(shared)
+    added = min(participant_ids(k) - participant_ids(a) - participant_ids(b))
+    db.add(EventParticipant(event_id=a.id, student_id=added, origin=ParticipantOrigin.manual))
+    db.query(EventParticipant).filter_by(event_id=k.id, student_id=removed).one().manually_excluded = True
+    db.commit()
+    for who in ("chana", "pessi"):
+        r = client.post(f"/api/approvals/{rid}/vote", headers=as_(who), json={"decision": "approved"})
+    assert r.json()["status"] == "approved", r.text
+    db.expire_all()
+    assert db.get(Event, a.id).date == d[3]
+    expected = shared - {removed} | {added}
+    assert {x.student_id for x in db.query(Debt).filter(Debt.event_id == k.id)} == expected
+    (saved,) = db.query(Chain).filter_by(request_id=rid).one().kodesh_makeups
+    assert set(saved["student_ids"]) == expected and len(saved["debt_ids"]) == len(expected)
+
+
+def test_kodesh_return_option_follows_the_hours_at_execution(client, as_, db, no_availability):
+    """FIX35 (החלטה 1011): השעות השתנו בזמן ההמתנה ועכשיו חופפות – אי אפשר לחזור ליום המקורי."""
+    hour = {"time": time(10, 0), "duration_minutes": 60}
+    d, a, b, k, rid = _kodesh_chain(client, as_, db, a=hour, b=hour, k={"time": time(8, 0), "duration_minutes": 60})
+    db.get(Event, k.id).time = time(10, 0)
+    db.commit()
+    for who in ("chana", "pessi"):
+        r = client.post(f"/api/approvals/{rid}/vote", headers=as_(who), json={"decision": "approved"})
+    assert r.json()["status"] == "approved", r.text
+    db.expire_all()
+    (saved,) = db.query(Chain).filter_by(request_id=rid).one().kodesh_makeups
+    assert saved["can_return"] is False
 
 
 def test_kodesh_student_can_return_when_hours_allow_and_not_otherwise(client, as_, db, no_availability):
