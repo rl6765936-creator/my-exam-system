@@ -322,11 +322,12 @@ def clean_slots(db):
 
 
 def _placed_makeup(db, student: Student, slot: MakeupSlot) -> MakeupRequest:
-    """השלמה של תלמידה במבחן עבר חדש, משובצת למועד slot ומאושרת."""
+    """השלמה של תלמידה במבחן עבר חדש ("לא עברה"): משובצת אוטומטית ליום ההשלמה הקרוב, שהוא `slot` (M4)."""
     past = _event(db, "chana", clock.today() - timedelta(days=20 + next(_counter)))
-    duty = mk.create_debt(db, student, past, DebtReason.absent, _user(db, "sara"))
-    mr = placement.request_makeup(db, duty, slot, "אחר", "בדיקה", _user(db, "sara"))  # בקשה בשלב אחד (M3)
-    mk.decide_eligibility(db, [mr], mk.subject_coordinator(db, duty), True, None)
+    duty = mk.create_debt(db, student, past, DebtReason.failed, _user(db, "sara"))
+    db.flush()
+    mr = mk.active_request(duty)
+    assert mr is not None and mr.status == MRStatus.placed and mr.slot_id == slot.id
     db.commit()
     return mr
 
@@ -374,8 +375,9 @@ def test_she_can_still_pick_the_makeup_day_of_the_exam_herself(client, as_, db, 
     _change(client, as_, "chana", e.id, target)
     db.expire_all()
     mr = db.get(MakeupRequest, mr.id)
-    placement.pick(db, mr, db.get(MakeupSlot, slot.id), _user(db, "sara"))
-    assert mr.status == MRStatus.placed  # אחרי M4 הבחירה משבצת מיד
+    assert mr.status == MRStatus.awaiting_session_choice
+    out = placement.pick(db, mr, db.get(MakeupSlot, slot.id), _user(db, "sara"))
+    assert out["result"] == "placed" and mr.slot_id == slot.id
 
 
 def test_auto_move_can_be_turned_off(client, as_, db, calls, setting, no_availability, clean_slots):
