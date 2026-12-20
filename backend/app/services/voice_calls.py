@@ -29,8 +29,9 @@ from ..models import (
 from . import app_settings, bus, coordinator_prefs, voice
 from .history import record
 from .notify import notify, secretaries
-from .rest_days import MAX_RUN, is_rest_time, last_open_day_before
+from .rest_days import last_open_day_before
 from .school_calendar import SchoolDays, school_year_bounds
+from .rest_days import MAX_RUN, is_rest_time
 from .util import fmt_date, fmt_time
 
 log_ = logging.getLogger("voice_calls")
