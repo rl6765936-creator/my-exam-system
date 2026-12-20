@@ -298,6 +298,11 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
     renew = f"/me/makeups?renew={debt.id}"
     # תיקון הוא הודעה נפרדת (בלי איחוד עם ההודעה הקודמת), כדי שכפתור הפעולה לא ייעלם
     kw = {"group_key": None if corrected else f"makeup-result-{mr.id}", "ref_type": "makeup_request", "ref_id": mr.id}
+    # בקשת החלפה או ביטול שממתינה למרכזת מתבטלת: הנבחנת כבר נבחנה (או סומנה שלא הגיעה), ואין מה לאשר (FIX5)
+    for sc in db.query(SlotChangeRequest).filter_by(request_id=mr.id, status="pending").all():
+        sc.status = "cancelled"
+        record(db, "makeup_request", mr.id, "בקשת ה" + ("החלפה" if sc.kind == "change" else "ביטול") +
+               " בוטלה: הוזנה תוצאה", actor=actor)
     mr.grade = grade
     if result in (r.value for r in MRResult):
         mr.result = MRResult(result)
