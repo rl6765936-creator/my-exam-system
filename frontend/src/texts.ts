@@ -284,7 +284,7 @@ export const T = {
   eventEdit: {
     title: 'תיקון פרטים',
     hint: 'אחרי הפרסום אפשר לתקן שם, תיאור, משך, מורה, הערות ושעה באותו יום. קבצים – בלשונית הקבצים. לשינוי תאריך, ביטול או שינוי הרשימה יש מסלולים נפרדים.',
-    fields: { title: 'שם', time: 'שעה (באותו יום)', duration_minutes: 'משך (דקות)', teacher_name: 'מורה', description: 'תיאור', internal_notes: 'הערות פנימיות (רק לצוות)' },
+    fields: { title: 'שם', time: 'שעה (באותו יום)', duration_minutes: 'משך משוער (שעות)', teacher_name: 'מורה', description: 'תיאור', internal_notes: 'הערות פנימיות (רק לצוות)' },
     notifyStudents: 'לעדכן את התלמידות',
     notifyHint: 'התלמידות המשתתפות יקבלו התראה על מה שהשתנה. על הערות פנימיות הן לא מקבלות עדכון.',
     save: 'שמירה',

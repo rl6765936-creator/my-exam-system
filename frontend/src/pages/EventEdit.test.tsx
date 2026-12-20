@@ -30,11 +30,12 @@ function wrap(node: React.ReactNode) {
 }
 
 describe('גוף הבקשה של תיקון פרטים', () => {
-  it('שולח רק שדות ששונו, משך כמספר, ושדה שרוקן כ-null', () => {
+  it('שולח רק שדות ששונו, משך בדקות (בטופס בשעות), ושדה שרוקן כ-null', () => {
     const o = detailsForm(EVENT)
     expect(o.internal_notes).toBe('')
+    expect(o.duration_minutes).toBe('1.5')
     expect(changedDetails(o, { ...o })).toEqual({})
-    expect(changedDetails(o, { ...o, time: '11:30', duration_minutes: '120', teacher_name: '' }))
+    expect(changedDetails(o, { ...o, time: '11:30', duration_minutes: '2', teacher_name: '' }))
       .toEqual({ time: '11:30', duration_minutes: 120, teacher_name: null })
   })
   it('לא שולח שדות שאינם ברשימה המותרת', () => {

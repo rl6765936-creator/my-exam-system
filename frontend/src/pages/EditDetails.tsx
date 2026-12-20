@@ -30,7 +30,7 @@ export function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
         <div className="form-grid">
           <Field label={L.title} className="full" required><input type="text" value={f.title} onChange={set('title')} /></Field>
           <Field label={L.time} required><input type="time" value={f.time} onChange={set('time')} /></Field>
-          <Field label={L.duration_minutes}><input type="number" min={1} value={f.duration_minutes} onChange={set('duration_minutes')} /></Field>
+          <Field label={L.duration_minutes}><input type="number" min={0.25} step={0.25} value={f.duration_minutes} onChange={set('duration_minutes')} /></Field>
           <Field label={L.teacher_name}><input type="text" value={f.teacher_name} onChange={set('teacher_name')} /></Field>
           <Field label={L.description} className="full"><textarea value={f.description} onChange={set('description')} /></Field>
           <Field label={L.internal_notes} className="full"><textarea value={f.internal_notes} onChange={set('internal_notes')} /></Field>
