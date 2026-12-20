@@ -13,7 +13,7 @@ from ..models import (
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, in_coordinator_scope, require_roles, scope_filter,
+    STAFF, bad, forbid, in_coordinator_scope, in_scope, require_roles, scope_filter, sees_whole_institution,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
@@ -235,5 +235,10 @@ def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role
 
 @router.get("/students/{sid}/notes")
 def student_notes(sid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """מזכירות ותפקיד-על: כל ההערות. מרכזת: רק על תלמידה שיש לה חובה בתחום שלה (FIX32, החלטה 1025)."""
+    if not sees_whole_institution(user) and not any(
+            in_scope(db, user, d.subject_id, d.event.owner_id)
+            for d in db.query(Debt).filter(Debt.student_id == sid).all()):
+        forbid()
     return [{"author": n.author.full_name, "text": n.text, "at": n.created_at.isoformat()}
             for n in db.query(Note).filter_by(target_type="student", target_id=sid).all()]

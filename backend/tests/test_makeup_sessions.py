@@ -475,6 +475,17 @@ def test_missing_form_ignores_cancelled_sessions(db):
     assert s.id not in {x.id for x, _, _ in ms.missing_forms(db)}
 
 
+def test_missing_form_home_link_opens_files_tab(db):
+    """FIX30 (#281): הקישור ממסך הבית פותח את לשונית הקבצים, שבה טופס ההשלמה (לשונית makeup לא קיימת)."""
+    from app.services import home
+
+    s = _session(db, offset=1)
+    mr = _placed(db, s)
+    db.query(MakeupForm).filter_by(event_id=mr.debt.event_id).delete()
+    db.commit()
+    coord = mk.subject_coordinator(db, mr.debt)
+    items = [i for i in home.p_missing_forms(db, coord, {coord.id}) if i["id"] == mr.debt.event_id]
+    assert items and items[0]["link"] == f"/events/{mr.debt.event_id}?tab=files"
 def _missing_form_alert(db, s: MakeupSlot) -> tuple[MakeupRequest, Notification]:
     mr = _placed(db, s)
     db.query(MakeupForm).filter_by(event_id=mr.debt.event_id).delete()

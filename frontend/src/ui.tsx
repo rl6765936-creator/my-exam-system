@@ -183,13 +183,27 @@ export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'ש
   label?: string; onSend: (text: string) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
 }) {
   const [t, setT] = useState('')
+  const [busy, setBusy] = useState(false)
+  const sending = useRef(false)
+  // הכפתור ננעל עד שהשליחה מסתיימת, כדי שלחיצה כפולה לא תשלח את ההערה פעמיים (FIX30)
+  const send = async () => {
+    if (sending.current) return
+    sending.current = true
+    setBusy(true)
+    try {
+      await onSend(t.trim())
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
   return (
     <div className="stack-sm" style={{ marginTop: 8 }}>
       <Field label={label}>
         <textarea value={t} onChange={(e) => setT(e.target.value)} autoFocus />
       </Field>
       <div className="row">
-        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={!t.trim()} onClick={() => onSend(t.trim())}>{sendText}</button>
+        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={busy || !t.trim()} onClick={send}>{sendText}</button>
         <button className="btn sm ghost" onClick={onCancel}>ביטול</button>
       </div>
     </div>

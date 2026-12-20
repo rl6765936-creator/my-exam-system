@@ -141,8 +141,9 @@ def cancel(db: Session, r: PostponeRequest, actor: User) -> None:
 
 
 def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None, *,
-           private: bool = False) -> None:
-    """private: הנימוק נשמר רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1)."""
+           private: bool = False, typed_by: User | None = None) -> None:
+    """private: הנימוק נשמר רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1).
+    typed_by: מזכירה שאישרה בשם המרכזת `actor` (R2, #241)."""
     if r.status != PostponeStatus.pending:
         bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
     note = (note or "").strip() or None
@@ -155,8 +156,8 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
     r.decision_note = None if private else note
     r.decided_at = now()
     mark_handled(db, "postpone", r.id, actor, kind="postpone_new")
-    record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, reason=note, approver=actor,
-           new={"status": r.status})
+    record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, typed_by=typed_by, reason=note,
+           approver=typed_by or actor, new={"status": r.status})
     if not approve:
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
                body=None if private else f"נימוק: {note}",
