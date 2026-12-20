@@ -8,7 +8,7 @@ from sqlalchemy import event as sa_event
 
 from app.clock import today
 from app.db import engine
-from app.models import (Debt, DebtReason, DebtStatus, Event, EventStatus, HomeClass, MakeupRequest, MakeupSlot, MRStatus,
+from app.models import (Debt, DebtReason, Event, EventStatus, HomeClass, MakeupRequest, MakeupSlot, MRStatus,
                         SlotStatus, SlotSubject, Student, Subject, User)
 from app.services.school_calendar import SchoolDays
 
@@ -55,14 +55,15 @@ def _placed(db, e, slot) -> Debt:
 
 @pytest.fixture()
 def cleanup(db):
-    """בסוף הבדיקה: המבחנים, המועדים, החובות והשיבוצים שנוצרו בה מבוטלים, כדי שלא ייספרו בבדיקות הבאות."""
+    """בסוף הבדיקה: המבחנים והמועדים שנוצרו בה מבוטלים, והחובות והשיבוצים נמחקים, כדי שלא ייספרו בבדיקות הבאות."""
     made: dict[str, list] = {"events": [], "slots": []}
     yield made
     db.rollback()
     if made["events"]:
         debts = [i for (i,) in db.query(Debt.id).filter(Debt.event_id.in_(made["events"]))]
-        db.query(MakeupRequest).filter(MakeupRequest.debt_id.in_(debts)).update({MakeupRequest.status: MRStatus.cancelled})
-        db.query(Debt).filter(Debt.id.in_(debts)).update({Debt.status: DebtStatus.cancelled})
+        # נמחקות (ולא רק מבוטלות): רשימת החובות עם status=all מציגה גם חובות מבוטלות
+        db.query(MakeupRequest).filter(MakeupRequest.debt_id.in_(debts)).delete(synchronize_session=False)
+        db.query(Debt).filter(Debt.id.in_(debts)).delete(synchronize_session=False)
         db.query(Event).filter(Event.id.in_(made["events"])).update({Event.status: EventStatus.cancelled})
     if made["slots"]:
         db.query(MakeupSlot).filter(MakeupSlot.id.in_(made["slots"])).update({MakeupSlot.status: SlotStatus.cancelled})
