@@ -15,6 +15,7 @@ export const T = {
     loading: 'טוען…',
     restTitle: 'המערכת סגורה',
     restRetry: 'לבדוק שוב',
+    retry: 'לנסות שוב',
     logout: 'יציאה',
     newEvent: 'אירוע חדש',
     notifications: 'התראות',
