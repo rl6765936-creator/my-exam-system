@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 import { dateTime, dayName, dueLabel, long, short, todayIso } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct } from '../ui'
+import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
 import { HandledButton } from '../components/HandledButton'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
@@ -73,7 +73,7 @@ export default function CoordinatorHome() {
 
   return (
     <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear}</div>}
+      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
 
       <Z n={1} id="actions" title={T.coordinatorHome.actionsTitle} extra={<span className="tag ink num">{data.actions.length}</span>}>
@@ -167,7 +167,8 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
   const due = dueLabel(it.due_at)
   const urgent = isUrgent(it)
 
-  const run = async (f: () => Promise<any>, ok: string) => {
+  const [busy, once] = useOnce()
+  const run = (f: () => Promise<any>, ok: string) => once(async () => {
     try {
       await f()
       setDone(ok)
@@ -177,7 +178,7 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
       setDone(e.message)
       setTimeout(reload, 2500)
     }
-  }
+  })
   const approve = () => {
     if (it.type === 'approval') return run(() => post(`/approvals/${it.id}/decide`, { decision: 'approved' }), T.coordinatorHome.approvedToast)
     if (it.type === 'postpone') return run(() => post(`/postpone/${it.id}/decide`, { approve: true }), T.coordinatorHome.postponeApproved)
@@ -188,11 +189,11 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
     if (it.type === 'postpone') return run(() => post(`/postpone/${it.id}/decide`, { approve: false, note }), T.coordinatorHome.requestRejected)
     if (it.type === 'makeup_change') return run(() => post(`/makeup-requests/changes/${it.id}/decide`, { approve: false, note }), T.coordinatorHome.rejectedToast)
   }
-  const publishDraft = async () => {
+  const publishDraft = () => once(async () => {
     const r = await act(() => post(`/events/${it.id}/publish`, {}))
     if (!r) return
     if (r.saved) { setDone(T.coordinatorHome.published); setTimeout(reload, 900) } else nav(`/events/${it.id}?publish=1`)
-  }
+  })
 
   return (
     <div className={'item' + (urgent ? ' urgent' : '')}>
@@ -217,18 +218,18 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
       <div className="item-actions">
         {!done && !rejecting && (
           <>
-            {it.actions.includes('approve') && it.type !== 'eligibility' && <button className="btn sm primary" onClick={approve}>{T.coordinatorHome.approve}</button>}
-            {it.actions.includes('reject') && it.type !== 'eligibility' && <button className="btn sm" onClick={() => setRejecting(true)}>{T.coordinatorHome.reject}</button>}
+            {it.actions.includes('approve') && it.type !== 'eligibility' && <button className="btn sm primary" disabled={busy} onClick={approve}>{T.coordinatorHome.approve}</button>}
+            {it.actions.includes('reject') && it.type !== 'eligibility' && <button className="btn sm" disabled={busy} onClick={() => setRejecting(true)}>{T.coordinatorHome.reject}</button>}
             {it.actions.includes('details') && <Link className="btn sm ghost" to={it.link!}>{T.coordinatorHome.details}</Link>}
             {it.actions.includes('open') && <Link className="btn sm" to={it.link!}>{T.coordinatorHome.toList}</Link>}
             {it.actions.includes('upload') && <Link className="btn sm" to={it.link!}>{T.coordinatorHome.uploadForm}</Link>}
-            {it.actions.includes('publish') && <button className="btn sm primary" onClick={publishDraft}>{T.coordinatorHome.publish}</button>}
+            {it.actions.includes('publish') && <button className="btn sm primary" disabled={busy} onClick={publishDraft}>{T.coordinatorHome.publish}</button>}
             {it.actions.includes('cancel') && it.type === 'draft' && (
-              <button className="btn sm" onClick={() => run(() => del(`/events/${it.id}`), T.coordinatorHome.draftCancelled)}>{T.coordinatorHome.cancel}</button>
+              <button className="btn sm" disabled={busy} onClick={() => run(() => del(`/events/${it.id}`), T.coordinatorHome.draftCancelled)}>{T.coordinatorHome.cancel}</button>
             )}
             {it.actions.includes('move') && <Link className="btn sm" to={`${it.link}?change=1`}>{T.coordinatorHome.moveExam}</Link>}
             {it.actions.includes('keep') && (
-              <button className="btn sm" onClick={() => run(() => post(`/clashes/${it.id}/keep`), T.coordinatorHome.keptToast)}>{T.coordinatorHome.keep}</button>
+              <button className="btn sm" disabled={busy} onClick={() => run(() => post(`/clashes/${it.id}/keep`), T.coordinatorHome.keptToast)}>{T.coordinatorHome.keep}</button>
             )}
           </>
         )}
@@ -295,6 +296,7 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
 
 function SentRow({ r, reload }: { r: Home['sent'][number]; reload: () => void }) {
   const act = useAct()
+  const [busy, once] = useOnce()
   const due = dueLabel(r.due_at)
   return (
     <div style={{ padding: '8px 0', borderBottom: '1.5px solid var(--rule)' }}>
@@ -318,7 +320,7 @@ function SentRow({ r, reload }: { r: Home['sent'][number]; reload: () => void })
         ))}
       </div>
       <div className="row" style={{ marginTop: 6 }}>
-        <button className="btn sm" onClick={async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.coordinatorHome.requestCancelled)) reload() }}>{T.coordinatorHome.cancelRequest}</button>
+        <button className="btn sm" disabled={busy} onClick={() => once(async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.coordinatorHome.requestCancelled)) reload() })}>{T.coordinatorHome.cancelRequest}</button>
         <Link className="btn sm ghost" to={`/events/${r.event_id}?change=1`}>{T.coordinatorHome.altDate}</Link>
       </div>
     </div>

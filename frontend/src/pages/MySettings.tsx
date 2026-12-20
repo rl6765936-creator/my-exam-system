@@ -15,7 +15,7 @@ export type PrefItem = {
   label: string
   group: string
   help: string
-  kind: 'weekday_times' | 'choice' | 'bool' | 'text' | 'int'
+  kind: 'weekday_times' | 'choice' | 'multi' | 'bool' | 'text' | 'int'
   value: any
   default: any
   choices: { value: string; label: string }[]
@@ -25,7 +25,7 @@ export type PrefItem = {
   max: number | null
 }
 
-function PrefInput({ it, v, set }: { it: PrefItem; v: any; set: (x: any) => void }) {
+export function PrefInput({ it, v, set }: { it: PrefItem; v: any; set: (x: any) => void }) {
   const id = `pref-${it.key}`
   if (it.kind === 'weekday_times')
     return (
@@ -45,6 +45,20 @@ function PrefInput({ it, v, set }: { it: PrefItem; v: any; set: (x: any) => void
     )
   if (it.kind === 'choice')
     return <Seg value={v} onChange={set} options={it.choices.map((c) => [c.value, c.label] as [string, string])} />
+  if (it.kind === 'multi') {
+    const chosen: string[] = Array.isArray(v) ? v : []
+    return (
+      <div className="stack-sm" role="group" aria-label={it.label}>
+        {it.choices.map((c) => (
+          <label key={c.value} className="row">
+            <input type="checkbox" checked={chosen.includes(c.value)}
+              onChange={(e) => set(e.target.checked ? [...chosen, c.value] : chosen.filter((x) => x !== c.value))} />
+            <span>{c.label}</span>
+          </label>
+        ))}
+      </div>
+    )
+  }
   if (it.kind === 'bool') return <Seg value={v ? 1 : 0} onChange={(x) => set(x === 1)} options={[[1, M.on], [0, M.off]]} />
   if (it.kind === 'int')
     return (
@@ -84,7 +98,7 @@ export default function MySettings() {
           {data.filter((x) => x.group === g).map((it) => {
             const input = <PrefInput it={it} v={values[it.key]} set={(x) => setValues((s) => ({ ...s, [it.key]: x }))} />
             // שעה לכל יום: כמה שדות, ולכן קבוצה ולא <label> אחת
-            if (it.kind === 'weekday_times')
+            if (it.kind === 'weekday_times' || it.kind === 'multi')
               return (
                 <div key={it.key} className="field" role="group" aria-label={it.label}>
                   <span>{it.label}</span>
@@ -93,7 +107,7 @@ export default function MySettings() {
                 </div>
               )
             return (
-              <Field key={it.key} label={it.label} hint={it.help || undefined}>
+              <Field key={it.key} as={it.kind === 'bool' || it.kind === 'choice' ? 'group' : 'label'} label={it.label} hint={it.help || undefined}>
                 {input}
                 {it.key === 'makeups.approval_mode' && values[it.key] === 'in_person' && <div className="faint">{M.inPersonHint}</div>}
               </Field>

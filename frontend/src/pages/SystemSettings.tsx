@@ -5,9 +5,10 @@ import { useApi } from '../hooks'
 import { Loading, PageHead, Seg, useAct } from '../ui'
 import { T } from '../texts'
 
-/** הגדרות מערכת (משימה 106; אפיון טכנולוגי §14). מזכירת-על בלבד – גם בשרת. */
+/** הגדרות מערכת (משימה 106; אפיון טכנולוגי §14). תפקיד-על – גם בשרת. מזכירה עורכת רק את צינתוק סוף השנה,
+ * במסך הצינתוקים (FIX36, החלטה 1060). */
 
-type Item = {
+export type Item = {
   key: string
   label: string
   group: string
@@ -38,7 +39,7 @@ function show(it: Item, v: any): string {
   return String(v)
 }
 
-function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
+export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
   const act = useAct()
   const [v, setV] = useState<any>(it.value)
   const [text, setText] = useState('')

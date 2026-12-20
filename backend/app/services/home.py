@@ -13,20 +13,24 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
 from ..clock import now, today
 from . import app_settings
 from ..models import (
     EXAM_TYPES, OPEN_DEBT, ApprovalRequest, Availability, Clash, Debt, Event, EventStatus,
-    GroupType, InstitutionDay, ListStatus, MakeupSlot,
-    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
+    GroupType, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
+    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, Student, User,
 )
-from ..security import acting_ids, has_role, is_kodesh, my_specialization_ids, my_subject_ids, scope_filter
+from ..security import (
+    acting_ids, has_role, is_kodesh, manageable_events, my_specialization_ids, my_subject_ids, scope_filter,
+)
 from . import clash as engine
+from .attendance import all_postponed
 from .events import can_decide
 from .groups import group_name, participant_ids
-from .makeup import old_duty_cutoff, slot_examinees
+from .makeup import old_duty_cutoff, slot_examinees, subject_coordinator
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date, fmt_time
 
@@ -48,7 +52,10 @@ def _for_name(db, user, owner_id):
 
 def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
     out = []
-    reqs = db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).all()
+    reqs = (db.query(ApprovalRequest)
+            .options(selectinload(ApprovalRequest.decisions), selectinload(ApprovalRequest.event),
+                     selectinload(ApprovalRequest.requester))
+            .filter(ApprovalRequest.status == RequestStatus.pending).all())
     for r in reqs:
         for d in r.decisions:
             if d.decision is not None:
@@ -75,10 +82,15 @@ def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
 def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
     subj = my_subject_ids(db, user)
     out = []
-    for r in db.query(PostponeRequest).filter(PostponeRequest.status == PostponeStatus.pending).all():
+    # FIX75 (החלטה 1470): התחום מסונן בשאילתה, והאירוע, המקצוע והתלמידה נטענים יחד
+    rows = (db.query(PostponeRequest).join(Event, Event.id == PostponeRequest.event_id)
+            .filter(PostponeRequest.status == PostponeStatus.pending,
+                    or_(Event.subject_id.in_(subj), and_(Event.subject_id.is_(None), Event.owner_id.in_(ids))))
+            .options(contains_eager(PostponeRequest.event).selectinload(Event.subject),
+                     selectinload(PostponeRequest.student).selectinload(Student.home_class))
+            .order_by(PostponeRequest.id).all())
+    for r in rows:
         e = r.event
-        if not ((e.subject_id and e.subject_id in subj) or (not e.subject_id and e.owner_id in ids)):
-            continue
         passed = e.date < today()
         st = r.student
         out.append(_item(
@@ -89,6 +101,10 @@ def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
             for_name=_for_name(db, user, (e.subject.coordinator_id if e.subject else e.owner_id)), created=r.created_at,
             data={"submitted_by_secretary": r.submitted_by_id is not None}))
     return out
+
+
+# מפתח ב-db.info: התור של בקשות ההשלמה ודרך האישור לכל מרכזת, בתוך action_items אחת (FIX75, החלטה 1470)
+_ELIG_CACHE = "home.eligibility_queue"
 
 
 def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
@@ -102,18 +118,34 @@ def p_eligibility_in_person(db: Session, user: User, ids: set[int]) -> list[dict
 def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> list[dict]:
     """בקשות השלמה (M3, ומאז M4 עם יום וסיבה): פריט אחד מקובץ, עם שורה לכל בקשה, ופעולות מאושר / לא מאושר /
     "תגשי אליי". בקשות של מרכזת שבחרה "חובה להגיע אליה" (U2) – בפריט נפרד, עם קישור לחיפוש לפי ת"ז.
-    היעד: יום לפני יום ההשלמה הקרוב שנבחר (אחרי זה הבקשה פגה), ואם אין – הוותיקה + makeups.eligibility_reminder_days."""
+    היעד: יום לפני היום שבו הבקשה הקרובה פגה (`approval_deadline`, יום לפני ההשלמה; FIX54), ואם אין יום –
+    הוותיקה + makeups.eligibility_reminder_days."""
     from .coordinator_prefs import APPROVAL_IN_PERSON
-    from .makeup_placement import approval_mode
+    from .makeup_placement import approval_deadline, approval_mode
     from .makeup_requests import eligibility_queue, queue_row
     sd = SchoolDays(db)
-    mrs = eligibility_queue(db, my_subject_ids(db, user), ids)
+    # FIX75 (החלטה 1470): התור נבנה פעם אחת לשני הספקים בתוך action_items, ודרך האישור – פעם אחת לכל מרכזת
+    cache = db.info.get(_ELIG_CACHE)
+    key = (user.id, frozenset(ids))
+    if cache is not None and key in cache:
+        mrs, modes = cache[key]
+    else:
+        mrs, modes = eligibility_queue(db, my_subject_ids(db, user), ids), {}
+        if cache is not None:
+            cache[key] = (mrs, modes)
     out: list[dict] = []
-    group = [mr for mr in mrs if (approval_mode(db, mr.debt) == APPROVAL_IN_PERSON) == in_person]
+
+    def mode(mr: MakeupRequest) -> str:
+        coord = subject_coordinator(db, mr.debt)
+        cid = coord.id if coord is not None else None
+        if cid not in modes:
+            modes[cid] = approval_mode(db, mr.debt)
+        return modes[cid]
+    group = [mr for mr in mrs if (mode(mr) == APPROVAL_IN_PERSON) == in_person]
     if group:
         rows = [queue_row(db, mr, sd) for mr in group]
         oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
-        days = [mr.slot.date for mr in group if mr.slot is not None]
+        days = [approval_deadline(db, mr.slot, sd) for mr in group if mr.slot is not None]
         due = (min(days) - timedelta(days=1)) if days else sd.add(oldest.date(),
                                                                   app_settings.get("makeups.eligibility_reminder_days", db))
         overdue = sum(1 for r in rows if r["overdue"])
@@ -166,16 +198,22 @@ def p_drafts(db: Session, user: User, ids: set[int]) -> list[dict]:
 
 
 def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
-    from .makeup_sessions import missing_forms
+    """פריט אחד לכל מבחן (גם כשהוא בכמה מועדים קרובים), עם המועד הקרוב ביותר כיעד (FIX56, החלטה 1260)."""
+    from .makeup_sessions import exam_coordinator_id, missing_forms, missing_forms_by_event
+    rows = missing_forms(db)
+    events = {e.id: e for _, e, _ in rows}
     out = []
-    for slot, e, cnt in missing_forms(db):
-        coord_id = e.subject.coordinator_id if e.subject and e.subject.coordinator_id else e.owner_id
-        if coord_id not in ids:
-            continue
-        out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}",
-                         f"מועד ההשלמה {fmt_date(slot.date)} · {cnt} נבחנות",
-                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=files",
-                         actions=["upload"], for_name=_for_name(db, user, coord_id)))
+    for eid, slots in missing_forms_by_event(db, ids, rows).items():
+        e = events[eid]
+        total = sum(n for _, n in slots)
+        first = slots[0][0]
+        when = (f"מועד ההשלמה {fmt_date(first.date)}" if len(slots) == 1
+                else "מועדי ההשלמה " + ", ".join(fmt_date(s.date) for s, _ in slots))
+        out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}", f"{when} · {total} נבחנות",
+                         due=datetime.combine(first.date, datetime.min.time()), link=f"/events/{e.id}?tab=files",
+                         actions=["upload"], for_name=_for_name(db, user, exam_coordinator_id(e)),
+                         data={"examinees": total, "slots": [{"id": s.id, "date": s.date.isoformat(), "examinees": n}
+                                                             for s, n in slots]}))
     return out
 
 
@@ -291,10 +329,14 @@ def action_items(db: Session, user: User) -> list[dict]:
         if not ids:
             return []
     items = []
-    for p in PROVIDERS:
-        if p.type == "draft" and user.id not in ids:
-            continue
-        items += p.fn(db, user, ids)
+    db.info[_ELIG_CACHE] = {}  # התור של בקשות ההשלמה משותף לשני הספקים, רק בתוך הקריאה הזו (FIX75)
+    try:
+        for p in PROVIDERS:
+            if p.type == "draft" and user.id not in ids:
+                continue
+            items += p.fn(db, user, ids)
+    finally:
+        db.info.pop(_ELIG_CACHE, None)
     return sort_items(items)
 
 
@@ -349,31 +391,58 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
     evs = my_scope_events(db, user, start - timedelta(days=30), end + timedelta(days=30))
     my_students = set().union(*[participant_ids(e) for e in evs]) if evs else set()
     blocked = set()
+    # ימים חסומים ועומס – כמו המנוע: מבחנים שפורסמו וגם ממתינים לאישור, ומבחני השלמה (החלטה 1153)
     for e in evs:
-        if e.type in EXAM_TYPES and e.status == EventStatus.published:
+        if e.type in EXAM_TYPES and e.status in engine.ACTIVE:
+            # FIX57 (#325): עוצרים בקצה התצוגה, כדי שמספר ימים עצום לא יתקע את מסך הבית
             for i in range(1, e.blocked_before + 1):
-                blocked.add(sd.add(e.date, -i))
+                day = sd.add(e.date, -i)
+                if day < start:
+                    break
+                blocked.add(day)
             for i in range(1, e.blocked_after + 1):
-                blocked.add(sd.add(e.date, i))
-    subj = my_subject_ids(db, user)
+                day = sd.add(e.date, i)
+                if day > end:
+                    break
+                blocked.add(day)
     off = {d.date: d for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()}
+    scores = engine.load_by_day(db, start, end, my_students)
+    slots_by_day = _board_makeup_slots(db, user, start, end)
     days_out = []
     for d in span:
         day_evs = [e for e in evs if e.date == d]
-        score = sum(len(participant_ids(e)) * (2 if e.type in EXAM_TYPES else 1)
-                    for e in day_evs if e.status == EventStatus.published)
-        slots = []
-        for s in db.query(MakeupSlot).filter(MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled).all():
-            cnt = len([m for m in slot_examinees(db, s, (MRStatus.placed,))
-                       if m.debt.subject_id in subj])
-            if cnt:
-                slots.append({"id": s.id, "time": fmt_time(s.time), "count": cnt})
+        score = scores.get(d, 0)
+        slots = slots_by_day.get(d, [])
         days_out.append({
             "date": d.isoformat(), "school_day": sd.is_school_day(d), "holiday": off[d].name if d in off else None,
             "blocked": d in blocked, "level": engine.load_level(score, len(my_students) or 1),
             "events": [event_brief(db, e) for e in day_evs], "makeup_slots": slots,
         })
     return {"days": days_out}
+
+
+def _board_makeup_slots(db: Session, user: User, start: date, end: date) -> dict[date, list[dict]]:
+    """מועדי השלמה בטווח, עם מספר הנבחנות המשובצות שבתחום האחריות של המרכזת: חובה במקצוע שלה, וחובה בלי
+    מקצוע של אירוע שלה (אותו כלל כמו scope_filter, החלטה 307). שתי שאילתות לכל הטווח (FIX56, החלטה 1260)."""
+    subj = my_subject_ids(db, user)
+    ids = acting_ids(db, user)
+    slots = (db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled)
+             .order_by(MakeupSlot.date, MakeupSlot.time, MakeupSlot.id).all())
+    if not slots:
+        return {}
+    counts: dict[int, int] = {}
+    for sid, subject_id, owner_id, n in (
+            db.query(MakeupRequest.slot_id, Debt.subject_id, Event.owner_id, func.count(MakeupRequest.id))
+            .join(Debt, MakeupRequest.debt_id == Debt.id).join(Event, Debt.event_id == Event.id)
+            .filter(MakeupRequest.slot_id.in_([s.id for s in slots]), MakeupRequest.status == MRStatus.placed)
+            .group_by(MakeupRequest.slot_id, Debt.subject_id, Event.owner_id).all()):
+        if (subject_id in subj) if subject_id is not None else (owner_id in ids):
+            counts[sid] = counts.get(sid, 0) + n
+    out: dict[date, list[dict]] = {}
+    for s in slots:
+        if counts.get(s.id):
+            out.setdefault(s.date, []).append({"id": s.id, "time": fmt_time(s.time), "count": counts[s.id]})
+    return out
 
 
 def event_brief(db: Session, e: Event) -> dict:
@@ -390,17 +459,23 @@ def event_brief(db: Session, e: Event) -> dict:
 # ---------------- אזור 5: תמונת מצב ----------------
 
 def counters(db: Session, user: User) -> list[dict]:
-    subj = my_subject_ids(db, user)
     ids = acting_ids(db, user)
     # אותה שאילתה כמו הרשימה /api/debts והדוח /reports/old-debts: גם חובות של מבחנים בלי מקצוע שהאירוע
     # שלהם של המרכזת, והוותיקות לפי חודשים קלנדריים (החלטות 306, 975)
     open_debts = scope_filter(db, user, db.query(Debt).join(Debt.event), subject_col=Debt.subject_id,
                               owner_col=Event.owner_id).filter(Debt.status.in_(list(OPEN_DEBT)))
     _, old_limit = old_duty_cutoff(db)
-    no_att = db.query(Event).filter(Event.owner_id.in_(ids), Event.date < today(), Event.status == EventStatus.published,
-                                    Event.type.in_(list(EXAM_TYPES)), Event.list_status == ListStatus.none).count()
-    from .makeup_sessions import missing_forms
-    mf = len({e.id for slot, e, c in missing_forms(db) if (e.subject_id in subj) or e.owner_id in ids})
+    # אותה שאילתה כמו הרשימה /events?scope=mine&filter=no_attendance שהמונה מקשר אליה: האירועים שהיא מנהלת,
+    # כולל אירועי קודש ומבחנים במקצועות שלה (FIX56, החלטה 1260)
+    no_att_q = manageable_events(db, user, db.query(Event).options(selectinload(Event.participants))).filter(
+        Event.date < today(), Event.status == EventStatus.published, Event.type.in_(list(EXAM_TYPES)),
+        Event.list_status == ListStatus.none)
+    # בלי מבחנים שכל הנבחנות בהם "נדחה באישור": אין בהם מה להזין (FIX34, החלטה 1041)
+    no_att_evs = no_att_q.all()
+    no_att = len(no_att_evs) - len(all_postponed(db, no_att_evs))
+    # כלל אחד לאזור 1, למונה ולרשימה: מרכזת המבחן (FIX56, החלטה 1260)
+    from .makeup_sessions import missing_forms_by_event
+    mf = len(missing_forms_by_event(db, ids))
     return [
         {"key": "debts", "label": "חובות השלמה פתוחות", "value": open_debts.count(), "link": "/coordinator/debts"},
         {"key": "old_debts", "label": "מתוכן – ותיקות", "value": open_debts.filter(Debt.created_at < old_limit).count(),
@@ -417,8 +492,11 @@ def _s_lists(db: Session) -> list[dict]:
     out: list[dict] = []
     exams = db.query(Event).filter(Event.status == EventStatus.published, Event.type.in_(list(EXAM_TYPES)),
                                    Event.date < today(), Event.list_status.in_([ListStatus.none, ListStatus.pending]))
-    for e in exams.order_by(Event.date, Event.id).all():
-        if not participant_ids(e):
+    exams_l = exams.order_by(Event.date, Event.id).all()
+    # מבחן בשלב הנוכחות שכל הנבחנות בו "נדחה באישור" לא מחכה להזנה (FIX34, החלטה 1041)
+    nothing = all_postponed(db, [e for e in exams_l if e.list_status == ListStatus.none])
+    for e in exams_l:
+        if not participant_ids(e) or e.id in nothing:
             continue
         link = f"/events/{e.id}?tab=attendance"
         due = datetime.combine(e.date, datetime.min.time())
@@ -458,13 +536,15 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 
 def _s_overdue_requests(db: Session) -> list[dict]:
-    """חלק 3: בקשות שהמרכזת לא ענתה להן בזמן, והמזכירה רשאית לאשר במקומה (#154, החלטה 505)."""
-    from .approvals import secretary_may_approve
+    """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
+    from .approvals import open_requests_loaded, secretary_allowed_for, secretary_may_approve
     out = []
-    for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).order_by(ApprovalRequest.due_at).all():
-        if not secretary_may_approve(db, r):
+    reqs = open_requests_loaded(db)  # FIX75 (החלטה 1470): הקולות, המאשרות וההגדרות שלהן נטענים יחד
+    allowed = secretary_allowed_for(db, reqs)
+    for r in reqs:
+        if not secretary_may_approve(db, r, allowed):
             continue
-        waiting = [db.get(User, d.acting_id or d.approver_id) for d in r.decisions if d.decision is None]
+        waiting = [d.acting or d.approver for d in r.decisions if d.decision is None]
         names = [u.full_name for u in waiting if u is not None]
         out.append(_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
                          "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,

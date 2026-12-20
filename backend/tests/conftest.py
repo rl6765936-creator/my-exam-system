@@ -25,6 +25,21 @@ def seeded():
     yield
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "exceptional_day: בדיקה של אישור \"מקרה חריג\" למבחן ביום שישי (FIX36)")
+
+
+@pytest.fixture(autouse=True)
+def _no_exceptional_day(request, monkeypatch):
+    """FIX36 (החלטה 1060): מבחן ביום שישי דורש אישור "מקרה חריג". רוב הבדיקות בוחרות תאריך לפי היום הנוכחי, ולכן
+    התאריך יכול ליפול בשישי בכל יום אחר. כדי שהן לא יהיו תלויות בתאריך ההרצה, האישור כבוי בהן. הבדיקות של הכלל
+    עצמו מסומנות ב-`pytest.mark.exceptional_day` (tests/test_exceptional_day.py)."""
+    if request.node.get_closest_marker("exceptional_day") is None:
+        from app.services import events
+        monkeypatch.setattr(events, "exceptional_day", lambda db, event_type, d: None)
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _auth_limits():
     """הגבלת הקצב והנעילות בזיכרון (משימה 107) מתחילות מאפס בכל בדיקה."""
@@ -44,6 +59,27 @@ def _demo_roles(seeded):
         if leah.roles != ["super_role"]:
             leah.roles = ["super_role"]
             s.commit()
+
+
+@pytest.fixture(autouse=True)
+def _secretary_on_behalf_reset(seeded):
+    """הרשאת המזכירות לאשר בשם מרכזת (R2, #241) חוזרת לברירת המחדל (אף סוג) אחרי כל בדיקה."""
+    yield
+    from app.models import CoordinatorPreference
+    with SessionLocal() as s:
+        s.query(CoordinatorPreference).filter(CoordinatorPreference.key.in_(
+            ["secretary.approve_on_behalf", "onboarding.done"])).delete()
+        s.commit()
+
+
+@pytest.fixture()
+def settings_cache_pinned(monkeypatch):
+    """לבדיקות שסופרות שאילתות: מטמון ההגדרות (app_settings) לא פג באמצע המדידה. בלי זה, כשהריצה איטית
+    (עומס) ועוברות 60 שניות (CACHE_SECONDS) בין החימום למדידה, נוספת שאילתה אחת של טעינת ההגדרות, והבדיקה
+    נכשלת בלי קשר לקוד (FIX75, החלטה 1470). invalidate() עדיין טוען מחדש מיד."""
+    from app.services import app_settings
+    monkeypatch.setattr(app_settings, "CACHE_SECONDS", float("inf"))
+    yield
 
 
 @pytest.fixture()

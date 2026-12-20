@@ -16,6 +16,7 @@ import html
 import logging
 import re
 import smtplib
+from collections.abc import Callable
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 
@@ -192,9 +193,11 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
            needs_action: bool = False, action_label: str | None = None, replace: bool = False,
-           any_day: bool = False, merged_title: str | None = None) -> Notification | None:
+           any_day: bool = False, merged_title: str | None = None,
+           merge: Callable[[Notification, str], str] | None = None) -> Notification | None:
     """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
-    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2).
+    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף.
+    merge=פונקציה: בהתאחדות, היא מקבלת את ההתראה הקיימת ואת השורה החדשה ומחזירה את הגוף המאוחד (#295).
     merged_title: הכותרת כשההתראה מתאחדת לשורה קיימת עם תוכן אחר (למשל "בקשות השלמה חדשות" במקום שם
     התלמידה האחרונה, החלטה 1036)."""
     if to is None:
@@ -226,13 +229,17 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             if n is not None:
                 # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
                 line = body or title
-                if replace:
+                if merge is not None:
+                    n.body = merge(n, line)
+                elif replace:
                     n.body = line
                 elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
-                # התווית בחלונית העדכונים לפי השינוי האחרון. כמה שורות שונות: כותרת כללית, אם נשלחה
+                # כמה שורות שונות: כותרת כללית, אם נשלחה (החלטה 1036)
                 several = merged_title is not None and len((n.body or "").splitlines()) > 1
-                n.title, n.kind = (merged_title if several else title), kind
+                n.title = merged_title if several else title
+                if student is not None:
+                    n.kind = kind  # התווית בחלונית העדכונים של התלמידה לפי השינוי האחרון (#295: לא לצוות)
                 if link is not None:
                     n.link = link
                 n.created_at = now()
@@ -283,13 +290,17 @@ def coordinators(db: Session) -> list[User]:
     return users_with(db, Role.coordinator)
 
 
-def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None) -> int:
+def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None,
+                 user_id: int | None = None) -> int:
     """מסמנת "טופל" התראות שדורשות טיפול על פריט שהטיפול בו הסתיים (למשל תזכורת זכאות אחרי החלטה).
-    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו."""
+    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). user_id: רק ההתראות של משתמשת אחת.
+    מחזירה כמה סומנו."""
     q = db.query(Notification).filter(Notification.ref_type == ref_type, Notification.ref_id == ref_id,
                                       Notification.needs_action.is_(True), Notification.handled_at.is_(None))
     if kind is not None:
         q = q.filter(Notification.kind == kind)
+    if user_id is not None:
+        q = q.filter(Notification.user_id == user_id)
     return _set_handled(db, q.all(), by)
 
 

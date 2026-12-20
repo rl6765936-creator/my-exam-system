@@ -6,9 +6,10 @@ import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
+import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
-import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useToast } from '../ui'
+import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useOnce, useToast } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import ChainOptions from '../components/ChainOptions'
 import { type ChainOption } from '../chain'
@@ -40,7 +41,8 @@ export default function EventPage() {
   const tabs: [Tab, string][] = [['details', T.eventPage.tabDetails]]
   if (e.full) {
     tabs.push(['students', T.eventPage.tabStudents(e.students_count)])
-    if (isExam && published) tabs.push(['attendance', T.eventPage.tabAttendance])
+    // רק למי שהשרת מתיר (can_results, FIX67): תפקיד-על לבדו נותן צפייה מלאה, אבל לא את התוצאות
+    if (isExam && published && e.can_results) tabs.push(['attendance', T.eventPage.tabAttendance])
     tabs.push(['files', T.eventPage.tabFiles])
     tabs.push(['history', T.eventPage.tabHistory])
   } else if (has('super_role')) tabs.push(['files', T.eventPage.superNotes])
@@ -175,6 +177,10 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
   const [adding, setAdding] = useState(false)
   const [pp, setPp] = useState<number | null>(null)
   const [ppReason, setPpReason] = useState('')
+  const [ppText, setPpText] = useState('')
+  const [ppBusy, ppOnce] = useOnce()
+  // כמו במסך התלמידה (PostponeBox): "אחר" מחייב פירוט, והוא נשלח כ-reason_text (FIX67)
+  const ppValid = (!!ppReason && ppReason !== T.postponements.other) || !!ppText.trim()
   const canChange = e.can_manage && e.status === 'published'
   const active = e.participants.filter((p: any) => !p.manually_excluded)
   const send = async (add: number[], rem: number[], reason: string) => {
@@ -197,7 +203,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
           <thead><tr>{canChange && <th />}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th />}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
-              <tr key={p.student_id} style={p.manually_excluded ? { opacity: 0.5 } : undefined}>
+              <tr key={p.student_id} className={p.manually_excluded ? 'dimmed' : undefined}>
                 {canChange && <td>{!p.manually_excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
                 <td className="num">{maskNationalId(p.national_id)}</td>
@@ -214,7 +220,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       <div className="faint">{T.eventPage.activeCount(active.length)}</div>
       {adding && <AddStudents e={e} onClose={() => setAdding(false)} onSend={(ids, reason) => send(ids, [], reason)} />}
       {pp && (
-        <Modal title={T.eventPage.postponeTitle} onClose={() => setPp(null)}>
+        <Modal title={T.eventPage.postponeTitle} onClose={() => { setPp(null); setPpText('') }}>
           <div className="stack">
             <div className="note">{T.eventPage.postponeNote}</div>
             <Field label={T.eventPage.postponeReason}>
@@ -223,9 +229,11 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
                 {me?.postpone_reasons.map((r) => <option key={r}>{r}</option>)}
               </select>
             </Field>
-            <button className="btn primary" disabled={!ppReason} onClick={async () => {
-              if (await act(() => post('/me/postpone', { event_id: e.id, student_id: pp, reason: ppReason }), T.eventPage.postponeSent)) setPp(null)
-            }}>{T.eventPage.send}</button>
+            <Field label={T.eventPage.postponeText}><textarea value={ppText} onChange={(x) => setPpText(x.target.value)} /></Field>
+            <button className="btn primary" disabled={!ppValid || ppBusy} onClick={() => ppOnce(async () => {
+              const body = { event_id: e.id, student_id: pp, reason: ppReason || null, reason_text: ppText.trim() || null }
+              if (await act(() => post('/me/postpone', body), T.eventPage.postponeSent)) { setPp(null); setPpText('') }
+            })}>{T.eventPage.send}</button>
           </div>
         </Modal>
       )}
@@ -285,7 +293,8 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
               {form.data ? (
                 <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">{T.eventPage.uploaded} {dateTime(form.data.uploaded_at)}{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
               ) : <div className="note">{T.eventPage.noForm}</div>}
-              {has('coordinator', 'secretary') && form.data?.can_upload !== false && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
+              {/* לפי השרת (can_upload_form, FIX67), גם כשעדיין אין טופס */}
+              {e.can_upload_form && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
           )}
         </div>
@@ -319,10 +328,15 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
     if (!d) return
     post(`/events/${e.id}/change-date/preview`, { date: d }).then(setPv).catch((x: ApiError) => setPv({ rule_error: x.message, findings: [] }))
   }, [d, e.id])
-  const send = async (send_request: boolean) => {
+  const send = async (send_request: boolean, confirm_friday = false) => {
     setBusy(true)
-    const r = await act(() => post(`/events/${e.id}/change-date`, { date: d, reason, send_request, urgent }))
+    const r = await act(() => post(`/events/${e.id}/change-date`, { date: d, reason, send_request, urgent, confirm_friday }))
     setBusy(false)
+    // FIX36: הזזה ליום שישי רק במקרה חריג – שואלות ושולחות שוב עם האישור (החלטה 1060)
+    if (needsExceptionalConfirm(r)) {
+      if (askExceptionalDay(r.exceptional_day)) await send(send_request, true)
+      return
+    }
     if (r?.saved) onClose()
   }
   const sendChain = async (c: ChainOption) => {
@@ -341,6 +355,7 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
             <Field label={T.eventPage.reasonRequired} className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
           </div>
           {pv?.rule_error && <div className="note bad">{pv.rule_error}</div>}
+          {pv?.exceptional_day && <div className="note">{T.exceptionalDay.note(pv.exceptional_day.message_he)}</div>}
           {pv && !pv.rule_error && (
             <>
               <div className="note plain">
@@ -400,19 +415,31 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const [fridayOk, setFridayOk] = useState(false) // FIX36: אושר כמקרה חריג (נשלח שוב עם כל המשך)
+  // תשובת השרת: מקרה חריג (FIX36) – שואלים ושולחים שוב עם האישור; נשמר – סוגרים; אחרת – מציגים את הניתוח
+  const handle = async (r: any, extra: any) => {
+    if (needsExceptionalConfirm(r)) {
+      if (askExceptionalDay(r.exceptional_day)) {
+        setFridayOk(true)
+        await run({ ...extra, confirm_friday: true })
+      } else onClose()
+      return
+    }
+    if (r.saved) onClose()
+    else setA(r)
+  }
   // הבדיקה הראשונה רצה בלי act: שגיאה מוצגת בתוך החלונית ולא משאירה אותה על "בודקת מול הלוח…" (FIX30)
   useEffect(() => {
     post<any>(`/events/${e.id}/publish`, {})
-      .then((r) => { if (r.saved) onClose(); else setA(r) })
+      .then((r) => handle(r, {}))
       .catch((x) => setFailed(errorText(x)))
   }, []) // eslint-disable-line
-  const run = async (extra: any) => {
+  const run = async (extra: any = {}) => {
     setBusy(true)
-    const r = await act(() => post<any>(`/events/${e.id}/publish`, extra))
+    const r = await act(() => post<any>(`/events/${e.id}/publish`, fridayOk ? { ...extra, confirm_friday: true } : extra))
     setBusy(false)
     if (!r) return
-    if (r.saved) onClose()
-    else setA(r)
+    await handle(r, extra)
   }
   return (
     <Modal title={T.eventPage.publish} onClose={onClose}>

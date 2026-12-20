@@ -29,6 +29,7 @@ if _config_errors and settings.is_deployed:
 init_sentry(settings)
 
 app = FastAPI(title="מערכת ניהול מבחנים", version="0.1.0")
+app.add_middleware(errors.ServerErrorMiddleware)  # 500 אחיד. הפנימית מכולן, כדי שגם הוא יקבל כותרות CORS (FIX58)
 if settings.is_deployed:
     app.add_middleware(HTTPSOnlyMiddleware)
 app.add_middleware(RestTimeMiddleware)  # שבת וחג: ה-API סגור (החלטה 900). לפני CORS, כדי שגם ה-503 יקבל כותרות CORS

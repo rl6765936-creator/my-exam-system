@@ -11,18 +11,22 @@ from __future__ import annotations
 import uuid
 from typing import Iterable
 
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
 from ..clock import today
-from ..models import ACTIVE_MR, OPEN_DEBT, Debt, DebtReason, DebtStatus, MakeupRequest, MRStatus, Notification, User
+from ..models import (
+    ACTIVE_MR, OPEN_DEBT, Debt, DebtReason, DebtStatus, Event, MakeupRequest, MRStatus, Notification, Student, User,
+)
 from ..security import bad, substitute_chain
 from . import app_settings
+from .coordinator_prefs import SECRETARY_ELIGIBILITY, secretary_allowed
 from .history import record
 from . import voice_calls
 from .makeup import active_request, default_call_pref, set_debt_status, subject_coordinator
 from .notify import notify
 from .school_calendar import SchoolDays
-from .util import DEBT_REASON_LABEL, DEBT_REASON_STUDENT, MR_STATUS_LABEL, fmt_time
+from .util import DEBT_REASON_LABEL, DEBT_REASON_STUDENT, MR_STATUS_LABEL, fmt_date, fmt_time
 
 # ---------------- 028: הכרטיס של התלמידה ----------------
 
@@ -73,6 +77,10 @@ def duty_card(db: Session, d: Debt) -> dict:
         # C2 (#166): מבחן קודש שעבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים – אפשר לחזור
         from . import chain
         card["can_return_to_original"] = chain.can_return(db, d.student_id, d.event)
+    last = max(d.requests, key=lambda r: r.id, default=None)
+    if a is None and last is not None and last.status == MRStatus.eligibility_rejected \
+            and last.note_visible_to_student:
+        card["rejection_note"] = last.eligibility_note  # רק כשהמרכזת בחרה שהתלמידה תראה (ט29, החלטה 1240)
     if a and a.status in (MRStatus.placed, MRStatus.awaiting_eligibility) and a.slot:
         card["slot"] = {"id": a.slot.id, "date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time),
                         "pending": a.status != MRStatus.placed}
@@ -129,8 +137,9 @@ def open_requests(db: Session, debts: Iterable[Debt], actor: User) -> list[Makeu
         record(db, "makeup_request", mr.id, "נפתחה בקשה" + (" על ידי המזכירות בשם התלמידה" if by_secretary else ""),
                actor=actor, new={"status": mr.status, "attempt_no": mr.attempt_no, "batch_id": batch})
         for coord in _approvers(db, debt):
+            # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק eligibility (החלטות 205, 1035, 1160)
             notify(db, coord, "eligibility_new", f"בקשת זכאות להשלמה: {student.full_name}", body=debt.event.title,
-                   link="/coordinator/eligibility", channels=("digest",),
+                   link="/coordinator/eligibility", channels=("in_app",),
                    group_key=f"elig-new-{coord.id}-{today().isoformat()}")
         out.append(mr)
     if by_secretary:
@@ -180,21 +189,46 @@ def queue_row(db: Session, mr: MakeupRequest, sd: SchoolDays | None = None) -> d
             "request_reason": mr.request_reason, "see_me": mr.see_me_at is not None}
 
 
+def _queue_loads(debt_path):
+    """טעינה מקובצת של כל מה ש-queue_row ו-approval_mode קוראות לכל בקשה (FIX75, החלטה 1470)."""
+    return (debt_path.selectinload(Debt.student).selectinload(Student.home_class),
+            debt_path.selectinload(Debt.event), debt_path.selectinload(Debt.subject),
+            debt_path.selectinload(Debt.requests))
+
+
 def eligibility_queue(db: Session, subject_ids: set[int], owner_ids: set[int]) -> list[MakeupRequest]:
-    """בקשות שממתינות לזכאות בתחום של המרכזת: המקצועות שלה, ובלי מקצוע – מבחנים שלה (BR-20)."""
+    """בקשות שממתינות לזכאות בתחום של המרכזת: המקצועות שלה, ובלי מקצוע – מבחנים שלה (BR-20).
+    הסינון בשאילתה, והחובה, התלמידה, המבחן והניסיונות נטענים יחד (FIX75, החלטה 1470)."""
+    debt = contains_eager(MakeupRequest.debt)
+    return (db.query(MakeupRequest).join(MakeupRequest.debt).join(Event, Event.id == Debt.event_id)
+            .filter(MakeupRequest.status == MRStatus.awaiting_eligibility,
+                    or_(Debt.subject_id.in_(subject_ids),
+                        and_(Debt.subject_id.is_(None), Event.owner_id.in_(owner_ids))))
+            .options(debt, *_queue_loads(debt), selectinload(MakeupRequest.slot),
+                     selectinload(MakeupRequest.opened_by))
+            .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
+
+
+def eligibility_queue_for_secretary(db: Session) -> list[MakeupRequest]:
+    """בקשות שממתינות לזכאות ושמרכזת המקצוע התירה למזכירות לאשר בשמה (R2, #241)."""
     rows = (db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility)
             .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
-    return [mr for mr in rows if (mr.debt.subject_id in subject_ids if mr.debt.subject_id is not None
-                                  else mr.debt.event.owner_id in owner_ids)]
+    out = []
+    for mr in rows:
+        coord = subject_coordinator(db, mr.debt)
+        if coord is not None and secretary_allowed(db, coord, SECRETARY_ELIGIBILITY):
+            out.append(mr)
+    return out
 
 
-def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
+def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None, *,
+                       show_note: bool = False, typed_by: User | None = None) -> None:
     """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה (עסקי §7.1.3 #3).
 
     מאז M4 זה אישור בקשת ההשלמה עצמה (יום וסיבה): באישור – שובצה ליום שבחרה (makeup_placement.decide).
     """
     from .makeup_placement import decide
-    decide(db, mrs, actor, approve, note)
+    decide(db, mrs, actor, approve, note, show_note=show_note, typed_by=typed_by)
 
 
 # ---------------- 048: תזכורת ----------------
@@ -204,25 +238,41 @@ def run_eligibility_reminders(db: Session) -> dict:
     (makeups.eligibility_reminder_days) נכנסת שוב לסיכום היומי של המרכזת, כתזכורת שדורשת טיפול.
 
     רצה רק ביום לימודים. אידמפוטנטית: תזכורת אחת לכל בקשה ונמענת (ref_type/ref_id). התזכורת חוזרת בכל
-    סיכום עד שהמרכזת מחליטה (סימון "טופל" אוטומטי) או מסמנת "טופל" בעצמה (החלטה 144).
+    סיכום עד שהמרכזת מחליטה (סימון "טופל" אוטומטי) או מסמנת "טופל" בעצמה (החלטה 144). לכן בכותרת מופיע תאריך הבקשה, ולא מספר ימים שקופא (החלטה 1201).
     """
     sd = SchoolDays(db)
     if not sd.is_school_day(today()):
         return {"reminded": 0, "skipped": "not_school_day"}
     days = app_settings.get("makeups.eligibility_reminder_days", db)
     n = 0
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
-        waiting = sd.between(mr.created_at.date(), today())
-        if waiting < days:
+    # FIX75 (החלטה 1470): החובות, התלמידות, המבחנים והתזכורות הקיימות נטענים יחד, והמאשרות – פעם אחת לכל מרכזת
+    due = [mr for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility)
+           .options(*_queue_loads(selectinload(MakeupRequest.debt))).all()
+           if sd.between(mr.created_at.date(), today()) >= days]
+    sent: dict[tuple[int, int], Notification] = {}
+    if due:
+        for x in (db.query(Notification).filter(Notification.kind == "eligibility_reminder",
+                                                Notification.ref_type == "makeup_request",
+                                                Notification.ref_id.in_([mr.id for mr in due]))
+                  .order_by(Notification.id)):
+            sent.setdefault((x.user_id, x.ref_id), x)  # כמו first(): הוותיקה
+    chains: dict[int, list[User]] = {}
+    for mr in due:
+        since = mr.created_at.date()
+        d = mr.debt
+        title = f"תזכורת: בקשת זכאות ממתינה מ{fmt_date(since)} – {d.student.full_name}"
+        head = subject_coordinator(db, d)
+        if head is None:
             continue
-        for coord in _approvers(db, mr.debt):
-            exists = db.query(Notification.id).filter_by(user_id=coord.id, kind="eligibility_reminder",
-                                                         ref_type="makeup_request", ref_id=mr.id).first()
+        if head.id not in chains:
+            chains[head.id] = [head] + substitute_chain(db, head.id)  # כמו _approvers
+        for coord in chains[head.id]:
+            exists = sent.get((coord.id, mr.id))
             if exists:
+                if exists.handled_at is None:
+                    exists.title = title  # תזכורת פתוחה מלפני החלטה 1201, עם מספר ימים בכותרת
                 continue
-            d = mr.debt
-            notify(db, coord, "eligibility_reminder",
-                   f"תזכורת: בקשת זכאות ממתינה {waiting} ימי לימודים – {d.student.full_name}",
+            notify(db, coord, "eligibility_reminder", title,
                    body=f"{d.event.title} · ניסיון {mr.attempt_no}", link="/coordinator/eligibility",
                    channels=("digest",), needs_action=True, ref_type="makeup_request", ref_id=mr.id,
                    action_label="לאישור זכאות")

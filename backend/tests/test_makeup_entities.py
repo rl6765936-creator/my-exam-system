@@ -385,6 +385,46 @@ def test_all_results_complete_the_session(tx):
     assert s.status == S.completed
 
 
+def test_held_session_completes_when_last_examinee_cancelled(tx):
+    """FIX63: מועד "התקיים – ממתין לתוצאות" שהנבחנת האחרונה בו בוטלה (סגירה ידנית של החובה) עובר ל"הושלם" מיד,
+    כי אין לו תוצאה להזין (החלטות 175, 1330)."""
+    from app.services import lifecycle
+    d, mr, sec = _placed(tx)
+    slot = mr.slot
+    slot.date = today() - timedelta(days=1)
+    tx.flush()
+    lifecycle.mark_past_sessions(tx)
+    assert slot.status == S.held
+    mk.close_manually(tx, d, mk.subject_coordinator(tx, d), "פטור", "exemption")
+    assert slot.status == S.completed
+    assert _statuses(tx, "slot", slot.id)[1][-1] == "completed"
+
+
+def test_daily_run_completes_held_session_left_without_examinees(tx):
+    """FIX63: רשת ביטחון – מועד שכבר נתקע ב"התקיים" בלי נבחנות משובצות נסגר בריצה היומית (החלטה 1331)."""
+    from app.services import lifecycle
+    d, mr, sec = _placed(tx)
+    slot = mr.slot
+    slot.date = today() - timedelta(days=1)
+    mk.set_session_status(tx, slot, S.held, None)
+    mr.status = R.cancelled  # מצב ישן שנוצר לפני התיקון, בלי לעבור ב-set_mr_status
+    tx.flush()
+    lifecycle.mark_past_sessions(tx)
+    assert slot.status == S.completed
+
+
+def test_held_session_with_other_examinee_stays_held_after_cancel(tx):
+    """FIX63: כשנשארה במועד נבחנת משובצת נוספת – הוא נשאר "ממתין לתוצאות"."""
+    d, mr, sec = _placed(tx)
+    slot = mr.slot
+    _, other, _ = _placed(tx)
+    other.slot_id = slot.id  # נבחנת נוספת באותו מועד
+    mk.set_session_status(tx, slot, S.held, None)
+    tx.flush()
+    mk.close_manually(tx, d, mk.subject_coordinator(tx, d), "פטור", "exemption")
+    assert slot.status == S.held
+
+
 # ---------- API: מעבר לא חוקי = 409, והרשאות ----------
 
 def test_illegal_transition_through_the_api_is_409(client, as_, db):
