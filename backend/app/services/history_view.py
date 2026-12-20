@@ -31,6 +31,8 @@ LABELS: dict[str, str] = {
     "student": "תלמידה", "not_entered": "טרם הוזן",
     # סנכרון אוטומטי (E7): שם החג או החופשה
     "name": "שם",
+    # ייבוא הלוח (E8)
+    "import_id": "מספר ייבוא",
     # כללי
     "student_id": "תלמידה", "coordinator_id": "מרכזת", "substitute": "מחליפה", "until": "עד", "reason": "סיבה",
     "request_id": "בקשה", "target_id": "שיוך", "row_no": "שורה", "key": "הגדרה", "value": "ערך", "roles": "תפקידים",

@@ -326,6 +326,9 @@ def test_audit_attendance_rows_are_readable(client, as_, db):
     db.commit()
     fix, approve, holiday = _audit(client, as_, eid).json()[-3:]
     assert [(c["label"], c["new"]) for c in holiday["changes"]] == [("שם", "חנוכה")]
+    history.record(db, "event", eid, "ייבוא מהלוח", new={"import_id": 7})  # E8
+    db.commit()
+    assert [(c["label"], c["new"]) for c in _audit(client, as_, eid).json()[-1]["changes"]] == [("מספר ייבוא", "7")]
     assert [(c["label"], c["old"], c["new"]) for c in fix["changes"]] == [
         ("תלמידה", name, name), ("סטטוס", "טרם הוזן", "נעדרה")]
     assert [(c["label"], c["new"]) for c in approve["changes"]] == [
