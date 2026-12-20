@@ -8,6 +8,7 @@ import LoadCalendar from '../components/LoadCalendar'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
 import { emptyEventForm, eventFieldsFor, formToRequest, hoursToMinutes, minutesToHours, validateEventForm, type EventFormValues } from '../eventForm'
 import { savedEventMessage } from '../eventStatus'
+import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EV_TYPES, EXAM_TYPES, Field, Loading, PageHead, Seg, useAct, useToast } from '../ui'
@@ -28,6 +29,7 @@ export default function EventForm() {
   const [students, setStudents] = useState<any[] | null>(null)
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [fridayOk, setFridayOk] = useState('') // FIX36: התאריך שאושר כמקרה חריג (נשלח שוב עם כל המשך)
   const [live, setLive] = useState<Analysis | null>(null) // בדיקה בלי שמירה (POST /conflicts/check)
   const [checking, setChecking] = useState(false)
   const [urgent, setUrgent] = useState(false)
@@ -128,9 +130,18 @@ export default function EventForm() {
     setTried(true)
     if (Object.keys(validateEventForm(f)).length) { toast(T.eventForm.invalid, true); return }
     setBusy(true)
-    const r = await act(() => (id ? put(`/events/${id}`, body(extra)) : post('/events', body(extra))))
+    const all = fridayOk && fridayOk === f.date ? { ...extra, confirm_friday: true } : extra
+    const r = await act(() => (id ? put(`/events/${id}`, body(all)) : post('/events', body(all))))
     setBusy(false)
     if (!r) return
+    if (needsExceptionalConfirm(r)) {
+      // מבחן ביום שישי רק במקרה חריג (החלטה 1060): שואלות, ואם אישרה – שולחות שוב עם האישור
+      if (askExceptionalDay(r.exceptional_day)) {
+        setFridayOk(f.date)
+        await submit({ ...extra, confirm_friday: true })
+      }
+      return
+    }
     if (r.saved) {
       toast(savedEventMessage(r.status))
       // מועד לא סופי: מיד בשמירה ההודעה עם "לאשר ולפרסם" ו"לבטל" (עסקי §5.1.2 סעיף 2)

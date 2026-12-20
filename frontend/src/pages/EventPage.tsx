@@ -6,6 +6,7 @@ import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
+import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useToast } from '../ui'
@@ -317,10 +318,15 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
     if (!d) return
     post(`/events/${e.id}/change-date/preview`, { date: d }).then(setPv).catch((x: ApiError) => setPv({ rule_error: x.message, findings: [] }))
   }, [d, e.id])
-  const send = async (send_request: boolean) => {
+  const send = async (send_request: boolean, confirm_friday = false) => {
     setBusy(true)
-    const r = await act(() => post(`/events/${e.id}/change-date`, { date: d, reason, send_request, urgent }))
+    const r = await act(() => post(`/events/${e.id}/change-date`, { date: d, reason, send_request, urgent, confirm_friday }))
     setBusy(false)
+    // FIX36: הזזה ליום שישי רק במקרה חריג – שואלות ושולחות שוב עם האישור (החלטה 1060)
+    if (needsExceptionalConfirm(r)) {
+      if (askExceptionalDay(r.exceptional_day)) await send(send_request, true)
+      return
+    }
     if (r?.saved) onClose()
   }
   const sendChain = async (c: ChainOption) => {
@@ -339,6 +345,7 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
             <Field label={T.eventPage.reasonRequired} className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
           </div>
           {pv?.rule_error && <div className="note bad">{pv.rule_error}</div>}
+          {pv?.exceptional_day && <div className="note">{T.exceptionalDay.note(pv.exceptional_day.message_he)}</div>}
           {pv && !pv.rule_error && (
             <>
               <div className="note plain">
@@ -396,9 +403,17 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
   const nav = useNavigate()
   const [a, setA] = useState<Analysis | null>(null)
   const [urgent, setUrgent] = useState(false)
+  const [fridayOk, setFridayOk] = useState(false) // FIX36: אושר כמקרה חריג (נשלח שוב עם כל המשך)
   const run = async (extra: any = {}) => {
-    const r = await act(() => post(`/events/${e.id}/publish`, extra))
+    const r = await act(() => post(`/events/${e.id}/publish`, fridayOk ? { ...extra, confirm_friday: true } : extra))
     if (!r) return
+    if (needsExceptionalConfirm(r)) {
+      if (askExceptionalDay(r.exceptional_day)) {
+        setFridayOk(true)
+        await run({ ...extra, confirm_friday: true })
+      } else onClose()
+      return
+    }
     if (r.saved) onClose()
     else setA(r)
   }

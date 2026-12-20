@@ -74,6 +74,8 @@ MATRIX = [
     # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
     ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
     ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
+    # הגדרות מערכת: תפקיד-על – הכול; מזכירה – רק ההגדרות שהיא רשאית לשנות (FIX36, החלטה 1060)
+    ("/api/settings", {SEC, SUPER, MGMT}),
 ]
 
 
@@ -85,6 +87,62 @@ def test_role_matrix(client, as_, url, allowed, who):
     assert r.status_code == expected, f"{who} {url}: {r.status_code} {r.text[:200]}"
     if expected == 403:
         assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
+
+
+# ---------- FIX36 (#289): מזכירה קובעת מתי יוצא צינתוק סוף השנה (ט62, החלטה 1060) ----------
+
+YEAR_END = {"voice.year_end_enabled": False, "voice.year_end_school_days_before": 5}
+
+
+@pytest.fixture()
+def restore_settings(db):
+    from app.models import Setting
+    from app.services import app_settings
+
+    yield
+    db.rollback()
+    for k in [*YEAR_END, "chain.max_swaps"]:
+        row = db.get(Setting, k)
+        row.value, row.updated_by_id, row.updated_at = app_settings.REGISTRY[k].default, None, None
+    db.commit()
+    app_settings.invalidate()
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_year_end_call_settings_per_role(client, as_, who, restore_settings):
+    """המזכירה (וגם תפקיד-על) משנה את מועד צינתוק סוף השנה; כל השאר – 403."""
+    allowed = who in {SEC, SUPER, MGMT}
+    for key, value in YEAR_END.items():
+        r = client.put(f"/api/settings/{key}", json={"value": value}, headers=as_(who))
+        assert r.status_code == (200 if allowed else 403), f"{who} {key}: {r.status_code} {r.text[:200]}"
+        if allowed:
+            assert r.json()["value"] == value
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_other_settings_stay_super_role_only(client, as_, who, restore_settings):
+    from app.services import app_settings
+
+    r = client.put("/api/settings/chain.max_swaps", json={"value": 4}, headers=as_(who))
+    assert r.status_code == (200 if who in {SUPER, MGMT} else 403), f"{who}: {r.status_code}"
+    if r.status_code == 403:
+        assert app_settings.get("chain.max_swaps") == 3
+
+
+def test_secretary_sees_only_the_settings_she_may_edit(client, as_):
+    from app.services import app_settings
+
+    keys = {x["key"] for x in client.get("/api/settings", headers=as_(SEC)).json()}
+    assert keys == set(app_settings.SECRETARY_EDITABLE) == set(YEAR_END)
+    assert {x["key"] for x in client.get("/api/settings", headers=as_(SUPER)).json()} == set(app_settings.REGISTRY)
+
+
+def test_secretary_change_is_recorded_in_history(client, as_, db, restore_settings):
+    from app.models import History
+
+    client.put("/api/settings/voice.year_end_school_days_before", json={"value": 5}, headers=as_(SEC))
+    h = db.query(History).filter_by(entity_type="setting").order_by(History.id.desc()).first()
+    assert h.actor.username == SEC and h.new_value == {"key": "voice.year_end_school_days_before", "value": 5}
 
 
 def test_no_token_is_401(client):

@@ -79,7 +79,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/secretary/students": ("/api/students", False),
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
-    "/admin/settings": ("/api/settings", True),
+    "/admin/settings": ("/api/settings", False),  # FIX36: מזכירה מקבלת רשימה מסוננת (צינתוק סוף השנה)
     "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
     "/super/requests": ("/api/super/requests", True),  # R1 (#201)
     "/approvals": ("/api/approvals/mine", True),  # E4

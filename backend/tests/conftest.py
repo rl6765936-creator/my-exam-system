@@ -25,6 +25,21 @@ def seeded():
     yield
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "exceptional_day: בדיקה של אישור \"מקרה חריג\" למבחן ביום שישי (FIX36)")
+
+
+@pytest.fixture(autouse=True)
+def _no_exceptional_day(request, monkeypatch):
+    """FIX36 (החלטה 1060): מבחן ביום שישי דורש אישור "מקרה חריג". רוב הבדיקות בוחרות תאריך לפי היום הנוכחי, ולכן
+    התאריך יכול ליפול בשישי בכל יום אחר. כדי שהן לא יהיו תלויות בתאריך ההרצה, האישור כבוי בהן. הבדיקות של הכלל
+    עצמו מסומנות ב-`pytest.mark.exceptional_day` (tests/test_exceptional_day.py)."""
+    if request.node.get_closest_marker("exceptional_day") is None:
+        from app.services import events
+        monkeypatch.setattr(events, "exceptional_day", lambda db, event_type, d: None)
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _auth_limits():
     """הגבלת הקצב והנעילות בזיכרון (משימה 107) מתחילות מאפס בכל בדיקה."""
