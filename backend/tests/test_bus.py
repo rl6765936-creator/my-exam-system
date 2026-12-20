@@ -23,6 +23,8 @@ CONTRACTS = {
     "GroupMembershipChanged": {"student", "joined", "left", "actor"},
     "MakeupResultEntered": {"request", "result", "actor"},
     "DutyClosed": {"debt", "actor"},
+    "DutyCreated": {"debt", "actor"},  # M4: שיבוץ אוטומטי של מי שלא עברה
+    "MakeupSessionPublished": {"slot", "actor"},  # M4: שיבוץ אוטומטי ליום השלמה חדש
 }
 
 
