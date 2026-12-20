@@ -1,5 +1,5 @@
 """המשימות המתוזמנות של המערכת (אפיון טכנולוגי §6). הוספת משימה: ראו CLAUDE.md, "משימות רקע"."""
-from datetime import datetime, time, timedelta
+from datetime import time
 
 from .config import settings
 from .services import app_settings
@@ -15,15 +15,10 @@ from .services.school_calendar import rebuild_school_days
 
 
 def daily_jobs_time() -> time:
-    """שעת המשימות היומיות = שעת הסיכום היומי (הגדרה digest.send_time, משתנה במסך ההגדרות)."""
-    h, m = (int(x) for x in app_settings.get("digest.send_time").split(":"))
+    """שעת המשימות היומיות (הגדרה jobs.daily_time, משתנה במסך ההגדרות). עד U2 זו הייתה שעת הסיכום;
+    מאז לכל מרכזת שעת סיכום משלה, והמשימות היומיות נשארו בשעה קבועה אחת (החלטה 566)."""
+    h, m = (int(x) for x in app_settings.get("jobs.daily_time").split(":"))
     return time(h, m)
-
-
-def digest_time() -> time:
-    """הסיכום רץ כמה דקות אחרי המשימות היומיות, כדי שיכלול את מה שהן יצרו."""
-    t = datetime.combine(datetime.min.date(), daily_jobs_time())
-    return (t + timedelta(minutes=settings.digest_after_daily_minutes)).time()
 
 
 @job("approvals.tick", every_minutes=settings.approvals_tick_minutes)
@@ -51,11 +46,11 @@ def calendar_recompute(db, dates: list[str] | None = None, was_off: list[str] | 
     return res
 
 
-@job("digest.daily", daily_at=digest_time)
-def digest_daily(db):
-    """סיכום יומי במייל לכל מרכזת, דחוף ראשון (services/digest.py). פעם אחת ביום (מפתח הריצה היומי),
-    ובנוסף digest_runs מונע מייל שני לאותה מרכזת באותו יום."""
-    return run_digest(db)
+@job("digest.daily", every_minutes=settings.digest_tick_minutes)
+def digest_daily(db, force: bool = False):
+    """סיכום יומי במייל לכל מרכזת, דחוף ראשון (services/digest.py). כל כמה דקות בודקת למי הגיעה השעה
+    שלה היום (U2, החלטה 565); digest_runs מונע מייל שני לאותה מרכזת באותו יום. force – כלי הדמו."""
+    return run_digest(db, force=force)
 
 
 @job("imports.process")

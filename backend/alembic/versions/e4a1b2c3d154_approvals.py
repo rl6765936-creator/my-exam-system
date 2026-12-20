@@ -8,7 +8,7 @@
 אחורה: הכול חוזר, וההגדרה יורדת.
 
 Revision ID: e4a1b2c3d154
-Revises: d5f9a059e3c1
+Revises: b2c6d185a7e1
 Create Date: 2026-12-18 18:00:00
 
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'e4a1b2c3d154'
-down_revision: Union[str, Sequence[str], None] = 'e7b2c4a91f30'
+down_revision: Union[str, Sequence[str], None] = 'b2c6d185a7e1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

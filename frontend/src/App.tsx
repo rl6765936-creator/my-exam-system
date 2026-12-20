@@ -26,6 +26,7 @@ import Assignments from './pages/Assignments'
 import Calls from './pages/Calls'
 import Graduates from './pages/Graduates'
 import { ImportQueue, Imports } from './pages/Imports'
+import ImportClashes from './pages/ImportClashes'
 import { QuizRecords } from './pages/QuizRecords'
 import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
@@ -41,6 +42,7 @@ import { StudentMissing, StudentRequests, StudentResults } from './pages/student
 import { ApprovalPage, ApprovalsList } from './pages/Approvals'
 import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
+import MySettings from './pages/MySettings'
 
 export default function App() {
   const { me, loading } = useAuth()
@@ -75,6 +77,7 @@ export default function App() {
             <Route path="/coordinator/events" element={<RequireRole pattern="/coordinator/events"><MyEvents /></RequireRole>} />
             <Route path="/coordinator/debts" element={<RequireRole pattern="/coordinator/debts"><Debts mine /></RequireRole>} />
             <Route path="/coordinator/eligibility" element={<RequireRole pattern="/coordinator/eligibility"><Eligibility /></RequireRole>} />
+            <Route path="/coordinator/settings" element={<RequireRole pattern="/coordinator/settings"><MySettings /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
             <Route path="/coordinator/missing" element={<RequireRole pattern="/coordinator/missing"><MissingReport /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
@@ -96,6 +99,7 @@ export default function App() {
             <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />
             <Route path="/settings" element={<RequireRole pattern="/settings"><Settings /></RequireRole>} />
             <Route path="/demo" element={<RequireRole pattern="/demo"><Demo /></RequireRole>} />
+            <Route path="/import-clashes" element={<RequireRole pattern="/import-clashes"><ImportClashes /></RequireRole>} />
             <Route path="/approvals" element={<RequireRole pattern="/approvals"><ApprovalsList /></RequireRole>} />
             <Route path="/approvals/:id" element={<RequireRole pattern="/approvals/:id"><ApprovalPage /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />

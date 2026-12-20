@@ -104,7 +104,7 @@ def p_postpone(db, user, ids):                         # ids = המרכזת ומ
 
 - הן רצות בתהליך Worker נפרד מאותו קוד: `cd backend && python -m app.worker` (ב-Docker Compose: השירות `worker` ב-`docker-compose.override.yml`). המתזמן: APScheduler (החלטה 54).
 - התשתית: `services/jobs.py`. המשימות עצמן: `app/tasks.py`. כל ריצה נרשמת בטבלה `job_runs` (סטטוס, תוצאה, שגיאה, זמנים).
-- **משימה מתוזמנת חדשה:** ב-`app/tasks.py`, בלי מספר בקוד: שעה עסקית מטבלת `settings` (פונקציה שמחזירה `time`, נקראת מחדש בכל תזמון), ותדירות טכנית מ-`config.py`. שינוי של `digest.send_time` במסך ההגדרות מתזמן מחדש את המשימות היומיות בלי הפעלה מחדש (`worker.watch_settings`):
+- **משימה מתוזמנת חדשה:** ב-`app/tasks.py`, בלי מספר בקוד: שעה עסקית מטבלת `settings` (פונקציה שמחזירה `time`, נקראת מחדש בכל תזמון), ותדירות טכנית מ-`config.py`. שינוי של `jobs.daily_time` במסך ההגדרות מתזמן מחדש את המשימות היומיות בלי הפעלה מחדש (`worker.watch_settings`). הסיכום היומי (`digest.daily`) רץ כל כמה דקות ושולח לכל מרכזת בשעה שלה (הגדרה אישית ב-`services/coordinator_prefs`, או `digest.send_time`; החלטות 565–566):
 
   ```python
   @job("makeups.missing_forms", daily_at=daily_jobs_time)   # או every_minutes=settings.xxx

@@ -43,6 +43,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/coordinator/calls': COORDINATOR,
   '/coordinator/missing': COORDINATOR,
   '/coordinator/eligibility': COORDINATOR, // M3: אישור זכאות
+  '/coordinator/settings': COORDINATOR, // U2: ההגדרות שלי – כל מרכזת רק את שלה
   '/postpone': WORKERS, // הרשימה בשרת פתוחה גם למזכירות; ההחלטה עצמה רק למרכזת
   // מזכירות
   '/secretary/today': SECRETARY,
@@ -56,6 +57,8 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // ניהול המערכת
   '/admin': ADMIN,
   '/admin/settings': ADMIN,
+  // E8 (#157): התנגשויות מהלוח המיובא (F12). מזכירות – הכול; מרכזת – שלה
+  '/import-clashes': WORKERS,
   // בקשות אישור על התנגשות (E4)
   '/approvals': WORKERS,
   '/approvals/:id': WORKERS,
