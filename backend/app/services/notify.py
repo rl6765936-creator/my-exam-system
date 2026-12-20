@@ -36,7 +36,7 @@ log = logging.getLogger("notify")
 # ספק ייעודי (❓ Brevo או SendGrid, שאלה טכנית 2) יתווסף כמחלקה נוספת ב-PROVIDERS.
 
 def _email_url(link: str | None) -> str:
-    base = settings.frontend_url.rstrip("/")
+    base = settings.frontend_base
     if not link:
         return base + "/"
     if link.startswith(("http://", "https://")):
