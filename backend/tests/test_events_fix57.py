@@ -7,13 +7,22 @@ from fastapi.testclient import TestClient
 
 from app.clock import today
 from app.main import app
-from app.models import Event, HomeClass, Notification, Specialization, Subject, User
+from app.models import Event, EventStatus, HomeClass, Notification, Specialization, Subject, User
 from app.services.auto_sync import _affected
 from app.services.events import cancel_event
 from app.services.home import two_weeks
 from app.services.school_calendar import SchoolDays
 
 c = TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.fixture(autouse=True)
+def _cancel_my_events(db):
+    """האירועים של הקובץ לא נשארים בלוח, כדי שלא יתנגשו עם בדיקות אחרות."""
+    yield
+    db.rollback()
+    db.query(Event).filter(Event.title.like("FIX57%")).update({"status": EventStatus.cancelled}, synchronize_session=False)
+    db.commit()
 
 
 def _day(db, n):
