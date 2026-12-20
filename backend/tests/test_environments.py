@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sentry_sdk.transport import Transport
 
-from app.config import DEV_JWT_SECRET, Settings, settings
+from app.config import DEV_JWT_SECRET, Settings, settings, url_list, with_scheme
 from app.infra import backup, deploy
 from app.monitoring import HTTPSOnlyMiddleware, init_sentry, scrub_event
 
@@ -61,11 +61,29 @@ def test_deployed_env_requires_https_urls(env):
 
 
 def test_deployed_env_valid_and_render_hosts_without_scheme_accepted():
-    # Render מעביר שם מארח בלי סכמה; main._origins משלים https (החלטה 22)
+    # Render מעביר שם מארח בלי סכמה; config.with_scheme משלים https (החלטות 22, 940)
     s = Settings(app_env="production", jwt_secret=GOOD_SECRET, frontend_url="exam-web.onrender.com",
                  cors_origins="exam-web.onrender.com")
     assert s.deployment_errors() == []
     assert s.is_deployed
+    assert s.frontend_base == "https://exam-web.onrender.com"
+
+
+def test_url_scheme_helper_shared_by_cors_and_links():
+    # FIX20 (#252, החלטה 940): פונקציה אחת ל-CORS ולקישורים
+    assert with_scheme("exam-web.onrender.com/") == "https://exam-web.onrender.com"
+    assert with_scheme("http://localhost:5173/") == "http://localhost:5173"
+    assert with_scheme("https://a.org") == "https://a.org"
+    assert url_list("a.org, http://localhost:5173/ ,,") == ["https://a.org", "http://localhost:5173"]
+    assert Settings(frontend_url="http://localhost:5173").frontend_base == "http://localhost:5173"
+
+
+def test_render_email_settings_not_overridden_by_blueprint_sync():
+    # FIX20 (#252, החלטה 941): EMAIL_BACKEND ו-SMTP_* ממלאים בלוח הבקרה, וסנכרון Blueprint לא דורס אותם
+    for name, env in _render_envs().items():
+        env_vars = _env_vars(_svc(env, f"exam-api-{name}"))
+        for key in ("EMAIL_BACKEND", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"):
+            assert env_vars[key] == {"key": key, "sync": False}, key
 
 
 def test_unknown_env_and_smtp_without_password():
@@ -380,3 +398,25 @@ def test_production_server_starts_with_env_secrets():
     r = _import_main(APP_ENV="production", JWT_SECRET=GOOD_SECRET, FRONTEND_URL="exam-web.onrender.com",
                      CORS_ORIGINS="exam-web.onrender.com")
     assert r.returncode == 0, r.stderr
+
+
+def test_deployed_env_rejects_empty_frontend_url():
+    # FRONTEND_URL ריק ב-Render: בלי זה הקישורים במיילים יוצאים יחסיים (החלטה 943)
+    for empty in ("", "  ", "/"):
+        errs = Settings(app_env="production", jwt_secret="x" * 40, frontend_url=empty,
+                        cors_origins="https://a.org").deployment_errors()
+        assert any("FRONTEND_URL" in e for e in errs)
+
+
+def test_url_scheme_case_insensitive():
+    # HTTPS:// באותיות גדולות לא מקבל סכמה כפולה, ו-HTTP:// נחסם בסביבה פרוסה (החלטה 943)
+    assert with_scheme("HTTPS://exams.org/") == "HTTPS://exams.org"
+    errs = Settings(app_env="production", jwt_secret="x" * 40, frontend_url="HTTP://a.org",
+                    cors_origins="https://a.org").deployment_errors()
+    assert any("https" in e for e in errs)
+
+
+def test_placeholder_smtp_from_rejected_in_any_case():
+    s = Settings(app_env="production", jwt_secret="x" * 40, frontend_url="https://a.org", cors_origins="https://a.org",
+                 email_backend="smtp", smtp_host="smtp.a.org", smtp_password="p", smtp_from="Exams@Example.org")
+    assert any("SMTP_FROM" in e for e in s.deployment_errors())

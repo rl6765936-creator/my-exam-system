@@ -1,6 +1,7 @@
 """הגדרות פריסה: חיבורים, מפתחות, ספקים. הגדרות עסקיות נמצאות בטבלת settings (services/app_settings.py)."""
 import os
 from dataclasses import dataclass, field
+from email.utils import parseaddr
 
 
 def _load_dotenv(path: str = ".env") -> None:
@@ -23,6 +24,21 @@ def _env(name: str, default: str | None = None) -> str | None:
 
 
 DEV_JWT_SECRET = "dev-only-secret-change-me"
+# כתובת השולחת לדוגמה. בסביבה פרוסה עם smtp אסור להשאיר אותה (החלטה 942)
+PLACEHOLDER_SMTP_FROM = "exams@example.org"
+
+
+def with_scheme(url: str) -> str:
+    """ב-Render מתקבל שם מארח בלי https:// – משלימים. בלי / בסוף. כתובת עם סכמה נשארת כמו שהיא (החלטה 940)."""
+    url = url.strip().rstrip("/")
+    if url and not url.lower().startswith(("http://", "https://")):
+        url = f"https://{url}"
+    return url
+
+
+def url_list(raw: str) -> list[str]:
+    """רשימת כתובות מופרדות בפסיקים (CORS_ORIGINS), כל אחת עם סכמה."""
+    return [u for u in (with_scheme(o) for o in raw.split(",")) if u]
 
 
 @dataclass
@@ -44,12 +60,12 @@ class Settings:
     # ייבוא אקסל: קובץ גדול מזה (KB) מפוענח כמשימת רקע imports.process (אפיון טכנולוגי §6, §9; החלטה 133)
     import_background_kb: int = 300
     # מייל: console (ברירת מחדל, רק לוג) או smtp
-    email_backend: str = field(default_factory=lambda: _env("EMAIL_BACKEND", "console"))
+    email_backend: str = field(default_factory=lambda: _env("EMAIL_BACKEND") or "console")  # ריק = console (החלטה 941)
     smtp_host: str | None = field(default_factory=lambda: _env("SMTP_HOST"))
     smtp_port: int = field(default_factory=lambda: int(_env("SMTP_PORT", "587")))
     smtp_user: str | None = field(default_factory=lambda: _env("SMTP_USER"))
     smtp_password: str | None = field(default_factory=lambda: _env("SMTP_PASSWORD"))
-    smtp_from: str = field(default_factory=lambda: _env("SMTP_FROM", "exams@example.org"))
+    smtp_from: str = field(default_factory=lambda: _env("SMTP_FROM", PLACEHOLDER_SMTP_FROM))
     # SMTP_SSL=1: חיבור מוצפן מההתחלה (בדרך כלל פורט 465). אחרת STARTTLS (פורט 587), אלא אם SMTP_STARTTLS=0
     smtp_ssl: bool = field(default_factory=lambda: _env("SMTP_SSL", "0") == "1")
     smtp_starttls: bool = field(default_factory=lambda: _env("SMTP_STARTTLS", "1") == "1")
@@ -92,6 +108,11 @@ class Settings:
     min_secret_length: int = 32
 
     @property
+    def frontend_base(self) -> str:
+        """כתובת הלקוח לקישורים (מייל, איפוס סיסמה): תמיד עם סכמה ובלי / בסוף (החלטה 940)."""
+        return with_scheme(self.frontend_url)
+
+    @property
     def is_deployed(self) -> bool:
         """staging או production: HTTPS בלבד, סודות חובה ממשתני סביבה."""
         return self.app_env in ("staging", "production")
@@ -105,10 +126,13 @@ class Settings:
             return errors
         if not self.jwt_secret or self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < self.min_secret_length:
             errors.append(f"JWT_SECRET חייב להיות מוגדר במשתני הסביבה, באורך {self.min_secret_length} תווים לפחות")
+        if not self.frontend_base:
+            # ריק = קישורים יחסיים במיילים ובאיפוס סיסמה (החלטה 943)
+            errors.append("FRONTEND_URL חייב להיות מוגדר במשתני הסביבה")
         for name in ("frontend_url", "cors_origins"):
             for url in str(getattr(self, name)).split(","):
                 url = url.strip()
-                if url.startswith("http://"):
+                if url.lower().startswith("http://"):
                     errors.append(f"{name.upper()} חייב להיות https: {url}")
         if self.email_backend not in ("console", "smtp"):
             errors.append(f"EMAIL_BACKEND לא מוכר: {self.email_backend} (console או smtp)")
@@ -116,6 +140,8 @@ class Settings:
             errors.append("SMTP_HOST חייב להיות מוגדר במשתני הסביבה")
         if self.email_backend == "smtp" and not self.smtp_password:
             errors.append("SMTP_PASSWORD חייב להיות מוגדר במשתני הסביבה")
+        if self.email_backend == "smtp" and parseaddr(self.smtp_from or "")[1].lower() in ("", PLACEHOLDER_SMTP_FROM):
+            errors.append("SMTP_FROM חייב להיות מוגדר במשתני הסביבה (כתובת השולחת של המוסד)")
         return errors
 
     # ערכים לשאלות פתוחות (⏳) וערכים שעלולים להשתנות לא נמצאים כאן, אלא בטבלת settings.
