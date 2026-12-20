@@ -28,7 +28,10 @@ export default function Postpones() {
                 <td><Link to={`/events/${r.event_id}`}>{r.event}</Link><div className="faint num">{short(r.event_date)}</div></td>
                 <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}</td>
                 <td><span className={'tag ' + (r.status === 'approved' ? 'ok' : r.status === 'pending' ? 'mark' : '')}>{r.status_label || r.status}</span>{r.decision_note && <div className="faint">{r.decision_note}</div>}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{r.status === 'pending' && (rej === r.id ? (
+                <td style={{ whiteSpace: 'nowrap' }}>{r.status === 'pending' && r.can_decide === false && (
+                  // מזכירה (R2, #241): רק אישור, ורק אם מרכזת המקצוע התירה
+                  r.secretary_can_approve && <button className="btn sm primary" onClick={() => decide(r.id, true)}>{T.onBehalf.approve}</button>
+                )}{r.status === 'pending' && r.can_decide !== false && (rej === r.id ? (
                   <ReasonBox label={X.rejectReason} danger sendText={X.reject} onCancel={() => setRej(null)} onSend={(t) => { setRej(null); decide(r.id, false, t) }} />
                 ) : (
                   <><button className="btn sm primary" onClick={() => decide(r.id, true)}>{X.approve}</button>{' '}<button className="btn sm" onClick={() => setRej(r.id)}>{X.reject}</button></>

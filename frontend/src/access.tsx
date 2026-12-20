@@ -51,6 +51,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/secretary/calls': SECRETARY,
   '/secretary/calendar': SECRETARY,
   '/secretary/students': SECRETARY,
+  '/secretary/on-behalf': SECRETARY, // R2 (#241): אישור בשם מרכזת, רק מה שהמרכזת התירה
   // ניהול המערכת
   '/admin': ADMIN,
   '/admin/settings': ADMIN,

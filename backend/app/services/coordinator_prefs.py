@@ -6,6 +6,7 @@
 - צינתוק לפני השלמה: דלוק או כבוי (משמש את #159).
 - מסר קבוע לתלמידות המקצוע (מוצג לתלמידות במסך הבית שלהן).
 - פרטי המקצוע: כמה מבחנים יש ומה חשוב לה.
+- אילו סוגי בקשות המזכירות רשאיות לאשר בשמה (R2, #241). ברירת מחדל: אף סוג. נקבע גם בכניסה הראשונה.
 
 הוספת הגדרה: שורה אחת ב-`_DEFS` (מפתח, סוג, ברירת מחדל, תיאור, קבוצה). המסך בלקוח נבנה מהרשימה,
 ולכן אין צורך לשנות אותו לסוג קיים. בלי מיגרציה: אין שורה בטבלה = ברירת המחדל.
@@ -37,20 +38,36 @@ _PY_WEEKDAY = {6: "sun", 0: "mon", 1: "tue", 2: "wed", 3: "thu", 4: "fri"}
 APPROVAL_REQUESTS = "requests"  # בקשות במערכת: מאושר / לא מאושר / "תגשי אליי"
 APPROVAL_IN_PERSON = "in_person"  # חובה להגיע אליה, עם אפשרות לקבוע פגישה דרך המערכת
 
+# סוגי הבקשות שמזכירה יכולה לאשר בשם המרכזת (R2, #241): התנגשות / הזזת מבחן (כולל שרשרת החלפות),
+# בקשת דחייה של תלמידה, זכאות להשלמה, שינוי או ביטול של יום השלמה
+SECRETARY_CONFLICT = "conflict"
+SECRETARY_POSTPONE = "postpone"
+SECRETARY_ELIGIBILITY = "eligibility"
+SECRETARY_MAKEUP_CHANGE = "makeup_change"
+SECRETARY_KINDS: tuple[tuple[str, str], ...] = (
+    (SECRETARY_CONFLICT, "אישור על התנגשות או הזזת מבחן (כולל שרשרת החלפות)"),
+    (SECRETARY_POSTPONE, "בקשת דחייה של תלמידה"),
+    (SECRETARY_ELIGIBILITY, "אישור זכאות להשלמה"),
+    (SECRETARY_MAKEUP_CHANGE, "שינוי או ביטול של יום השלמה"),
+)
+SECRETARY_KEY = "secretary.approve_on_behalf"
+ONBOARDING_KEY = "onboarding.done"
+
 
 @dataclass(frozen=True)
 class PrefDef:
     key: str
     default: Any  # None בסוג bool_system = לפי הגדרת המערכת (system_key)
-    kind: str  # weekday_times / choice / bool / text / int
+    kind: str  # weekday_times / choice / multi / bool / text / int
     label: str
     group: str
     help: str = ""
-    choices: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    choices: tuple[tuple[str, str], ...] = field(default_factory=tuple)  # choice / multi
     max_length: int | None = None  # text
     minimum: int | None = None  # int
     maximum: int | None = None  # int
     system_key: str | None = None  # כשאין ערך אישי – ברירת המחדל מהגדרת מערכת (app_settings)
+    hidden: bool = False  # סימון פנימי: נשמר כמו הגדרה, אבל לא מוצג במסך
 
 
 _DEFS: list[PrefDef] = [
@@ -61,6 +78,10 @@ _DEFS: list[PrefDef] = [
             choices=((APPROVAL_REQUESTS, "בקשות במערכת"), (APPROVAL_IN_PERSON, "חובה להגיע אליי"))),
     PrefDef("makeups.voice_reminder", None, "bool", "צינתוק לפני מבחן השלמה", "השלמות",
             help="צינתוק לתלמידה לפני מבחן ההשלמה במקצוע שלך.", system_key="voice.enabled_by_default"),
+    PrefDef(SECRETARY_KEY, [], "multi", "אילו בקשות המזכירות רשאיות לאשר בשמי", "המזכירות",
+            help="המזכירה תראה ותאשר בשמך רק את הסוגים שסימנת. היא רק מאשרת, לא דוחה, וההיסטוריה תציין שאישרה בשמך. "
+                 "בלי סימון – רק את מאשרת.", choices=SECRETARY_KINDS),
+    PrefDef(ONBOARDING_KEY, False, "bool", "עברתי על ההגדרות בכניסה הראשונה", "פנימי", hidden=True),
     PrefDef("subject.student_message", "", "text", "מסר קבוע לתלמידות המקצוע", "המקצוע",
             help="מוצג לתלמידות המקצוע במסך הבית שלהן. ריק – לא מוצג כלום.", max_length=1000),
     PrefDef("subject.exam_count", None, "int", "כמה מבחנים יש במקצוע", "המקצוע", minimum=0, maximum=100),
@@ -147,11 +168,29 @@ def messages_for_student(db: Session, student: Student) -> list[dict]:
     return out
 
 
+def secretary_allowed(db: Session, coordinator: User, kind: str) -> bool:
+    """האם המרכזת התירה למזכירות לאשר בשמה בקשות מהסוג הזה (ברירת מחדל: לא). לשימוש הרשאות האישור."""
+    return kind in (get(db, coordinator, SECRETARY_KEY) or [])
+
+
+def setup_needed(db: Session, user: User) -> bool:
+    """כניסה ראשונה: מרכזת שעוד לא עברה על ההגדרות שלה (פעם אחת בחיי החשבון, ט62)."""
+    return is_coordinator(user) and not get(db, user, ONBOARDING_KEY)
+
+
+def complete_setup(db: Session, user: User, values: dict[str, Any]) -> list[str]:
+    """שומרת את הבחירות מהכניסה הראשונה, וסוגרת את המסך. ה-commit באחריות הקוראת."""
+    changed = set_values(db, user, {**values, ONBOARDING_KEY: True}, actor=user)
+    return [k for k in changed if k != ONBOARDING_KEY]
+
+
 def listing(db: Session, user: User) -> list[dict]:
     """כל ההגדרות האישיות של המרכזת, למסך "ההגדרות שלי"."""
     rows = _rows(db, user.id)
     out = []
     for k, d in REGISTRY.items():
+        if d.hidden:
+            continue
         item: dict[str, Any] = {
             "key": k, "label": d.label, "group": d.group, "help": d.help, "kind": d.kind,
             "value": rows[k] if k in rows else _default(d, db), "default": _default(d, db),
@@ -190,6 +229,11 @@ def validate(key: str, value: Any) -> Any:
         if value not in [c for c, _ in d.choices]:
             raise PrefError("ערך לא מהרשימה")
         return value
+    if d.kind == "multi":
+        allowed = [c for c, _ in d.choices]
+        if not isinstance(value, list) or any(not isinstance(x, str) or x not in allowed for x in value):
+            raise PrefError("ערך לא מהרשימה")
+        return [c for c in allowed if c in value]  # בלי כפילויות, בסדר הקבוע
     if d.kind == "bool":
         if not isinstance(value, bool):
             raise PrefError("צריך להיות דלוק או כבוי")
