@@ -41,6 +41,7 @@ from ..models import (
 from ..security import bad, is_kodesh_domain
 from . import app_settings
 from . import clash as engine
+from .event_edit import notify_change
 from .groups import participant_ids
 from .history import record
 from .notify import notify
@@ -296,9 +297,10 @@ def _locked_steps(db: Session, steps: list[dict]) -> Event | None:
 
 
 def request(db: Session, event: Event, steps: list[dict], reason: str, actor: User, urgent: bool,
-            typed_by: User | None = None) -> ApprovalRequest:
+            typed_by: User | None = None, sent_actor: User | None = None) -> ApprovalRequest:
     """שליחת שרשרת שהוצעה בתחזית. השרת מחשב מחדש ומקבל רק שרשרת שעדיין מוצעת (השרשרת עלולה להשתנות בין
-    התחזית לשליחה). הבקשה נשלחת לכל המרכזות שמבחן שלהן זז, והשרשרת נשמרת בישות `Chain`."""
+    התחזית לשליחה). הבקשה נשלחת לכל המרכזות שמבחן שלהן זז, והשרשרת נשמרת בישות `Chain`.
+    actor – המבקשת (בעלת המבחן הראשון). sent_actor / typed_by – מי שלחה בפועל (החלטה 1060)."""
     from . import events as ev_svc
     if not (reason or "").strip():
         bad("סיבה היא שדה חובה")
@@ -324,17 +326,20 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
     req = ev_svc.create_request(db, event=event, kind=RequestKind.chain, findings=[], requester=actor, reason=reason,
                                 urgent_flag=urgent, old={"date": event.date.isoformat()},
                                 new={"date": target.isoformat(), "exams": chosen["exams"]},
-                                approver_ids=approvers, target_date=target)
+                                approver_ids=approvers, target_date=target, sent_actor=sent_actor,
+                                sent_typed_by=typed_by)
     db.add(Chain(request_id=req.id,
                  steps=[{"event_id": s["event_id"], "from": s["from"], "to": s["to"]} for s in chosen["steps"]],
                  kodesh_makeups=[{"event_id": k["event_id"], "student_ids": k["student_ids"],
                                   "can_return": k["can_return"]} for k in chosen["kodesh_makeups"]] or None))
     if typed_by is not None:
-        record(db, "approval", req.id, "נשלחה בשם המרכזת", actor=actor, typed_by=typed_by)
+        record(db, "approval", req.id, "נשלחה בשם המרכזת", actor=req.actor, typed_by=typed_by)
     if not approvers:
         db.flush()  # autoflush כבוי: בלי זה apply לא מוצא את ה-Chain ושום מבחן לא זז (FIX3)
         req.status = RequestStatus.approved
-        ev_svc.apply_request(db, req, actor)
+        ev_svc.apply_request(db, req, req.actor)
+        # אין מאשרות, ולכן אין תשובה לבקשה: בעלת המבחן יודעת מההודעה הזו (החלטה 1061)
+        notify_change(db, event, req.actor, typed_by, "ביצעה שרשרת החלפות", f"{len(chosen['steps'])} מבחנים זזו")
     return req
 
 
@@ -394,7 +399,8 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
     for s in steps:
         e = db.get(Event, s["event_id"])
         assert e is not None
-        ev_svc.apply_date_change(db, e, date.fromisoformat(s["to"]), req.reason or "שרשרת החלפות", req.requester,
+        ev_svc.apply_date_change(db, e, date.fromisoformat(s["to"]), req.reason or "שרשרת החלפות", req.actor,
+                                 typed_by=req.sent_typed_by, tell_owner=False,
                                  approver=approver, by_chain=True)
     db.flush()
     applied = []
@@ -403,7 +409,7 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
         applied.append({**k, "debt_ids": debt_ids})
     if applied:
         chain.kodesh_makeups = applied
-    record(db, "approval", req.id, "שרשרת בוצעה", actor=req.requester, approver=approver,
+    record(db, "approval", req.id, "שרשרת בוצעה", actor=req.actor, typed_by=req.sent_typed_by, approver=approver,
            new={"steps": [{"event_id": s["event_id"], "to": s["to"]} for s in steps]})
 
 
@@ -415,8 +421,8 @@ def _send_to_kodesh_makeup(db: Session, req: ApprovalRequest, k: dict, approver:
     assert kodesh is not None
     ids: list[int] = []
     for s in ev_svc.students_of(db, k.get("student_ids", [])):
-        attendance.mark_postponed(db, kodesh, s.id, req.requester)
-        debt = makeup.create_debt(db, s, kodesh, DebtReason.postponement_approved, req.requester)
+        attendance.mark_postponed(db, kodesh, s.id, req.actor)
+        debt = makeup.create_debt(db, s, kodesh, DebtReason.postponement_approved, req.actor)
         if debt is None:
             continue
         ids.append(debt.id)
@@ -426,7 +432,8 @@ def _send_to_kodesh_makeup(db: Session, req: ApprovalRequest, k: dict, approver:
                     f"להשלמה. אפשר לבחור מועד השלמה.{back}",
                link="/me/makeups", action_label="לבחירת מועד השלמה", ref_type="event", ref_id=kodesh.id)
     if ids:
-        record(db, "event", kodesh.id, "תלמידות עברו להשלמה (שרשרת החלפות)", actor=req.requester, approver=approver,
+        record(db, "event", kodesh.id, "תלמידות עברו להשלמה (שרשרת החלפות)", actor=req.actor,
+               typed_by=req.sent_typed_by, approver=approver,
                new={"students": k.get("student_ids"), "request_id": req.id})
     return ids
 

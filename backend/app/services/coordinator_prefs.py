@@ -6,6 +6,7 @@
 - צינתוק לפני השלמה: דלוק או כבוי (משמש את #159).
 - מסר קבוע לתלמידות המקצוע (מוצג לתלמידות במסך הבית שלהן).
 - פרטי המקצוע: כמה מבחנים יש ומה חשוב לה.
+- הודעה כשמישהי אחרת משנה רשימת נבחנות או קבצים באירוע שלה (#260).
 
 הוספת הגדרה: שורה אחת ב-`_DEFS` (מפתח, סוג, ברירת מחדל, תיאור, קבוצה). המסך בלקוח נבנה מהרשימה,
 ולכן אין צורך לשנות אותו לסוג קיים. בלי מיגרציה: אין שורה בטבלה = ברירת המחדל.
@@ -65,6 +66,9 @@ _DEFS: list[PrefDef] = [
             help="מוצג לתלמידות המקצוע במסך הבית שלהן. ריק – לא מוצג כלום.", max_length=1000),
     PrefDef("subject.exam_count", None, "int", "כמה מבחנים יש במקצוע", "המקצוע", minimum=0, maximum=100),
     PrefDef("subject.notes", "", "text", "מה חשוב לי במקצוע", "המקצוע", max_length=2000),
+    PrefDef("events.notify_list_and_files", True, "bool", "הודעה על שינוי רשימת נבחנות או קבצים", "האירועים שלי",
+            help="כשמישהי אחרת משנה את הרשימה או את הקבצים באירוע שלך. על שינוי תאריך, ביטול, שרשרת ותיקון "
+                 "פרטים תמיד נשלחת הודעה."),
 ]
 
 REGISTRY: dict[str, PrefDef] = {d.key: d for d in _DEFS}
@@ -114,6 +118,11 @@ def voice_before_makeup(db: Session, coordinator: User) -> bool:
 
 def student_message(db: Session, coordinator: User) -> str:
     return str(get(db, coordinator, "subject.student_message") or "").strip()
+
+
+def notify_list_and_files(db: Session, user: User) -> bool:
+    """האם להודיע לה כשאחרת משנה רשימת נבחנות או קבצים באירוע שלה (החלטה 1061). ברירת המחדל: כן."""
+    return bool(get(db, user, "events.notify_list_and_files"))
 
 
 def digest_time(db: Session, user: User, day: date) -> time:

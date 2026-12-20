@@ -110,7 +110,8 @@ def _create_recheck(db, req):
 # --- שינוי תאריך ---
 
 def _date_apply(db, req, approver):
-    _events().apply_date_change(db, req.event, _target_date(req), req.reason, req.requester, approver=approver)
+    _events().apply_date_change(db, req.event, _target_date(req), req.reason, req.actor, typed_by=req.sent_typed_by,
+                                 approver=approver, tell_owner=False)
 
 
 def _date_recheck(db, req):
@@ -136,7 +137,7 @@ def _list_apply(db, req, approver):
     for s in ev.students_of(db, add):
         notify(db, s, "list_added", f"נוספת למבחן: {event.title}",
                body=f"{fmt_date(event.date)} בשעה {ev.fmt_time(event.time)}", link=ev.student_event_link(event))
-    record(db, "event", event.id, "שינוי רשימה אושר", actor=req.requester, new=req.new_value, reason=req.reason,
+    record(db, "event", event.id, "שינוי רשימה אושר", actor=req.actor, typed_by=req.sent_typed_by, new=req.new_value, reason=req.reason,
            approver=approver)
 
 
@@ -372,12 +373,15 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 
 
 def record_self_approval(db: Session, event: Event, findings: list[engine.Finding], owner: User,
-                         typed_by: User | None = None) -> bool:
-    """התנגשות עם אירוע של המרכזת עצמה: היא מאשרת במקום, בלי בקשה (עסקי §8.2 #8). נרשם בהיסטוריה."""
+                         typed_by: User | None = None, *, actor: User | None = None) -> bool:
+    """actor – מי שאישרה בפועל, כשמרכזת אחרת פעלה בזכות עצמה (החלטה 1060). ברירת המחדל: owner.
+
+    התנגשות עם אירוע של המרכזת עצמה: היא מאשרת במקום, בלי בקשה (עסקי §8.2 #8). נרשם בהיסטוריה."""
     own = [f for f in findings if f.kind == engine.CLASH and f.approver_id == owner.id]
     if not own:
         return False
-    record(db, "event", event.id, "אישור עצמי של התנגשות", actor=owner, typed_by=typed_by, approver=owner,
+    record(db, "event", event.id, "אישור עצמי של התנגשות", actor=actor or owner, typed_by=typed_by,
+           approver=actor or owner,
            new={"clashes": [{"event_id": f.event_id, "title": f.title, "date": f.date} for f in own]})
     return True
 
@@ -394,9 +398,11 @@ def _wants_email(user: User, urgent: bool) -> bool:
 
 def create_approval_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                             requester: User, reason: str | None = None, urgent: bool = False, old=None, new=None,
-                            approver_ids: set[int] | None = None, target_date: date | None = None) -> ApprovalRequest:
+                            approver_ids: set[int] | None = None, target_date: date | None = None,
+                            sent_actor: User | None = None, sent_typed_by: User | None = None) -> ApprovalRequest:
     """נקודת החיבור: שולחת בקשת אישור לכל המרכזות הנפגעות (או approver_ids), בלי commit.
 
+    requester – בעלת האירוע, קובעת מי מאשרת ומקבלת את התשובה. sent_actor / sent_typed_by – מי שלחה בפועל (#260).
     האירוע עצמו לא משתנה כאן – הקוראת קובעת את הסטטוס שלו (למשל pending_approval ביצירה)."""
     kind = RequestKind(kind)
     approvers = approver_ids if approver_ids is not None else approvers_needed(findings, requester)
@@ -404,6 +410,8 @@ def create_approval_request(db: Session, *, event: Event, kind: RequestKind, fin
     is_urgent, _ = response_due(db, target, urgent)
     req = ApprovalRequest(event_id=event.id, kind=kind, old_value=old, new_value=new, reason=reason,
                           urgent=is_urgent, requester_id=requester.id, clashes=[f.as_dict() for f in findings],
+                          sent_actor_id=sent_actor.id if sent_actor and sent_actor.id != requester.id else None,
+                          sent_typed_by_id=sent_typed_by.id if sent_typed_by else None,
                           created_at=now())
     _set_times(db, req, req.created_at, is_urgent)
     db.add(req)
@@ -421,9 +429,9 @@ def create_approval_request(db: Session, *, event: Event, kind: RequestKind, fin
                body=f"{requester.full_name} מבקשת {REQ_KIND_LABEL.get(kind.value, '')} ל-{fmt_date(target)}. "
                     f"יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
                link=request_link(req), channels=channels, urgent=is_urgent, ref_type="approval", ref_id=req.id)
-    record(db, "event", event.id, f"נשלחה בקשת אישור ({kind.value})", actor=requester, old=old, new=new,
-           reason=reason)
-    record(db, "approval", req.id, "נשלחה", actor=requester,
+    record(db, "event", event.id, f"נשלחה בקשת אישור ({kind.value})", actor=req.actor, typed_by=sent_typed_by, old=old,
+           new=new, reason=reason)
+    record(db, "approval", req.id, "נשלחה", actor=req.actor, typed_by=sent_typed_by,
            new={"approvers": [v.approver.full_name for v in req.decisions], "urgent": is_urgent})
     return req
 
@@ -597,12 +605,18 @@ def decide_instead(db: Session, req: ApprovalRequest, user: User, approve: bool,
     return done
 
 
+def _sent_by(req: ApprovalRequest) -> str:
+    """בתשובה לבעלת האירוע: מי שלחה את הבקשה, כשזו לא היא (החלטה 1061)."""
+    sender = req.sent_typed_by or req.sent_actor
+    return f"\nהבקשה נשלחה על ידי {sender.full_name}" if sender else ""
+
+
 def _reject(db: Session, req: ApprovalRequest, user: User, note: str | None) -> None:
     event = req.event
     _close(db, req, RequestStatus.rejected, REJECTED, user, reason=note)
     record(db, "event", event.id, "בקשת אישור נדחתה", actor=user, reason=note, approver=user)
     notify(db, req.requester, "approval_result", f"הבקשה נדחתה: {event.title}",
-           body=f"{user.full_name}: {note}\n{_alternatives_text(db, req)}", link=request_link(req),
+           body=f"{user.full_name}: {note}\n{_alternatives_text(db, req)}{_sent_by(req)}", link=request_link(req),
            ref_type="approval", ref_id=req.id)
     _notify_open_voters(db, req, "approval_cancelled", f"הבקשה נסגרה (נדחתה): {event.title}")
 
@@ -654,7 +668,7 @@ def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
     req.closed_at = now()
     if ex:
         ex.apply(db, req, approver)
-    notify(db, req.requester, "approval_result", f"הבקשה אושרה: {event.title}", body=fmt_date(_target_date(req)),
+    notify(db, req.requester, "approval_result", f"הבקשה אושרה: {event.title}", body=fmt_date(_target_date(req)) + _sent_by(req),
            link=request_link(req), ref_type="approval", ref_id=req.id)
     recheck_others(db, req, approver)
     return True

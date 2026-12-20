@@ -637,9 +637,19 @@ class ApprovalRequest(Base):
     reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
     close_reason: Mapped[str | None] = mapped_column(Text)
+    # #260: מי שלחה בפועל, כשזו לא המבקשת (בעלת האירוע). actor – בשם מי, typed_by – מי הקלידה (security.acting_for)
+    sent_actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    sent_typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     event: Mapped[Event] = relationship()
-    requester: Mapped[User] = relationship()
+    requester: Mapped[User] = relationship(foreign_keys=[requester_id])
+    sent_actor: Mapped[User | None] = relationship(foreign_keys=[sent_actor_id])
+    sent_typed_by: Mapped[User | None] = relationship(foreign_keys=[sent_typed_by_id])
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
+
+    @property
+    def actor(self) -> User:
+        """בשם מי נרשם השינוי בהיסטוריה. המבקשת (בעלת האירוע) קובעת רק מי מאשרת ומי מקבלת את התשובה."""
+        return self.sent_actor or self.requester
 
 
 class ApprovalDecision(Base):

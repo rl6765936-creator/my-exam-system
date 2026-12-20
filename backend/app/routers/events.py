@@ -197,6 +197,12 @@ def _manage(db: Session, user: User, e: Event) -> User | None:
     return user if user.id != e.owner_id else None
 
 
+def _acting(db: Session, user: User, e: Event) -> tuple[User, User | None]:
+    """(בשם מי נרשם השינוי, מי הקלידה – רק כשזו מישהי אחרת), החלטות 535, 1060."""
+    actor = acting_for(db, user, e)
+    return actor, user if user.id != actor.id else None
+
+
 @router.get("/events/{eid}")
 def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
@@ -296,9 +302,8 @@ def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_r
     if body.model_extra:
         event_edit.not_editable_error(body.model_extra)
     sent = {f: getattr(body, f) for f in body.model_fields_set if f != "notify_students"}
-    actor = acting_for(db, user, e)  # מי שתיקנה בזכות עצמה נרשמת בשמה, ולא בשם בעלת האירוע (החלטה 535)
-    res = event_edit.fix_details(db, e, sent, actor=actor, typed_by=user if user.id != actor.id else None,
-                                 notify_students=body.notify_students)
+    actor, typed_by = _acting(db, user, e)
+    res = event_edit.fix_details(db, e, sent, actor=actor, typed_by=typed_by, notify_students=body.notify_students)
     if res["new"]:
         db.commit()
     return event_out(db, user, e)
@@ -331,7 +336,8 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
 @router.post("/events/{eid}/change-date")
 def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("שינוי תאריך רק לאירוע שפורסם. לפני הפרסום עורכים את האירוע")
@@ -341,7 +347,7 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
     if err:
         bad(err)
     findings = svc.check_event(db, e, on_date=body.date)
-    requester = e.owner
+    requester = e.owner  # קובעת מי מאשרת, גם כשמרכזת אחרת פעלה (החלטה 1060)
     # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
     others = set() if e.type == EventType.external_exam else svc.approvers_needed(findings, requester)
     if others:
@@ -350,12 +356,13 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
             return {"saved": False, **a}
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
-                                 new={"date": body.date.isoformat()}, target_date=body.date)
+                                 new={"date": body.date.isoformat()}, target_date=body.date,
+                                 sent_actor=actor, sent_typed_by=typed_by)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
-    approvals.record_self_approval(db, e, findings, requester, typed_by)
-    svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
+    approvals.record_self_approval(db, e, findings, requester, typed_by, actor=actor)
+    svc.apply_date_change(db, e, body.date, body.reason, actor, typed_by=typed_by)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
 
@@ -392,13 +399,15 @@ def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_r
 @router.post("/events/{eid}/chain")
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("שרשרת החלפות רק למבחן שפורסם")
     if not body.reason.strip():
         bad("סיבה היא שדה חובה")
-    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent, typed_by=typed_by)
+    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent, typed_by=typed_by,
+                            sent_actor=actor)
     db.commit()
     return {"request_id": req.id, "status": req.status.value}
 
@@ -420,11 +429,12 @@ def cancel_preview(eid: int, user: User = Depends(require_roles(*WORKERS)), db: 
 @router.post("/events/{eid}/cancel")
 def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("אפשר לבטל רק אירוע שפורסם")
-    svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
+    svc.cancel_event(db, e, body.reason, actor, typed_by=typed_by)
     db.commit()
     return {"ok": True}
 
@@ -439,14 +449,15 @@ class ListIn(BaseModel):
 @router.post("/events/{eid}/participants")
 def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("לפני הפרסום משנים את הרשימה בעריכת האירוע")
     if body.add and set(body.add) - addable_ids(db, e.owner, e.type):
         forbid(ADD_OUT_OF_SCOPE)
-    res = svc.change_list(db, e, set(body.add), set(body.remove), body.reason, e.owner, typed_by=typed_by,
-                          urgent=body.urgent)
+    res = svc.change_list(db, e, set(body.add), set(body.remove), body.reason, actor, typed_by=typed_by,
+                          urgent=body.urgent, requester=e.owner)
     db.commit()
     return res
 
