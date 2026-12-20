@@ -226,8 +226,9 @@ def test_login_returns_school_year_name(client, db):
 # ---------------- 6. בקשה דחופה לבטל שיבוץ: גם במייל ----------------
 
 def test_urgent_withdraw_request_is_mailed(db, monkeypatch):
-    mr = _mk_pending(db, slot=_slot(db, days=SchoolDays(db).add(today(), 1).toordinal() - today().toordinal()))
+    mr = _mk_pending(db, slot=_slot(db, days=40))
     pl.decide(db, [mr], _user(db, "miriam"), True, None)
+    mr.slot.date = SchoolDays(db).add(today(), 1)  # אושרה מזמן, ועכשיו יום ההשלמה קרוב
     sent = []
     monkeypatch.setattr(pl, "notify", lambda db_, to, kind, title, **kw: sent.append((kind, kw)))
     assert pl.withdraw(db, mr, _user(db, "sara"), "לא אוכל")["result"] == "change_requested"

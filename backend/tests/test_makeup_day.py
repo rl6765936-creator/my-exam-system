@@ -329,8 +329,9 @@ def test_the_latest_attempt_stays_correctable_and_old_one_is_flagged_not_correct
         assert mkr.correctable(a, s) is True  # הניסיון היחיד: אפשר לתקן
 
 
-@pytest.mark.parametrize("who,code", [(SEC, 200), (SUPER, 200), (COORD, 403), (KODESH, 403), (MGMT, 403), (STUDENT, 403)])
-def test_only_the_secretary_corrects(client, as_, db, who, code):
+# FIX54 (#318): המזכירה וגם המרכזת (של המקצוע) מתקנות. מרכזת אחרת – 403
+@pytest.mark.parametrize("who,code", [(SEC, 200), (SUPER, 200), (COORD, 200), (KODESH, 403), (MGMT, 403), (STUDENT, 403)])
+def test_secretary_and_subject_coordinator_correct(client, as_, db, who, code):
     s, (mr,) = _ready(db)
     with _day_of(s):
         _post(client, as_, SEC, s.id, [_by_id(mr, "passed")])
@@ -569,7 +570,9 @@ def test_examinees_excel_has_the_right_content(client, as_, db):
     r = client.get(f"/api/makeup-sessions/{s.id}/examinees.xlsx", headers=as_(SEC))
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
-    assert [c.value for c in ws[1]] == ["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"]
+    assert [c.value for c in ws[1]] == ["שם", "ת\"ז", "מקצוע", "מבחן", "מורה", "סטטוס"]
+    subjects = {ws.cell(i, 3).value for i in (2, 3)}
+    assert subjects == {a.debt.subject.name, b.debt.subject.name}
     assert {ws.cell(i, 2).value for i in (2, 3)} == {a.debt.student.national_id, b.debt.student.national_id}
 
 
@@ -587,3 +590,60 @@ def test_examinees_in_the_page_carry_the_result_and_correctable_flag(client, as_
         ex = client.get(f"/api/makeup-sessions/{s.id}", headers=as_(SEC)).json()["examinees"][0]
     assert ex["result"] == "passed" and ex["correctable"] is True and ex["national_id"]
     _ = (_exam_of, _fresh_duty)  # ייבוא משותף עם test_makeup_sessions
+
+
+# ---------------- FIX54 (#318): המרכזת מתקנת, ורשימה למזכירה לפני יום ההשלמה ----------------
+
+def test_correction_by_coordinator_is_recorded_and_flagged_only_in_her_scope(client, as_, db):
+    s, (mr,) = _ready(db)
+    with _day_of(s):
+        _post(client, as_, SEC, s.id, [_by_id(mr, "passed")])
+        ex = client.get(f"/api/makeup-sessions/{s.id}", headers=as_(COORD)).json()["examinees"]
+        assert [x["correctable"] for x in ex if x["request_id"] == mr.id] == [True]
+        r = _correct(client, as_, COORD, s, mr, "failed", "הוזן בטעות")
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id, action="תוצאת השלמה תוקנה").one()
+    assert h.actor_id == _user(db, COORD).id and h.reason == "הוזן בטעות"
+    assert db.get(MakeupRequest, mr.id).status == MRStatus.failed
+
+
+def test_kit_lists_subject_and_teacher_for_each_examinee(db):
+    from app.services import kit
+    s, (a, b) = _ready(db, 2)
+    rows = kit.signature_rows([a, b])
+    by_nid = {r[2]: r for r in rows}
+    for m in (a, b):
+        r = by_nid[m.debt.student.national_id]
+        assert m.debt.subject.name in r and (m.debt.teacher_name or m.debt.event.teacher_name or "ללא מורה") in r
+
+
+def test_session_page_shows_the_subject(client, as_, db):
+    s, (mr,) = _ready(db)
+    ex = client.get(f"/api/makeup-sessions/{s.id}", headers=as_(SEC)).json()["examinees"][0]
+    assert ex["subject"] == mr.debt.subject.name
+
+
+def _secretary_reminders(db, s):
+    return db.query(Notification).filter_by(kind="makeup_day_list", ref_type="slot", ref_id=s.id).all()
+
+
+def test_secretaries_get_the_list_a_day_before(db, monkeypatch):
+    from app.services.notify import secretaries
+    from app.services.school_calendar import SchoolDays
+    s, _ = _ready(db)
+    before = SchoolDays(db).add(s.date, -1)
+    monkeypatch.setattr(jobs, "_registry", {k: v for k, v in jobs._registry.items() if k == "makeups.day_list"})
+    run = jobs.run_job("makeups.day_list", at=datetime.combine(SchoolDays(db).add(before, -1), time(7)))
+    assert run.status == "ok", run.error
+    db.expire_all()
+    assert not _secretary_reminders(db, s)  # יומיים לפני: עוד לא
+    run = jobs.run_job("makeups.day_list", at=datetime.combine(before, time(7)))
+    assert run.status == "ok", run.error
+    db.expire_all()
+    ns = _secretary_reminders(db, s)
+    assert {n.user_id for n in ns} == {u.id for u in secretaries(db)}
+    assert all(n.link == f"/slots/{s.id}" and n.action_label for n in ns)
+    with clock.frozen(datetime.combine(before, time(9))):
+        from app.services.makeup_sessions import remind_day_list
+        assert remind_day_list(db)["notified"] == 0  # אידמפוטנטית
