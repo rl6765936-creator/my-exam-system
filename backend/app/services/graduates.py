@@ -58,6 +58,7 @@ def _wait_for_certificate_if_done(db: Session, st: Student, actor: User | None) 
 def make_graduates(db: Session, students: list[Student], actor: User) -> int:
     """מעבר מרוכז לסטטוס בוגרת. מחזירה כמה עברו בפועל (מי שכבר בוגרת מדולגת, החלטה 1401).
 
+    היא יוצאת מרשימות הנבחנות של מבחנים ואירועים עתידיים, כמו עזיבת קבוצה (בקשות דחייה ממתינות מתבטלות; ט120, החלטה 1408).
     החשבון ננעל מיד (ההתחברות נחסמת לפי הסטטוס). שיבוצים פעילים נשארים, ומעכשיו כל הודעה עליהם יוצאת בכל
     הערוצים (notify). לשיבוץ עתידי מתוכנן גם צינתוק יום לפני, כמו לכל בוגרת ששובצה (עסקי §7.2.5 #2–3, החלטה 1402).
     """
@@ -73,6 +74,10 @@ def make_graduates(db: Session, students: list[Student], actor: User) -> int:
                old={"status": StudentStatus.active}, new={"status": StudentStatus.graduate})
         n += 1
         db.flush()
+        # יוצאת מרשימות הנבחנות של המבחנים והאירועים העתידיים, כמו עזיבת קבוצה (ט120, החלטה 1408)
+        left = sorted({("home_class", s.home_class_id)} - {("home_class", None)} |
+                      {("specialization", sp.id) for sp in s.specializations} | {("institution", None)}, key=str)
+        bus.publish(db, bus.GroupMembershipChanged(student=s, joined=[], left=left, actor=actor, graduated=True))
         # בלי חובות פתוחות (למשל החובה האחרונה נסגרה בין הצגת הרשימה לאישור): ישר ל"ממתינה לתעודה" (החלטה 1400)
         _wait_for_certificate_if_done(db, s, actor)
         placed = (db.query(MakeupRequest).join(Debt, MakeupRequest.debt_id == Debt.id)

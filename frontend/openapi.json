@@ -1760,33 +1760,6 @@
         "title": "OnBehalfIn",
         "type": "object"
       },
-      "OpenIn": {
-        "properties": {
-          "duty_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Duty Ids",
-            "type": "array"
-          },
-          "student_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Student Id"
-          }
-        },
-        "required": [
-          "duty_ids"
-        ],
-        "title": "OpenIn",
-        "type": "object"
-      },
       "OwnerOut": {
         "properties": {
           "id": {
@@ -7244,49 +7217,6 @@
           }
         ],
         "summary": "Import Commit"
-      }
-    },
-    "/api/makeup-requests": {
-      "post": {
-        "deprecated": true,
-        "description": "המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).\nהמזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).",
-        "operationId": "open_requests_api_makeup_requests_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpenIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Open Requests"
       }
     },
     "/api/makeup-requests/by-student": {
