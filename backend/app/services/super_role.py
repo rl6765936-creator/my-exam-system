@@ -3,7 +3,7 @@
 נקודה אחת לכל סוגי הבקשות: אישור התנגשות (approvals), בקשת דחייה, בקשת השלמה (יום וסיבה) והחלפה או ביטול של
 יום השלמה. הכללים:
 - אישור או דחייה.
-- רק כשהבקשה דחופה, או כשעבר זמן התגובה והמרכזת לא ענתה. אחרת 403.
+- רק כשהבקשה דחופה, או כשהמרכזת לא ענתה בזמן (בבקשת התנגשות: מאמצע זמן התגובה). אחרת 403.
 - סיבה חובה (400). הסיבה נשמרת בהיסטוריה ונשלחת למרכזת, והתלמידה רואה רק את ההחלטה.
 - המרכזת מקבלת הודעה מיד, וההיסטוריה נרשמת בשם בעלת התפקיד.
 - אי אפשר להכריע בבקשה שבעלת התפקיד שלחה בעצמה.
@@ -66,7 +66,7 @@ def _approval(db: Session, r: ApprovalRequest, sd: SchoolDays) -> Pending:
     return Pending(
         "approval", r.id, f"{REQ_KIND_LABEL.get(r.kind.value, r.kind.value)}: {r.event.title}",
         f"{r.requester.full_name} · {fmt_date(r.event.date)}", r.created_at, r.urgent,
-        now() >= r.due_at, [u for uid in sorted(waiting) if (u := db.get(User, uid))],
+        approvals.half_time_passed(r), [u for uid in sorted(waiting) if (u := db.get(User, uid))],
         {r.requester_id, r.event.typed_by_id if r.kind == RequestKind.create else None}, ("approval", r.id), approvals.request_link(r),
         lambda actor, ok, reason: approvals.decide_instead(db, r, actor, ok, reason))
 

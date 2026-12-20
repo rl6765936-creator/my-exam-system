@@ -77,11 +77,9 @@ def test_urgent_request_is_approved_with_reason_history_and_notice(client, as_, 
 
 def test_regular_request_after_the_coordinator_did_not_answer(client, as_, db, no_availability):  # noqa: F811
     req, _ = _request(client, as_, db, _day(db))
-    req.reminder_at = now() - timedelta(minutes=1)  # חצי מהזמן עבר: עוד לא "לא ענתה בזמן"
+    req.reminder_at = now() - timedelta(minutes=1)  # אמצע זמן התגובה עבר, והבקשה עוד לא פקעה
     db.commit()
-    assert _approve(client, as_, "approval", req.id).status_code == 403
-    req.due_at = now() - timedelta(seconds=1)
-    db.commit()
+    assert req.due_at > now()
     assert _listed(client, as_, "approval", req.id)["late"]
     assert _approve(client, as_, "approval", req.id).status_code == 200
     db.expire_all()

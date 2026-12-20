@@ -399,13 +399,17 @@ def can_vote(db: Session, user: User, v: ApprovalDecision) -> bool:
     return False
 
 
+def half_time_passed(req: ApprovalRequest) -> bool:
+    """עבר חצי מזמן התגובה (מועד התזכורת, החלטה 505). מכאן המזכירה או תפקיד-על יכולות לפעול במקום המרכזת."""
+    return now() >= (req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2))
+
+
 def secretary_may_approve(db: Session, req: ApprovalRequest) -> bool:
     """מרכזת שלא עונה בזמן, גם בבקשה דחופה – המזכירה רשאית לאשר (הצעת האפיון 18.12 §6.2, החלטה 505).
     "לא עונה בזמן" = עבר חצי מזמן התגובה (מועד התזכורת) ועוד אין תשובה. אחרי היעד הבקשה כבר פקעה."""
     if req.status != RequestStatus.pending or not any(v.decision is None for v in req.decisions):
         return False
-    half = req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2)
-    return now() >= half
+    return half_time_passed(req)
 
 
 def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
