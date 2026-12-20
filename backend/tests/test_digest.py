@@ -426,3 +426,20 @@ def test_digest_job_checks_every_few_minutes():
     from app.config import settings
     spec = jobs.get("digest.daily")
     assert spec.every_minutes == settings.digest_tick_minutes and spec.daily_at is None
+
+
+def test_render_subject_hebrew_singular_and_plural():
+    """#400: פריט אחד ולא "1 פריטים"; דחוף אחד ולא "1 דחופים"; רבים מ-2."""
+    one = digest.DigestItem("א", None, False, True)
+    urgent = digest.DigestItem("ב", None, True, True)
+    assert digest.render([one])[0] == "סיכום יומי – פריט אחד"
+    assert digest.render([one, one])[0] == "סיכום יומי – 2 פריטים"
+    assert digest.render([urgent])[0] == "סיכום יומי – פריט אחד, מהם דחוף אחד"
+    assert digest.render([urgent, urgent, one])[0] == "סיכום יומי – 3 פריטים, מהם 2 דחופים"
+
+
+def test_plural_he():
+    from app.services.util import plural_he
+    assert plural_he(1, "בקשת השלמה אחת", "בקשות השלמה") == "בקשת השלמה אחת"
+    assert plural_he(2, "בקשת השלמה אחת", "בקשות השלמה") == "2 בקשות השלמה"
+    assert plural_he(0, "נבחנת אחת", "נבחנות") == "0 נבחנות"
