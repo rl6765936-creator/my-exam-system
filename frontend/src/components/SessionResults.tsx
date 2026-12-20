@@ -84,7 +84,7 @@ function CorrectModal({ sessionId, x, onClose, onDone }: { sessionId: number; x:
         </Field>
         <div className="row">
           <button className="btn sm primary" disabled={!reason.trim()} onClick={save}>{R.correctSave}</button>
-          <button className="btn sm ghost" onClick={onClose}>ביטול</button>
+          <button className="btn sm ghost" onClick={onClose}>{T.sessions.resultsCancel}</button>
         </div>
       </div>
     </Modal>

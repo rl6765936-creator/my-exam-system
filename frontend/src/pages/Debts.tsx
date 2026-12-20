@@ -6,6 +6,7 @@ import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
 import { maskNationalId } from '../nationalId'
 import { DayDialog, onBehalfApi } from './student/StudentMakeups'
+import { T } from '../texts'
 
 export default function Debts({ mine }: { mine?: boolean }) {
   const { has, me } = useAuth()
@@ -24,44 +25,44 @@ export default function Debts({ mine }: { mine?: boolean }) {
 
   return (
     <div>
-      <PageHead title={mine ? 'חובות השלמה במקצועות שלי' : has('super_role') && !has('secretary') ? 'חובות פתוחים' : 'כל חובות ההשלמה'}
-        sub="חוב נוצר כשרשימת נוכחות מאושרת: נעדרה, לא עברה או דחייה מאושרת" >
-        <Seg value={status} onChange={setStatus} options={[['open', 'פתוחות'], ['all', 'כולל סגורות']]} />
+      <PageHead title={mine ? T.debts.titleMine : has('super_role') && !has('secretary') ? T.debts.titleSuper : T.debts.titleAll}
+        sub={T.debts.sub} >
+        <Seg value={status} onChange={setStatus} options={[['open', T.debts.open], ['all', T.debts.all]]} />
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>
         <select value={subject} onChange={(e) => setSubject(e.target.value)}>
-          <option value="">כל המקצועות</option>
+          <option value="">{T.debts.allSubjects}</option>
           {subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <input type="search" placeholder="חיפוש תלמידה" value={q} onChange={(e) => setQ(e.target.value)} />
-        <span className="faint">{rows.length} חובות</span>
+        <input type="search" placeholder={T.debts.search} value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="faint">{T.debts.count(rows.length)}</span>
       </div>
-      {!data ? <Loading error={error} /> : !rows.length ? <Empty>אין חובות להצגה</Empty> : (
+      {!data ? <Loading error={error} /> : !rows.length ? <Empty>{T.debts.empty}</Empty> : (
         <div className="t-wrap">
           <table className="t">
-            <thead><tr><th>תלמידה</th><th>כיתה</th><th>מבחן</th><th>סיבה</th><th>מצב החוב</th><th>הבקשה הפעילה</th><th /></tr></thead>
+            <thead><tr><th>{T.debts.colStudent}</th><th>{T.debts.colClass}</th><th>{T.debts.colExam}</th><th>{T.debts.colReason}</th><th>{T.debts.colState}</th><th>{T.debts.colRequest}</th><th /></tr></thead>
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.student}{d.student_status === 'graduate' && <span className="tag mark" style={{ marginRight: 6 }}>בוגרת</span>}<div className="faint num">{maskNationalId(d.national_id)}</div></td>
+                  <td>{d.student}{d.student_status === 'graduate' && <span className="tag mark" style={{ marginRight: 6 }}>{T.debts.graduate}</span>}<div className="faint num">{maskNationalId(d.national_id)}</div></td>
                   <td>{d.home_class}</td>
                   <td>{d.event}<div className="faint">{d.subject} · {short(d.event_date)}</div></td>
                   <td>{d.reason_label}</td>
                   <td><span className={'tag ' + (d.status.startsWith('closed') ? 'ok' : d.status === 'cancelled' ? '' : 'mark')}>{d.status_label}</span>{d.close_reason && <div className="faint">{d.close_reason}</div>}</td>
                   <td>
-                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">מועד {short(d.active_request.slot.date)} {d.active_request.slot.time}</div>}<div className="faint">ניסיון {d.active_request.attempt}</div></> : <span className="faint">טרם הוגשה בקשה</span>}
+                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">{T.debts.slot} {short(d.active_request.slot.date)} {d.active_request.slot.time}</div>}<div className="faint">{T.debts.attempt} {d.active_request.attempt}</div></> : <span className="faint">{T.debts.noRequest}</span>}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
-                      <button className="btn sm" onClick={() => setOnBehalf(d)}>פתיחת בקשה בשמה</button>
+                      <button className="btn sm" onClick={() => setOnBehalf(d)}>{T.debts.openOnBehalf}</button>
                     )}
                     {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
-                      <button className="btn sm mark" onClick={() => setAssign(d)}>שיבוץ בוגרת</button>
+                      <button className="btn sm mark" onClick={() => setAssign(d)}>{T.debts.assignGraduate}</button>
                     )}
                     {has('coordinator') && me?.subjects.some((s) => s.name === d.subject) && ['open', 'in_progress'].includes(d.status) && (
-                      <button className="btn sm ghost" onClick={() => setClosing(d)}>סגירה ידנית</button>
+                      <button className="btn sm ghost" onClick={() => setClosing(d)}>{T.debts.manualClose}</button>
                     )}
-                    {has('super_role') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>הערה</button>}
+                    {has('super_role') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>{T.debts.note}</button>}
                   </td>
                 </tr>
               ))}
@@ -75,10 +76,10 @@ export default function Debts({ mine }: { mine?: boolean }) {
       )}
       {closing && <CloseDuty d={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); reload() }} />}
       {noteFor && (
-        <Modal title={`הערת תפקיד-על על ${noteFor.student}`} onClose={() => setNoteFor(null)}>
-          <div className="faint">ההערה מגיעה למרכזות המקצועות בסיכום היומי. התלמידה לא רואה אותה.</div>
-          <ReasonBox label="הערה" sendText="שמירה" onCancel={() => setNoteFor(null)}
-            onSend={async (t) => { if (await act(() => post(`/students/${noteFor.student_id}/notes`, { text: t }), 'ההערה נשלחה')) setNoteFor(null) }} />
+        <Modal title={T.debts.noteTitle(noteFor.student)} onClose={() => setNoteFor(null)}>
+          <div className="faint">{T.debts.noteHint}</div>
+          <ReasonBox label={T.debts.note} sendText={T.debts.save} onCancel={() => setNoteFor(null)}
+            onSend={async (t) => { if (await act(() => post(`/students/${noteFor.student_id}/notes`, { text: t }), T.debts.noteSent)) setNoteFor(null) }} />
         </Modal>
       )}
       {assign && <GradAssign d={assign} onClose={() => { setAssign(null); reload() }} />}
@@ -95,18 +96,18 @@ export function CloseDuty({ d, onClose, onDone }: { d: any; onClose: () => void;
   const [reason, setReason] = useState('')
   const needsText = kind === 'other'
   return (
-    <Modal title={`סגירה ידנית: ${d.student}`} onClose={onClose}>
+    <Modal title={T.debts.closeTitle(d.student)} onClose={onClose}>
       <div className="stack-sm">
-        <div className="faint">הסגירה נרשמת בהיסטוריה.</div>
-        <Seg<CloseKind> value={kind} onChange={setKind} options={[['exemption', 'פטור'], ['alternative_work', 'עבודה חלופית'], ['other', 'אחר']]} />
-        <Field label={needsText ? 'פירוט (חובה)' : 'פירוט (לא חובה)'}>
+        <div className="faint">{T.debts.closeHint}</div>
+        <Seg<CloseKind> value={kind} onChange={setKind} options={[['exemption', T.debts.exemption], ['alternative_work', T.debts.alternativeWork], ['other', T.debts.other]]} />
+        <Field label={needsText ? T.debts.detailRequired : T.debts.detailOptional}>
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
         </Field>
         <div className="row">
           <button className="btn sm primary" disabled={needsText && !reason.trim()} onClick={async () => {
-            if (await act(() => post(`/duties/${d.id}/close`, { kind, reason: reason.trim() || null }), 'החוב נסגר')) onDone()
-          }}>סגירת החוב</button>
-          <button className="btn sm ghost" onClick={onClose}>ביטול</button>
+            if (await act(() => post(`/duties/${d.id}/close`, { kind, reason: reason.trim() || null }), T.debts.closed)) onDone()
+          }}>{T.debts.closeDuty}</button>
+          <button className="btn sm ghost" onClick={onClose}>{T.debts.cancel}</button>
         </div>
       </div>
     </Modal>
@@ -118,18 +119,18 @@ export function GradAssign({ d, onClose }: { d: any; onClose: () => void }) {
   const { data } = useApi<any[]>(`/debts/${d.id}/slots`)
   const [slot, setSlot] = useState<number | null>(null)
   return (
-    <Modal title={`שיבוץ בוגרת: ${d.student}`} onClose={onClose}>
+    <Modal title={T.debts.assignTitle(d.student)} onClose={onClose}>
       <div className="stack">
-        <div className="faint">בוגרת לא נכנסת למערכת. המזכירות בוחרת מועד ומשבצת בפעולה אחת, והבוגרת מקבלת מייל וצינתוק.</div>
-        <Field label="מועד השלמה">
+        <div className="faint">{T.debts.assignHint}</div>
+        <Field label={T.debts.makeupSlot}>
           <select value={slot ?? ''} onChange={(e) => setSlot(Number(e.target.value))}>
-            <option value="">בחרי מועד</option>
-            {data?.map((s) => <option key={s.id} value={s.id}>{short(s.date)} {s.time}{s.needs_approval ? ' (דורש אישור מרכזת)' : ''}</option>)}
+            <option value="">{T.debts.chooseSlot}</option>
+            {data?.map((s) => <option key={s.id} value={s.id}>{short(s.date)} {s.time}{s.needs_approval ? T.debts.needsApproval : ''}</option>)}
           </select>
         </Field>
         <button className="btn primary" disabled={!slot} onClick={async () => {
-          if (await act(() => post(`/graduates/${d.student_id}/assign`, { request_id: d.active_request.id, slot_id: slot }), 'שובצה')) onClose()
-        }}>שיבוץ</button>
+          if (await act(() => post(`/graduates/${d.student_id}/assign`, { request_id: d.active_request.id, slot_id: slot }), T.debts.assigned)) onClose()
+        }}>{T.debts.assign}</button>
       </div>
     </Modal>
   )
