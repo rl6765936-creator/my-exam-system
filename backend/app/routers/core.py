@@ -2,23 +2,22 @@
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
-from ..services import app_settings, auth_security, coordinator_prefs
+from ..services import app_settings, approvals, auth_security, coordinator_prefs
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
-    StudentSpecialization, StudentStatus, Subject, User, Debt, ApprovalRequest, ApprovalDecision, RequestStatus,
-    PostponeRequest,
+    GroupType, StudentSpecialization, StudentStatus, Subject, User, Debt, PostponeRequest,
 )
 from ..security import (
     STAFF, bad, create_token, forbid, get_current_user, has_role, hash_password,
     find_login_user, is_secretary, login_block_reason, needs_rehash, my_specialization_ids, my_subject_ids,
-    require_roles, verify_password,
+    require_roles, verify_password, verify_password_or_dummy,
     allowed_groups,
 )
 from ..serializers import student_out, user_out
@@ -40,6 +39,16 @@ class LoginIn(BaseModel):
 
 
 def _client_address(request: Request) -> str | None:
+    """מזהה הלקוחה להגבלת הקצב (FIX58, החלטה 1280).
+
+    ב-Render הכתובת נלקחת מהכותרת CLIENT_IP_HEADER (CF-Connecting-IP), ש-Cloudflare קובע ויש בה כתובת אחת.
+    X-Forwarded-For לא מתאים: את ראש הרשימה יכולה לכתוב מי ששולחת את הבקשה (וזו הכתובת ש-uvicorn שם
+    ב-request.client), ובסופה עלולה להיות כתובת של פרוקסי שמשותפת לכולן.
+    """
+    if settings.client_ip_header:
+        address = request.headers.get(settings.client_ip_header, "").strip()
+        if address:
+            return address
     return request.client.host if request.client else None
 
 
@@ -47,9 +56,13 @@ def _client_address(request: Request) -> str | None:
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     auth_security.check_rate("login", _client_address(request), db)
     u = find_login_user(db, body.username)
+    if u is not None:
+        u = auth_security.lock_row(db, u)  # בקשות מקבילות לאותו חשבון – אחת אחרי השנייה (FIX58)
     # נעילה (משימה 107): נבדקת לפני הסיסמה, ונראית אותו דבר גם למזהה שלא קיים
     auth_security.ensure_not_locked(db, u, body.username)
-    if u is None or not verify_password(body.password, u.password_hash):
+    # גם בלי משתמשת Argon2 רץ, כדי שזמן התגובה לא יגלה מי רשומה (החלטה 151, FIX58)
+    ok = verify_password_or_dummy(body.password, u.password_hash if u is not None else None)
+    if u is None or not ok:
         auth_security.register_failure(db, u, body.username)
         raise HTTPException(401, "פרטי הכניסה או הסיסמה שגויים")
     auth_security.register_success(u)
@@ -79,9 +92,17 @@ class ChangePasswordIn(BaseModel):
 
 
 @router.post("/auth/change-password")
-def change_password(body: ChangePasswordIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107)."""
+def change_password(body: ChangePasswordIn, request: Request, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).
+
+    ניחוש הסיסמה הנוכחית נספר כמו בהתחברות: הגבלת קצב, ונעילה אחרי auth.lockout_attempts (FIX58, החלטה 1281).
+    """
+    auth_security.check_rate("change-password", _client_address(request), db)
+    user = auth_security.lock_row(db, user)
+    auth_security.ensure_not_locked(db, user, user.username)
     if not verify_password(body.current_password, user.password_hash):
+        auth_security.register_failure(db, user, user.username)  # בסף: נעילה ו-423
         bad("הסיסמה הנוכחית שגויה")
     problem = auth_security.password_problem(db, body.new_password, body.current_password)
     if problem:
@@ -97,16 +118,30 @@ class ForgotPasswordIn(BaseModel):
 
 
 @router.post("/auth/reset-request")
-def forgot_password(body: ForgotPasswordIn, request: Request, db: Session = Depends(get_db)):
-    """שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107)."""
+def forgot_password(body: ForgotPasswordIn, request: Request, background: BackgroundTasks,
+                    db: Session = Depends(get_db)):
+    """שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).
+
+    הקישור והמייל נוצרים אחרי שהתשובה נשלחה, כדי שגם זמן התגובה לא יגלה מי רשומה (FIX58, החלטה 1280).
+    """
     auth_security.check_rate("forgot", _client_address(request), db)
     u = auth_security.staff_by_email(db, body.email)
     if u is not None:
+        background.add_task(_send_reset_link, u.id)
+    return {"ok": True, "message": auth_security.FORGOT_MESSAGE}
+
+
+def _send_reset_link(user_id: int) -> None:
+    """רצה אחרי התשובה, בחיבור משלה למסד."""
+    from ..db import SessionLocal
+    with SessionLocal() as db:
+        u = db.get(User, user_id)
+        if u is None or not u.active:
+            return
         raw = auth_security.create_reset_token(db, u)
         auth_security.send_reset_email(db, u, raw)
         record(db, "user", u.id, "בקשת קישור לאיפוס סיסמה", actor=None)
         db.commit()
-    return {"ok": True, "message": auth_security.FORGOT_MESSAGE}
 
 
 class ResetPasswordIn(BaseModel):
@@ -225,7 +260,6 @@ def set_availability(body: AvailabilityIn, user: User = Depends(require_roles(Ro
                      db: Session = Depends(get_db)):
     """"לא זמינה עד" ומחליפה (072). המימוש: services/approvals.set_availability (E4)."""
     from datetime import date
-    from ..services import approvals
     until = None
     if body.until:
         try:
@@ -319,19 +353,19 @@ def basedata(user: User = Depends(get_current_user), db: Session = Depends(get_d
 
 
 @router.get("/groups/{group_type}/{group_id}/students")
-def group_students_api(group_type: str, group_id: int, user: User = Depends(require_roles(*STAFF)),
+def group_students_api(group_type: GroupType, group_id: int, user: User = Depends(require_roles(*STAFF)),
                        db: Session = Depends(get_db)):
-    from ..models import GroupType
-    return [student_out(s, with_contact=False) for s in group_students(db, GroupType(group_type), group_id or None)]
+    # ערך לא מוכר בכתובת: 422 בפורמט האחיד, ולא 500 (FIX58)
+    return [student_out(s, with_contact=False) for s in group_students(db, group_type, group_id or None)]
 
 
 @router.get("/students")
-def list_students(q: str = "", status: str | None = None, home_class_id: int | None = None,
+def list_students(q: str = "", status: StudentStatus | None = None, home_class_id: int | None = None,
                   specialization_id: int | None = None,
                   user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     query = db.query(Student)
     if status:
-        query = query.filter(Student.status == StudentStatus(status))
+        query = query.filter(Student.status == status)
     if home_class_id:
         query = query.filter(Student.home_class_id == home_class_id)
     if specialization_id:
@@ -360,7 +394,7 @@ def student_impact(body: StudentIn, student_id: int | None = None,
                    user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
     """הצגת השפעה לפני שמירת שיוך."""
     if student_id is None:
-        return {"events_added": 0, "events_removed": 0}
+        return {"events_added": 0, "events_removed": 0, "clashes": []}
     s = db.get(Student, student_id)
     return membership_impact(db, s, body.home_class_id, set(body.specialization_ids))
 
@@ -525,6 +559,14 @@ class UserIn(BaseModel):
     specialization_ids: list[int] = []
 
 
+def _notify_substitute_gone(db: Session, sub: User, what: str) -> None:
+    """מי שבחרה את sub כמחליפה, וההיעדרות שלה עוד לא נגמרה, צריכה לבחור מחליפה אחרת."""
+    for a in db.query(Availability).filter(Availability.substitute_id == sub.id,
+                                           Availability.unavailable_until >= today()).all():
+        notify(db, db.get(User, a.user_id), "substitute_gone", f"{sub.full_name} {what}. יש לבחור מחליפה אחרת",
+               link="/settings")
+
+
 def _notify_perm_change(db: Session, target: User, actor: User, what: str):
     notify(db, target, "perm_change", f"ההרשאות שלך עודכנו: {what}", channels=("in_app", "digest"))
     if target.id == actor.id:
@@ -537,6 +579,9 @@ def _notify_perm_change(db: Session, target: User, actor: User, what: str):
 def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
     if db.query(User).filter(User.username == body.username).first():
         bad("שם המשתמשת תפוס")
+    email = (body.email or "").strip() or None
+    if auth_security.email_taken(db, email):  # FIX48, החלטה 1170
+        bad("המייל כבר רשום אצל משתמשת אחרת")
     if not body.password:
         bad("יש לקבוע סיסמה ראשונית")
     problem = auth_security.password_problem(db, body.password)  # FIX32, החלטה 1028
@@ -545,7 +590,7 @@ def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = D
     # הסיסמה שנקבעת כאן היא זמנית: חובה להחליף בכניסה הראשונה (משימה 107)
     u = User(username=body.username, full_name=body.full_name, password_hash=hash_password(body.password),
              must_change_password=True, roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
-             perms=[p for p in body.perms if p in Perm._value2member_map_], phone=body.phone, email=body.email)
+             perms=[p for p in body.perms if p in Perm._value2member_map_], phone=body.phone, email=email)
     u.specializations = db.query(Specialization).filter(Specialization.id.in_(body.specialization_ids)).all()
     db.add(u)
     db.flush()
@@ -568,15 +613,21 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
         problem = auth_security.password_problem(db, body.password)  # FIX32, החלטה 1028
         if problem:
             bad(problem)
+    email = (body.email or "").strip() or None
+    if u.active and auth_security.email_taken(db, email, except_id=uid):  # FIX48, החלטה 1170
+        bad("המייל כבר רשום אצל משתמשת אחרת")
     new_roles = [r for r in body.roles if r in Role._value2member_map_ and r != "student"]
+    coordinator_removed = u.has(Role.coordinator) and Role.coordinator.value not in new_roles
+    if coordinator_removed and db.query(Subject).filter(Subject.coordinator_id == uid).count():  # החלטה 1173
+        bad("אי אפשר להסיר תפקיד מרכזת ממי שעדיין יש לה מקצועות. קודם מעבירים אותם")
     if Role.super_role.value in (u.roles or []) and Role.super_role.value not in new_roles:
         if len(users_with(db, Role.super_role)) <= 2:
             bad("במערכת צריכות להיות לפחות שתי בעלות תפקיד-על")
     old = _access_snapshot(u)
     old_details, new_details = changed_fields(
         {"full_name": u.full_name, "phone": u.phone, "email": u.email},
-        {"full_name": body.full_name, "phone": body.phone, "email": body.email})
-    u.full_name, u.phone, u.email = body.full_name, body.phone, body.email
+        {"full_name": body.full_name, "phone": body.phone, "email": email})
+    u.full_name, u.phone, u.email = body.full_name, body.phone, email
     if new_details:
         record(db, "user", u.id, "עריכת פרטים", actor=user, old=old_details, new=new_details)
     u.roles = new_roles
@@ -589,6 +640,8 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
     if new_diff:
         record(db, "user", u.id, "שינוי הרשאות", actor=user, old=old_diff, new=new_diff)
         _notify_perm_change(db, u, user, "תפקידים, הרשאות או התמחויות")
+    if coordinator_removed:
+        _notify_substitute_gone(db, u, "כבר לא מרכזת")
     db.commit()
     return user_out(u)
 
@@ -596,14 +649,15 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
 @router.post("/admin/users/{uid}/deactivate")
 def admin_deactivate(uid: int, user: User = Depends(SUPER), db: Session = Depends(get_db)):
     u = db.get(User, uid)
+    if u is None:
+        raise HTTPException(404, "לא נמצא")
     if db.query(Subject).filter(Subject.coordinator_id == uid).count():
         bad("אי אפשר להשבית מרכזת שעדיין יש לה מקצועות. קודם מעבירים אותם")
     if u.has(Role.super_role) and len(users_with(db, Role.super_role)) <= 2:
         bad("במערכת צריכות להיות לפחות שתי בעלות תפקיד-על")
     u.active = False
     record(db, "user", u.id, "השבתת חשבון", actor=user)
-    for a in db.query(Availability).filter(Availability.substitute_id == uid).all():
-        notify(db, db.get(User, a.user_id), "substitute_gone", f"{u.full_name} הושבתה. יש לבחור מחליפה אחרת", link="/settings")
+    _notify_substitute_gone(db, u, "הושבתה")
     db.commit()
     return {"ok": True}
 
@@ -655,33 +709,29 @@ def transfer_subject(sid: int, body: TransferIn, user: User = Depends(SUPER), db
     """העברת מקצוע: מבחנים, בקשות ממתינות וחובות עוברים. טיוטות נשארות אצל הקודמת (5.2)."""
     subj = db.get(Subject, sid)
     to = db.get(User, body.to_user_id)
-    if subj is None or to is None or not to.has(Role.coordinator):
+    if subj is None or to is None or not to.active or not to.has(Role.coordinator):  # החלטה 1172
         bad("מרכזת לא תקינה")
     frm_id = subj.coordinator_id
     subj.coordinator_id = to.id
-    moved_events = 0
-    if frm_id:
+    moved: set[int] = set()
+    approvals_moved = 0
+    if frm_id and frm_id != to.id:
         for e in db.query(Event).filter(Event.subject_id == sid, Event.owner_id == frm_id,
                                         Event.status != EventStatus.draft).all():
             e.owner_id = to.id
-            if to.id != frm_id:
-                record(db, "event", e.id, "העברת מקצוע", actor=user, old={"owner_id": frm_id}, new={"owner_id": to.id})
-            moved_events += 1
-        for d in db.query(ApprovalDecision).join(ApprovalRequest).join(Event, Event.id == ApprovalRequest.event_id).filter(
-                ApprovalDecision.approver_id == frm_id, ApprovalDecision.decision.is_(None),
-                ApprovalRequest.status == RequestStatus.pending, Event.subject_id == sid).all():
-            d.approver_id = to.id
-            if to.id != frm_id:
-                record(db, "approval", d.request_id, "המאשרת הוחלפה (העברת מקצוע)", actor=user,
-                       old={"approver_id": frm_id}, new={"approver_id": to.id})
+            moved.add(e.id)
+            record(db, "event", e.id, "העברת מקצוע", actor=user, old={"owner_id": frm_id}, new={"owner_id": to.id})
+        # הקולות עוברים (עם היסטוריה והודעה) ב-transfer_votes – FIX48, החלטה 1171
+        approvals_moved = approvals.transfer_votes(db, moved, db.get(User, frm_id), to, user)
     debts = db.query(Debt).filter(Debt.subject_id == sid, Debt.status.in_(["open", "in_progress"])).count()
     pending_pp = db.query(PostponeRequest).join(Event).filter(Event.subject_id == sid, PostponeRequest.status == "pending").count()
     record(db, "subject", sid, "העברת מקצוע", actor=user, old={"coordinator_id": frm_id}, new={"coordinator_id": to.id})
     notify(db, to, "subject_transfer", f"המקצוע {subj.name} הועבר אלייך",
-           body=f"{moved_events} אירועים, {debts} חובות פתוחות, {pending_pp} בקשות דחייה ממתינות", link="/",
+           body=f"{len(moved)} אירועים, {debts} חובות פתוחות, {pending_pp} בקשות דחייה ממתינות, "
+                f"{approvals_moved} בקשות אישור ממתינות", link="/",
            channels=("in_app", "digest"))
     if frm_id:
         notify(db, db.get(User, frm_id), "subject_transfer", f"המקצוע {subj.name} הועבר ל{to.full_name}",
                channels=("in_app",))
     db.commit()
-    return {"events": moved_events, "debts": debts, "postpone": pending_pp}
+    return {"events": len(moved), "debts": debts, "postpone": pending_pp, "approvals": approvals_moved}

@@ -77,6 +77,7 @@ SETTINGS_MIGRATIONS = {
     "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
     "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
     "f36c0a1d2e60_exam_exceptional_weekdays.py": "NEW_SETTINGS",  # FIX36: מבחן בשישי – מקרה חריג (ח3)
+    "a3f8c54e1240_coordinator_answers_2.py": "NEW_SETTINGS",  # FIX54: תשובות המרכזות לטופס השני
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {
@@ -408,3 +409,34 @@ def test_migration_downgrade_and_upgrade(restore):
         keys = {k for (k,) in c.execute(text("SELECT key FROM settings"))}
     assert keys == set(app_settings.REGISTRY)
     app_settings.invalidate()
+
+
+def test_coordinator_answers_migration_keeps_changed_values(restore):
+    """FIX54 (#318): המיגרציה משנה את סף הדחיפות רק אם הוא עדיין 3, ומוסיפה "צרכי הסמינר" גם לרשימה שהשתנתה."""
+    import json
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from app.db import engine
+
+    cfg = Config(os.path.join(ROOT, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(ROOT, "alembic"))
+
+    def migrate(days, reasons):
+        command.downgrade(cfg, "f36c0a1d2e60")
+        with engine.begin() as c:
+            for k, v in (("postponement.urgent_days", days), ("postponement.reasons", reasons)):
+                c.execute(text("UPDATE settings SET value = CAST(:v AS json) WHERE key = :k"), {"k": k, "v": json.dumps(v)})
+        command.upgrade(cfg, "head")
+        with engine.connect() as c:
+            return [c.execute(text("SELECT value FROM settings WHERE key = :k"), {"k": k}).scalar_one()
+                    for k in ("postponement.urgent_days", "postponement.reasons")]
+
+    try:
+        assert migrate(5, ["מחלה", "חתונה"]) == [5, ["מחלה", "חתונה", "צרכי הסמינר"]]
+    finally:
+        default = ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"]
+        assert migrate(3, default) == [2, app_settings.REGISTRY["postponement.reasons"].default]
+        app_settings.invalidate()

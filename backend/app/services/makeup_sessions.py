@@ -11,11 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date, time
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
+    EXAM_TYPES, Debt, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
     SlotStatus, StoredFile, Subject, User,
 )
 from ..security import bad
@@ -287,20 +288,50 @@ def session_exam_ids(db: Session, s: MakeupSlot) -> list[int]:
 
 
 def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
-    """מועד בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן עם נבחנות ובלי טופס."""
+    """מועד בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן עם נבחנות ובלי טופס.
+
+    שורה לכל זוג של מועד ומבחן. מספר קבוע של שאילתות, בלי קשר למספר המועדים והנבחנות (FIX56, החלטה 1260)."""
     sd = SchoolDays(db)
     window = app_settings.get("makeups.missing_form_school_days", db)
-    out = []
-    for s in (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date >= today())
-              .order_by(MakeupSlot.date).all()):
-        if sd.between(today(), s.date) > window:
-            continue
-        counts: dict[int, int] = {}
-        for mr in slot_examinees(db, s, ASSIGNED):
-            counts[mr.debt.event_id] = counts.get(mr.debt.event_id, 0) + 1
-        for eid, n in counts.items():
-            if db.get(MakeupForm, eid) is None:
-                out.append((s, db.get(Event, eid), n))
+    slots = [s for s in (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date >= today())
+                         .order_by(MakeupSlot.date, MakeupSlot.id).all())
+             if sd.between(today(), s.date) <= window]
+    if not slots:
+        return []
+    rows = (db.query(MakeupRequest.slot_id, Debt.event_id, func.count(MakeupRequest.id))
+            .join(Debt, MakeupRequest.debt_id == Debt.id)
+            .filter(MakeupRequest.slot_id.in_([s.id for s in slots]), MakeupRequest.status.in_(list(ASSIGNED)))
+            .group_by(MakeupRequest.slot_id, Debt.event_id).all())
+    eids = {eid for _, eid, _ in rows}
+    if not eids:
+        return []
+    has_form = {eid for (eid,) in db.query(MakeupForm.event_id).filter(MakeupForm.event_id.in_(eids)).all()}
+    missing = eids - has_form
+    events = {e.id: e for e in db.query(Event).options(selectinload(Event.subject), selectinload(Event.owner))
+              .filter(Event.id.in_(missing)).all()} if missing else {}
+    counts: dict[int, dict[int, int]] = {}
+    for sid, eid, n in rows:
+        if eid in events:
+            counts.setdefault(sid, {})[eid] = n
+    return [(s, events[eid], n) for s in slots for eid, n in sorted(counts.get(s.id, {}).items())]
+
+
+def exam_coordinator_id(e: Event) -> int | None:
+    """מזהה מרכזת המבחן: מרכזת המקצוע, ואם אין – בעלת המבחן (אותו כלל כמו exam_coordinator, בלי שאילתה)."""
+    if e.subject and e.subject.coordinator_id:
+        return e.subject.coordinator_id
+    return e.owner_id
+
+
+def missing_forms_by_event(db: Session, ids: set[int],
+                           rows: list[tuple[MakeupSlot, Event, int]] | None = None) -> dict[int, list[tuple[MakeupSlot, int]]]:
+    """"חסר טופס השלמה" של מרכזת: המבחנים שמרכזת המבחן שלהם ב-ids (היא ומי שהיא מחליפה, החלטה 256), כל מבחן פעם
+    אחת, עם המועדים הקרובים שלו (מהקרוב לרחוק) ומספר הנבחנות בכל מועד. הכלל היחיד לאזור 1, למונה ולרשימה
+    (FIX56, החלטה 1260)."""
+    out: dict[int, list[tuple[MakeupSlot, int]]] = {}
+    for s, e, n in (missing_forms(db) if rows is None else rows):
+        if exam_coordinator_id(e) in ids:
+            out.setdefault(e.id, []).append((s, n))
     return out
 
 
@@ -336,3 +367,40 @@ def exam_coordinator(db: Session, e: Event) -> User | None:
     if e.subject and e.subject.coordinator_id:
         return db.get(User, e.subject.coordinator_id)
     return e.owner
+
+
+def teacher_of(mr: MakeupRequest) -> str | None:
+    """המורה של הנבחנת: המורה שנרשמה בחובה, ואם אין – המורה של המבחן (כמו בערכת ה-PDF)."""
+    return mr.debt.teacher_name or mr.debt.event.teacher_name
+
+
+# ---------------- רשימה למזכירה לפני יום ההשלמה (FIX54, #318; החלטה 1240) ----------------
+
+def remind_day_list(db: Session) -> dict:
+    """המשימה makeups.day_list: ביום הלימודים שלפני יום ההשלמה, כל מזכירה מקבלת הודעה עם קישור לדף המועד,
+    שבו רשימת הנבחנות (אקסל) וערכת ה-PDF, עם המקצוע והמורה של כל נבחנת, כדי להכין לכל אחת את המבחן שלה
+    (הערת המרכזות, 20.12). רק מועד פתוח עם נבחנות משובצות. אידמפוטנטית: הודעה אחת למזכירה לכל מועד ותאריך,
+    ומועד שהוזז מקבל הודעה שוב לקראת התאריך החדש."""
+    sd = SchoolDays(db)
+    if not sd.is_school_day(today()):
+        return {"notified": 0, "skipped": "not_school_day"}
+    until = sd.add(today(), 1)  # יום הלימודים הבא (אחרי שבת או חג – היום שאחריהם)
+    sent = 0
+    slots = (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date > today(),
+                                         MakeupSlot.date <= until).order_by(MakeupSlot.date, MakeupSlot.id).all())
+    for s in slots:
+        exs = slot_examinees(db, s, ASSIGNED)
+        if not exs:
+            continue
+        key = f"makeup-day-list-{s.id}-{s.date.isoformat()}"
+        subjects = sorted({m.debt.subject.name for m in exs if m.debt.subject})
+        for sec in secretaries(db):
+            if db.query(Notification.id).filter(Notification.group_key == key, Notification.user_id == sec.id).first():
+                continue
+            notify(db, sec, "makeup_day_list", f"יום השלמה {_when(s)}: רשימת הנבחנות",
+                   body=f"{len(exs)} נבחנות" + (f" · {', '.join(subjects)}" if subjects else "") +
+                        " · ברשימה המקצוע והמורה של כל נבחנת, להכנת המבחנים",
+                   link=f"/slots/{s.id}", channels=("in_app", "email"), group_key=key,
+                   action_label="להורדת הרשימה", ref_type="slot", ref_id=s.id)
+            sent += 1
+    return {"notified": sent}

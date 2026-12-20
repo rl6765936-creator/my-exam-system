@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { addDays, hebDate, iso, MONTHS, monthStart, parse, short, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../dates'
 import type { components } from '../generated/api-schema'
@@ -24,6 +24,10 @@ export default function Board() {
   const [owner, setOwner] = useState('')
   const [showLoad, setShowLoad] = useState(true)
   const base = useApi<any>('/basedata')
+  // קישור עם תאריך (למשל מהפעמון) מזיז גם לוח שכבר פתוח. key: גם לחיצה חוזרת על אותו קישור
+  const { key } = useLocation()
+  const linkDate = sp.get('date')
+  useEffect(() => { if (linkDate) setAnchor(linkDate) }, [linkDate, key])
 
   const start = view === 'week' ? weekStart(anchor) : weekStart(monthStart(anchor))
   const end = view === 'week' ? addDays(start, 6) : addDays(start, 41)

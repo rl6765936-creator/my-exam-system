@@ -59,11 +59,32 @@ function RestClosed({ message }: { message: string }) {
   )
 }
 
+/** "מי אני" לא נטען בגלל תקלה זמנית: הודעה וניסיון חוזר, בלי לנתק (החלטה 1210). */
+function LoadFailed({ message }: { message: string }) {
+  const { refresh, logout } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const retry = async () => {
+    setBusy(true)
+    await refresh()
+    setBusy(false)
+  }
+  return (
+    <div className="card stack" style={{ maxWidth: 520, margin: '80px auto', textAlign: 'center' }}>
+      <div className="note bad" role="alert">{message}</div>
+      <div className="row" style={{ justifyContent: 'center' }}>
+        <button className="btn primary" disabled={busy} onClick={retry}>{T.app.retry}</button>
+        <button className="btn ghost" onClick={logout}>{T.app.logout}</button>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
-  const { me, loading } = useAuth()
+  const { me, loading, loadError } = useAuth()
   const rest = useRestDay()
   if (rest) return <RestClosed message={rest} />
   if (loading) return <div className="empty" style={{ margin: 60 }}>{T.app.loading}</div>
+  if (!me && loadError) return <LoadFailed message={loadError} />
   return (
     <ToastProvider>
       {!me ? (
