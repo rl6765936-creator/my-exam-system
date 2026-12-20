@@ -141,6 +141,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
     _validate_scope(db, owner, body, existing)
+    svc.check_not_past(body.type, body.date)  # QA399 (#399)
     svc.check_school_day(db, body.type, body.date)
     # FIX36 (#289): מבחן ביום שישי רק במקרה חריג – לא נשמר בלי אישור מפורש. מועד לא סופי נשמר, והאישור נדרש בפרסום
     exc = None if body.draft else svc.exceptional_day(db, body.type, body.date)
@@ -289,6 +290,7 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
     typed_by = _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
+    svc.check_not_past(e.type, e.date)  # QA399 (#399): טיוטה שהתאריך שלה עבר בינתיים לא מתפרסמת
     svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
     exc = svc.exceptional_day(db, e.type, e.date)  # FIX36: מבחן ביום שישי – רק באישור מפורש
     if exc and not body.confirm_friday:
