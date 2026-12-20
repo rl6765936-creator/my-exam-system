@@ -115,7 +115,7 @@ def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get
     return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
-# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,
+# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests/duties/{id}/request,
 # GET/POST /makeup-requests/eligibility; M3).
 
 
