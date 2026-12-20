@@ -5,7 +5,7 @@
 - quiz_records: present nullable, new passed and grade columns (ט6: no grades, only students who did not pass).
 
 Revision ID: b201c0de5e01
-Revises: a7c3d9e1f201
+Revises: a600b5ab7e01
 Create Date: 2026-12-20
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = 'b201c0de5e01'
-down_revision = 'a7c3d9e1f201'
+down_revision = 'a600b5ab7e01'
 branch_labels = None
 depends_on = None
 

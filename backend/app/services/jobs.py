@@ -105,6 +105,9 @@ def run_job(name: str, *, trigger: str = "manual", at: datetime | None = None,
                 return _new_run(name, trigger, key, payload, "skipped", {"reason": "already_running"})
             if key and _done(key):
                 return _new_run(name, trigger, key, payload, "skipped", {"reason": "already_done"})
+            if trigger in SCHEDULED_TRIGGERS and _rest_time():
+                # שבת וחג: משימה מתוזמנת לא רצה, ובלי run_key כדי שתוכל לרוץ אחר כך (החלטה 900)
+                return _new_run(name, trigger, None, payload, "skipped", {"reason": "rest_day"})
             run = _new_run(name, trigger, key, payload, "running")
             return _execute(spec, run)
 
@@ -122,6 +125,8 @@ def run_queued(*, at: datetime | None = None, limit: int | None = None) -> list[
     """מריץ משימות מהתור לפי הסדר. כמה Workers יכולים לרוץ במקביל: כל רשומה נלקחת פעם אחת."""
     done: list[JobRun] = []
     with clock.frozen(at):
+        if _rest_time():  # שבת וחג: התור מחכה למוצאי שבת או חג (החלטה 900)
+            return done
         while limit is None or len(done) < limit:
             with SessionLocal() as s:
                 run = s.scalars(select(JobRun).where(JobRun.status == "queued").order_by(JobRun.id)
@@ -151,6 +156,12 @@ def catch_up(*, at: datetime | None = None) -> list[JobRun]:
 
 
 # ---------------- פנימי ----------------
+
+def _rest_time() -> bool:
+    from . import rest_days
+    with SessionLocal() as s:
+        return rest_days.is_rest_time(s)
+
 
 @contextmanager
 def _lock(name: str) -> Iterator[bool]:

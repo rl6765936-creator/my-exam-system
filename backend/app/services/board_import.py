@@ -41,9 +41,8 @@ from .notify import notify, users_with
 from .school_calendar import school_year_bounds
 from .util import EVENT_TYPE_LABEL, fmt_date
 
-COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה; "מורה", "ימים חסומים לפני" ו"משך משוער" – רשות
-OPTIONAL_COLUMNS = ["מורה", "ימים חסומים לפני", "משך משוער"]  # "משך משוער" בשעות (ט11, #201)
-DURATION_COLUMN = "משך משוער"
+COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה
+OPTIONAL_COLUMNS = ["מורה", "ימים חסומים לפני", "משך משוער"]  # משך בשעות, כמו בטופס האירוע (R1 #201)
 TYPE_FROM_TEXT = {v: k for k, v in EVENT_TYPE_LABEL.items()} | {k: k for k in EVENT_TYPE_LABEL}
 INSTITUTION_NAMES = {"כל המוסד", "כל הסמינר"}
 DEFAULT_TIME = time(9, 0)  # שעה ריקה בגיליון (החלטה 557)
@@ -95,20 +94,18 @@ def parse_int(value: Any, default: int = 0) -> int | None:
         return None
 
 
-def parse_hours(value: Any) -> tuple[bool, int | None]:
-    """"משך משוער" בשעות (ט11): ריק = בלי משך. 2, 1.5, 1,5 או 1:30. מחזירה (תקין, דקות)."""
-    if value is None or str(value).strip() == "":
-        return True, None
-    v = str(value).strip().replace(",", ".")
-    try:
-        if ":" in v:
-            h, m = v.split(":", 1)
-            minutes = int(h) * 60 + int(m)
-        else:
-            minutes = round(float(v) * 60)
-    except ValueError:
-        return False, None
-    return (minutes >= 1, minutes if minutes >= 1 else None)
+def parse_hours(value: Any) -> int | None:
+    """משך בשעות (מספר חיובי, למשל 1.5), בדקות. ריק = None. ValueError אם הערך לא תקין."""
+    s = str(value if value is not None else "").strip()
+    if not s:
+        return None
+    hours = float(s)
+    if not 0 < hours * 60 < 2 ** 31:  # גם nan ו-inf; הגבול העליון הוא של העמודה במסד
+        raise ValueError(s)
+    minutes = round(hours * 60)
+    if minutes < 1:
+        raise ValueError(s)
+    return minutes
 
 
 def find_group(db: Session, name: str) -> tuple[GroupType, int | None] | None:
@@ -177,9 +174,10 @@ class BoardTemplate(Template):
         bb = parse_int(row.get("ימים חסומים לפני"))
         if bb is None:
             return "error", "ימים חסומים לפני צריך להיות מספר"
-        ok, duration = parse_hours(row.get(DURATION_COLUMN))
-        if not ok:
-            return "error", "משך משוער צריך להיות מספר שעות (למשל 2 או 1.5)"
+        try:
+            duration = parse_hours(row.get("משך משוער"))
+        except ValueError:
+            return "error", "משך משוער צריך להיות מספר שעות חיובי (למשל 1.5)"
         title = (row.get("שם או מקצוע") or "").strip()
         gname = (row.get("קבוצה") or "").strip()
         grp = find_group(db, gname)
@@ -203,7 +201,7 @@ class BoardTemplate(Template):
                            group_type=data["group_type"], group_id=data["group_id"], date=data["date"],
                            time=data["time"], teacher_name=data["teacher"], fixed=data["fixed"],
                            blocked_before=data["blocked_before"], blocked_after=0,
-                           duration_minutes=data.get("duration_minutes"))
+                           duration_minutes=data["duration_minutes"])
             fields = svc.normalize_fields(body.model_dump())
             _validate_scope(db, owner, body)
         except HTTPException as e:
@@ -265,8 +263,7 @@ class BoardTemplate(Template):
                   group_type=GroupType(it["group_type"]), group_id=it["group_id"],
                   date=date.fromisoformat(it["date"]), time=time.fromisoformat(it["time"]),
                   teacher_name=it.get("teacher"), fixed=bool(it["fixed"]), blocked_before=it.get("blocked_before", 0),
-                  duration_minutes=it.get("duration_minutes"),
-                  blocked_after=0, postponable=False, status=EventStatus.draft, owner_id=owner.id,
+                  blocked_after=0, duration_minutes=it.get("duration_minutes"), postponable=False, status=EventStatus.draft, owner_id=owner.id,
                   typed_by_id=user.id, source=EventSource.import_)
         db.add(e)
         db.flush()
