@@ -122,6 +122,16 @@ def _reset_clock():
     clock.set_fake_now(None)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _reseed_after_module():
+    """התרחישים מריצים משימות יומיות, מאשרים בקשות ומשאירים חגים ומבחנים בלוח. בסוף הקובץ מחזירים את מסד
+    הבדיקות לנתוני הדמו, כדי שבדיקות שרצות אחריו לא יהיו תלויות בו (כמו ב-test_skeleton)."""
+    yield
+    from app import seed
+    seed.reset()
+    seed.run()
+
+
 # ================= תרחיש 1: התנגשות ← אישור ← דחייה ← נוכחות ← השלמה ← תוצאה =================
 
 def test_s1_full_exam_lifecycle(client, as_, db):

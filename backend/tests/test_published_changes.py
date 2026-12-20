@@ -973,8 +973,10 @@ def test_a_new_postponement_after_the_move_can_be_approved_again(client, as_, db
     assert sorted(d.status != DebtStatus.cancelled for d in duties) == [False, True]
 
 
-def test_removing_the_student_from_the_list_leaves_the_approved_postponement(client, as_, db, no_availability):
-    """הוצאה מרשימת הנבחנות: רק החובה מבוטלת (F7), הבקשה נשארת "אושרה" – היא כבר לא נבחנת במבחן הזה."""
+def test_removing_the_student_from_the_list_cancels_the_approved_postponement(client, as_, db, no_availability):
+    """הוצאה מרשימת הנבחנות: החובה מבוטלת (F7), וגם הדחייה המאושרת, ו"נדחה באישור" חוזר ל"טרם הוזן" (החלטה 1500).
+    אחרת תלמידה שמוחזרת לרשימה נשארת "נדחה באישור" בלי חובה."""
+    from app.models import AttStatus
     e = _event(db, "chana", _day(db))
     st, r = _approved_postponement(db, e)
     res = _participants(client, as_, "chana", e.id, remove=[st.id], reason="עברה לקורס אחר")
@@ -982,7 +984,8 @@ def test_removing_the_student_from_the_list_leaves_the_approved_postponement(cli
     db.expire_all()
     assert db.query(Debt).filter_by(event_id=e.id, student_id=st.id,
                                     reason=DebtReason.postponement_approved).one().status == DebtStatus.cancelled
-    assert db.get(PostponeRequest, r.id).status == PostponeStatus.approved
+    assert db.get(PostponeRequest, r.id).status == PostponeStatus.cancelled
+    assert _att(db, e, st).outcome == AttStatus.not_entered
 
 
 def test_approved_postponement_stays_when_the_setting_is_off(client, as_, db, setting, no_availability):
