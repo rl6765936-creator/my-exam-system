@@ -121,7 +121,8 @@ def test_students_get_one_merged_message_for_several_changes(client, as_, db, no
         assert _change(client, as_, "chana", e.id, _day(db)).status_code == 200
     db.expire_all()
     rows = db.query(Notification).filter_by(student_id=sid, group_key=f"event-change-{e.id}").all()
-    assert len(rows) == 1 and len(rows[0].body.splitlines()) == 2
+    # S2: מוצג רק התאריך האחרון, בלי התאריך הקודם (עסקי §6.2.2)
+    assert len(rows) == 1 and len(rows[0].body.splitlines()) == 1
 
 
 def test_adjacent_coordinators_get_a_digest_notice(client, as_, db, no_availability):

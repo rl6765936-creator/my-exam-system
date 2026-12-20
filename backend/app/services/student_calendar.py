@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..clock import today
 from ..models import (
     Debt, DayType, Event, EventParticipant, EventSource, EventStatus, EventType, GroupType, InstitutionDay,
-    MakeupRequest, MakeupSlot, MRStatus, SlotStatus, Student,
+    MakeupRequest, MakeupSlot, MRStatus, Notification, SlotStatus, Student,
 )
 from .groups import group_name
 from .school_calendar import school_year_bounds
@@ -25,6 +25,8 @@ from .util import EVENT_TYPE_LABEL, fmt_time
 # מועד השלמה שבוטל לא מופיע בלוח; מועד שהתקיים או הושלם נשאר בתאריך שלו (החלטה 242)
 VISIBLE_SESSION = (SlotStatus.published, SlotStatus.changed, SlotStatus.held, SlotStatus.completed)
 MAKEUP_SUFFIX = " - השלמה"
+# התראות שנקראות כשהתלמידה פותחת את האירוע (S2)
+EVENT_UPDATE_KINDS = ("event_new", "event_moved", "event_details", "list_added", "postpone_cancelled")
 
 
 def tab_key(group_type: GroupType | str, group_id: int | None) -> str | None:
@@ -62,6 +64,15 @@ def visible_participation(db: Session, student_id: int, event_id: int) -> EventP
     """השתתפות שמראה את האירוע לתלמידה: לא הוצאה ידנית ולא ממתינה לאישור הוספה."""
     return (db.query(EventParticipant)
             .filter_by(event_id=event_id, student_id=student_id, manually_excluded=False, pending_add=False).first())
+
+
+def mark_event_updates_read(db: Session, st: Student, e: Event) -> int:
+    """פתיחת האירוע קוראת את ההתראות שלה עליו (חדש, הוזז, פרטים עודכנו, נוספה לרשימה). לא כותבת commit."""
+    return (db.query(Notification)
+            .filter(Notification.student_id == st.id, Notification.read.is_(False),
+                    Notification.ref_type == "event", Notification.ref_id == e.id,
+                    Notification.kind.in_(EVENT_UPDATE_KINDS))
+            .update({"read": True}, synchronize_session=False))
 
 
 def year_range(start: date | None, end: date | None) -> tuple[date, date, date, date]:

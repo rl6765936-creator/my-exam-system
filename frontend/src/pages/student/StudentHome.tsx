@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, post } from '../../api'
+import { post } from '../../api'
 import { useAuth } from '../../auth'
 import { todayIso } from '../../dates'
 import { useApi } from '../../hooks'
@@ -8,6 +8,7 @@ import { T } from '../../texts'
 import { Empty, Field, Loading, Modal, useAct } from '../../ui'
 import type { BoardData, BoardItem } from './board'
 import { EventDetails, StudentCalendar, UpcomingStrip } from './StudentBoard'
+import UpdatesPopup from './UpdatesPopup'
 
 const B = T.student.board
 
@@ -123,33 +124,6 @@ function EventModal({ id, onClose }: { id: number; onClose: () => void }) {
           )}
         </div>
       )}
-    </Modal>
-  )
-}
-
-/** חלונית עדכונים בכניסה: מה השתנה מאז הפעם הקודמת. */
-function UpdatesPopup() {
-  const [items, setItems] = useState<any[] | null>(null)
-  useEffect(() => {
-    if (sessionStorage.getItem('updates_seen')) return
-    api('/notifications').then((r) => {
-      const unread = r.items.filter((n: any) => !n.read)
-      if (unread.length) setItems(unread)
-    })
-  }, [])
-  if (!items) return null
-  const close = () => { sessionStorage.setItem('updates_seen', '1'); setItems(null) }
-  return (
-    <Modal title={`${items.length} עדכונים חדשים`} onClose={close}>
-      <div className="stack-sm">
-        {items.slice(0, 12).map((n) => (
-          <div key={n.id} className="note plain"><b>{n.title}</b>{n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}</div>
-        ))}
-        <div className="row">
-          <button className="btn primary" onClick={async () => { await post('/notifications/read-all'); close() }}>קיבלתי</button>
-          <span className="faint">סגירה ב-X תציג את העדכונים שוב בכניסה הבאה</span>
-        </div>
-      </div>
     </Modal>
   )
 }

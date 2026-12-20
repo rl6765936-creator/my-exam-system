@@ -324,7 +324,7 @@ def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_r
         for s in svc.students_of(db, participant_ids(e)):
             notify(db, s, "event_details", f"עודכנו פרטים ב{e.title}",
                    body=f"{fmt_date(e.date)} בשעה {e.time.strftime('%H:%M')}", link=svc.student_event_link(e),
-                   group_key=f"event-change-{e.id}")
+                   group_key=f"event-change-{e.id}", ref_type="event", ref_id=e.id)
     svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
     db.commit()
     return event_out(db, user, e)

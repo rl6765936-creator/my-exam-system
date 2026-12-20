@@ -189,7 +189,8 @@ def _mergeable(db: Session, group_key: str | None, user: User | None, student: S
 def notify(db: Session, to: User | Student | None, kind: str, title: str, body: str | None = None,
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
-           needs_action: bool = False, action_label: str | None = None) -> Notification | None:
+           needs_action: bool = False, action_label: str | None = None, replace: bool = False) -> Notification | None:
+    """replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2)."""
     if to is None:
         return None
     user: User | None = None
@@ -219,9 +220,13 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             if n is not None:
                 # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
                 line = body or title
-                if line not in (n.body or "").splitlines():
+                if replace:
+                    n.body = line
+                elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
-                n.title = title
+                n.title, n.kind = title, kind  # התווית בחלונית העדכונים לפי השינוי האחרון
+                if link is not None:
+                    n.link = link
                 n.created_at = now()
                 n.urgent = n.urgent or urgent
                 if delivery == Delivery.digest:
