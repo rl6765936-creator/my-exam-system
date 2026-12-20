@@ -77,8 +77,9 @@ def test_student_api_never_returns_files_or_internal_notes(client, as_, db):
 
 @pytest.mark.parametrize("who,code", [
     ("miriam", 200),  # בעלת האירוע
-    ("sara", 403), ("rivka", 403),  # מזכירה: רק באירוע שהיא יצרה בשם המרכזת (החלטה 125)
-    ("chana", 403), ("bracha", 403), ("leah", 403), ("talmida", 403),
+    # טיוטה פרטית של מרים: מי שאינה בעלת האירוע ולא הקלידה אותו מקבלת 404 (החלטות 405, 985)
+    ("sara", 404), ("rivka", 404), ("chana", 404), ("bracha", 404),
+    ("leah", 403), ("talmida", 403),  # תפקיד שלא מנהל אירועים
 ])
 def test_attach_file_permissions_per_role(client, as_, db, who, code):
     eid = _published(client, as_, db, 324, draft=True)

@@ -17,7 +17,7 @@ const fetchMock = vi.fn()
 
 beforeEach(() => {
   fetchMock.mockReset()
-  fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => init?.method === 'POST' ? json({ ok: true })
+  fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => init?.method === 'POST' ? json({ ok: true, status: 'approved', reason: null })
     : json([row({ id: 1, title: 'רגילה' }), row({ id: 2, type: 'postpone', title: 'דחופה מאוד', urgent: true, can_decide: true })]))
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -36,5 +36,18 @@ describe('אישור במקום מרכזת', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(true))
     const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')!
     expect(JSON.parse(init.body)).toEqual({ type: 'postpone', id: 2, approve, reason: 'המרכזת חולה' })
+  })
+
+  it('בקשה שבוטלה בבדיקה החוזרת לא מוצגת כאושרה', async () => {
+    fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => init?.method === 'POST'
+      ? json({ ok: true, status: 'cancelled', reason: 'נוצרה התנגשות חדשה' })
+      : json([row({ id: 2, type: 'approval', title: 'מבחן שזז', urgent: true, can_decide: true })]))
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ToastProvider><SuperRequests /></ToastProvider></MemoryRouter></QueryClientProvider>)
+    await screen.findByText('מבחן שזז')
+    fireEvent.click(screen.getByRole('button', { name: T.superRole.approve }))
+    fireEvent.change(screen.getByLabelText(T.superRole.reason), { target: { value: 'המרכזת חולה' } })
+    fireEvent.click(screen.getByRole('button', { name: T.superRole.confirmApprove }))
+    expect(await screen.findByText(T.superRole.cancelled('נוצרה התנגשות חדשה'))).toBeTruthy()
+    expect(screen.queryByText(T.superRole.approved)).toBeNull()
   })
 })

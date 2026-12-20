@@ -74,7 +74,7 @@ export default function StudentMakeups() {
                 </div>
                 {c.slot && (
                   <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19 }}>
-                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span>
+                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> {M.atTime} <span className="num">{c.slot.time}</span>
                     {c.slot.pending && <span className="tag" style={{ marginRight: 8 }}>{M.pendingNote}</span>}
                   </div>
                 )}
@@ -116,7 +116,7 @@ export default function StudentMakeups() {
         </div>
       )}
       {dialog && (
-        <DayDialog card={dialog.card} mode={dialog.mode} reasons={data.reasons ?? []} other={data.other_reason ?? 'אחר'}
+        <DayDialog card={dialog.card} mode={dialog.mode} reasons={data.reasons ?? []} other={data.other_reason ?? M.otherFallback}
           onClose={() => { setDialog(null); reload() }} />
       )}
       {cancelOf && (
@@ -147,7 +147,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
   const data = !res.data ? undefined : Array.isArray(res.data) ? res.data : res.data.slots
   const srv = res.data && !Array.isArray(res.data) ? res.data : null
   const reasonList = srv ? srv.reasons : reasons ?? []
-  const otherReason = srv ? srv.other_reason : other ?? 'אחר'
+  const otherReason = srv ? srv.other_reason : other ?? M.otherFallback
   const [slot, setSlot] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
@@ -191,7 +191,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
           {changing && card.needs_approval && <div className="note plain">{M.changeNeedsApproval}</div>}
           <div className="row">
             <button className="btn primary" disabled={slot == null || !reasonOk} onClick={send}>{M.sendRequest}</button>
-            <button className="btn ghost" onClick={onClose}>ביטול</button>
+            <button className="btn ghost" onClick={onClose}>{M.dialogCancel}</button>
           </div>
         </div>
       )}

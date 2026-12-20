@@ -2,6 +2,7 @@
 // החדשים, תחזית (מבחנים, תלמידות, מאשרות), והשלמות של מבחן קודש. השליחה יוצרת בקשת אישור אחת לכל המרכזות.
 import { short } from '../dates'
 import { CHAIN_WAIT_NOTE, chainForecast, kodeshNote, type ChainOption, type ChainRequestView } from '../chain'
+import { T } from '../texts'
 
 type Props = {
   chains: ChainOption[]
@@ -19,7 +20,7 @@ export default function ChainOptions({ chains, ceiling, explanation, canSend, bu
   }
   return (
     <div className="stack-sm" data-testid="chain-options">
-      <b>אפשר גם בשרשרת הזזות{ceiling ? ` (עד ${ceiling} מבחנים)` : ''}:</b>
+      <b>{T.chainOptions.alsoChain}{ceiling ? T.chainOptions.ceiling(ceiling) : ''}:</b>
       {chains.map((c, i) => (
         <div key={i} className="card flat stack-sm">
           <ol style={{ margin: 0, paddingInlineStart: 20 }}>
@@ -31,7 +32,7 @@ export default function ChainOptions({ chains, ceiling, explanation, canSend, bu
           <div className="faint">{chainForecast(c)}</div>
           <div className="row spread">
             <span className="faint">{CHAIN_WAIT_NOTE}</span>
-            <button className="btn sm" disabled={!canSend || busy} onClick={() => onSend(c)}>שליחת השרשרת לאישור</button>
+            <button className="btn sm" disabled={!canSend || busy} onClick={() => onSend(c)}>{T.chainOptions.sendChain}</button>
           </div>
         </div>
       ))}
@@ -43,10 +44,10 @@ export default function ChainOptions({ chains, ceiling, explanation, canSend, bu
 export function ChainSummary({ chain }: { chain: ChainRequestView }) {
   return (
     <div className="card stack-sm" data-testid="chain-summary">
-      <h3>שרשרת ההזזות</h3>
+      <h3>{T.chainOptions.summaryTitle}</h3>
       <ol style={{ margin: 0, paddingInlineStart: 20 }}>
         {chain.steps.map((s) => (
-          <li key={s.event_id}>{s.title} ({s.coordinator}): {short(s.from)} ← <b>{short(s.to)}</b> · {s.students} תלמידות</li>
+          <li key={s.event_id}>{s.title} ({s.coordinator}): {short(s.from)} ← <b>{short(s.to)}</b> · {s.students} {T.chainOptions.students}</li>
         ))}
       </ol>
       {chain.kodesh_makeups.map((k) => <div key={k.event_id} className="note plain">{kodeshNote(k, short)}</div>)}
