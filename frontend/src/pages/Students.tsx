@@ -102,7 +102,7 @@ function StudentForm({ s, base, onClose }: { s: any; base: any; onClose: () => v
             </select>
           </Field>
         </div>
-        <Field label={T.students.specs}>
+        <Field as="group" label={T.students.specs}>
           <div className="row wrap">
             {base.specializations.map((sp: any) => (
               <label key={sp.id} className="check"><input type="checkbox" checked={f.specialization_ids.includes(sp.id)}

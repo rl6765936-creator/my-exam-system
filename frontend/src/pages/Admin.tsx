@@ -117,10 +117,10 @@ function UserForm({ u, specs, onClose }: { u: any; specs: any[]; onClose: () => 
           <Field label={T.admin.email}><input type="text" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
           <Field label={u.id ? T.admin.newPassword : T.admin.initialPassword} className="full"><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
         </div>
-        <Field label={T.admin.roles}><div className="row wrap">{ROLES.map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={f.roles.includes(k)} onChange={() => tog('roles', k)} /> {l}</label>)}</div></Field>
+        <Field as="group" label={T.admin.roles}><div className="row wrap">{ROLES.map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={f.roles.includes(k)} onChange={() => tog('roles', k)} /> {l}</label>)}</div></Field>
         <label className="check"><input type="checkbox" checked={f.perms.includes('kodesh')} onChange={() => tog('perms', 'kodesh')} /> {T.admin.kodeshPermLong}</label>
         {f.roles.includes('coordinator') && (
-          <Field label={T.admin.specs}><div className="row wrap">{specs.map((s) => <label key={s.id} className="check"><input type="checkbox" checked={f.specialization_ids.includes(s.id)} onChange={() => tog('specialization_ids', s.id)} /> {s.name}</label>)}</div></Field>
+          <Field as="group" label={T.admin.specs}><div className="row wrap">{specs.map((s) => <label key={s.id} className="check"><input type="checkbox" checked={f.specialization_ids.includes(s.id)} onChange={() => tog('specialization_ids', s.id)} /> {s.name}</label>)}</div></Field>
         )}
         <button className="btn primary" onClick={async () => { if (await act(() => (u.id ? put(`/admin/users/${u.id}`, f) : post('/admin/users', f)), T.admin.saved)) onClose() }}>{T.admin.save}</button>
       </div>

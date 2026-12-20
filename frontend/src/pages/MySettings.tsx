@@ -107,7 +107,7 @@ export default function MySettings() {
                 </div>
               )
             return (
-              <Field key={it.key} label={it.label} hint={it.help || undefined}>
+              <Field key={it.key} as={it.kind === 'bool' || it.kind === 'choice' ? 'group' : 'label'} label={it.label} hint={it.help || undefined}>
                 {input}
                 {it.key === 'makeups.approval_mode' && values[it.key] === 'in_person' && <div className="faint">{M.inPersonHint}</div>}
               </Field>
