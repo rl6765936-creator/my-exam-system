@@ -35,7 +35,7 @@ from ..models import (
     User,
 )
 from ..security import bad, can_manage_event, forbid, has_role, is_secretary
-from . import app_settings
+from . import app_settings, rest_days
 from . import clash as engine
 from .history import record
 from .notify import notify
@@ -191,20 +191,32 @@ register_executor(RequestKind.chain, apply=_chain_apply, close=_chain_close, rec
 # ======================= זמני תגובה (071, F4) =======================
 
 def deadline_after(db: Session, start: datetime, hours: float, sd: SchoolDays | None = None) -> datetime:
-    """start + hours, כשסופרים רק שעות של ימי לימודים (F4, החלטה 503): שבת, חג וחופשה לא נספרים.
-    כשההגדרה approval.school_hours_only כבויה – שעות שעון רגילות."""
+    """start + hours, כשסופרים רק שעות שבהן המערכת פתוחה בימי לימודים (F4, החלטות 503 ו-960):
+    חופשה לא נספרת, ושבת וחג לא נספרים לפי `rest_days` (החלטה 900) – ביום שלפני שבת או חג סופרים רק עד
+    `rest.start_time`, ובמוצאי שבת או חג סופרים מ-`rest.end_time`. היעד לא נופל אף פעם בזמן מנוחה: יעד שנגמר
+    בדיוק בשעת הסגירה עובר לשעת הפתיחה, כדי ש-tick יוכל לפעול בו (ושהתזכורת תצא לפני הפקיעה).
+    כשההגדרה approval.school_hours_only כבויה – שעות שעון רגילות. כש-rest כבוי – כל היום נספר."""
     left = timedelta(hours=hours)
     if not app_settings.get("approval.school_hours_only", db):
         return start + left
     sd = sd or SchoolDays(db)
+    rest_on = rest_days.enabled(db)
     cur = start
-    for _ in range(800):  # מעל שנה של ימים לא-לימודיים ברצף לא קורה; הגנה מלולאה אינסופית
-        day_end = datetime.combine(cur.date() + timedelta(days=1), time())
-        if sd.is_school_day(cur.date()):
-            if left <= day_end - cur:
+    for _ in range(1600):  # מעל שנה של ימים לא-לימודיים ברצף לא קורה; הגנה מלולאה אינסופית
+        if rest_on and (opens := rest_days.reopens_at(db, cur)):
+            cur = opens  # זמן מנוחה לא נספר
+            continue
+        d = cur.date()
+        day_end = datetime.combine(d + timedelta(days=1), time())
+        closes = rest_days.closes_at(db, d) if rest_on else None
+        seg_end = closes if closes and cur < closes else day_end
+        # יום לימודים, או מוצאי שבת/חג אחרי שעת הפתיחה (המערכת פתוחה, אף שזה לא יום לימודים)
+        if sd.is_school_day(d) or (rest_on and rest_days.is_rest_day(db, d)):
+            span = seg_end - cur
+            if left < span or (left == span and seg_end == day_end):
                 return cur + left
-            left -= day_end - cur
-        cur = day_end
+            left -= span
+        cur = seg_end
     return start + timedelta(hours=hours)
 
 

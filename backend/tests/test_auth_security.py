@@ -400,3 +400,13 @@ def test_every_role_may_change_her_own_password(client, as_, who):
     r = client.post("/api/auth/change-password", headers=as_(who),
                     json={"current_password": "not-mine", "new_password": "Whatever-1234"})
     assert r.status_code == 400 and r.json()["message_he"] == "הסיסמה הנוכחית שגויה"
+
+
+@pytest.mark.parametrize("raw, base", [("exam-web.onrender.com", "https://exam-web.onrender.com"),
+                                       ("http://localhost:5173/", "http://localhost:5173")])
+def test_reset_link_always_has_scheme(monkeypatch, raw, base):
+    # FIX20 (#252, החלטה 940): Render מעביר ב-FRONTEND_URL שם מארח בלי סכמה
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "frontend_url", raw)
+    assert auth_security.reset_link("tok") == f"{base}/reset-password#token=tok"
