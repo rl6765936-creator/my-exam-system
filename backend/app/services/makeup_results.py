@@ -111,9 +111,14 @@ def enter(db: Session, slot: MakeupSlot, entries: list[Entry], actor: User) -> i
 
 # ---------------- תיקון תוצאה (F10) ----------------
 
+def is_latest_attempt(mr: MakeupRequest) -> bool:
+    """הבקשה היא הניסיון האחרון של החובה (גם ניסיון מאוחר שכבר נסגר שולל תיקון של ניסיון ישן)."""
+    return all(r.id <= mr.id for r in mr.debt.requests)
+
+
 def correctable(mr: MakeupRequest, slot: MakeupSlot) -> bool:
     """אפשר לתקן רק את התוצאה האחרונה של הבקשה, במועד שבו הוזנה, כל עוד לא נפתח ניסיון חדש."""
-    if mr.slot_id != slot.id or mr.result is None:
+    if mr.slot_id != slot.id or mr.result is None or not is_latest_attempt(mr):
         return False
     if mr.status == MRStatus.awaiting_session_choice:
         return mr.result == MRResult.no_show
@@ -133,6 +138,8 @@ def correct(db: Session, slot: MakeupSlot, mr: MakeupRequest, new_result: str, r
         bad("המועד בוטל")
     if mr.slot_id != slot.id:
         bad("הנבחנת לא שייכת למועד")
+    if not is_latest_attempt(mr):
+        bad("אי אפשר לתקן: כבר נפתח ניסיון חדש, ואפשר לתקן תוצאה רק של הבקשה האחרונה של התלמידה בחובה הזו")
     if not correctable(mr, slot):
         bad("אי אפשר לתקן: כבר נפתח ניסיון חדש, או שאין תוצאה לתקן")
     old = mr.result.value if mr.result else None

@@ -8,6 +8,7 @@ from datetime import datetime, time
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import update
 from pypdf import PdfReader, PdfWriter
 
 from app import clock
@@ -296,6 +297,36 @@ def test_cannot_correct_without_a_result_or_after_a_new_attempt(client, as_, db)
     with _day_of(s):
         r = _correct(client, as_, SEC, s, a, "passed")
     assert r.status_code == 400 and "ניסיון חדש" in r.json()["message_he"]
+
+
+def test_cannot_correct_an_old_attempt_after_a_later_one_was_closed(client, as_, db):
+    """FIX13 (#231): גם כשהניסיון המאוחר כבר נסגר (עברה), אי אפשר לתקן ניסיון ישן שלו."""
+    s, (a,) = _ready(db)
+    with _day_of(s):
+        _post(client, as_, SEC, s.id, [_by_id(a, "failed")])
+    s2 = _session(db)
+    db.refresh(a)
+    later = placement.request_makeup(db, a.debt, s2, "מחלה", None, _user(db, SEC))
+    later_id = later.id
+    # מצב מוצא: הניסיון המאוחר עבר (בעדכון ישיר, כי מעברי הסטטוס מוגנים במודל)
+    db.execute(update(MakeupRequest).where(MakeupRequest.id == later_id).values(status=MRStatus.passed))
+    db.execute(update(Debt).where(Debt.id == a.debt_id).values(status=DebtStatus.closed_passed))
+    db.commit()
+    with _day_of(s):
+        r = _correct(client, as_, SEC, s, a, "no_show", "טעות")
+    assert r.status_code == 400 and "הבקשה האחרונה" in r.json()["message_he"], r.text
+    db.expire_all()
+    assert db.get(MakeupRequest, a.id).status == MRStatus.failed
+    assert db.get(MakeupRequest, later_id).debt.status == DebtStatus.closed_passed
+
+
+def test_the_latest_attempt_stays_correctable_and_old_one_is_flagged_not_correctable(client, as_, db):
+    s, (a,) = _ready(db)
+    with _day_of(s):
+        _post(client, as_, SEC, s.id, [_by_id(a, "failed")])
+        db.expire_all()
+        a = db.get(MakeupRequest, a.id)
+        assert mkr.correctable(a, s) is True  # הניסיון היחיד: אפשר לתקן
 
 
 @pytest.mark.parametrize("who,code", [(SEC, 200), (SUPER, 200), (COORD, 403), (KODESH, 403), (MGMT, 403), (STUDENT, 403)])

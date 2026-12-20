@@ -1158,28 +1158,77 @@ class SlotChangeRequest(Base):
     new_slot: Mapped["MakeupSlot | None"] = relationship()
 
 
-class Call(Base):
-    """צינתוק: תלמידה, תאריך שליחה, מבחנים (פריטים), סטטוס."""
-    __tablename__ = "calls"
+class VoiceCallStatus(str, enum.Enum):
+    """voice_calls.status (§4.6)."""
+    planned = "planned"
+    cancelled = "cancelled"
+    sent = "sent"
+    failed = "failed"
+
+
+class VoiceCallKind(str, enum.Enum):
+    reminder = "reminder"  # "מחר יש לך השלמת מבחן" (M6, הצעה §6.4)
+    year_end = "year_end"  # סוף השנה: כל המבחנים שעוד צריך להשלים
+
+
+class VoiceCall(Base):
+    """צינתוק (טבלה voice_calls, §4.6): שיחה אחת ביום לתלמידה. המבחנים בה הם הפריטים (voice_call_items).
+    שמות הפייתון נשארו כמו באב הטיפוס (send_date, items), כמו בהחלטה 170."""
+    __tablename__ = "voice_calls"
+    __table_args__ = (
+        CheckConstraint(_in_values("status", VoiceCallStatus), name="ck_voice_calls_status"),
+        CheckConstraint(_in_values("kind", VoiceCallKind), name="ck_voice_calls_kind"),
+        # שיחה אחת ביום לתלמידה: שני מבחנים באותו יום נכנסים לאותה שיחה (§5.7)
+        Index("uq_voice_calls_student_day_planned", "student_id", "call_date", "kind", unique=True,
+              postgresql_where=text("status = 'planned'")),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
-    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
-    send_date: Mapped[date] = mapped_column(Date, index=True)
-    send_morning: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled / sent / cancelled / failed
-    coordinator_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    send_date: Mapped[date] = mapped_column("call_date", Date, index=True)
+    send_morning: Mapped[bool] = mapped_column(Boolean, default=False)  # יוצאת בבוקר ולא אחר הצהריים
+    kind: Mapped[VoiceCallKind] = mapped_column(E(VoiceCallKind), default=VoiceCallKind.reminder)
+    status: Mapped[VoiceCallStatus] = mapped_column(E(VoiceCallStatus), default=VoiceCallStatus.planned)
+    cancelled_by_id: Mapped[int | None] = mapped_column("cancelled_by", ForeignKey("users.id"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    coordinator_notified_at: Mapped[datetime | None] = mapped_column(DateTime)  # מתי נשלחה למרכזת ההתראה "יוצא מחר"
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    provider_ref: Mapped[str | None] = mapped_column(String(100))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     student: Mapped[Student] = relationship()
-    items: Mapped[list["CallItem"]] = relationship(back_populates="call", cascade="all, delete-orphan")
+    items: Mapped[list["VoiceCallItem"]] = relationship(back_populates="call", cascade="all, delete-orphan")
+
+    def __init__(self, **kw: Any) -> None:
+        kw.setdefault("status", VoiceCallStatus.planned)
+        kw.setdefault("kind", VoiceCallKind.reminder)
+        super().__init__(**kw)
+
+    @property
+    def request_ids(self) -> list[int]:
+        """request_ids של §4.6: הבקשות שהשיחה מזכירה (בלי מה שבוטל)."""
+        return [i.request_id for i in self.items if i.request_id and not i.cancelled]
 
 
-class CallItem(Base):
-    __tablename__ = "call_items"
+class VoiceCallItem(Base):
+    """מבחן אחד בצינתוק: בקשת השלמה (תזכורת) או חובה שעוד לא הושלמה (סוף שנה). ביטול נעשה לפי פריט, כי
+    בשיחה אחת יכולים להיות מבחנים של שתי מרכזות (עסקי §7.1.6)."""
+    __tablename__ = "voice_call_items"
+    __table_args__ = (CheckConstraint("request_id IS NOT NULL OR duty_id IS NOT NULL", name="ck_voice_call_items_ref"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"))
-    request_id: Mapped[int] = mapped_column(ForeignKey("makeup_requests.id"))
+    call_id: Mapped[int] = mapped_column(ForeignKey("voice_calls.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("makeup_requests.id"), index=True)
+    debt_id: Mapped[int | None] = mapped_column("duty_id", ForeignKey("makeup_duties.id"))
     cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
-    cancelled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    call: Mapped[Call] = relationship(back_populates="items")
-    request: Mapped[MakeupRequest] = relationship()
+    cancelled_by_id: Mapped[int | None] = mapped_column("cancelled_by", ForeignKey("users.id"))  # ריק = המערכת
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    cancel_reason: Mapped[str | None] = mapped_column(String(200))
+    call: Mapped[VoiceCall] = relationship(back_populates="items")
+    request: Mapped[MakeupRequest | None] = relationship()
+    duty: Mapped[Debt | None] = relationship()
+
+    @property
+    def debt_of(self) -> Debt:
+        return self.request.debt if self.request is not None else self.duty
 
 
 class GradReminder(Base):

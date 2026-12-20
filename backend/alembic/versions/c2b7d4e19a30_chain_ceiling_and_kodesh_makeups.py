@@ -8,7 +8,7 @@
 אחורה: העמודה יורדת, ותקרת השרשרת חוזרת ל-2 אם היא עדיין 3.
 
 Revision ID: c2b7d4e19a30
-Revises: f1a201c0de01
+Revises: d7a3f5c91b24
 Create Date: 2026-12-20 18:00:00
 
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'c2b7d4e19a30'
-down_revision: Union[str, Sequence[str], None] = 'f1a201c0de01'
+down_revision: Union[str, Sequence[str], None] = 'd7a3f5c91b24'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

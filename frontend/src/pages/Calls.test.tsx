@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+// צינתוקים לפני השלמה (M6, #159): כרטיס לכל שיחה, כפתור ביטול נגיש רק במה שאפשר לבטל, ולא לכל תפקיד.
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { canAccess } from '../access'
+import type { Me } from '../auth'
+import { T } from '../texts'
+import { CallsList, type VoiceCallOut } from './Calls'
+
+afterEach(cleanup)
+
+const call = (over: Partial<VoiceCallOut> = {}): VoiceCallOut => ({
+  id: 7, student: 'שרה כהן', send_date: '2027-01-10', morning: false, kind: 'reminder', status: 'planned', error: null, can_cancel: true,
+  items: [{ id: 1, event: 'מבחן תנ"ך', subject: 'תנ"ך', slot_date: '2027-01-11', slot_time: '10:00', cancelled: false, mine: true }], ...over,
+})
+
+describe('רשימת הצינתוקים', () => {
+  it('מציגה כרטיס לכל שיחה עם התלמידה, המבחן והשעה', () => {
+    render(<CallsList calls={[call()]} onCancel={() => {}} />)
+    expect(screen.getByText('שרה כהן')).toBeTruthy()
+    expect(screen.getByText(/מבחן תנ"ך/)).toBeTruthy()
+    expect(screen.getByText(new RegExp(T.voiceCalls.afternoon))).toBeTruthy()
+  })
+
+  it('כפתור הביטול נגיש (שם עם שם התלמידה) וקורא ל-onCancel עם השיחה', () => {
+    const onCancel = vi.fn()
+    render(<CallsList calls={[call()]} onCancel={onCancel} />)
+    fireEvent.click(screen.getByRole('button', { name: T.voiceCalls.cancelFor('שרה כהן') }))
+    expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }))
+  })
+
+  it('בלי כפתור לשיחה שאי אפשר לבטל (מזכירה, או שכבר יצאה)', () => {
+    render(<CallsList calls={[call({ can_cancel: false, status: 'sent' })]} onCancel={() => {}} />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText(T.voiceCalls.status.sent)).toBeTruthy()
+  })
+
+  it('מבחן שבוטל מסומן, ושיחה ריקה מציגה הודעה', () => {
+    const c = call({ items: [{ id: 1, event: 'מבחן א', subject: null, slot_date: null, slot_time: null, cancelled: true, mine: true }] })
+    render(<CallsList calls={[c]} onCancel={() => {}} />)
+    expect(screen.getByText(T.voiceCalls.cancelledTag)).toBeTruthy()
+    cleanup()
+    render(<CallsList calls={[]} onCancel={() => {}} />)
+    expect(screen.getByText(T.voiceCalls.empty)).toBeTruthy()
+  })
+})
+
+describe('הרשאות המסך', () => {
+  const me = (r: string) => ({ roles: [r] }) as unknown as Me
+  it('מרכזת ומזכירות רואות, תלמידה לא', () => {
+    expect(canAccess(me('coordinator'), '/coordinator/calls')).toBe(true)
+    expect(canAccess(me('secretary'), '/secretary/calls')).toBe(true)
+    expect(canAccess(me('student'), '/coordinator/calls')).toBe(false)
+    expect(canAccess(me('student'), '/secretary/calls')).toBe(false)
+  })
+})

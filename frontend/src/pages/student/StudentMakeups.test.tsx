@@ -35,7 +35,7 @@ function setup() {
     if (init?.method === 'POST') return json({ status: 'awaiting_eligibility', result: 'pending' })
     if (String(url).includes('/slots')) return json(SLOTS)
     expect(String(url)).toContain('/me/duties')
-    return json({ cards: CARDS, call_options: [], reasons: ['מחלה', 'אחר'], other_reason: 'אחר' })
+    return json({ cards: CARDS, reasons: ['מחלה', 'אחר'], other_reason: 'אחר' })
   })
   vi.stubGlobal('fetch', fetchMock)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })

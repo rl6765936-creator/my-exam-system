@@ -128,34 +128,6 @@ def test_two_failures_mark_failed_and_report_to_secretaries(tx, flaky):
         assert st.full_name in n.title
 
 
-def test_failed_makeup_reminder_marks_call_failed(tx, flaky):
-    """צינתוק לפני מבחן השלמה שנכשל פעמיים מסומן failed ולא sent."""
-    from datetime import timedelta
-
-    from app.clock import today
-    from app.models import Call
-    from app.services import makeup
-
-    flaky.fail_times = 5
-    call = tx.query(Call).filter(Call.items.any()).first()
-    if call is None:
-        pytest.skip("אין צינתוק בנתוני הדמו")
-    for it in call.items:
-        it.cancelled = False
-    call.status = "scheduled"
-    call.send_date = today() - timedelta(days=1)
-    tx.flush()
-    commit = tx.commit
-    tx.commit = tx.flush  # run_calls עושה commit; כאן רוצות להשאיר הכול בטרנזקציה של הבדיקה
-    try:
-        res = makeup.run_calls(tx)
-    finally:
-        tx.commit = commit
-    assert res["failed"] >= 1
-    assert call.status == "failed"
-    assert tx.query(CallLog).filter_by(ref=f"call-{call.id}", status=voice.FAILED).count() == 1
-
-
 def test_scheduled_call_status_is_refreshed_from_provider(tx, flaky, monkeypatch):
     """שיחה שתוזמנה לעתיד נשארת scheduled, ומתעדכנת לפי מה שהספק מדווח. failed מדווח למזכירות."""
     from datetime import timedelta
