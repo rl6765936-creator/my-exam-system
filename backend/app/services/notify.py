@@ -296,8 +296,8 @@ def coordinators(db: Session) -> list[User]:
 def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None,
                  user_id: int | None = None) -> int:
     """מסמנת "טופל" התראות שדורשות טיפול על פריט שהטיפול בו הסתיים (למשל תזכורת זכאות אחרי החלטה).
-    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). user_id: רק ההתראות של משתמשת אחת.
-    מחזירה כמה סומנו."""
+    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו.
+    user_id: רק ההתראות של נמענת אחת (למשל מרכזת שהמבחן שלה יצא מצינתוק משותף, החלטה 921)."""
     q = db.query(Notification).filter(Notification.ref_type == ref_type, Notification.ref_id == ref_id,
                                       Notification.needs_action.is_(True), Notification.handled_at.is_(None))
     if kind is not None:

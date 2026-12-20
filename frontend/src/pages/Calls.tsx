@@ -13,7 +13,8 @@ export type VoiceCallItemOut = {
   id: number; event: string; subject: string | null; slot_date: string | null; slot_time: string | null; cancelled: boolean; mine: boolean
 }
 export type VoiceCallOut = {
-  id: number; student: string; send_date: string; morning: boolean; kind: 'reminder' | 'year_end'
+  /** send_date ו-send_time: מועד השליחה בפועל, גם כשהוא זז למוצאי שבת או חג (החלטה 1100). */
+  id: number; student: string; send_date: string; send_time?: string; morning: boolean; kind: 'reminder' | 'year_end'
   status: 'planned' | 'sent' | 'failed' | 'cancelled'; error: string | null; items: VoiceCallItemOut[]; can_cancel: boolean
 }
 
@@ -27,7 +28,7 @@ export function CallsList({ calls, onCancel }: { calls: VoiceCallOut[]; onCancel
           <div className="row wrap" style={{ justifyContent: 'space-between' }}>
             <div>
               <strong>{c.student}</strong>
-              <div className="muted">{V.goesOut(long(c.send_date), c.morning ? V.morning : V.afternoon)}</div>
+              <div className="muted">{V.goesOut(long(c.send_date), c.send_time ? V.atTime(c.send_time) : c.morning ? V.morning : V.afternoon)}</div>
             </div>
             <span className={`tag${c.status === 'failed' ? ' mark' : ''}`}>{V.status[c.status]}</span>
           </div>

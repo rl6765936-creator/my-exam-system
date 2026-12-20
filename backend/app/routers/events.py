@@ -10,10 +10,10 @@ from ..clock import today
 from ..db import get_db
 from ..models import (
     EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventParticipant, EventStatus, EventType,
-    GroupType, History, Note, Role, Specialization, Student, Subject, User,
+    GroupType, History, HomeClass, Note, Role, Specialization, Student, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
+    STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
     require_visible_event,
 )
 from ..serializers import event_out
@@ -141,6 +141,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
     _validate_scope(db, owner, body, existing)
+    svc.check_not_past(body.type, body.date)  # QA399 (#399)
     svc.check_school_day(db, body.type, body.date)
     # FIX36 (#289): מבחן ביום שישי רק במקרה חריג – לא נשמר בלי אישור מפורש. מועד לא סופי נשמר, והאישור נדרש בפרסום
     exc = None if body.draft else svc.exceptional_day(db, body.type, body.date)
@@ -288,10 +289,12 @@ class PublishDraftIn(BaseModel):
 @router.post("/events/{eid}/publish")
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
+    svc.check_not_past(e.type, e.date)  # QA399 (#399): טיוטה שהתאריך שלה עבר בינתיים לא מתפרסמת
     svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
     exc = svc.exceptional_day(db, e.type, e.date)  # FIX36: מבחן ביום שישי – רק באישור מפורש
     if exc and not body.confirm_friday:
@@ -332,6 +335,7 @@ class DetailsIn(BaseModel):
 @router.patch("/events/{eid}/details")
 def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit)."""
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if body.model_extra:
@@ -372,6 +376,7 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
 
 @router.post("/events/{eid}/change-date")
 def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -440,6 +445,7 @@ def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_r
 
 @router.post("/events/{eid}/chain")
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -488,6 +494,7 @@ class ListIn(BaseModel):
 
 @router.post("/events/{eid}/participants")
 def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -599,7 +606,10 @@ def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.s
 @router.get("/events")
 def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
                 db: Session = Depends(get_db)):
-    q = db.query(Event).options(selectinload(Event.participants))
+    # FIX76 (החלטה 1480): כל מה ש-event_out קורא נטען מראש בכמה שאילתות לכל הרשימה. את המשתתפות טוענים רק
+    # בשביל students_count, כי הרשימה לא מחזירה אותן (הן ב-GET /events/{id}).
+    q = db.query(Event).options(selectinload(Event.participants), selectinload(Event.files), selectinload(Event.owner),
+                                selectinload(Event.subject), selectinload(Event.typed_by))
     missing_ids: set[int] | None = None
     if filter == "missing_form":
         from ..services.makeup_sessions import missing_forms, missing_forms_by_event
@@ -625,7 +635,12 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
     elif filter == "pending_list":
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
-    return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
+    rights = manage_scope(db, user)
+    # כיתות האם וההתמחויות (טבלאות קטנות) נטענות פעם אחת, כדי ש-group_name ימצא אותן בזיכרון ולא ישאל לכל קבוצה.
+    # המשתנה מחזיק אותן עד סוף הבנייה (ה-identity map לא מחזיק אובייקטים בלי הפניה)
+    groups = db.query(HomeClass).all() + db.query(Specialization).all()  # noqa: F841
+    return [event_out(db, user, e, scope=rights, with_participants=False)
+            for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 
 # הלוח הישן GET /board הוסר: הלוח המרכזי לצוות הוא GET /calendar/central (E5, החלטה 340; FIX2 #197, החלטה 577).

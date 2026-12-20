@@ -1574,28 +1574,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/makeup-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open Requests
-         * @deprecated
-         * @description המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
-         *     המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).
-         */
-        post: operations["open_requests_api_makeup_requests_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/makeup-requests/by-student": {
         parameters: {
             query?: never;
@@ -3521,13 +3499,6 @@ export interface components {
             /** Slot Id */
             slot_id: number;
         };
-        /** OpenIn */
-        OpenIn: {
-            /** Duty Ids */
-            duty_ids: number[];
-            /** Student Id */
-            student_id?: number | null;
-        };
         /** OwnerOut */
         OwnerOut: {
             /** Id */
@@ -3586,6 +3557,29 @@ export interface components {
             reason_text?: string | null;
             /** Student Id */
             student_id?: number | null;
+        };
+        /**
+         * PostponeStateOut
+         * @description בקשת דחייה בחלונית המבחן (`postponements.postpone_state`).
+         */
+        PostponeStateOut: {
+            /** Can Submit */
+            can_submit: boolean;
+            /** Deadline */
+            deadline: string;
+            /** Deadline Passed */
+            deadline_passed: boolean;
+            /**
+             * Moved To Makeup
+             * @default false
+             */
+            moved_to_makeup: boolean;
+            /** Request */
+            request?: {
+                [key: string]: unknown;
+            } | null;
+            /** Show Button */
+            show_button: boolean;
         };
         /** PublishDraftIn */
         PublishDraftIn: {
@@ -3774,10 +3768,7 @@ export interface components {
              * @default false
              */
             pending: boolean;
-            /** Postpone */
-            postpone?: {
-                [key: string]: unknown;
-            } | null;
+            postpone?: components["schemas"]["PostponeStateOut"] | null;
             /** Specialization */
             specialization?: string | null;
             /** Tab */
@@ -6842,39 +6833,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    open_requests_api_makeup_requests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OpenIn"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {

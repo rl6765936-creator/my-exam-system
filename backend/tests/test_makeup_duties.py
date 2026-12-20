@@ -172,6 +172,9 @@ def test_correction_cancels_placement_and_call(tx):
     """BR-15: ביטול מדורג – בקשה פעילה, שיבוץ וצינתוק."""
     e, (st,) = _approved_exam(tx, [AttStatus.absent])
     (d,) = _duties(tx, e)
+    # צינתוק אחד לתלמידה (החלטה 1101): צינתוק שבדיקות אחרות השאירו לה היה מצרף אליו את המבחן
+    tx.query(VoiceCall).filter_by(student_id=st.id, status=VoiceCallStatus.planned).update(
+        {"status": VoiceCallStatus.cancelled})
     coord, sara = _user(tx, COORD), _user(tx, SEC)
     slot = MakeupSlot(date=today() + timedelta(days=10), time=time(10, 0), created_by_id=sara.id)
     slot.subjects = [e.subject]
