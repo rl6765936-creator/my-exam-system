@@ -109,9 +109,10 @@ def p_eligibility_in_person(db: Session, user: User, ids: set[int]) -> list[dict
 def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> list[dict]:
     """בקשות השלמה (M3, ומאז M4 עם יום וסיבה): פריט אחד מקובץ, עם שורה לכל בקשה, ופעולות מאושר / לא מאושר /
     "תגשי אליי". בקשות של מרכזת שבחרה "חובה להגיע אליה" (U2) – בפריט נפרד, עם קישור לחיפוש לפי ת"ז.
-    היעד: יום לפני יום ההשלמה הקרוב שנבחר (אחרי זה הבקשה פגה), ואם אין – הוותיקה + makeups.eligibility_reminder_days."""
+    היעד: יום לפני היום שבו הבקשה הקרובה פגה (`approval_deadline`, יום לפני ההשלמה; FIX54), ואם אין יום –
+    הוותיקה + makeups.eligibility_reminder_days."""
     from .coordinator_prefs import APPROVAL_IN_PERSON
-    from .makeup_placement import approval_mode
+    from .makeup_placement import approval_deadline, approval_mode
     from .makeup_requests import eligibility_queue, queue_row
     sd = SchoolDays(db)
     mrs = eligibility_queue(db, my_subject_ids(db, user), ids)
@@ -120,7 +121,7 @@ def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> lis
     if group:
         rows = [queue_row(db, mr, sd) for mr in group]
         oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
-        days = [mr.slot.date for mr in group if mr.slot is not None]
+        days = [approval_deadline(db, mr.slot, sd) for mr in group if mr.slot is not None]
         due = (min(days) - timedelta(days=1)) if days else sd.add(oldest.date(),
                                                                   app_settings.get("makeups.eligibility_reminder_days", db))
         overdue = sum(1 for r in rows if r["overdue"])

@@ -1200,6 +1200,11 @@
               }
             ],
             "title": "Note"
+          },
+          "show_note_to_student": {
+            "default": false,
+            "title": "Show Note To Student",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2534,6 +2539,14 @@
         "title": "StudentIn",
         "type": "object"
       },
+      "StudentStatus": {
+        "enum": [
+          "active",
+          "graduate"
+        ],
+        "title": "StudentStatus",
+        "type": "string"
+      },
       "SubjectIn": {
         "properties": {
           "is_kodesh": {
@@ -3470,7 +3483,7 @@
     },
     "/api/auth/change-password": {
       "post": {
-        "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).",
+        "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).\n\nניחוש הסיסמה הנוכחית נספר כמו בהתחברות: הגבלת קצב, ונעילה אחרי auth.lockout_attempts (FIX58, החלטה 1281).",
         "operationId": "change_password_api_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -3584,7 +3597,7 @@
     },
     "/api/auth/reset-request": {
       "post": {
-        "description": "שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).",
+        "description": "שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).\n\nהקישור והמייל נוצרים אחרי שהתשובה נשלחה, כדי שגם זמן התגובה לא יגלה מי רשומה (FIX58, החלטה 1280).",
         "operationId": "forgot_password_api_auth_reset_request_post",
         "requestBody": {
           "content": {
@@ -6265,8 +6278,7 @@
             "name": "group_type",
             "required": true,
             "schema": {
-              "title": "Group Type",
-              "type": "string"
+              "$ref": "#/components/schemas/GroupType"
             }
           },
           {
@@ -7908,7 +7920,7 @@
     },
     "/api/makeup-sessions/{sid}/results/{rid}/correct": {
       "post": {
-        "description": "תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.",
+        "description": "תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.\nהמזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.",
         "operationId": "correct_result_api_makeup_sessions__sid__results__rid__correct_post",
         "parameters": [
           {
@@ -9679,7 +9691,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/StudentStatus"
                 },
                 {
                   "type": "null"
