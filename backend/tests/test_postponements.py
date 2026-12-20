@@ -371,7 +371,7 @@ def test_approval_marks_postponed_creates_duty_and_does_not_count_as_missing(cli
     d = db.query(Debt).filter_by(student_id=st.id, event_id=e.id).one()
     assert d.reason == DebtReason.postponement_approved and d.status == DebtStatus.in_progress
     assert [m.status for m in d.requests] == [MRStatus.awaiting_session_choice]
-    note = _notes(db, st, "postpone_decision")[-1]
+    note = next(n for n in _notes(db, st, "postpone_decision") if n.ref_id == r.id)
     assert note.link == "/me/makeups"
     assert [h.action for h in entries(db, "postpone", r.id)][-1] == "אושרה"
 
