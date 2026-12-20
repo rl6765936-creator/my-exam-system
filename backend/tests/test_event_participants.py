@@ -19,7 +19,7 @@ from app.services import bus
 from app.services.groups import group_students, participant_ids
 from app.services.school_calendar import SchoolDays
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 

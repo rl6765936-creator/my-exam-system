@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { T } from '../../texts'
 import { ToastProvider } from '../../ui'
-import StudentMakeups, { type DutyCard } from './StudentMakeups'
+import StudentMakeups, { renewDialog, type DutyCard } from './StudentMakeups'
 
 afterEach(() => {
   cleanup()
@@ -85,5 +85,34 @@ describe('ההשלמות שלי', () => {
     const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!
     expect(String(call[0])).toContain('/me/makeups/1/request')
     expect(JSON.parse(String(call[1]!.body))).toEqual({ slot_id: 7, reason: 'אחר', reason_text: 'חתונה של אחי' })
+  })
+})
+
+describe('הקישור מההתראה על תוצאת השלמה (M5, #158)', () => {
+  it('"לא עברה": ?renew פותח בקשה לאותה חובה', () => {
+    expect(renewDialog(CARDS, '?renew=1')).toEqual({ card: CARDS[0], mode: 'request' })
+  })
+
+  it('"לא הגיעה": ?renew פותח בחירת יום, כי הזכאות בתוקף', () => {
+    expect(renewDialog(CARDS, '?renew=4')).toEqual({ card: CARDS[2], mode: 'pick' })
+  })
+
+  it('חובה עם בקשה פעילה, חובה שנסגרה או בלי הפרמטר: לא נפתח כלום', () => {
+    expect(renewDialog(CARDS, '?renew=3')).toBeNull()
+    expect(renewDialog(CARDS, '?renew=99')).toBeNull()
+    expect(renewDialog(CARDS, '')).toBeNull()
+  })
+
+  it('המסך נפתח על בקשה חדשה כשמגיעים מההתראה', async () => {
+    window.history.pushState({}, '', '/me/makeups?renew=1')
+    setup()
+    expect(await screen.findByText(M.requestTitle('לקויות למידה'))).toBeTruthy()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('אין ציון בכרטיסי התלמידה', async () => {
+    setup()
+    await screen.findByText('ממתינה לאישור המרכזת')
+    expect(document.body.textContent).not.toMatch(/ציון|grade/)
   })
 })

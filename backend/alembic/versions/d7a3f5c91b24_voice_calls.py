@@ -11,7 +11,7 @@
   צינתוקי סוף שנה (בלי בקשה) לא חוזרים.
 
 Revision ID: d7a3f5c91b24
-Revises: f1a9d2c7b3e5
+Revises: f1a201c0de01
 Create Date: 2026-12-20 14:00:00
 
 """
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'd7a3f5c91b24'
-down_revision: Union[str, Sequence[str], None] = "f1a9d2c7b3e5"
+down_revision: Union[str, Sequence[str], None] = "f1a201c0de01"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

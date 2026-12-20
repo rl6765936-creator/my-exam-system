@@ -219,7 +219,7 @@ def test_other_coordinator_cannot_delete_a_draft(client, as_, db):
     eid = client.post("/api/events", headers=as_("miriam"),
                       json=_exam(db, *MIRIAM_EXAM, _future_day(db, 150), draft=True)).json()["event"]["id"]
     assert client.delete(f"/api/events/{eid}", headers=as_("chana")).status_code == 403
-    assert client.delete(f"/api/events/{eid}", headers=as_("hanhala")).status_code == 403
+    assert client.delete(f"/api/events/{eid}", headers=as_("leah")).status_code == 403
     assert client.delete(f"/api/events/{eid}", headers=as_("talmida")).status_code == 403
 
 
@@ -286,8 +286,8 @@ def test_create_permissions_per_role(client, as_, db):
         "chana": 403,  # מרכזת אחרת: הקבוצה לא באחריותה
         "bracha": 403,  # ברכה: כיתות אם, לא ההתמחות הזו
         "sara": 400,  # מזכירה יוצרת רק בשם מרכזת
-        "rivka": 400,  # מזכירת-על כמו מזכירה
-        "hanhala": 403,  # הנהלה: צפייה בלבד
+        "rivka": 400,  # מזכירה עם תפקיד-על
+        "leah": 403,  # תפקיד-על: צפייה בלבד
         "talmida": 403,
     }
     got = {who: client.post("/api/events", headers=as_(who), json=body).status_code for who in expected}
@@ -296,7 +296,7 @@ def test_create_permissions_per_role(client, as_, db):
 
 
 def test_my_events_permissions_per_role(client, as_):
-    for who in ("miriam", "bracha", "sara", "rivka", "hanhala"):
+    for who in ("miriam", "bracha", "sara", "rivka", "leah"):
         assert client.get("/api/events?scope=mine", headers=as_(who)).status_code == 200, who
     assert client.get("/api/events?scope=mine", headers=as_("talmida")).status_code == 403
     assert client.get("/api/events?scope=mine").status_code == 401
@@ -306,7 +306,7 @@ def test_my_events_is_exactly_what_she_may_manage(client, as_, db):
     """הרשימה מסוננת בשאילתה, ותואמת בדיוק ל-can_manage_event (וטיוטות רק של בעלת האירוע)."""
     from app.models import Event
     from app.security import can_manage_event
-    for who in ("miriam", "chana", "bracha", "sara", "hanhala"):
+    for who in ("miriam", "chana", "bracha", "sara", "leah"):
         u = _user(db, who)
         expected = {e.id for e in db.query(Event).all()
                     if (e.owner_id == u.id or can_manage_event(db, u, e))

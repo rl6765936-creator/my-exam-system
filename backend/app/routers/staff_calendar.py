@@ -81,7 +81,7 @@ def central_calendar(start: date, end: date, group_type: str | None = None, grou
     """הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
 
     `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
-    `my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.
+    `my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.
     """
     f = svc.Filters(group_type=group_type, group_id=group_id, type=type.value if type else None,
                     owner_id=owner_id, scope=scope)

@@ -29,7 +29,7 @@ assert _spec and _spec.loader
 fx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fx)
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 HEADER = fx.BOARD_HEADER
 _uniq = itertools.count(1)

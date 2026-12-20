@@ -1,6 +1,6 @@
 // ההשלמות שלי (M3, ומאז M4 #153): כרטיס לכל חובה פתוחה. "השלמה" = יום וסיבה בשלב אחד.
 // עד שהמרכזת מאשרת, היום מוצג באפור. אחרי השיבוץ: צינתוק, החלפת יום וביטול.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { post } from '../../api'
 import { long, short } from '../../dates'
 import { useApi } from '../../hooks'
@@ -22,11 +22,27 @@ type Duties = { cards: DutyCard[]; reasons?: string[]; other_reason?: string }
 type SlotOption = { id: number; date: string; time: string; full: boolean; current?: boolean }
 type Dialog = { card: DutyCard; mode: 'request' | 'pick' } | null
 
+/** הקישור מההתראה על תוצאה (`?renew=<מזהה חובה>`, M5 #158): פותח ישר את הבקשה לאותה חובה ("הגישי בקשה חדשה"),
+ * או את בחירת היום כשהזכאות בתוקף ("לא הגיעה"). חובה שכבר יש לה בקשה פעילה: לא פותח כלום. מיוצא לבדיקה. */
+export function renewDialog(cards: DutyCard[], search: string): Dialog {
+  const id = Number(new URLSearchParams(search).get('renew'))
+  const card = cards.find((c) => c.id === id)
+  if (!card || (card.next_action !== 'request' && card.next_action !== 'pick')) return null
+  return { card, mode: card.next_action }
+}
+
 export default function StudentMakeups() {
   const act = useAct()
   const { data, error, reload } = useApi<Duties>('/me/duties')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [cancelOf, setCancelOf] = useState<DutyCard | null>(null)
+  const [renewed, setRenewed] = useState(false)
+  useEffect(() => {
+    if (!data || renewed) return
+    setRenewed(true)
+    const d = renewDialog(data.cards, window.location.search)
+    if (d) setDialog(d)
+  }, [data, renewed])
   if (!data) return <Loading error={error} />
   const withdraw = async (c: DutyCard, reason?: string) => {
     const r = await act(() => post<{ result: string }>(`/me/makeups/${c.id}/withdraw`, { reason }))
@@ -106,23 +122,35 @@ export default function StudentMakeups() {
   )
 }
 
-/** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה. */
-export function DayDialog({ card, mode, reasons, other, onClose }: {
-  card: DutyCard; mode: 'request' | 'pick'; reasons: string[]; other: string; onClose: () => void
+/** נתיבים של המזכירות בשם תלמידה (FIX7, #207): אותו טופס ואותם כללים, בנתיבים של `/makeup-requests/duties`. */
+export const onBehalfApi = (dutyId: number) => ({
+  slots: `/makeup-requests/duties/${dutyId}/slots`, request: `/makeup-requests/duties/${dutyId}/request`,
+})
+type SecretarySlots = { slots: SlotOption[]; reasons: string[]; other_reason: string }
+
+/** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה.
+ * `api` – המזכירות בשם תלמידה: הימים והסיבות מגיעים מהשרת (onBehalfApi), ורק בקשה חדשה. */
+export function DayDialog({ card, mode, reasons, other, api, onClose }: {
+  card: Pick<DutyCard, 'id' | 'subject' | 'next_action' | 'needs_approval'>; mode: 'request' | 'pick'
+  reasons?: string[]; other?: string; api?: { slots: string; request: string }; onClose: () => void
 }) {
   const act = useAct()
   const toast = useToast()
-  const { data } = useApi<SlotOption[]>(`/me/makeups/${card.id}/slots`)
+  const res = useApi<SlotOption[] | SecretarySlots>(api ? api.slots : `/me/makeups/${card.id}/slots`)
+  const data = !res.data ? undefined : Array.isArray(res.data) ? res.data : res.data.slots
+  const srv = res.data && !Array.isArray(res.data) ? res.data : null
+  const reasonList = srv ? srv.reasons : reasons ?? []
+  const otherReason = srv ? srv.other_reason : other ?? 'אחר'
   const [slot, setSlot] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
   const changing = card.next_action === 'assigned'
-  const reasonOk = mode === 'pick' || (reason && reason !== other) || text.trim()
+  const reasonOk = mode === 'pick' || (reason && reason !== otherReason) || text.trim()
   const send = async () => {
     if (slot == null) return
     if (mode === 'request') {
-      const r = await act(() => post<{ status: string }>(`/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
-      if (r) { toast(r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
+      const r = await act(() => post<{ status: string }>(api ? api.request : `/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
+      if (r) { toast(api ? (r.status === 'placed' ? M.onBehalfPlaced : M.onBehalfPending) : r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
     } else {
       const r = await act(() => post<{ result: string }>(`/me/makeups/${card.id}/pick`, { slot_id: slot }))
       if (r) { toast(r.result === 'change_requested' ? M.changeSent : r.result === 'pending' ? M.sentPending : M.changed); onClose() }
@@ -145,10 +173,10 @@ export function DayDialog({ card, mode, reasons, other, onClose }: {
               <Field label={M.chooseReason}>
                 <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label={M.chooseReason}>
                   <option value="">{M.reasonPlaceholder}</option>
-                  {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                  {reasonList.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               </Field>
-              <Field label={reason === other ? M.otherNeedsText : M.freeText}>
+              <Field label={reason === otherReason ? M.otherNeedsText : M.freeText}>
                 <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label={M.freeText} />
               </Field>
             </>
