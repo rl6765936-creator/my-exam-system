@@ -6,6 +6,7 @@ import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
+import { durationText, hoursToMinutes, minutesToHours, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
@@ -115,15 +116,16 @@ function Details({ e }: { e: any; reload: () => void }) {
         <Row k="מספר תלמידות" v={<span className="num">{e.students_count}</span>} />
         <Row k="ימים חסומים" v={(e.blocked_before || e.blocked_after) ? `${e.blocked_before} לפני · ${e.blocked_after} אחרי` : 'אין'} />
         <Row k="קבוע או גמיש" v={e.fixed ? 'קבוע' : 'גמיש'} />
+        {e.partial_class && <Row k="חלק מהכיתה" v="מבחן לחלק מהכיתה בלבד" />}
         <Row k="מרכזת" v={<span className="row">{e.owner.name} <Phone n={e.owner.phone} /></span>} />
         {e.full && (
           <>
             <Row k="תחילת עבודה" v={e.prep_start && long(e.prep_start)} />
-            <Row k="משך" v={e.duration_minutes && `${e.duration_minutes} דקות`} />
+            <Row k="משך משוער" v={durationText(e.duration_minutes)} />
             <Row k="מורה" v={e.teacher_name} />
             <Row k="תיאור" v={e.description && <span style={{ whiteSpace: 'pre-line' }}>{e.description}</span>} />
             <Row k="הערות פנימיות" v={e.internal_notes} />
-            <Row k="דחייה" v={e.postponable ? `אפשר לבקש${e.max_postpone_days ? `, עד ${e.max_postpone_days} ימי לימודים` : ''}${e.allow_advance ? ' · מותר להקדים' : ''}` : 'לא ניתן לבקש דחייה'} />
+            <Row k="דחייה והקדמה" v={moveRulesText(e)} />
           </>
         )}
         {!e.full && <div className="faint" style={{ marginTop: 10 }}>זה אירוע של מרכזת אחרת. מוצגים פרטי התכנון בלבד.</div>}
@@ -412,7 +414,7 @@ function CancelEvent({ e, onClose }: { e: any; onClose: () => void }) {
 
 function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
   const act = useAct()
-  const [f, setF] = useState({ title: e.title, description: e.description || '', duration_minutes: e.duration_minutes || '', teacher_name: e.teacher_name || '', internal_notes: e.internal_notes || '', time: e.time })
+  const [f, setF] = useState({ title: e.title, description: e.description || '', duration_hours: minutesToHours(e.duration_minutes) as number | '', teacher_name: e.teacher_name || '', internal_notes: e.internal_notes || '', time: e.time })
   const [notifyS, setNotify] = useState(true)
   return (
     <Modal title="תיקון פרטים" onClose={onClose}>
@@ -421,14 +423,14 @@ function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
         <div className="form-grid">
           <Field label="שם" className="full"><input type="text" value={f.title} onChange={(x) => setF({ ...f, title: x.target.value })} /></Field>
           <Field label="שעה"><input type="time" value={f.time} onChange={(x) => setF({ ...f, time: x.target.value })} /></Field>
-          <Field label="משך (דקות)"><input type="number" value={f.duration_minutes} onChange={(x) => setF({ ...f, duration_minutes: x.target.value })} /></Field>
+          <Field label="משך משוער (שעות)"><input type="number" min={0.25} step={0.25} value={f.duration_hours} onChange={(x) => setF({ ...f, duration_hours: x.target.value === '' ? '' : Number(x.target.value) })} /></Field>
           <Field label="מורה"><input type="text" value={f.teacher_name} onChange={(x) => setF({ ...f, teacher_name: x.target.value })} /></Field>
           <Field label="תיאור" className="full"><textarea value={f.description} onChange={(x) => setF({ ...f, description: x.target.value })} /></Field>
           <Field label="הערות פנימיות" className="full"><textarea value={f.internal_notes} onChange={(x) => setF({ ...f, internal_notes: x.target.value })} /></Field>
         </div>
         <label className="check"><input type="checkbox" checked={notifyS} onChange={(x) => setNotify(x.target.checked)} /> לשלוח עדכון לתלמידות</label>
         <button className="btn primary" onClick={async () => {
-          if (await act(() => api(`/events/${e.id}/details`, { method: 'PATCH', body: { ...f, duration_minutes: f.duration_minutes ? Number(f.duration_minutes) : null, notify_students: notifyS } }), 'נשמר')) onClose()
+          if (await act(() => api(`/events/${e.id}/details`, { method: 'PATCH', body: { title: f.title, description: f.description, teacher_name: f.teacher_name, internal_notes: f.internal_notes, time: f.time, duration_minutes: f.duration_hours === '' ? null : hoursToMinutes(f.duration_hours), notify_students: notifyS } }), 'נשמר')) onClose()
         }}>שמירה</button>
       </div>
     </Modal>

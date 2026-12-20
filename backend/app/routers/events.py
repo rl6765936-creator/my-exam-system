@@ -52,6 +52,8 @@ class EventIn(BaseModel):
     postponable: bool = False
     max_postpone_days: int | None = None
     allow_advance: bool = False
+    max_advance_days: int | None = None  # U3: ריק = בלי הגבלה
+    partial_class: bool = False  # U3: מבחן לחלק מהכיתה
     exclude_ids: list[int] = []
     add_ids: list[int] = []
     on_behalf_of: int | None = None
@@ -63,7 +65,7 @@ class EventIn(BaseModel):
 
 FIELDS = ["type", "title", "subject_id", "group_type", "group_id", "date", "time", "prep_start", "duration_minutes",
           "teacher_name", "description", "internal_notes", "fixed", "blocked_before", "blocked_after", "postponable",
-          "max_postpone_days", "allow_advance"]
+          "max_postpone_days", "allow_advance", "max_advance_days", "partial_class"]
 
 
 def _my_students(db: Session, user: User) -> set[int]:
@@ -295,6 +297,11 @@ def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_r
     """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077)."""
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
+    if body.duration_minutes is not None and body.duration_minutes < 1:
+        bad("משך האירוע הוא מספר דקות חיובי")
+    hours_change = any(getattr(body, f) is not None and getattr(body, f) != getattr(e, f)
+                       for f in ("time", "duration_minutes"))
+    clashes_before = {f.event_id for f in svc.check_event(db, e) if f.kind == engine.CLASH} if hours_change else set()
     changes_old, changes_new = {}, {}
     for f in ("title", "description", "duration_minutes", "teacher_name", "internal_notes", "time"):
         v = getattr(body, f)
@@ -303,6 +310,13 @@ def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_r
             setattr(e, f, v)
     if not changes_new:
         return event_out(db, user, e)
+    if hours_change:
+        # U3: שני מבחנים באותו יום מותרים רק כשהשעות לא חופפות. שינוי שעה או משך שיוצר חפיפה חדשה – לא נשמר
+        new_clash = [f for f in svc.check_event(db, e) if f.kind == engine.CLASH and f.event_id not in clashes_before]
+        if new_clash:
+            db.rollback()
+            bad(f"בשעות האלה המבחן חופף ל{new_clash[0].title} של אותן תלמידות באותו יום. "
+                "אפשר לבחור שעה אחרת או לשנות את התאריך")
     record(db, "event", e.id, "תיקון פרטים", actor=e.owner if typed_by else user, typed_by=typed_by,
            old=changes_old, new=changes_new)
     visible = set(changes_new) - {"internal_notes"}

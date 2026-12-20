@@ -92,24 +92,6 @@ def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
     return out
 
 
-def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
-    from .after_exam import approver_for_list, list_counts
-    out = []
-    sd = SchoolDays(db)
-    for e in db.query(Event).filter(Event.list_status == ListStatus.pending).all():
-        appr = approver_for_list(db, e)
-        if not appr or appr.id not in ids:
-            continue
-        c = list_counts(db, e)
-        due = sd.add(e.list_pending_since, app_settings.get("attendance.list_reminder_school_days", db)) if e.list_pending_since else None
-        out.append(_item("list", e.id, f"רשימת נוכחות לאישור: {e.title}",
-                         f"{fmt_date(e.date)} · {c['absent']} נעדרו · {c['failed']} לא עברו · {c['not_entered']} טרם הוזן",
-                         due=datetime.combine(due, datetime.min.time()) if due else None,
-                         link=f"/events/{e.id}?tab=attendance", actions=["open"],
-                         for_name=_for_name(db, user, appr.id)))
-    return out
-
-
 def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
     """בקשות זכאות להשלמה (M3): פריט אחד מקובץ, עם שורה לכל בקשה (כולל ניסיונות קודמים ותוצאותיהם).
     היעד: הבקשה הוותיקה + makeups.eligibility_reminder_days ימי לימודים. בקשה שעברה אותו מסומנת overdue."""
@@ -214,7 +196,6 @@ def unregister_provider(type_: str) -> None:
 for _t, _l, _f in [
     ("approval", "אישור התנגשות", p_approvals),
     ("postpone", "בקשת דחייה", p_postpone),
-    ("list", "רשימת נוכחות", p_lists),
     ("eligibility", "זכאות להשלמה", p_eligibility),
     ("exception", "חריגה", p_exceptions),
     ("draft", "מועד לא סופי", p_drafts),
@@ -414,7 +395,9 @@ def secretary_today(db: Session) -> list[dict]:
         {"key": "grad_reminder", "label": "תזכורת לבוגרות שמחכה", "value": rem, "link": "/secretary/graduates"},
         {"key": "queue", "label": "שורות ייבוא לטיפול", "value": rows, "link": "/secretary/queue"},
         {"key": "slot_changes", "label": "בקשות שינוי וביטול שיבוץ", "value": changes, "link": "/secretary/assignments"},
-        {"key": "lists", "label": "רשימות שלא אושרו 3 ימי לימודים", "value": lists, "link": "/board"},
+        # U1: נוכחות שהוזנה ועוד אין רשימת מי שלא עברה, אחרי התזכורת (attendance.list_reminder_school_days)
+        {"key": "lists", "label": "מבחנים שעוד אין להם רשימת מי שלא עברה", "value": lists,
+         "link": "/board"},
         # E4 (#154, החלטה 505): מרכזת שלא ענתה בזמן – המזכירה רשאית לאשר במקומה
         {"key": "approvals_overdue", "label": "בקשות אישור שהמרכזת לא ענתה בזמן", "value": overdue,
          "link": "/approvals"},

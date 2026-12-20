@@ -956,7 +956,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/events/{eid}/results/approve": {
+    "/api/events/{eid}/results/failed": {
         parameters: {
             query?: never;
             header?: never;
@@ -966,10 +966,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve Results
-         * @description אישור רשימת הנעדרות ומי שלא עברו (021): רק מרכזת המקצוע או המחליפה שלה.
+         * Enter Failed
+         * @description שלב 2 (U1): רשימת מי שלא עברה, לפי ת"ז. כל שאר מי שנכחו – "עברה", והתוצאות סופיות.
+         *     מי שמזינה: מזכירה, או מרכזת שהמבחן שלה (אותן הרשאות כמו בהזנת הנוכחות).
          */
-        post: operations["approve_results_api_events__eid__results_approve_post"];
+        post: operations["enter_failed_api_events__eid__results_failed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2233,7 +2234,7 @@ export interface paths {
         head?: never;
         /**
          * Patch Result
-         * @description תיקון ידני של שורה אחת (020). נרשם בהיסטוריה; אחרי אישור הרשימה – גם עדכון למודול ההשלמות.
+         * @description נוכחות או תיקון ידני של שורה אחת (020). נרשם בהיסטוריה ונשלח מיד למודול ההשלמות (U1).
          */
         patch: operations["patch_result_api_results__rid__patch"];
         trace?: never;
@@ -2739,10 +2740,17 @@ export interface components {
             group_type: components["schemas"]["GroupType"];
             /** Internal Notes */
             internal_notes?: string | null;
+            /** Max Advance Days */
+            max_advance_days?: number | null;
             /** Max Postpone Days */
             max_postpone_days?: number | null;
             /** On Behalf Of */
             on_behalf_of?: number | null;
+            /**
+             * Partial Class
+             * @default false
+             */
+            partial_class: boolean;
             /**
              * Postponable
              * @default false
@@ -2912,10 +2920,17 @@ export interface components {
             group_type: components["schemas"]["GroupType"];
             /** Internal Notes */
             internal_notes?: string | null;
+            /** Max Advance Days */
+            max_advance_days?: number | null;
             /** Max Postpone Days */
             max_postpone_days?: number | null;
             /** On Behalf Of */
             on_behalf_of?: number | null;
+            /**
+             * Partial Class
+             * @default false
+             */
+            partial_class: boolean;
             /**
              * Postponable
              * @default false
@@ -2951,6 +2966,14 @@ export interface components {
          * @enum {string}
          */
         EventType: "internal_exam" | "external_exam" | "submission" | "project" | "trip" | "activity";
+        /** FailedIn */
+        FailedIn: {
+            /**
+             * National Ids
+             * @default []
+             */
+            national_ids: string[];
+        };
         /** ForgotPasswordIn */
         ForgotPasswordIn: {
             /**
@@ -4365,6 +4388,8 @@ export interface operations {
                 type?: components["schemas"]["EventType"] | null;
                 blocked_before?: number;
                 blocked_after?: number;
+                time?: string | null;
+                duration_minutes?: number | null;
             };
             header?: never;
             path?: never;
@@ -5253,7 +5278,7 @@ export interface operations {
             };
         };
     };
-    approve_results_api_events__eid__results_approve_post: {
+    enter_failed_api_events__eid__results_failed_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5262,7 +5287,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FailedIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

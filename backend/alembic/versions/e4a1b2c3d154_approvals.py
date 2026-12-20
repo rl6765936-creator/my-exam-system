@@ -10,7 +10,7 @@
 אחורה: הכול חוזר, ההגדרה החדשה יורדת, ו-approval.urgent_if_days_before חוזרת ל-3 (אם היא 2).
 
 Revision ID: e4a1b2c3d154
-Revises: b2c6d185a7e1
+Revises: b3d61f0a2c97
 Create Date: 2026-12-18 18:00:00
 
 """
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'e4a1b2c3d154'
-down_revision: Union[str, Sequence[str], None] = 'b2c6d185a7e1'
+down_revision: Union[str, Sequence[str], None] = 'b3d61f0a2c97'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

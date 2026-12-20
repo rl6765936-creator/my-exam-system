@@ -491,7 +491,7 @@ def _in_values(column: str, enum_cls) -> str:
 
 
 EXTERNAL_FIXED_SQL = ("type <> 'external_exam' OR (fixed AND NOT postponable AND NOT allow_advance "
-                      "AND max_postpone_days IS NULL)")
+                      "AND max_postpone_days IS NULL AND max_advance_days IS NULL)")
 
 
 class Event(Base):
@@ -512,7 +512,7 @@ class Event(Base):
     date: Mapped[date] = mapped_column(Date, index=True)
     time: Mapped[time] = mapped_column(Time)
     prep_start: Mapped[date | None] = mapped_column(Date)
-    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)  # משך משוער (U3: בטופס בשעות, נשמר בדקות)
     teacher_name: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
     internal_notes: Mapped[str | None] = mapped_column(Text)
@@ -522,6 +522,8 @@ class Event(Base):
     postponable: Mapped[bool] = mapped_column(Boolean, default=False)
     max_postpone_days: Mapped[int | None] = mapped_column(Integer)
     allow_advance: Mapped[bool] = mapped_column(Boolean, default=False)
+    max_advance_days: Mapped[int | None] = mapped_column(Integer)  # U3: ריק = בלי הגבלה (כשמותר להקדים)
+    partial_class: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # U3: לחלק מהכיתה
     status: Mapped[EventStatus] = mapped_column(E(EventStatus), default=EventStatus.published)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

@@ -185,7 +185,8 @@ def next_free_day(db: Session, e: Event) -> date | None:
     found = engine.alternatives(db, target=e.date, student_ids=participant_ids(e), event_type=e.type,
                                 blocked_before=e.blocked_before, blocked_after=e.blocked_after,
                                 exclude_event_ids={e.id}, allowed=lambda d: d > e.date,
-                                count=2 * window + 1, window=window)
+                                count=2 * window + 1, window=window, time=e.time,
+                                duration_minutes=e.duration_minutes)
     return min((date.fromisoformat(a["date"]) for a in found), default=None)
 
 
