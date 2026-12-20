@@ -343,6 +343,8 @@ def decide_change(db: Session, cr: SlotChangeRequest, actor: User, approve: bool
     if cr.status != "pending":
         raise HTTPException(409, "הבקשה כבר טופלה")
     mr = cr.request
+    if mr.status != MRStatus.placed:
+        raise HTTPException(409, "השיבוץ כבר לא בתוקף, ואין מה לאשר")  # למשל: כבר הוזנה תוצאה (FIX5)
     note = (note or "").strip() or None
     if approve and cr.kind == "change":
         check_slot(db, mr.debt, cr.new_slot, exclude_mr=mr.id)
@@ -383,6 +385,16 @@ def expire_pending(db: Session) -> dict:
         record(db, "makeup_request", cr.request_id, "בקשת ההחלפה פגה: לא אושרה עד היום החדש")
         notify(db, cr.request.debt.student, "slot_change", "בקשת החלפת היום לא אושרה בזמן",
                body="השיבוץ הקודם נשאר", link="/me/makeups")
+        changes += 1
+    # בקשת ביטול שלא אושרה עד יום ההשלמה עצמו – פגה, והשיבוץ נשאר (החלטה 316, FIX5)
+    for cr in (db.query(SlotChangeRequest).join(MakeupRequest, MakeupRequest.id == SlotChangeRequest.request_id)
+               .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
+               .filter(SlotChangeRequest.status == "pending", SlotChangeRequest.kind == "cancel",
+                       MakeupSlot.date <= today()).all()):
+        cr.status = "expired"
+        record(db, "makeup_request", cr.request_id, "בקשת הביטול פגה: לא אושרה עד יום ההשלמה")
+        notify(db, cr.request.debt.student, "slot_change", "בקשת ביטול השיבוץ לא אושרה בזמן",
+               body="השיבוץ נשאר", link="/me/makeups")
         changes += 1
     return {"expired": expired, "changes_expired": changes}
 

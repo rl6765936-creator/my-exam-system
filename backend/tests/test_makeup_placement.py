@@ -7,6 +7,7 @@ import itertools
 from datetime import datetime, time, timedelta
 
 import pytest
+from fastapi import HTTPException
 
 from app.clock import frozen, today
 from app.models import (
@@ -397,6 +398,55 @@ def test_change_request_expires_on_the_new_day(db):
     with frozen(datetime.combine(new.date, time(7))):
         assert pl.expire_pending(db)["changes_expired"] >= 1
     assert cr.status == "expired" and mr.status == MRStatus.placed
+    db.rollback()
+
+
+# ---------------- בקשת שינוי אחרי תוצאה (FIX5, #205) ----------------
+
+def test_result_closes_pending_cancel_request(db):
+    """תרחיש א: ביקשה ביטול, ואחר כך נבחנה ועברה. הבקשה נסגרת ויוצאת מהבקשות הממתינות של המרכזת."""
+    mr = _pending(db)
+    coord = _user(db, COORD)
+    pl.decide(db, [mr], coord, True, None)
+    assert pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")["result"] == "change_requested"
+    cr = pl.pending_change(db, mr)
+    mk.set_result(db, mr, "passed", _user(db, SEC))
+    assert cr.status == "cancelled" and mr.status == MRStatus.passed
+    assert not any(it["id"] == cr.id for it in home.p_makeup_changes(db, coord, {coord.id}))
+    assert any("הוזנה תוצאה" in h.action for h in db.query(History).filter_by(entity_type="makeup_request",
+                                                                               entity_id=mr.id))
+    db.rollback()
+
+
+def test_change_request_cannot_be_approved_after_no_show(db):
+    """תרחיש ב: ביקשה החלפה, ואחר כך סומנה "לא הגיעה". הבקשה נסגרת, ואישור מאוחר נדחה ב-409."""
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    old = mr.slot_id
+    pl.pick(db, mr, _slot(db), _user(db, SEC))
+    cr = pl.pending_change(db, mr)
+    mk.set_result(db, mr, "no_show", _user(db, SEC), reason="חולה")
+    assert cr.status == "cancelled" and mr.status == MRStatus.awaiting_session_choice and mr.slot_id == old
+    cr.status = "pending"  # גם אם נשארה בקשה פתוחה – אי אפשר לאשר שינוי לשיבוץ שכבר לא בתוקף
+    with pytest.raises(HTTPException) as e:
+        pl.decide_change(db, cr, _user(db, COORD), True, None)
+    assert e.value.status_code == 409 and mr.slot_id == old
+    db.rollback()
+
+
+def test_cancel_request_expires_on_the_makeup_day(db):
+    """בקשת ביטול שלא אושרה עד יום ההשלמה – פגה, כמו בקשת החלפה (החלטה 316)."""
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")
+    cr = pl.pending_change(db, mr)
+    with frozen(datetime.combine(mr.slot.date - timedelta(days=1), time(7))):
+        pl.expire_pending(db)
+    assert cr.status == "pending"
+    with frozen(datetime.combine(mr.slot.date, time(7))):
+        assert pl.expire_pending(db)["changes_expired"] >= 1
+    assert cr.status == "expired" and mr.status == MRStatus.placed
+    assert _notes(db, mr.debt.student, "slot_change")
     db.rollback()
 
 
