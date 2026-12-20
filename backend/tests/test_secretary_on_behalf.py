@@ -9,13 +9,16 @@ import pytest
 from datetime import datetime, time, timedelta
 
 from app import clock
+from app.services import makeup_placement as pl
 from app.models import (
-    ApprovalDecision, Availability, CoordinatorPreference, Debt, DebtReason, PostponeRequest, PostponeStatus, Event, EventStatus, History, Notification, User,
+    ApprovalDecision, Availability, MakeupRequest, MRStatus, SlotChangeRequest, CoordinatorPreference, Debt, DebtReason, PostponeRequest, PostponeStatus, Event, EventStatus, History, Notification, User,
 )
 from app.services import coordinator_prefs as cp
 from tests.test_approvals import _day, _make_request_at, _request, _sd_free_week
 from tests.test_postponements import _decide as _decide_postpone
-from tests.test_postponements import _exam, _pending
+from tests.test_makeup_placement import _slot
+from tests.test_postponements import _exam
+from tests.test_postponements import _pending as _pending_postpone
 
 URL = "/api/me/coordinator-settings"
 KEY = "secretary.approve_on_behalf"
@@ -132,7 +135,8 @@ def test_conflict_secretary_approves_immediately_when_allowed_on_behalf_only_app
                                     action="אישור של המזכירות במקום המרכזת").one()
     assert h.actor_id == miriam.id and h.typed_by_id == sara.id and h.approver_id == sara.id
     assert db.query(ApprovalDecision).filter_by(request_id=req.id).one().recorded_by_id == sara.id
-    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_id=req.id).count() == 1
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_type="approval",
+                                    ref_id=req.id).count() == 1
 
 
 def test_conflict_with_two_coordinators_needs_both_to_allow(client, as_, db, no_availability):
@@ -164,7 +168,7 @@ def test_conflict_secretary_overdue_list_on_home_follows_the_setting(client, as_
 # ======================= בקשת דחייה של תלמידה (§6.1.4) =======================
 
 def test_postpone_secretary_needs_the_kind_and_only_approves(client, as_, db):
-    r = _pending(db, _exam(db))
+    r = _pending_postpone(db, _exam(db))
     assert _decide_postpone(client, as_, "sara", r, approve=True).status_code == 403  # ברירת מחדל: לא
     _allow(client, as_, "miriam", ["conflict", "eligibility", "makeup_change"])
     assert _decide_postpone(client, as_, "sara", r, approve=True).status_code == 403  # סוג אחר לא מספיק
@@ -176,7 +180,7 @@ def test_postpone_secretary_needs_the_kind_and_only_approves(client, as_, db):
 
 def test_postpone_secretary_approves_in_coordinators_name_with_history_and_notice(client, as_, db):
     e = _exam(db)
-    r = _pending(db, e)
+    r = _pending_postpone(db, e)
     _allow(client, as_, "miriam", ["postpone"])
     assert _decide_postpone(client, as_, "chana", r, approve=True).status_code == 403  # מרכזת אחרת, מקצוע אחר
     out = _decide_postpone(client, as_, "sara", r, approve=True)
@@ -191,12 +195,145 @@ def test_postpone_secretary_approves_in_coordinators_name_with_history_and_notic
     assert h["אושרה"].actor_id == miriam.id and h["אושרה"].typed_by_id == sara.id
     on = h["אושר על ידי המזכירות בשם המרכזת"]
     assert on.actor_id == miriam.id and on.typed_by_id == sara.id and on.approver_id == sara.id
-    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_id=r.id).count() == 1
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_type="postpone",
+                                    ref_id=r.id).count() == 1
 
 
 def test_postpone_coordinator_still_decides_herself_and_other_roles_stay_forbidden(client, as_, db):
     _allow(client, as_, "miriam", ["postpone"])
-    r = _pending(db, _exam(db))
+    r = _pending_postpone(db, _exam(db))
     for who in ("talmida", "leah"):
         assert _decide_postpone(client, as_, who, r, approve=True).status_code == 403, who
     assert _decide_postpone(client, as_, "miriam", r, approve=False, note="אין סיבה").status_code == 200
+
+
+# ======================= זכאות להשלמה (§7.1.3) =======================
+
+ELIG = "/api/makeup-requests/eligibility"
+QUEUE = "/api/makeup-requests/on-behalf"
+
+
+def _makeup_pending(db):
+    from tests.test_makeup_placement import _pending as _mk_pending
+    mr = _mk_pending(db)
+    db.commit()
+    return mr
+
+
+def test_eligibility_secretary_sees_and_approves_only_when_allowed(client, as_, db):
+    mr = _makeup_pending(db)
+    assert mr.id not in [x["id"] for x in client.get(QUEUE, headers=as_("sara")).json()["eligibility"]]
+    assert client.post(ELIG, headers=as_("sara"), json={"ids": [mr.id], "approve": True}).status_code == 403
+    _allow(client, as_, "miriam", ["postpone", "conflict", "makeup_change"])
+    assert mr.id not in [x["id"] for x in client.get(QUEUE, headers=as_("sara")).json()["eligibility"]]
+    assert client.post(ELIG, headers=as_("sara"), json={"ids": [mr.id], "approve": True}).status_code == 403
+    _allow(client, as_, "miriam", ["eligibility"])
+    assert mr.id in [x["id"] for x in client.get(QUEUE, headers=as_("sara")).json()["eligibility"]]
+    r = client.post(ELIG, headers=as_("sara"), json={"ids": [mr.id], "approve": False, "note": "לא"})
+    assert r.status_code == 403  # ט61
+    db.expire_all()
+    assert db.get(MakeupRequest, mr.id).status == MRStatus.awaiting_eligibility
+
+
+def test_eligibility_secretary_approval_is_recorded_in_coordinators_name(client, as_, db):
+    mr = _makeup_pending(db)
+    _allow(client, as_, "miriam", ["eligibility"])
+    r = client.post(ELIG, headers=as_("sara"), json={"ids": [mr.id], "approve": True})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    miriam, sara = _user(db, "miriam"), _user(db, "sara")
+    assert db.get(MakeupRequest, mr.id).status == MRStatus.placed
+    assert db.get(MakeupRequest, mr.id).eligibility_by_id == miriam.id
+    rows = db.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id).all()
+    placed = next(h for h in rows if h.action.startswith("סטטוס בקשה") and h.new_value == {"status": "placed"})
+    assert placed.actor_id == miriam.id and placed.typed_by_id == sara.id
+    on = next(h for h in rows if h.action == "אושר על ידי המזכירות בשם המרכזת")
+    assert on.actor_id == miriam.id and on.typed_by_id == sara.id and on.approver_id == sara.id
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_type="makeup_request",
+                                    ref_id=mr.id).count() == 1
+
+
+def test_eligibility_secretary_batch_needs_every_coordinator_to_allow(client, as_, db):
+    from tests.test_makeup_placement import _pending as _mk_pending
+    mine = _makeup_pending(db)
+    theirs = _mk_pending(db, coord="bracha")
+    db.commit()
+    _allow(client, as_, "miriam", ["eligibility"])
+    r = client.post(ELIG, headers=as_("sara"), json={"ids": [mine.id, theirs.id], "approve": True})
+    assert r.status_code == 403
+    db.expire_all()
+    assert db.get(MakeupRequest, mine.id).status == MRStatus.awaiting_eligibility  # שום דבר לא נשמר
+
+
+# ======================= שינוי או ביטול של יום השלמה (§7.1.8) =======================
+
+def _change_request(db):
+    mr = _makeup_pending(db)
+    pl.decide(db, [mr], _user(db, "miriam"), True, None)
+    pl.pick(db, mr, _slot(db), _user(db, "sara"))
+    cr = pl.pending_change(db, mr)
+    db.commit()
+    assert cr is not None
+    return mr, cr
+
+
+def test_makeup_change_secretary_only_when_allowed_and_only_approves(client, as_, db):
+    mr, cr = _change_request(db)
+    url = f"/api/makeup-requests/changes/{cr.id}/decide"
+    assert client.post(url, headers=as_("sara"), json={"approve": True}).status_code == 403
+    _allow(client, as_, "miriam", ["eligibility"])
+    assert client.post(url, headers=as_("sara"), json={"approve": True}).status_code == 403
+    _allow(client, as_, "miriam", ["makeup_change"])
+    assert client.post(url, headers=as_("sara"), json={"approve": False, "note": "לא"}).status_code == 403
+    r = client.post(url, headers=as_("sara"), json={"approve": True})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    miriam, sara = _user(db, "miriam"), _user(db, "sara")
+    assert db.get(SlotChangeRequest, cr.id).status == "approved" and db.get(SlotChangeRequest, cr.id).decided_by_id == miriam.id
+    rows = db.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id).all()
+    done = next(h for h in rows if h.action == "אושרה החלפת היום")
+    assert done.actor_id == miriam.id and done.typed_by_id == sara.id
+    moved = next(h for h in rows if h.action.startswith("הוחלף יום ההשלמה"))
+    assert moved.actor_id == miriam.id and moved.typed_by_id == sara.id
+    on = next(h for h in rows if h.action == "אושר על ידי המזכירות בשם המרכזת")
+    assert on.actor_id == miriam.id and on.typed_by_id == sara.id
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_type="makeup_request",
+                                    ref_id=mr.id).count() == 1
+
+
+def test_makeup_change_other_roles_still_forbidden_with_permission(client, as_, db):
+    mr, cr = _change_request(db)
+    _allow(client, as_, "miriam", ["makeup_change", "eligibility"])
+    url = f"/api/makeup-requests/changes/{cr.id}/decide"
+    for who in ("talmida", "leah", "chana"):
+        assert client.post(url, headers=as_(who), json={"approve": True}).status_code == 403, who
+
+
+# ======================= מה המזכירה רואה =======================
+
+def test_on_behalf_queue_shows_only_allowed_kinds(client, as_, db):
+    mr = _makeup_pending(db)
+    mr2, cr = _change_request(db)
+    q = client.get(QUEUE, headers=as_("sara")).json()
+    assert q == {"eligibility": [], "changes": []}
+    _allow(client, as_, "miriam", ["eligibility"])
+    q = client.get(QUEUE, headers=as_("sara")).json()
+    assert mr.id in [x["id"] for x in q["eligibility"]] and q["changes"] == []
+    _allow(client, as_, "miriam", ["makeup_change"])
+    q = client.get(QUEUE, headers=as_("sara")).json()
+    assert q["eligibility"] == []
+    row = next(x for x in q["changes"] if x["id"] == cr.id)
+    assert row["kind"] == "change" and row["student"] and row["event"] and row["new_slot"]
+    for who in ("miriam", "talmida", "leah"):
+        assert client.get(QUEUE, headers=as_(who)).status_code == 403, who
+
+
+def test_postpone_list_marks_what_the_secretary_may_approve(client, as_, db):
+    r = _pending_postpone(db, _exam(db))
+    row = next(x for x in client.get("/api/postpone", headers=as_("sara")).json() if x["id"] == r.id)
+    assert row["secretary_can_approve"] is False
+    _allow(client, as_, "miriam", ["postpone"])
+    row = next(x for x in client.get("/api/postpone", headers=as_("sara")).json() if x["id"] == r.id)
+    assert row["secretary_can_approve"] is True
+    row = next(x for x in client.get("/api/postpone", headers=as_("miriam")).json() if x["id"] == r.id)
+    assert row["secretary_can_approve"] is False  # רק למזכירה

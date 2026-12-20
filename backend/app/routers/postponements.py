@@ -6,8 +6,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Event, PostponeRequest, Role, Student, User
+from ..models import Event, PostponeRequest, PostponeStatus, Role, Student, User
 from ..services import secretary_approval as sa
+from ..services.coordinator_prefs import SECRETARY_POSTPONE, secretary_allowed
 from ..security import acting_ids, bad, forbid, is_secretary, require_roles
 from ..services import postponements as pp
 from ..services.attendance import approver_for_list
@@ -106,5 +107,9 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
                     "decision_note": r.decision_note, "urgent": r.urgent,
-                    "by_secretary": r.submitted_by_id is not None})
+                    "by_secretary": r.submitted_by_id is not None,
+                    # R2 (#241): מזכירה רשאית לאשר בשם מרכזת המקצוע, אם היא התירה בקשות דחייה
+                    "secretary_can_approve": bool(sa.acts_as_secretary(user) and r.status == PostponeStatus.pending
+                                                  and appr is not None
+                                                  and secretary_allowed(db, appr, SECRETARY_POSTPONE))})
     return out

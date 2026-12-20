@@ -31,10 +31,11 @@ CLOSED_DEBT = frozenset({DebtStatus.closed_passed, DebtStatus.closed_manual, Deb
 
 
 def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None, reason: str | None = None,
-                    details: dict | None = None) -> None:
+                    details: dict | None = None, typed_by: User | None = None) -> None:
     """המעבר היחיד של חובת השלמה (UML §10.4). סגירה וביטול שומרים מי סגרה ולמה.
 
-    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית)."""
+    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית).
+    typed_by – מזכירה שפעלה בשם המרכזת `actor` (R2, #241)."""
     old = debt.status
     debt.status = new  # @validates בודק את המעבר
     if new in CLOSED_DEBT:
@@ -42,18 +43,19 @@ def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None
         if reason:
             debt.close_reason = reason
     record(db, "debt", debt.id, f"סטטוס חובה: {DEBT_STATUS_LABEL[new.value]}", actor=actor, old={"status": old},
-           new={"status": new, **(details or {})}, reason=reason)
+           new={"status": new, **(details or {})}, reason=reason, typed_by=typed_by)
     db.flush()
     if new in CLOSED_DEBT:
         bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
 
 
-def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None) -> None:
-    """המעבר היחיד של בקשת השלמה (UML §10.5)."""
+def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None,
+                  typed_by: User | None = None) -> None:
+    """המעבר היחיד של בקשת השלמה (UML §10.5). typed_by – מזכירה שפעלה בשם המרכזת `actor` (R2, #241)."""
     old = mr.status
     mr.status = new  # @validates בודק את המעבר
     record(db, "makeup_request", mr.id, f"סטטוס בקשה: {MR_STATUS_LABEL[new.value]}", actor=actor,
-           old={"status": old}, new={"status": new}, reason=reason)
+           typed_by=typed_by, old={"status": old}, new={"status": new}, reason=reason)
     db.flush()  # autoflush כבוי: שאילתות אחרי המעבר (למשל ספירת מבחנים ביום) רואות את המצב החדש
 
 
