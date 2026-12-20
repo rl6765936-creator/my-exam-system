@@ -6,7 +6,7 @@
 downgrade: super_role -> super_secretary. התפקיד management וההשבתה לא משוחזרים.
 
 Revision ID: f1a201c0de01
-Revises: a7c3d9e1f201
+Revises: a600b5ab7e01
 """
 import json
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f1a201c0de01"
-down_revision = "a7c3d9e1f201"
+down_revision = "a600b5ab7e01"
 branch_labels = None
 depends_on = None
 
