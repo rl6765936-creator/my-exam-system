@@ -31,10 +31,10 @@ def _auth_limits():
     yield
 
 
-@pytest.fixture(scope="module", autouse=True)
+@pytest.fixture(autouse=True)
 def _demo_roles(seeded):
     """בדיקות ההמרה מריצות downgrade ו-upgrade על מסד הדמו, ושם תפקיד-על חוזר עם תפקיד מזכירה (החלטה 800).
-    מחזירים את תפקידי הדמו, כדי שבדיקות ההרשאות בקבצים הבאים לא יהיו תלויות בסדר ההרצה."""
+    מחזירים את תפקידי הדמו, כדי שבדיקות ההרשאות הבאות לא יהיו תלויות בסדר ההרצה."""
     from app.models import User
     yield
     with SessionLocal() as s:

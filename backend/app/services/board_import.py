@@ -41,9 +41,8 @@ from .notify import notify, users_with
 from .school_calendar import school_year_bounds
 from .util import EVENT_TYPE_LABEL, fmt_date
 
-COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה; "מורה", "ימים חסומים לפני" ו"משך משוער" – רשות
-OPTIONAL_COLUMNS = ["מורה", "ימים חסומים לפני", "משך משוער"]  # משך בשעות, כמו בטופס (R1 #201, ט11)
-MAX_HOURS = 24
+COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה
+OPTIONAL_COLUMNS = ["מורה", "ימים חסומים לפני", "משך משוער"]  # משך בשעות, כמו בטופס האירוע (R1 #201)
 TYPE_FROM_TEXT = {v: k for k, v in EVENT_TYPE_LABEL.items()} | {k: k for k in EVENT_TYPE_LABEL}
 INSTITUTION_NAMES = {"כל המוסד", "כל הסמינר"}
 DEFAULT_TIME = time(9, 0)  # שעה ריקה בגיליון (החלטה 557)
@@ -95,22 +94,16 @@ def parse_int(value: Any, default: int = 0) -> int | None:
         return None
 
 
-def parse_duration(value: Any) -> int | None:
-    """משך בשעות ("1.5", "1,5" או "1:30") בדקות. ריק = None. ValueError אם הערך לא תקין."""
-    s = str(value or "").strip().replace(",", ".")
+def parse_hours(value: Any) -> int | None:
+    """משך בשעות (מספר חיובי, למשל 1.5), בדקות. ריק = None. ValueError אם הערך לא תקין."""
+    s = str(value if value is not None else "").strip()
     if not s:
         return None
-    if ":" in s:
-        h, m, *_ = s.split(":")
-        if not 0 <= int(m) < 60:
-            raise ValueError(s)
-        minutes = int(h) * 60 + int(m)
-    else:
-        hours = float(s)
-        if not 0 < hours <= MAX_HOURS:  # גם nan ו-inf
-            raise ValueError(s)
-        minutes = round(hours * 60)
-    if not 0 < minutes <= MAX_HOURS * 60:
+    hours = float(s)
+    if not 0 < hours * 60 < 2 ** 31:  # גם nan ו-inf; הגבול העליון הוא של העמודה במסד
+        raise ValueError(s)
+    minutes = round(hours * 60)
+    if minutes < 1:
         raise ValueError(s)
     return minutes
 
@@ -182,9 +175,9 @@ class BoardTemplate(Template):
         if bb is None:
             return "error", "ימים חסומים לפני צריך להיות מספר"
         try:
-            duration = parse_duration(row.get("משך משוער"))
+            duration = parse_hours(row.get("משך משוער"))
         except ValueError:
-            return "error", "משך משוער צריך להיות מספר שעות (למשל 1.5)"
+            return "error", "משך משוער צריך להיות מספר שעות חיובי (למשל 1.5)"
         title = (row.get("שם או מקצוע") or "").strip()
         gname = (row.get("קבוצה") or "").strip()
         grp = find_group(db, gname)

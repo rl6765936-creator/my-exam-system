@@ -1,4 +1,4 @@
-"""תפקיד-על (R1 #201): כל הבקשות שממתינות למרכזות, ואישור במקום מרכזת בבקשה דחופה או כשלא ענתה בזמן."""
+"""תפקיד-על (R1 #201): כל הבקשות שממתינות למרכזות, ואישור או דחייה במקום מרכזת בבקשה דחופה או כשלא ענתה בזמן."""
 from typing import Literal
 
 from fastapi import APIRouter, Depends
@@ -16,18 +16,19 @@ SUPER = require_roles(Role.super_role)
 
 @router.get("/requests")
 def requests(user: User = Depends(SUPER), db: Session = Depends(get_db)):
-    """can_approve=false: הבקשה רגילה, והמרכזת עוד בתוך זמן התגובה."""
+    """can_decide=false: הבקשה רגילה, והמרכזת עוד בתוך זמן התגובה, או שבעלת התפקיד שלחה אותה."""
     return svc.pending(db, user)
 
 
-class ApproveIn(BaseModel):
+class DecideIn(BaseModel):
     type: Literal["approval", "postpone", "eligibility", "makeup_change"]
     id: int
+    approve: bool
     reason: str | None = None
 
 
-@router.post("/requests/approve")
-def approve(body: ApproveIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
-    svc.approve(db, body.type, body.id, user, body.reason)
+@router.post("/requests/decide")
+def decide(body: DecideIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    svc.decide(db, body.type, body.id, user, body.approve, body.reason)
     db.commit()
     return {"ok": True}

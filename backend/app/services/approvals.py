@@ -399,17 +399,13 @@ def can_vote(db: Session, user: User, v: ApprovalDecision) -> bool:
     return False
 
 
-def unanswered_in_time(req: ApprovalRequest) -> bool:
-    """המרכזת לא ענתה בזמן: עבר חצי מזמן התגובה (החלטה 505). אחרי היעד הבקשה כבר פקעה."""
-    return now() >= (req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2))
-
-
 def secretary_may_approve(db: Session, req: ApprovalRequest) -> bool:
     """מרכזת שלא עונה בזמן, גם בבקשה דחופה – המזכירה רשאית לאשר (הצעת האפיון 18.12 §6.2, החלטה 505).
     "לא עונה בזמן" = עבר חצי מזמן התגובה (מועד התזכורת) ועוד אין תשובה. אחרי היעד הבקשה כבר פקעה."""
     if req.status != RequestStatus.pending or not any(v.decision is None for v in req.decisions):
         return False
-    return unanswered_in_time(req)
+    half = req.reminder_at or (req.created_at + (req.due_at - req.created_at) / 2)
+    return now() >= half
 
 
 def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
@@ -503,14 +499,8 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
         on_behalf = {"on_behalf_of": v.approver.full_name} if user.id != v.approver_id else None
         record(db, "approval", req.id, "אישור" if decision == "approved" else "דחייה", actor=user, approver=user,
                reason=note, new=on_behalf)
-    event = req.event
     if decision == "rejected":
-        _close(db, req, RequestStatus.rejected, REJECTED, user, reason=note)
-        record(db, "event", event.id, "בקשת אישור נדחתה", actor=user, reason=note, approver=user)
-        notify(db, req.requester, "approval_result", f"הבקשה נדחתה: {event.title}",
-               body=f"{user.full_name}: {note}\n{_alternatives_text(db, req)}", link=request_link(req),
-               ref_type="approval", ref_id=req.id)
-        _notify_open_voters(db, req, "approval_cancelled", f"הבקשה נסגרה (נדחתה): {event.title}")
+        _reject(db, req, user, note)
     elif all(v.decision == "approved" for v in req.decisions):
         execute(db, req, user)
     db.flush()
@@ -541,13 +531,28 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
     return req
 
 
-def approve_instead(db: Session, req: ApprovalRequest, user: User, reason: str) -> None:
-    """תפקיד-על מאשרת את כל הקולות הפתוחים. ההרשאה, הסיבה וההודעה למרכזת – services/super_role. בלי commit."""
+def decide_instead(db: Session, req: ApprovalRequest, user: User, approve: bool, reason: str) -> None:
+    """תפקיד-על מכריעה בכל הקולות הפתוחים במקום המרכזות. ההרשאה, הסיבה, ההיסטוריה וההודעה למרכזת –
+    services/super_role. בלי commit."""
     for v in req.decisions:
         if v.decision is None:
-            v.decision, v.note, v.decided_at, v.recorded_by_id = "approved", reason, now(), user.id
-    execute(db, req, user)
+            v.decision = "approved" if approve else "rejected"
+            v.note, v.decided_at, v.recorded_by_id = reason, now(), user.id
+    if approve:
+        execute(db, req, user)
+    else:
+        _reject(db, req, user, reason)
     db.flush()
+
+
+def _reject(db: Session, req: ApprovalRequest, user: User, note: str | None) -> None:
+    event = req.event
+    _close(db, req, RequestStatus.rejected, REJECTED, user, reason=note)
+    record(db, "event", event.id, "בקשת אישור נדחתה", actor=user, reason=note, approver=user)
+    notify(db, req.requester, "approval_result", f"הבקשה נדחתה: {event.title}",
+           body=f"{user.full_name}: {note}\n{_alternatives_text(db, req)}", link=request_link(req),
+           ref_type="approval", ref_id=req.id)
+    _notify_open_voters(db, req, "approval_cancelled", f"הבקשה נסגרה (נדחתה): {event.title}")
 
 
 def _cancel_stale(db: Session, req: ApprovalRequest, actor: User | None, stale: str, *, voters_title: str) -> None:

@@ -1,4 +1,4 @@
-"""אחרי המבחן: נוכחות ותוצאות, אישור רשימה, בחנים וצפייה, בקשות דחייה, חוסרים.
+"""אחרי המבחן: נוכחות ותוצאות, אישור רשימה, בחנים וצפייה, בקשות דחייה.
 
 משימות 019–021, 052–056, 098–101.
 """
@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    Attendance, AttendanceResult, Debt, DebtReason, DebtStatus, Event, EventStatus, ExamOutcome, ListStatus, MakeupRequest,
-    MRStatus, PostponeRequest, PostponeStatus, QuizRecord, ResultStatus, Student, Subject, User,
+    Debt, DebtReason, Event, EventStatus, ExamOutcome, MakeupRequest,
+    MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
 )
 from ..security import bad, in_scope
 from . import bus
@@ -38,6 +38,7 @@ QUIZ_COLUMNS = ["ת\"ז", "פריט", "תאריך", "מקצוע"]  # בוחן: �
 VIEWING_COLUMNS = [*QUIZ_COLUMNS, "נכחה"]
 PRESENT_VALUES = {"כן", "נכחה", "1", "v", "✓", "+"}
 ABSENT_VALUES = {"לא", "חסרה", "נעדרה", "0", "x", "-"}
+NOT_RECORDED = "עברה, ולכן לא תירשם"
 QUIZ_KIND_LABEL = {"quiz": "בוחן", "viewing": "צפייה"}
 
 
@@ -104,6 +105,8 @@ class _QuizBase(Template):
         outcome, err = self.outcome(row)
         if outcome is None:
             return "error", err
+        if outcome.get("not_recorded"):
+            return "ok", {"not_recorded": True, "name": NOT_RECORDED}
         st = student_by_nid(db, row.get("ת\"ז"))
         if st is None:
             return "unknown", "ת\"ז לא קיימת במערכת"
@@ -117,6 +120,8 @@ class _QuizBase(Template):
         """הוספה בלבד. שורה שנקלטה בינתיים (ייבוא מקביל) מדולגת ולא נספרת (ON CONFLICT DO NOTHING)."""
         saved = 0
         for it in items:
+            if it.get("not_recorded"):
+                continue
             res = db.execute(pg_insert(QuizRecord).values(
                 kind=self.rec_kind, item_name=it["item"], date=date.fromisoformat(it["date"]),
                 subject_id=it["subject_id"], student_id=it["student_id"], present=it["present"],
@@ -133,12 +138,18 @@ class QuizTemplate(_QuizBase):
     title = "בחנים"
     rec_kind = "quiz"
     columns = QUIZ_COLUMNS
+    stored_columns = VIEWING_COLUMNS  # ציונים לא נשמרים, גם לא בקובץ המקורי (R1 #201)
 
     def outcome(self, row):
         """כל שורה היא תלמידה שלא עברה. עמודת ציון לא נדרשת, ואם היא קיימת היא לא נשמרת.
-        קובץ בתבנית הישנה (עם "נכחה") נדחה, כי הוא כולל גם את מי שעברו."""
+        בתבנית הישנה "נכחה" מזהה מי לא עברה: "לא" = לא עברה, "כן" = לא נרשמת."""
         if "נכחה" in row:
-            return None, "התבנית השתנתה: הקובץ כולל רק את מי שלא עברה, בלי העמודה נכחה"
+            data, err = super().outcome(row)
+            if data is None:
+                return None, err
+            if data["present"]:
+                return {"not_recorded": True}, ""
+            return {"present": False, "result": ExamOutcome.fail.value}, ""
         return {"present": True, "result": ExamOutcome.fail.value}, ""
 
 
@@ -240,14 +251,16 @@ def cancel_postpone(db: Session, r: PostponeRequest, actor: User) -> None:
                channels=("digest",))
 
 
-def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None) -> None:
+def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None, *,
+                    private: bool = False) -> None:
+    """private: הסיבה נשמרת רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1)."""
     if r.status != PostponeStatus.pending:
         bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
     if not approve and not (note or "").strip():
         bad("דחייה מחייבת נימוק")
     r.status = PostponeStatus.approved if approve else PostponeStatus.rejected
     r.decided_by_id = actor.id
-    r.decision_note = note
+    r.decision_note = None if private else note
     r.decided_at = now()
     record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, reason=note, approver=actor)
     if approve:
@@ -259,42 +272,7 @@ def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool,
         bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
     else:
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
-               body=f"נימוק: {note}", link=student_event_link(r.event))
-
-
-# ---------------- חוסרים (053) ----------------
-
-def missing_for_student(db: Session, student_id: int, start: date | None = None, end: date | None = None,
-                        subject_ids: set[int] | None = None) -> list[dict]:
-    """שירות אחד: מבחן שנעדרה בו (U1: מיד כשהוזנה נוכחות), בוחן או צפייה שחסרה. דחייה מאושרת לא נספרת."""
-    out = []
-    q = (db.query(AttendanceResult, Event).join(Event, Event.id == AttendanceResult.event_id)
-         .filter(AttendanceResult.student_id == student_id, AttendanceResult.status == ResultStatus.entered,
-                 AttendanceResult.attendance == Attendance.absent, Event.list_status != ListStatus.none))
-    if start:
-        q = q.filter(Event.date >= start)
-    if end:
-        q = q.filter(Event.date <= end)
-    for r, e in q.all():
-        if subject_ids is not None and e.subject_id not in subject_ids:
-            continue
-        done = db.query(Debt).filter(Debt.student_id == student_id, Debt.event_id == e.id,
-                                     Debt.status == DebtStatus.closed_passed).first() is not None
-        out.append({"kind": "exam", "kind_label": "מבחן", "item": e.title, "date": e.date.isoformat(),
-                    "subject": e.subject.name if e.subject else None, "subject_id": e.subject_id, "completed": done})
-    q2 = db.query(QuizRecord).filter(QuizRecord.student_id == student_id, QuizRecord.present.is_(False))
-    if start:
-        q2 = q2.filter(QuizRecord.date >= start)
-    if end:
-        q2 = q2.filter(QuizRecord.date <= end)
-    for qr in q2.all():
-        if subject_ids is not None and qr.subject_id not in subject_ids:
-            continue
-        out.append({"kind": qr.kind, "kind_label": QUIZ_KIND_LABEL.get(qr.kind, qr.kind), "item": qr.item_name,
-                    "date": qr.date.isoformat(), "subject": qr.subject.name if qr.subject else None,
-                    "subject_id": qr.subject_id, "completed": False})
-    out.sort(key=lambda x: x["date"])
-    return out
+               body=None if private else f"נימוק: {note}", link=student_event_link(r.event))
 
 
 def my_results(db: Session, student_id: int) -> list[dict]:

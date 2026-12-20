@@ -29,7 +29,7 @@ def test_role_permissions(client, as_):
     # מזכירת-על כן
     assert client.get("/api/admin/users", headers=as_("rivka")).status_code == 200
     # תפקיד-על: צפייה בלוח, אך לא יצירת אירוע
-    assert client.get("/api/board?start=2026-01-01&end=2027-12-31", headers=as_("leah")).status_code == 200
+    assert client.get("/api/calendar/central?start=2026-01-01&end=2026-01-31", headers=as_("leah")).status_code == 200
     assert client.post("/api/events", headers=as_("leah"), json={}).status_code in (403, 422)
 
 

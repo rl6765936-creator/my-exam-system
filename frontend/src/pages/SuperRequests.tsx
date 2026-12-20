@@ -12,22 +12,22 @@ export type SuperRequest = {
   subtitle: string
   urgent: boolean
   late: boolean
-  can_approve: boolean
+  can_decide: boolean
   coordinators: string[]
   link: string | null
 }
 
-/** תפקיד-על (R1 #201): כל הבקשות שממתינות למרכזות, ואישור במקומן עם סיבה חובה. הכללים נאכפים בשרת. */
+/** תפקיד-על (R1 #201): כל הבקשות שממתינות למרכזות, ואישור או דחייה במקומן עם סיבה חובה. הכללים נאכפים בשרת. */
 export default function SuperRequests() {
   const X = T.superRole
   const act = useAct()
   const { data, error, reload } = useApi<SuperRequest[]>('/super/requests')
-  const [open, setOpen] = useState<SuperRequest | null>(null)
+  const [open, setOpen] = useState<(SuperRequest & { approve: boolean }) | null>(null)
   const [reason, setReason] = useState('')
   const close = () => { setOpen(null); setReason('') }
-  const approve = async () => {
+  const decide = async () => {
     if (!open) return
-    if (await act(() => post('/super/requests/approve', { type: open.type, id: open.id, reason }), X.done)) {
+    if (await act(() => post('/super/requests/decide', { type: open.type, id: open.id, approve: open.approve, reason }), open.approve ? X.approved : X.rejected)) {
       close()
       reload()
     }
@@ -45,18 +45,23 @@ export default function SuperRequests() {
           {r.urgent && <span className="tag bad">{X.urgent}</span>}
           {r.late && <span className="tag mark">{X.late}</span>}
           {r.link && <Link to={r.link}>{X.details}</Link>}
-          {r.can_approve
-            ? <button className="btn primary" onClick={() => setOpen(r)}>{X.approve}</button>
-            : !r.urgent && !r.late && <span className="faint">{X.notYet}</span>}
+          {r.can_decide
+            ? (
+              <>
+                <button className="btn primary" onClick={() => setOpen({ ...r, approve: true })}>{X.approve}</button>
+                <button className="btn" onClick={() => setOpen({ ...r, approve: false })}>{X.reject}</button>
+              </>
+            )
+            : <span className="faint">{r.urgent || r.late ? X.own : X.notYet}</span>}
         </div>
       ))}
       {open && (
-        <Modal title={X.confirm} onClose={close}>
+        <Modal title={open.approve ? X.confirmApprove : X.confirmReject} onClose={close}>
           <div className="stack">
             <div><b>{open.title}</b><div className="muted">{open.subtitle}</div></div>
             <Field label={X.reason}><textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <div className="faint">{X.reasonHint}</div>
-            <button className="btn primary" disabled={!reason.trim()} onClick={approve}>{X.confirm}</button>
+            <button className="btn primary" disabled={!reason.trim()} onClick={decide}>{open.approve ? X.confirmApprove : X.confirmReject}</button>
           </div>
         </Modal>
       )}

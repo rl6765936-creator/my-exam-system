@@ -50,9 +50,9 @@ describe('תפריט הצוות לפי תפקיד', () => {
     expect(hrefs).toContain('/admin/settings')
   })
 
-  it('תפקיד-על רואה לוח, דוחות ואישור במקום מרכזת, בלי אירוע חדש ובלי מזכירות', () => {
+  it('תפקיד-על רואה לוח, חובות ואישור במקום מרכזת, בלי אירוע חדש ובלי מזכירות', () => {
     const { hrefs } = links(user(['super_role']))
-    expect(hrefs).toEqual(expect.arrayContaining(['/board', '/reports/missing', '/debts', '/super/requests', '/admin', '/admin/settings']))
+    expect(hrefs).toEqual(expect.arrayContaining(['/board', '/debts', '/super/requests', '/admin', '/admin/settings']))
     expect(hrefs).not.toContain('/events/new')
     expect(hrefs.some((h) => h.startsWith('/secretary') || h.startsWith('/coordinator'))).toBe(false)
   })

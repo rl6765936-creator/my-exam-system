@@ -11,11 +11,11 @@ from ..db import get_db
 from ..models import (
     CallLog, Debt, EmailOutbox, Event, ImportJob, ImportRow,
     PostponeRequest, QuizRecord, Role, StoredFile, Student,
-    StudentSpecialization, User,
+    User,
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary,
-    my_subject_ids, require_roles, scope_filter,
+    require_roles, scope_filter,
 )
 from ..services import after_exam as ae
 from ..services import home as hm
@@ -226,41 +226,6 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
 
 
 # ---------------- דוחות (049, 054) ----------------
-
-def _report_subjects(db: Session, user: User) -> set[int] | None:
-    if is_secretary(user) or has_role(user, Role.super_role):
-        return None
-    return my_subject_ids(db, user)
-
-
-@router.get("/reports/missing")
-def missing_report(start: date | None = None, end: date | None = None, home_class_id: int | None = None,
-                   specialization_id: int | None = None, export: bool = False,
-                   user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
-                   db: Session = Depends(get_db)):
-    """שורה לכל תלמידה עם מספר החוסרים לפי סוג. מרכזת – רק המקצוע שלה."""
-    subj = _report_subjects(db, user)
-    q = db.query(Student).filter(Student.status == "active")
-    if home_class_id:
-        q = q.filter(Student.home_class_id == home_class_id)
-    if specialization_id:
-        q = q.join(StudentSpecialization).filter(StudentSpecialization.specialization_id == specialization_id)
-    rows = []
-    for s in q.order_by(Student.last_name).all():
-        items = ae.missing_for_student(db, s.id, start, end, subj)
-        if not items:
-            continue
-        rows.append({"student_id": s.id, "name": s.full_name, "home_class": s.home_class.name if s.home_class else "",
-                     "exam": sum(1 for i in items if i["kind"] == "exam" and not i["completed"]),
-                     "quiz": sum(1 for i in items if i["kind"] == "quiz"),
-                     "viewing": sum(1 for i in items if i["kind"] == "viewing"),
-                     "completed": sum(1 for i in items if i["completed"]), "items": items})
-    if export:
-        data = importer.template_xlsx(["שם", "כיתה", "מבחנים", "בחנים", "צפייה", "הושלמו"],
-                                      [[r["name"], r["home_class"], r["exam"], r["quiz"], r["viewing"], r["completed"]] for r in rows])
-        return _xlsx(data, "missing-report.xlsx")
-    return rows
-
 
 @router.get("/reports/old-debts")
 def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,

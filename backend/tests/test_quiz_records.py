@@ -8,7 +8,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from app.clock import today
 from app.models import ImportJob, QuizRecord, Student
@@ -68,11 +68,28 @@ def test_quiz_import_records_only_who_did_not_pass_and_never_a_score(client, as_
     assert all("score" not in r and "grade" not in r for r in out["items"])
 
 
-def test_old_quiz_file_with_presence_is_rejected(client, as_, db):
-    """בתבנית הישנה היו גם מי שעברו. אסור שיירשמו "לא עברה"."""
+def test_old_quiz_file_is_imported_by_presence(client, as_, db):
+    """תבנית ישנה: "נכחה = לא" – לא עברה. "כן" לא נרשמת."""
+    a, b, c = _students(db)
+    item, h = _item(), as_("chana")
+    p = _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "לא"], [b.national_id, item, PAST, "תכנות", "כן"],
+                            [c.national_id, item, PAST, "תכנות", "אולי"]], kind="quiz")
+    assert len(p["ok"]) == 2 and len(p["errors"]) == 1
+    assert _commit(client, h, p)["saved"] == 1
+    out = _records(client, h, kind="quiz", q=item)
+    assert [(r["student_id"], r["result"]) for r in out["items"]] == [(a.id, "fail")]
+
+
+def test_scores_are_not_kept_in_rows_or_in_the_stored_file(client, as_, db):
+    from app.models import ImportJob, ImportRow
+    from app.services import files
     a, *_ = _students(db)
-    p = _upload(client, as_("chana"), [HEAD, [a.national_id, _item(), PAST, "תכנות", "כן"]], kind="quiz")
-    assert not p["ok"] and _reasons(p) == ["התבנית השתנתה: הקובץ כולל רק את מי שלא עברה, בלי העמודה נכחה"]
+    p = _upload(client, as_("chana"), [QUIZ_HEAD + ["ציון"], [a.national_id, _item(), PAST, "תכנות", 41]], kind="quiz")
+    assert len(p["ok"]) == 1
+    row = db.query(ImportRow).filter_by(import_id=p["import_id"]).one()
+    assert "ציון" not in row.raw
+    stored = files.read_file(db.get(ImportJob, p["import_id"]).file)
+    assert [c.value for c in load_workbook(io.BytesIO(stored)).active[1]] == QUIZ_HEAD
 
 
 @pytest.mark.parametrize("kind", ["viewing"])

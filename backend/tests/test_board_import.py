@@ -139,23 +139,27 @@ def test_template_has_all_board_columns(client, as_):
     assert [c.value for c in ws[1]] == [*HEADER, "משך משוער"]
 
 
-@pytest.mark.parametrize("cell,minutes", [("1.5", 90), (2, 120), ("1:30", 90), ("", None)])
-def test_optional_duration_column_is_saved(client, as_, db, cell, minutes):
-    """R1 (#201): "משך משוער" בשעות. רשות; ריק = בלי משך."""
-    rows = list(load_workbook(io.BytesIO(fx.board_sample(_day(db, 70 + next(_uniq)), _teacher()))).active.values)
-    p = _preview(client, as_, _xlsx([[*rows[0], "משך משוער"], [*rows[1], cell]]))
+# ---------------- R1 (#201): עמודת רשות "משך משוער" בשעות ----------------
+
+def _with_duration(db, n, cell):
+    rows = list(load_workbook(io.BytesIO(_xlsx(fx.board_sample(_day(db, n), _teacher())))).active.values)
+    return [[*rows[0], "משך משוער"], [*rows[1], cell]]
+
+
+@pytest.mark.parametrize("n,cell,minutes", [(38, "1.5", 90), (39, 2, 120), (40, None, None)])
+def test_optional_duration_is_saved(client, as_, db, n, cell, minutes):
+    p = _preview(client, as_, _with_duration(db, n, cell))
     assert len(p["ok"]) == 1, p
     assert _commit(client, as_, p)["saved"] == 1
     db.expire_all()
-    ev = db.query(Event).filter(Event.source == EventSource.imported).order_by(Event.id.desc()).first()
+    ev = db.query(Event).filter(Event.source == EventSource.import_).order_by(Event.id.desc()).first()
     assert ev.duration_minutes == minutes
 
 
-@pytest.mark.parametrize("cell", ["שעתיים", "-1", "0", "30", "1:75"])
+@pytest.mark.parametrize("cell", ["שעתיים", "-1", "0", "nan", "1e99"])
 def test_invalid_duration_is_an_error_row(client, as_, db, cell):
-    rows = list(load_workbook(io.BytesIO(fx.board_sample(_day(db, 100 + next(_uniq)), _teacher()))).active.values)
-    p = _preview(client, as_, _xlsx([[*rows[0], "משך משוער"], [*rows[1], cell]]))
-    assert not p["ok"] and "משך משוער" in p["errors"][0]["error"]
+    p = _preview(client, as_, _with_duration(db, 41, cell))
+    assert not p["ok"] and "משך משוער" in str(p["errors"])
 
 
 # ---------------- 080: שמירה – מקור "ייבוא", שיוך למרכזת, "גמיש" ----------------

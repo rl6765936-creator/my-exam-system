@@ -1,12 +1,12 @@
 """תפקיד-על במקום מזכירת-על והנהלה, ותוצאת בוחן בלי ציון (R1 #201, החלטות 800, 804, 806)
 
 - users.roles: super_secretary -> super_role + secretary (מי שהייתה מזכירת-על שומרת גם את עבודת המזכירות).
-  management יורד. מי שהיה לה רק management נשארת בלי תפקיד, עד שבעלת תפקיד-על נותנת לה תפקיד.
+  management יורד. מי שהיה לה רק management מושבתת, והרשומות שלה נשמרות.
 - quiz_records.result: pass / fail, או ריק (נוכחות בצפייה ורשומות ישנות).
-downgrade: super_role -> super_secretary. מי שהיה לה management לא משוחזרת.
+downgrade: super_role -> super_secretary. התפקיד management וההשבתה לא משוחזרים.
 
 Revision ID: f1a201c0de01
-Revises: 5f7070069dc8
+Revises: a7c3d9e1f201
 """
 import json
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f1a201c0de01"
-down_revision = "5f7070069dc8"
+down_revision = "a7c3d9e1f201"
 branch_labels = None
 depends_on = None
 
@@ -30,6 +30,7 @@ def _map_roles(change) -> None:
 
 
 def upgrade() -> None:
+    op.execute("UPDATE users SET active = false WHERE CAST(roles AS jsonb) = '[\"management\"]'::jsonb")
     _map_roles(lambda rs: [n for r in rs for n in (
         ("super_role", "secretary") if r == "super_secretary" else () if r == "management" else (r,))])
     op.add_column("quiz_records", sa.Column("result", sa.String(length=40), nullable=True))
