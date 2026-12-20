@@ -26,6 +26,7 @@ MATRIX = [
     ("/api/events?scope=mine", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
+    ("/api/me/requests", {STUDENT}),  # P1: הבקשות שלי. הגשה, ביטול והחלטה – tests/test_postponements.py
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
     # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז

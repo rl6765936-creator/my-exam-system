@@ -1750,8 +1750,15 @@
             "type": "integer"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "reason_text": {
             "anyOf": [
@@ -1777,8 +1784,7 @@
           }
         },
         "required": [
-          "event_id",
-          "reason"
+          "event_id"
         ],
         "title": "PostponeIn",
         "type": "object"
@@ -2505,7 +2511,7 @@
         "title": "DecideIn",
         "type": "object"
       },
-      "app__routers__ops__DecideIn": {
+      "app__routers__postponements__DecideIn": {
         "properties": {
           "approve": {
             "title": "Approve",
@@ -7960,7 +7966,7 @@
     },
     "/api/me/postpone": {
       "post": {
-        "operationId": "postpone_api_me_postpone_post",
+        "operationId": "submit_api_me_postpone_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -7996,12 +8002,12 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Postpone"
+        "summary": "Submit"
       }
     },
     "/api/me/postpone/{rid}/cancel": {
       "post": {
-        "operationId": "postpone_cancel_api_me_postpone__rid__cancel_post",
+        "operationId": "cancel_api_me_postpone__rid__cancel_post",
         "parameters": [
           {
             "in": "path",
@@ -8038,7 +8044,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Postpone Cancel"
+        "summary": "Cancel"
       }
     },
     "/api/me/requests": {
@@ -8394,7 +8400,7 @@
     },
     "/api/postpone/{rid}/decide": {
       "post": {
-        "operationId": "postpone_decide_api_postpone__rid__decide_post",
+        "operationId": "decide_api_postpone__rid__decide_post",
         "parameters": [
           {
             "in": "path",
@@ -8410,7 +8416,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__routers__ops__DecideIn"
+                "$ref": "#/components/schemas/app__routers__postponements__DecideIn"
               }
             }
           },
@@ -8441,7 +8447,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Postpone Decide"
+        "summary": "Decide"
       }
     },
     "/api/quiz-records": {

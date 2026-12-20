@@ -23,6 +23,7 @@ from .services import after_exam as ae
 from .services import app_settings
 from .services import events as ev
 from .services import makeup as mk
+from .services import postponements
 from .services import makeup_placement as placement
 from .services import makeup_requests as mr_svc
 from .services.groups import build_participants
@@ -255,7 +256,7 @@ def run():
     # ---------- בקשת דחייה ממתינה ----------
     pp_sid = sorted(sid for sid in ev.participant_ids(up["exam_ms"]) if sid != talmida.id)[0]
     pp_st = db.get(Student, pp_sid)
-    ae.submit_postpone(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one())
+    postponements.submit(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one())
 
     # ---------- מועדי השלמה ----------
     slot_past = MakeupSlot(date=sday(-2), time=time(14, 0), created_by_id=sara.id)

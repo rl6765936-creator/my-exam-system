@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import (
     CallLog, Debt, EmailOutbox, Event, ImportJob, ImportRow,
-    PostponeRequest, QuizRecord, Role, StoredFile, Student,
+    QuizRecord, Role, StoredFile, Student,
     StudentSpecialization, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary,
+    STAFF, WORKERS, bad, can_download_file, forbid, has_role, is_secretary,
     my_subject_ids, require_roles, scope_filter,
 )
 from ..services import after_exam as ae
@@ -36,40 +36,6 @@ def _xlsx(data: bytes, name: str) -> Response:
 
 
 # נוכחות ותוצאות של המבחן המקורי (019–021): routers/attendance.py
-
-# ---------------- בקשת דחייה – צד המרכזת (099) ----------------
-
-class DecideIn(BaseModel):
-    approve: bool
-    note: str | None = None
-
-
-@router.post("/postpone/{rid}/decide")
-def postpone_decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
-    r = db.get(PostponeRequest, rid)
-    if r is None:
-        raise HTTPException(404, "לא נמצא")
-    appr = ae.approver_for_list(db, r.event)
-    if appr is None or appr.id not in acting_ids(db, user):
-        forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
-    ae.decide_postpone(db, r, user, body.approve, body.note)
-    db.commit()
-    return {"ok": True}
-
-
-@router.get("/postpone")
-def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    out = []
-    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).limit(300).all():
-        appr = ae.approver_for_list(db, r.event)
-        if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
-            continue
-        out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
-                    "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
-                    "status": r.status.value, "decision_note": r.decision_note,
-                    "by_secretary": r.submitted_by_id is not None})
-    return out
-
 
 # ---------------- ייבוא (010, 011, 052, 080) ----------------
 
