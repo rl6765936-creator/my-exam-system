@@ -90,17 +90,16 @@ USERS = {
     "student": "talmida",
     "coordinator": "miriam",
     "secretary": "sara",
-    "super_secretary": "rivka",
-    "management": "hanhala",
+    "super_role": "hanhala",  # תפקיד-על בלבד (#201)
 }
 
 # אזור ← נקודת קצה מייצגת ← התפקידים שמורשות
 AREAS = [
     ("student", "/api/me/requests", {"student"}),
     ("coordinator", "/api/home/coordinator", {"coordinator"}),
-    ("secretary", "/api/home/secretary", {"secretary", "super_secretary"}),
-    ("admin", "/api/admin/users", {"super_secretary"}),
-    ("staff", "/api/calendar/central?start=2026-01-01&end=2026-01-31", {"coordinator", "secretary", "super_secretary", "management"}),
+    ("secretary", "/api/home/secretary", {"secretary"}),
+    ("admin", "/api/admin/users", {"super_role"}),
+    ("staff", "/api/calendar/central?start=2026-01-01&end=2026-01-31", {"coordinator", "secretary", "super_role"}),
 ]
 
 

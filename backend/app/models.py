@@ -22,11 +22,11 @@ def E(enum_cls):
 # ---------------- נתוני בסיס (SH-01) ----------------
 
 class Role(str, enum.Enum):
-    """תפקידים בסיסיים (אפיון הרשאות, 2.1). משתמשת יכולה להחזיק כמה תפקידים."""
+    """תפקידים (אפיון הרשאות): תלמידה, מזכירה, מרכזת ותפקיד-על. משתמשת יכולה להחזיק כמה תפקידים –
+    תפקיד-על ניתן למי שהסמינר יחליט, בנוסף לתפקיד שלה או לבד (#201). אין מזכירת-על ואין הנהלה (20.12.2026)."""
     coordinator = "coordinator"  # מרכזת
     secretary = "secretary"  # מזכירה
-    super_secretary = "super_secretary"  # מזכירת-על
-    management = "management"  # הנהלה
+    super_role = "super_role"  # תפקיד-על (#201): כל המוסד, ניהול משתמשות והגדרות, אישור במקום מרכזת בדחוף / באיחור
     student = "student"  # תלמידה
 
 
@@ -156,7 +156,7 @@ class CoordinatorSpecialization(Base):
 
 
 class Note(Base):
-    """הערת הנהלה על אירוע או על תלמידה. תלמידות לא רואות אותן."""
+    """הערה של בעלת תפקיד-על על אירוע או על תלמידה (עד 20.12.2026: הערת הנהלה). תלמידות לא רואות אותן."""
     __tablename__ = "notes"
     id: Mapped[int] = mapped_column(primary_key=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -796,7 +796,7 @@ class ResultListApproval(Base):
 
 
 class QuizRecord(Base):
-    """בוחן או נוכחות בצפייה (פריט, תאריך, מקצוע, תלמידה, נכחה / חסרה). אפיון טכנולוגי §4.5, משימה 052.
+    """בוחן (תלמידה שלא עברה) או נוכחות בצפייה (נכחה / חסרה). אפיון טכנולוגי §4.5, משימה 052, ט6.
 
     רשומה אחת לכל (סוג, תלמידה, מקצוע, פריט, תאריך): אותה שורה מקובץ אחר מזוהה ככפולה (החלטה 191).
     """
@@ -811,7 +811,10 @@ class QuizRecord(Base):
     date: Mapped[date] = mapped_column(Date)
     subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
-    present: Mapped[bool] = mapped_column(Boolean)
+    present: Mapped[bool | None] = mapped_column(Boolean)  # צפייה: נכחה / חסרה. בוחן: ריק
+    # בוחן (ט6, #201): נרשמת רק תלמידה שלא עברה (passed=False). אין ציונים; grade נשאר ריק עד שיוחלט להוסיף
+    passed: Mapped[bool | None] = mapped_column(Boolean)
+    grade: Mapped[float | None] = mapped_column()
     import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"), index=True)
     student: Mapped[Student] = relationship()
     subject: Mapped[Subject | None] = relationship()

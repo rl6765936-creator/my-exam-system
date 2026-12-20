@@ -14,7 +14,7 @@ from ..models import (
     User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary,
+    STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary, is_super,
     require_roles, scope_filter,
 )
 from ..services import after_exam as ae
@@ -45,29 +45,36 @@ class DecideIn(BaseModel):
 
 
 @router.post("/postpone/{rid}/decide")
-def postpone_decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+def postpone_decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator, Role.super_role)),
+                    db: Session = Depends(get_db)):
+    """מרכזת המקצוע (או המחליפה). תפקיד-על – רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן, עם סיבה חובה (#201)."""
     r = db.get(PostponeRequest, rid)
     if r is None:
         raise HTTPException(404, "לא נמצא")
     appr = ae.approver_for_list(db, r.event)
-    if appr is None or appr.id not in acting_ids(db, user):
-        forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
-    ae.decide_postpone(db, r, user, body.approve, body.note)
+    if appr is None or not has_role(user, Role.coordinator) or appr.id not in acting_ids(db, user):
+        if not is_super(user):
+            forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
+        ae.decide_postpone_by_super(db, r, user, body.approve, body.note, appr)
+    else:
+        ae.decide_postpone(db, r, user, body.approve, body.note)
     db.commit()
     return {"ok": True}
 
 
 @router.get("/postpone")
-def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
+def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
+                  db: Session = Depends(get_db)):
     out = []
     for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).limit(300).all():
         appr = ae.approver_for_list(db, r.event)
-        if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
+        if not (is_secretary(user) or is_super(user)) and (appr is None or appr.id not in acting_ids(db, user)):
             continue
         out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
                     "status": r.status.value, "decision_note": r.decision_note,
-                    "by_secretary": r.submitted_by_id is not None})
+                    "by_secretary": r.submitted_by_id is not None,
+                    "super_may_decide": r.status.value == "pending" and ae.super_may_decide_postpone(db, r)})
     return out
 
 
@@ -131,7 +138,8 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
         forbid()  # תבנית רק למי שמורשית לייבא את הסוג
     cols = list(t.columns)
     if kind == "board":
-        cols += ["מורה", "ימים חסומים לפני"]
+        from ..services.board_import import OPTIONAL_COLUMNS
+        cols += OPTIONAL_COLUMNS
     return _xlsx(importer.template_xlsx(cols, []), f"{kind}-template.xlsx")
 
 
@@ -186,7 +194,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
                  q: str | None = None, start: date | None = None, end: date | None = None,
                  present: bool | None = None, limit: int = 500,
                  user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+    """רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.
     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות."""
     if kind is not None and kind not in ae.QUIZ_KIND_LABEL:
         bad("סוג לא מוכר (quiz / viewing)")
@@ -217,7 +225,7 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
         {"id": r.id, "kind": r.kind, "kind_label": ae.QUIZ_KIND_LABEL[r.kind], "item": r.item_name,
          "date": r.date.isoformat(), "subject_id": r.subject_id, "subject": r.subject.name if r.subject else None,
          "student_id": r.student_id, "student": r.student.full_name, "national_id": r.student.national_id,
-         "present": r.present, "import_id": r.import_id,
+         "present": r.present, "passed": r.passed, "import_id": r.import_id,
          "filename": r.import_job.filename if r.import_job else None} for r in rows]}
 
 
@@ -228,10 +236,10 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
 
 @router.get("/reports/old-debts")
 def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,
-              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
+              user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
               db: Session = Depends(get_db)):
     """049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-    מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
+    מזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307)."""
     months, cutoff = mk.old_duty_cutoff(db)
     q = (db.query(Debt).join(Debt.event).join(Debt.student)
          .filter(Debt.status.in_(list(mk.OPEN_DEBT)), Debt.created_at < cutoff))

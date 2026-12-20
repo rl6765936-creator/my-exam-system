@@ -3121,7 +3121,7 @@
     },
     "/api/approvals/{rid}/vote": {
       "post": {
-        "description": "מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505).",
+        "description": "מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505).\nתפקיד-על: אישור או דחייה, רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן, עם סיבה חובה בשדה note (#201).",
         "operationId": "vote_api_approvals__rid__vote_post",
         "parameters": [
           {
@@ -3516,7 +3516,7 @@
     },
     "/api/calendar/central": {
       "get": {
-        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.",
+        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.",
         "operationId": "central_calendar_api_calendar_central_get",
         "parameters": [
           {
@@ -5256,7 +5256,7 @@
     },
     "/api/events/{eid}/notes": {
       "post": {
-        "description": "הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.",
+        "description": "הערה של בעלת תפקיד-על על אירוע (במקום הערת ההנהלה, #201) – מגיעה למרכזת של האירוע בסיכום היומי.",
         "operationId": "event_note_api_events__eid__notes_post",
         "parameters": [
           {
@@ -6798,7 +6798,7 @@
     },
     "/api/makeup-requests/eligibility": {
       "get": {
-        "description": "בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.",
+        "description": "בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.\nתפקיד-על (#201): כל הבקשות במוסד, ובכל שורה super_may_decide (דחוף או שהמרכזת לא ענתה בזמן).",
         "operationId": "eligibility_queue_api_makeup_requests_eligibility_get",
         "responses": {
           "200": {
@@ -6828,7 +6828,7 @@
         "summary": "Eligibility Queue"
       },
       "post": {
-        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).",
+        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. מרכזת המקצוע (או המחליפה שלה).\nתפקיד-על (#201): בקשה שאינה בתחום שלה – רק כשהיא דחופה או שהמרכזת לא ענתה בזמן, עם סיבה חובה (note).",
         "operationId": "eligibility_decide_api_makeup_requests_eligibility_post",
         "requestBody": {
           "content": {
@@ -8514,6 +8514,7 @@
     },
     "/api/postpone/{rid}/decide": {
       "post": {
+        "description": "מרכזת המקצוע (או המחליפה). תפקיד-על – רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן, עם סיבה חובה (#201).",
         "operationId": "postpone_decide_api_postpone__rid__decide_post",
         "parameters": [
           {
@@ -8566,7 +8567,7 @@
     },
     "/api/quiz-records": {
       "get": {
-        "description": "רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.\nq: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.",
+        "description": "רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.\nq: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.",
         "operationId": "quiz_records_api_quiz_records_get",
         "parameters": [
           {
@@ -8724,7 +8725,7 @@
     },
     "/api/reports/old-debts": {
       "get": {
-        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
+        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
         "operationId": "old_debts_api_reports_old_debts_get",
         "parameters": [
           {

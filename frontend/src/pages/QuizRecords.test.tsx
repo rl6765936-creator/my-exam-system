@@ -16,17 +16,20 @@ afterEach(() => {
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
 const ROWS: QuizRecordRow[] = [
-  { id: 1, kind: 'quiz', kind_label: 'בוחן', item: 'בוחן 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
+  { id: 1, kind: 'viewing', kind_label: 'צפייה', item: 'צפייה 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
     student_id: 5, student: 'דבורה כהן', national_id: '300000015', present: true, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
-  { id: 2, kind: 'quiz', kind_label: 'בוחן', item: 'בוחן 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
+  { id: 2, kind: 'viewing', kind_label: 'צפייה', item: 'צפייה 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
     student_id: 6, student: 'רחל לוי', national_id: '300000023', present: false, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
+  // בוחן (ט6, #201): נרשמת רק מי שלא עברה, בלי ציון
+  { id: 3, kind: 'quiz', kind_label: 'בוחן', item: 'בוחן 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
+    student_id: 7, student: 'לאה פרץ', national_id: '300000031', present: null, passed: false, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
 ]
 
 function renderPage(roles: string[]) {
   const fetchMock = vi.fn(async (url: string) => {
     const path = String(url).replace(/^.*\/api/, '')
     if (path.startsWith('/basedata')) return json({ subjects: [{ id: 3, name: 'תכנות' }], home_classes: [], specializations: [] })
-    return json({ total: 2, items: ROWS })
+    return json({ total: 3, items: ROWS })
   })
   vi.stubGlobal('fetch', fetchMock)
   const me = { id: 1, roles } as unknown as Me
@@ -49,8 +52,9 @@ describe('בחנים ונוכחות בצפייה', () => {
     expect(screen.queryByText('300000015')).toBeNull()
     expect(screen.getByText(T.quizzes.present, { selector: 'td span' }).className).toContain('ok')
     expect(screen.getByText(T.quizzes.absent, { selector: 'td span' }).className).toContain('bad')
-    expect(screen.getAllByText('בחנים-דצמבר.xlsx')).toHaveLength(2)
-    expect(screen.getByText(T.quizzes.total(2, 2))).toBeTruthy()
+    expect(screen.getByText(T.quizzes.failed, { selector: 'td span' }).className).toContain('bad')
+    expect(screen.getAllByText('בחנים-דצמבר.xlsx')).toHaveLength(3)
+    expect(screen.getByText(T.quizzes.total(3, 3))).toBeTruthy()
   })
 
   it('טאב "צפייה" וסינון "חסרה" נשלחים לשרת', async () => {
@@ -63,12 +67,12 @@ describe('בחנים ונוכחות בצפייה', () => {
     await waitFor(() => expect(calls().at(-1)).toContain('present=false'))
   })
 
-  it('מרכזת ומזכירה רואות את אזור הייבוא; הנהלה רק צופה', async () => {
+  it('מרכזת ומזכירה רואות את אזור הייבוא; תפקיד-על לבד רק צופה', async () => {
     renderPage(['coordinator'])
     expect(await screen.findByText(T.imports.pick)).toBeTruthy()
     expect(screen.getByRole('button', { name: T.quizzes.template })).toBeTruthy()
     cleanup()
-    renderPage(['management'])
+    renderPage(['super_role'])
     await screen.findByText('דבורה כהן')
     expect(screen.queryByText(T.imports.pick)).toBeNull()
   })

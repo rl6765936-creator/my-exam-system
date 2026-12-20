@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Debt, MakeupRequest, Role, SlotChangeRequest, Student, User
-from ..security import acting_ids, bad, forbid, has_role, in_coordinator_scope, my_subject_ids, require_roles
+from ..security import acting_ids, bad, forbid, has_role, in_coordinator_scope, is_super, my_subject_ids, require_roles
 from ..services import makeup_placement as placement
 from ..services import makeup_requests as svc
 from ..services.school_calendar import SchoolDays
@@ -24,8 +24,9 @@ from ..services.util import CALL_PREF_LABEL, MR_STATUS_LABEL
 
 router = APIRouter()
 STUDENT = require_roles(Role.student)
-OPENERS = require_roles(Role.student, Role.secretary)  # מזכירת-על נחשבת מזכירה
+OPENERS = require_roles(Role.student, Role.secretary)
 COORD = require_roles(Role.coordinator)
+COORD_OR_SUPER = require_roles(Role.coordinator, Role.super_role)
 
 
 def _cards(db: Session, user: User) -> dict:
@@ -86,11 +87,19 @@ def open_requests(body: OpenIn, user: User = Depends(OPENERS), db: Session = Dep
 
 
 @router.get("/makeup-requests/eligibility")
-def eligibility_queue(user: User = Depends(COORD), db: Session = Depends(get_db)):
-    """בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים."""
+def eligibility_queue(user: User = Depends(COORD_OR_SUPER), db: Session = Depends(get_db)):
+    """בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.
+    תפקיד-על (#201): כל הבקשות במוסד, ובכל שורה super_may_decide (דחוף או שהמרכזת לא ענתה בזמן)."""
     sd = SchoolDays(db)
-    return [svc.queue_row(db, mr, sd) for mr in
-            svc.eligibility_queue(db, my_subject_ids(db, user), acting_ids(db, user))]
+    if is_super(user) and not has_role(user, Role.coordinator):
+        mrs = svc.all_awaiting_eligibility(db)
+    else:
+        mrs = svc.eligibility_queue(db, my_subject_ids(db, user), acting_ids(db, user))
+    rows = [svc.queue_row(db, mr, sd) for mr in mrs]
+    if is_super(user):
+        for mr, row in zip(mrs, rows):
+            row["super_may_decide"] = svc.super_may_decide(db, mr, row)
+    return rows
 
 
 class EligibilityIn(BaseModel):
@@ -100,18 +109,22 @@ class EligibilityIn(BaseModel):
 
 
 @router.post("/makeup-requests/eligibility")
-def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה)."""
+def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SUPER), db: Session = Depends(get_db)):
+    """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. מרכזת המקצוע (או המחליפה שלה).
+    תפקיד-על (#201): בקשה שאינה בתחום שלה – רק כשהיא דחופה או שהמרכזת לא ענתה בזמן, עם סיבה חובה (note)."""
     ids = list(dict.fromkeys(body.ids))
     if not ids:
         bad("יש לסמן בקשות")
     mrs = db.query(MakeupRequest).filter(MakeupRequest.id.in_(ids)).all()
     if len(mrs) != len(ids):
         raise HTTPException(404, "בקשה לא נמצאה")
-    for mr in mrs:
-        if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
-            forbid("הבקשה אינה במקצוע שלך")
-    svc.decide_eligibility(db, mrs, user, body.approve, body.note)
+    others = [mr for mr in mrs if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id)]
+    if others and not is_super(user):
+        forbid("הבקשה אינה במקצוע שלך")
+    if others:
+        svc.decide_eligibility_by_super(db, mrs, user, body.approve, body.note, others)
+    else:
+        svc.decide_eligibility(db, mrs, user, body.approve, body.note)
     db.commit()
     return {"ok": True, "count": len(mrs)}
 

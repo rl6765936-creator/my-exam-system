@@ -230,6 +230,7 @@ export interface paths {
         /**
          * Vote
          * @description מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505).
+         *     תפקיד-על: אישור או דחייה, רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן, עם סיבה חובה בשדה note (#201).
          */
         post: operations["vote_api_approvals__rid__vote_post"];
         delete?: never;
@@ -386,7 +387,7 @@ export interface paths {
          * @description הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
          *
          *     `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
-         *     `my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.
+         *     `my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.
          */
         get: operations["central_calendar_api_calendar_central_get"];
         put?: never;
@@ -900,7 +901,7 @@ export interface paths {
         put?: never;
         /**
          * Event Note
-         * @description הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.
+         * @description הערה של בעלת תפקיד-על על אירוע (במקום הערת ההנהלה, #201) – מגיעה למרכזת של האירוע בסיכום היומי.
          */
         post: operations["event_note_api_events__eid__notes_post"];
         delete?: never;
@@ -1554,12 +1555,14 @@ export interface paths {
         /**
          * Eligibility Queue
          * @description בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.
+         *     תפקיד-על (#201): כל הבקשות במוסד, ובכל שורה super_may_decide (דחוף או שהמרכזת לא ענתה בזמן).
          */
         get: operations["eligibility_queue_api_makeup_requests_eligibility_get"];
         put?: never;
         /**
          * Eligibility Decide
-         * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
+         * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. מרכזת המקצוע (או המחליפה שלה).
+         *     תפקיד-על (#201): בקשה שאינה בתחום שלה – רק כשהיא דחופה או שהמרכזת לא ענתה בזמן, עם סיבה חובה (note).
          */
         post: operations["eligibility_decide_api_makeup_requests_eligibility_post"];
         delete?: never;
@@ -2214,7 +2217,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Postpone Decide */
+        /**
+         * Postpone Decide
+         * @description מרכזת המקצוע (או המחליפה). תפקיד-על – רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן, עם סיבה חובה (#201).
+         */
         post: operations["postpone_decide_api_postpone__rid__decide_post"];
         delete?: never;
         options?: never;
@@ -2231,7 +2237,7 @@ export interface paths {
         };
         /**
          * Quiz Records
-         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.
          *     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.
          */
         get: operations["quiz_records_api_quiz_records_get"];
@@ -2253,7 +2259,7 @@ export interface paths {
         /**
          * Old Debts
          * @description 049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-         *     מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
+         *     מזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
          */
         get: operations["old_debts_api_reports_old_debts_get"];
         put?: never;

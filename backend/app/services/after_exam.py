@@ -15,7 +15,7 @@ from ..models import (
     Debt, DebtReason, Event, EventStatus, MakeupRequest,
     MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
 )
-from ..security import bad, in_scope
+from ..security import bad, forbid, in_scope
 from . import bus
 from .events import POSTPONE_TYPES, student_event_link
 from .groups import participant_ids
@@ -34,7 +34,10 @@ from .attendance import (  # noqa: E402,F401
 
 # ---------------- בחנים ונוכחות בצפייה (052) ----------------
 
-QUIZ_COLUMNS = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]
+QUIZ_COLUMNS = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]  # נוכחות בצפייה
+# בחנים (ט6, #201): בלי ציונים. בקובץ רק התלמידות שלא עברו, ולכן אין עמודת נכחה או ציון.
+# הציון נשמר במודל כעמודה ריקה (QuizRecord.grade), כדי שיהיה קל להוסיף עמודת ציון בהמשך.
+QUIZ_FAIL_COLUMNS = ["ת\"ז", "פריט", "תאריך", "מקצוע"]
 PRESENT_VALUES = {"כן", "נכחה", "1", "v", "✓", "+"}
 ABSENT_VALUES = {"לא", "חסרה", "נעדרה", "0", "x", "-"}
 QUIZ_KIND_LABEL = {"quiz": "בוחן", "viewing": "צפייה"}
@@ -72,6 +75,7 @@ class _QuizBase(Template):
     """בחנים ונוכחות בצפייה: שורה לכל תלמידה ופריט (אפיון עסקי §6.1.6, אפיון טכנולוגי §4.5)."""
     columns = QUIZ_COLUMNS
     rec_kind = "quiz"
+    with_presence = True  # צפייה: כן / לא. בחנים: רק מי שלא עברה (ט6)
 
     def key(self, row):
         return (normalize_nid(row.get("ת\"ז")), (row.get("פריט") or "").strip(), parse_day(row.get("תאריך")),
@@ -92,10 +96,19 @@ class _QuizBase(Template):
         uploader = db.get(User, ctx.get("uploader_id")) if ctx.get("uploader_id") else None
         if uploader is None or not in_scope(db, uploader, subj.id):
             return "error", "המקצוע אינו באחריותך"
+        present: bool | None = None
+        skip = False
         raw_presence = (row.get("נכחה") or "").strip()
-        present = parse_presence(raw_presence)
-        if present is None:
-            return "error", ("חסר ערך" if not raw_presence else "ערך לא מוכר") + " בעמודה נכחה (כן / לא)"
+        if self.with_presence:
+            present = parse_presence(raw_presence)
+            if present is None:
+                return "error", ("חסר ערך" if not raw_presence else "ערך לא מוכר") + " בעמודה נכחה (כן / לא)"
+        elif raw_presence:
+            # קובץ בחנים בתבנית הישנה (עם "נכחה"): "לא" = לא עברה ונרשמת, "כן" = עברה ולא נרשמת. ציון – מתעלמות
+            ok = parse_presence(raw_presence)
+            if ok is None:
+                return "error", "ערך לא מוכר בעמודה נכחה (כן / לא)"
+            skip = ok
         st = student_by_nid(db, row.get("ת\"ז"))
         if st is None:
             return "unknown", "ת\"ז לא קיימת במערכת"
@@ -103,16 +116,19 @@ class _QuizBase(Template):
                                              item_name=item[:200], date=d).first():
             return "duplicate", "השורה כבר נקלטה בייבוא קודם"
         return "ok", {"student_id": st.id, "item": item[:200], "date": d.isoformat(), "subject_id": subj.id,
-                      "subject": subj.name, "present": present, "name": st.full_name}
+                      "subject": subj.name, "present": present, "passed": None if self.with_presence else False,
+                      "name": st.full_name, **({"skip": True} if skip else {})}
 
     def save(self, db, items, ctx, user):
         """הוספה בלבד. שורה שנקלטה בינתיים (ייבוא מקביל) מדולגת ולא נספרת (ON CONFLICT DO NOTHING)."""
         saved = 0
         for it in items:
+            if it.get("skip"):
+                continue  # בוחן: תלמידה שעברה (קובץ בתבנית הישנה) – לא נרשמת
             res = db.execute(pg_insert(QuizRecord).values(
                 kind=self.rec_kind, item_name=it["item"], date=date.fromisoformat(it["date"]),
                 subject_id=it["subject_id"], student_id=it["student_id"], present=it["present"],
-                import_id=ctx.get("import_id"),
+                passed=it.get("passed"), import_id=ctx.get("import_id"),
             ).on_conflict_do_nothing(constraint="uq_quiz_records_fact").returning(QuizRecord.id))
             saved += res.first() is not None
         return saved
@@ -120,9 +136,12 @@ class _QuizBase(Template):
 
 @register
 class QuizTemplate(_QuizBase):
+    """בחנים (ט6, #201): כל שורה היא תלמידה שלא עברה את הבוחן. בלי ציון ובלי נוכחות."""
     kind = "quiz"
-    title = "בחנים"
+    title = "בחנים – תלמידות שלא עברו"
     rec_kind = "quiz"
+    columns = QUIZ_FAIL_COLUMNS
+    with_presence = False
 
 
 @register
@@ -223,7 +242,8 @@ def cancel_postpone(db: Session, r: PostponeRequest, actor: User) -> None:
                channels=("digest",))
 
 
-def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None) -> None:
+def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None,
+                    student_sees_note: bool = True) -> None:
     if r.status != PostponeStatus.pending:
         bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
     if not approve and not (note or "").strip():
@@ -242,7 +262,39 @@ def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool,
         bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
     else:
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
-               body=f"נימוק: {note}", link=student_event_link(r.event))
+               body=f"נימוק: {note}" if student_sees_note else "לפרטים אפשר לפנות למרכזת",
+               link=student_event_link(r.event))
+
+
+def postpone_overdue(db: Session, r: PostponeRequest) -> bool:
+    """המרכזת לא ענתה בזמן: עבר זמן התגובה הרגיל (approval.response_hours.normal, בשעות של ימי לימודים) מההגשה."""
+    from .approvals import deadline_after
+    return now() >= deadline_after(db, r.created_at, app_settings.get("approval.response_hours.normal", db))
+
+
+def super_may_decide_postpone(db: Session, r: PostponeRequest) -> bool:
+    from .super_role import urgent_by_date
+    return urgent_by_date(db, r.event.date) or postpone_overdue(db, r)
+
+
+def decide_postpone_by_super(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None,
+                             coordinator: User | None) -> None:
+    """תפקיד-על מחליטה במקום מרכזת המקצוע (#201): רק כשהמבחן קרוב (דחוף) או שהמרכזת לא ענתה בזמן. סיבה חובה,
+    המרכזת מקבלת הודעה, וההחלטה נרשמת בהיסטוריה בשם בעלת התפקיד. התלמידה רואה רק את ההחלטה. לא על בקשה
+    שהיא עצמה הגישה. בלי commit."""
+    from . import super_role
+    if r.status != PostponeStatus.pending:
+        bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
+    if r.submitted_by_id == actor.id:
+        forbid(super_role.OWN_REQUEST)
+    reason = super_role.check(super_role.urgent_by_date(db, r.event.date), postpone_overdue(db, r), note)
+    decide_postpone(db, r, actor, approve, reason, student_sees_note=False)
+    r.decision_note = None  # הסיבה של תפקיד-על – למרכזת ובהיסטוריה בלבד, לא לתלמידה
+    super_role.record_and_notify(
+        db, actor, entity_type="postpone", entity_id=r.id,
+        action="החלטה של תפקיד-על במקום המרכזת", coordinators=[coordinator] if coordinator else [],
+        what=f"בקשת הדחייה של {r.student.full_name} ב{r.event.title}", reason=reason, link="/postpone",
+        ref_type="postpone", ref_id=r.id, approved=approve)
 
 
 def my_results(db: Session, student_id: int) -> list[dict]:

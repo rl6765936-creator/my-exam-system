@@ -22,7 +22,8 @@ export type QuizRecordRow = {
   student_id: number
   student: string
   national_id: string
-  present: boolean
+  present: boolean | null
+  passed?: boolean | null // בוחן (ט6, #201): נרשמת רק מי שלא עברה
   import_id: number | null
   filename: string | null
 }
@@ -57,7 +58,7 @@ export function QuizRecords() {
 
   return (
     <div className="stack">
-      <PageHead title={Q.title} sub={has('secretary', 'management') ? Q.subAll : Q.subMine} />
+      <PageHead title={Q.title} sub={has('secretary', 'super_role') ? Q.subAll : Q.subMine} />
       <Tabs value={kind} tabs={[['quiz', Q.kinds.quiz], ['viewing', Q.kinds.viewing]]}
         onChange={(k) => { setKind(k); setPreview(null); setResult(null) }} />
 
@@ -118,7 +119,7 @@ export function QuizRecords() {
                   <td>{r.item}</td>
                   <td>{r.subject}</td>
                   <td className="num">{short(r.date)}</td>
-                  <td>{r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
+                  <td>{r.kind === 'quiz' ? <span className="tag bad">{Q.failed}</span> : r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
                   <td className="faint">{r.filename ?? Q.manual}</td>
                 </tr>
               ))}</tbody>

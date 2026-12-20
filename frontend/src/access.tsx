@@ -7,12 +7,15 @@ import { hasRole, useAuth, type Me, type Role } from './auth'
 import { T } from './texts'
 import { useToast } from './ui'
 
-const STAFF: Role[] = ['coordinator', 'secretary', 'management']
+const STAFF: Role[] = ['coordinator', 'secretary', 'super_role']
 const WORKERS: Role[] = ['coordinator', 'secretary']
 const STUDENT: Role[] = ['student']
 const COORDINATOR: Role[] = ['coordinator']
-const SECRETARY: Role[] = ['secretary'] // כולל מזכירת-על
-const ADMIN: Role[] = ['super_secretary']
+const SECRETARY: Role[] = ['secretary']
+const ADMIN: Role[] = ['super_role'] // תפקיד-על (#201): משתמשות, מקצועות והגדרות
+// מסכי החלטה שבהם תפקיד-על מחליטה במקום המרכזת – רק בדחוף או כשהמרכזת לא ענתה בזמן (#201)
+const WORKERS_AND_SUPER: Role[] = ['coordinator', 'secretary', 'super_role']
+const COORDINATOR_AND_SUPER: Role[] = ['coordinator', 'super_role']
 
 /** כל המסכים והתפקידים שמורשות להיכנס אליהם. מסך שלא מופיע כאן חסום לכולן. */
 export const ROUTE_ROLES: Record<string, Role[]> = {
@@ -39,10 +42,10 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/coordinator/events': COORDINATOR,
   '/coordinator/debts': COORDINATOR,
   '/coordinator/calls': COORDINATOR,
-  '/coordinator/eligibility': COORDINATOR, // M3, M4: אישור בקשות השלמה (יום וסיבה)
+  '/coordinator/eligibility': COORDINATOR_AND_SUPER, // M3, M4: אישור בקשות השלמה (יום וסיבה)
   '/coordinator/makeup-lookup': COORDINATOR, // M4: "חובה להגיע אליה" – בקשות של תלמידה לפי ת"ז
   '/coordinator/settings': COORDINATOR, // U2: ההגדרות שלי – כל מרכזת רק את שלה
-  '/postpone': WORKERS, // הרשימה בשרת פתוחה גם למזכירות; ההחלטה עצמה רק למרכזת
+  '/postpone': WORKERS_AND_SUPER, // הרשימה פתוחה גם למזכירות; ההחלטה – המרכזת, ותפקיד-על בדחוף או באיחור
   // מזכירות
   '/secretary/today': SECRETARY,
   '/secretary/queue': SECRETARY,
@@ -57,8 +60,8 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // E8 (#157): התנגשויות מהלוח המיובא (F12). מזכירות – הכול; מרכזת – שלה
   '/import-clashes': WORKERS,
   // בקשות אישור על התנגשות (E4)
-  '/approvals': WORKERS,
-  '/approvals/:id': WORKERS,
+  '/approvals': WORKERS_AND_SUPER,
+  '/approvals/:id': WORKERS_AND_SUPER,
 }
 
 /** מסכים שנפתחים בלי התחברות (משימה 107). הם לא בטבלה, כי אין בהם מידע של אף משתמשת. */
@@ -84,7 +87,7 @@ export function landingPath(me: Pick<Me, 'roles' | 'settings'> | null): string {
   if (hasRole(me, 'student')) return '/me'
   if (hasRole(me, 'coordinator')) return me.settings?.landing === 'board' ? '/board' : '/home'
   if (hasRole(me, 'secretary')) return '/secretary/today'
-  if (hasRole(me, 'management')) return '/board'
+  if (hasRole(me, 'super_role')) return '/board'
   return '/'
 }
 

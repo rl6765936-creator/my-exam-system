@@ -56,22 +56,21 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {!has('coordinator') && L('/approvals', T.approvals.nav)}
         </>
       )}
-      {has('management') && (
+      {has('super_role') && (
         <>
-          <div className="nav-sec">{T.nav.sections.management}</div>
+          <div className="nav-sec">{T.nav.sections.superRole}</div>
           {!has('coordinator', 'secretary') && L('/quiz-records', T.quizzes.nav)}
-          {L('/debts', T.nav.management.openDebts)}
-        </>
-      )}
-      {has('super_secretary') && (
-        <>
+          {!has('secretary') && L('/debts', T.nav.superRole.openDebts)}
+          {!has('coordinator', 'secretary') && L('/approvals', T.approvals.nav)}
+          {!has('coordinator') && L('/coordinator/eligibility', T.nav.superRole.eligibility)}
+          {!has('coordinator', 'secretary') && L('/postpone', T.nav.coordinator.postpones)}
           <div className="nav-sec">{T.nav.sections.admin}</div>
           {L('/admin', T.nav.admin.users)}
           {L('/admin/settings', T.nav.admin.systemSettings)}
         </>
       )}
       <div className="nav-sec">{T.nav.sections.general}</div>
-      {has('coordinator', 'secretary', 'management') && L('/settings', T.nav.settings)}
+      {has('coordinator', 'secretary', 'super_role') && L('/settings', T.nav.settings)}
       {L('/demo', T.nav.demo)}
     </>
   )

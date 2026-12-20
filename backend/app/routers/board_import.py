@@ -12,7 +12,7 @@ from ..security import acting_ids, is_secretary, require_roles
 from ..services import board_import as bi
 
 router = APIRouter()
-SEC = require_roles(Role.secretary)  # מזכירת-על נחשבת גם מזכירה
+SEC = require_roles(Role.secretary)
 
 
 @router.get("/imports/{iid}/clash-report")

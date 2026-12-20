@@ -3,7 +3,7 @@
 איך מגינים על נקודת קצה חדשה (פירוט ב-CLAUDE.md):
     @router.get("/x")
     def x(user: User = Depends(require_roles(Role.secretary))): ...
-מזכירת-על נחשבת גם מזכירה.
+תפקיד-על (#201) רואה את כל המוסד ומנהלת משתמשות והגדרות; היא לא נחשבת מזכירה או מרכזת.
 תחום אחריות: רשימה מסוננת ב-scope_filter (מחוץ לתחום = לא מופיע), ופעולה על פריט בודד
 מחוץ לתחום מחזירה 403 (can_manage_event / in_scope + forbid).
 """
@@ -121,10 +121,7 @@ def expand(roles) -> set[str]:
 
 
 def user_roles(user: User) -> set[str]:
-    r = set(user.roles or [])
-    if Role.super_secretary.value in r:
-        r.add(Role.secretary.value)
-    return r
+    return set(user.roles or [])
 
 
 def has_role(user: User, *roles) -> bool:
@@ -139,12 +136,17 @@ def require_roles(*roles: Role):
     return dep
 
 
-STAFF = (Role.coordinator, Role.secretary, Role.super_secretary, Role.management)
-WORKERS = (Role.coordinator, Role.secretary, Role.super_secretary)  # בלי הנהלה (צפייה בלבד)
+STAFF = (Role.coordinator, Role.secretary, Role.super_role)
+WORKERS = (Role.coordinator, Role.secretary)  # יוצרות ומשנות אירועים (בלי תפקיד-על לבד)
 
 
 def is_secretary(user: User) -> bool:
     return has_role(user, Role.secretary)
+
+
+def is_super(user: User) -> bool:
+    """בעלת תפקיד-על (#201, open-questions ט7, ט32)."""
+    return has_role(user, Role.super_role)
 
 
 def is_kodesh(user: User) -> bool:
@@ -188,8 +190,8 @@ def my_specialization_ids(db: Session, user: User) -> set[int]:
 # ---------- סינון לפי תחום אחריות (משימה 004, אפיון טכנולוגי 3.2) ----------
 
 def sees_whole_institution(user: User) -> bool:
-    """מזכירות והנהלה רואות את כל המוסד."""
-    return is_secretary(user) or has_role(user, Role.management)
+    """מזכירות ותפקיד-על רואות את כל המוסד."""
+    return is_secretary(user) or is_super(user)
 
 
 def _scope_condition(db: Session, user: User, subject_col, owner_col):
@@ -210,7 +212,7 @@ def _scope_condition(db: Session, user: User, subject_col, owner_col):
 def scope_filter(db: Session, user: User, query: Query, *, subject_col=None, owner_col=None) -> Query:
     """מסננת שאילתה לפי תחומי האחריות של המשתמשת המחוברת.
 
-    מזכירה והנהלה: הכול. מרכזת: שורות של המקצועות שלה (subject_col), ושורות בלי מקצוע של אירועים
+    מזכירה ותפקיד-על: הכול. מרכזת: שורות של המקצועות שלה (subject_col), ושורות בלי מקצוע של אירועים
     שלה (owner_col). כל תפקיד אחר: רשימה ריקה (לתלמידה יש נקודות קצה משלה תחת /api/student).
     """
     cond = _scope_condition(db, user, subject_col, owner_col)
@@ -223,7 +225,7 @@ def in_scope(db: Session, user: User, subject_id: int | None, owner_id: int | No
 
 
 def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
-    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות והנהלה."""
+    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות ותפקיד-על."""
     if not has_role(user, Role.coordinator):
         return False
     if subject_id is not None:
@@ -272,7 +274,7 @@ def manageable_events(db: Session, user: User, query: Query) -> Query:
 
 def full_event_view(db: Session, user: User, event: Event) -> bool:
     """צפייה מלאה (כולל הערות פנימיות, קבצים ושמות). אחרת – רק פרטי תכנון."""
-    if is_secretary(user) or has_role(user, Role.management):
+    if sees_whole_institution(user):
         return True
     return can_manage_event(db, user, event)
 
@@ -280,7 +282,7 @@ def full_event_view(db: Session, user: User, event: Event) -> bool:
 def can_download_file(db: Session, user: User, f) -> bool:
     """הורדת קובץ (משימה 009). תלמידות לא מקבלות קבצים (אפיון עסקי: חלונית פרטי אירוע).
 
-    מזכירות והנהלה: הכול. מי שהעלתה: את הקובץ שלה. קובץ מצורף לאירוע: מי שיש לה צפייה מלאה באירוע.
+    מזכירות ותפקיד-על: הכול. מי שהעלתה: את הקובץ שלה. קובץ מצורף לאירוע: מי שיש לה צפייה מלאה באירוע.
     טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו.
     """
     from .models import EventFile, MakeupForm

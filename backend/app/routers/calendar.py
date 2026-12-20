@@ -14,7 +14,7 @@ from ..security import STAFF, bad, require_roles
 from ..services import school_calendar as cal
 
 router = APIRouter()
-EDIT = require_roles(Role.secretary)  # מזכירה ומזכירת-על
+EDIT = require_roles(Role.secretary)
 READ = require_roles(*STAFF, Role.student)
 MAX_SCHOOL_DAYS_RANGE = 400
 

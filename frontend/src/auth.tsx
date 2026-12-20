@@ -37,13 +37,12 @@ type Ctx = {
   has: (...roles: string[]) => boolean
 }
 
-export type Role = 'student' | 'coordinator' | 'secretary' | 'super_secretary' | 'management'
+export type Role = 'student' | 'coordinator' | 'secretary' | 'super_role'
 
-/** האם למשתמשת יש אחד מהתפקידים. מזכירת-על נחשבת גם מזכירה (כמו ב-security.py בשרת). */
+/** האם למשתמשת יש אחד מהתפקידים (כמו ב-security.py בשרת). תפקיד-על (#201) לא נחשב מזכירה או מרכזת. */
 export function hasRole(me: Pick<Me, 'roles'> | null, ...roles: string[]): boolean {
   if (!me) return false
   const rs = new Set(me.roles)
-  if (rs.has('super_secretary')) rs.add('secretary')
   return roles.some((r) => rs.has(r))
 }
 

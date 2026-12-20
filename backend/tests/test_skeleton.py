@@ -30,8 +30,7 @@ ROLE_USERS = {
     "coordinator": "miriam",
     "kodesh": "bracha",
     "secretary": "sara",
-    "super_secretary": "rivka",
-    "management": "hanhala",
+    "super_role": "hanhala",  # תפקיד-על בלבד (#201)
     "student": "talmida",
 }
 
@@ -49,10 +48,10 @@ def test_every_role_can_log_in_and_get_own_profile(client, as_, role, username):
 
 
 @pytest.mark.parametrize("role,username", ROLE_USERS.items())
-def test_user_admin_only_for_super_secretary(client, as_, role, username):
-    """ניהול משתמשות שמור למזכירת-על בלבד, והבדיקה נעשית בשרת."""
+def test_user_admin_only_for_super_role(client, as_, role, username):
+    """ניהול משתמשות שמור לתפקיד-על בלבד (#201), והבדיקה נעשית בשרת."""
     status = client.get("/api/admin/users", headers=as_(username)).status_code
-    assert status == (200 if role == "super_secretary" else 403)
+    assert status == (200 if role == "super_role" else 403)
 
 
 def test_single_migration_head():

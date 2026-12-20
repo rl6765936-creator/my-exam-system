@@ -20,7 +20,7 @@ export type ApprovalRequestView = {
   target_date: string; event: { id: number; title: string; date: string; time: string; status: string }
   requester: { id: number; name: string; phone?: string | null }; approvers: ApprovalVote[]
   clashes: { event_id: number; title: string; date: string; owner_name: string; count: number; subkind_label: string }[]
-  can_vote: boolean; can_cancel: boolean; approve_only?: boolean
+  can_vote: boolean; can_cancel: boolean; approve_only?: boolean; by_super_role?: boolean
 }
 
 export function statusTag(r: Pick<ApprovalRequestView, 'status' | 'urgent'>): string {
@@ -44,10 +44,12 @@ export function ApprovalPage() {
   const act = useAct()
   const { data: r, error, reload } = useApi<ApprovalRequestView>(`/approvals/${id}`)
   const [rejecting, setRejecting] = useState(false)
+  const [superDecision, setSuperDecision] = useState<'approved' | 'rejected' | null>(null)
   if (!r) return <Loading error={error} />
   const vote = async (decision: 'approved' | 'rejected', note?: string) => {
     if (await act(() => post(`/approvals/${r.id}/vote`, { decision, note }), decision === 'approved' ? T.approvals.approvedToast : T.approvals.rejectedToast)) {
       setRejecting(false)
+      setSuperDecision(null)
       reload()
     }
   }
@@ -89,7 +91,22 @@ export function ApprovalPage() {
         </div>
       )}
       {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}</div>}
-      {r.can_vote && (
+      {r.can_vote && r.by_super_role && (
+        <div className="stack-sm">
+          <div className="note">{T.approvals.superNote}</div>
+          {!superDecision ? (
+            <div className="row wrap">
+              <button className="btn primary" onClick={() => setSuperDecision('approved')}>{T.approvals.approveInstead}</button>
+              <button className="btn danger" onClick={() => setSuperDecision('rejected')}>{T.approvals.reject}</button>
+            </div>
+          ) : (
+            <ReasonBox label={T.approvals.superReason} danger={superDecision === 'rejected'}
+              sendText={superDecision === 'approved' ? T.approvals.approveInstead : T.approvals.reject}
+              onSend={(t) => vote(superDecision, t)} onCancel={() => setSuperDecision(null)} />
+          )}
+        </div>
+      )}
+      {r.can_vote && !r.by_super_role && (
         <div className="row wrap">
           <button className="btn primary" onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>
           {!rejecting && !r.approve_only && <button className="btn danger" onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
@@ -114,23 +131,26 @@ function RequestRow({ r }: { r: ApprovalRequestView }) {
 
 export function ApprovalsList() {
   const { has } = useAuth()
-  const canPending = has('coordinator') || has('secretary')
+  const canPending = has('coordinator') || has('secretary') || has('super_role')
   const pending = useApi<ApprovalRequestView[]>(canPending ? '/approvals/pending' : null)
-  const mine = useApi<ApprovalRequestView[]>('/approvals/mine')
+  const canSend = has('coordinator') || has('secretary')
+  const mine = useApi<ApprovalRequestView[]>(canSend ? '/approvals/mine' : null)
   return (
     <div className="stack">
       <PageHead title={T.approvals.title} />
       {canPending && (
         <div className="stack-sm">
-          <h2>{has('coordinator') ? T.approvals.pendingForMe : T.approvals.overdueTitle}</h2>
-          {!has('coordinator') && <div className="faint">{T.approvals.overdueSub}</div>}
+          <h2>{has('coordinator') ? T.approvals.pendingForMe : has('super_role') ? T.approvals.superTitle : T.approvals.overdueTitle}</h2>
+          {!has('coordinator') && <div className="faint">{has('super_role') ? T.approvals.superNote : T.approvals.overdueSub}</div>}
           {!pending.data ? <Loading error={pending.error} /> : pending.data.length ? pending.data.map((r) => <RequestRow key={r.id} r={r} />) : <Empty>{has('coordinator') ? T.approvals.nonePending : T.approvals.noneOverdue}</Empty>}
         </div>
       )}
-      <div className="stack-sm">
-        <h2>{T.approvals.sent}</h2>
-        {!mine.data ? <Loading error={mine.error} /> : mine.data.length ? mine.data.map((r) => <RequestRow key={r.id} r={r} />) : <Empty>{T.approvals.noneSent}</Empty>}
-      </div>
+      {canSend && (
+        <div className="stack-sm">
+          <h2>{T.approvals.sent}</h2>
+          {!mine.data ? <Loading error={mine.error} /> : mine.data.length ? mine.data.map((r) => <RequestRow key={r.id} r={r} />) : <Empty>{T.approvals.noneSent}</Empty>}
+        </div>
+      )}
     </div>
   )
 }

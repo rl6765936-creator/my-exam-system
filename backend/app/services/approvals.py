@@ -34,7 +34,7 @@ from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
     User,
 )
-from ..security import bad, can_manage_event, forbid, has_role, is_secretary
+from ..security import bad, can_manage_event, forbid, has_role, is_secretary, is_super
 from . import app_settings
 from . import clash as engine
 from .history import record
@@ -412,9 +412,22 @@ def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
     return is_secretary(user) and secretary_may_approve(db, req)
 
 
+def super_may_vote(db: Session, req: ApprovalRequest) -> bool:
+    """תפקיד-על (#201): בקשה דחופה, או מרכזת שלא ענתה בזמן (אותו כלל כמו המזכירות – מחצי זמן התגובה)."""
+    if req.status != RequestStatus.pending or not any(v.decision is None for v in req.decisions):
+        return False
+    return bool(req.urgent) or secretary_may_approve(db, req)
+
+
+def can_super_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
+    """לא על בקשה שהיא עצמה הגישה."""
+    return is_super(user) and req.requester_id != user.id and super_may_vote(db, req)
+
+
 def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
-    """המבקשת, המאשרות והמחליפות, מי שמנהלת את האירוע, ומזכירות (שמתבקשות לפנות למאשרת – עסקי §8.2 #6)."""
-    if is_secretary(user):
+    """המבקשת, המאשרות והמחליפות, מי שמנהלת את האירוע, מזכירות (שמתבקשות לפנות למאשרת – עסקי §8.2 #6)
+    ותפקיד-על (כל המוסד)."""
+    if is_secretary(user) or is_super(user):
         return True
     if not has_role(user, Role.coordinator):
         return False
@@ -483,6 +496,8 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
         if mine or can_view_request(db, user, req):
             _closed(req)
         forbid()
+    if not mine and is_super(user):
+        return _vote_by_super(db, req, user, decision, note)
     by_secretary = not mine and is_secretary(user)
     if by_secretary:
         return _vote_by_secretary(db, req, user, decision, note)
@@ -498,6 +513,13 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
         on_behalf = {"on_behalf_of": v.approver.full_name} if user.id != v.approver_id else None
         record(db, "approval", req.id, "אישור" if decision == "approved" else "דחייה", actor=user, approver=user,
                reason=note, new=on_behalf)
+    _after_vote(db, req, user, decision, note)
+    db.flush()
+    return req
+
+
+def _after_vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str | None) -> None:
+    """דחייה סוגרת את הבקשה; אישור של כל הקולות מבצע אותה."""
     event = req.event
     if decision == "rejected":
         _close(db, req, RequestStatus.rejected, REJECTED, user, reason=note)
@@ -508,6 +530,27 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
         _notify_open_voters(db, req, "approval_cancelled", f"הבקשה נסגרה (נדחתה): {event.title}")
     elif all(v.decision == "approved" for v in req.decisions):
         execute(db, req, user)
+
+
+def _vote_by_super(db: Session, req: ApprovalRequest, user: User, decision: str,
+                   note: str | None) -> ApprovalRequest:
+    """בעלת תפקיד-על מחליטה במקום המרכזות שעוד לא ענו (#201): רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן (403),
+    עם סיבה חובה (400). כל קול פתוח נרשם בהיסטוריה בשמה, וכל מרכזת מקבלת הודעה מיד. בלי commit."""
+    from . import super_role
+    if req.requester_id == user.id:
+        forbid(super_role.OWN_REQUEST)
+    reason = super_role.check(bool(req.urgent), secretary_may_approve(db, req), note)
+    t = now()
+    open_votes = [v for v in req.decisions if v.decision is None]
+    for v in open_votes:
+        v.decision, v.note, v.decided_at, v.recorded_by_id = decision, reason, t, user.id
+    coordinators = [c for v in open_votes if (c := db.get(User, v.acting_id or v.approver_id)) is not None]
+    super_role.record_and_notify(
+        db, user, entity_type="approval", entity_id=req.id,
+        action="אישור של תפקיד-על במקום המרכזת" if decision == "approved" else "דחייה של תפקיד-על במקום המרכזת",
+        coordinators=coordinators, what=f"בקשת האישור על {req.event.title}", reason=reason, link=request_link(req),
+        ref_type="approval", ref_id=req.id, approved=decision == "approved")
+    _after_vote(db, req, user, decision, reason)
     db.flush()
     return req
 
@@ -691,12 +734,14 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
         "event": {"id": e.id, "title": e.title, "date": e.date.isoformat(), "time": e.time.strftime("%H:%M"),
                   "status": e.status.value},
         "requester": _person(req.requester), "approvers": approvers, "clashes": clashes,
-        "can_vote": False, "can_cancel": False, "approve_only": False,
+        "can_vote": False, "can_cancel": False, "approve_only": False, "by_super_role": False,
     }
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
         out["can_cancel"] = can_cancel(db, viewer, req)
-        if not out["can_vote"] and can_secretary_vote(db, viewer, req):
+        if not out["can_vote"] and can_super_vote(db, viewer, req):
+            out["can_vote"] = out["by_super_role"] = True  # תפקיד-על: אישור או דחייה, עם סיבה חובה
+        elif not out["can_vote"] and can_secretary_vote(db, viewer, req):
             out["can_vote"] = out["approve_only"] = True  # מזכירה: רק אישור, במקום מרכזת שלא ענתה
     return out
 
@@ -706,9 +751,13 @@ def pending_for(db: Session, user: User) -> list[ApprovalRequest]:
     מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן, ושהיא רשאית לאשר במקומה (החלטה 505)."""
     reqs = db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending) \
         .order_by(ApprovalRequest.due_at).all()
+    mine = [r for r in reqs if any(v.decision is None and can_vote(db, user, v) for v in r.decisions)]
+    if is_super(user):  # תפקיד-על: גם הדחופות ומה שהמרכזת לא ענתה בזמן (#201)
+        ids = {r.id for r in mine}
+        return [r for r in reqs if r.id in ids or can_super_vote(db, user, r)]
     if is_secretary(user) and not has_role(user, Role.coordinator):
         return [r for r in reqs if secretary_may_approve(db, r)]
-    return [r for r in reqs if any(v.decision is None and can_vote(db, user, v) for v in r.decisions)]
+    return mine
 
 
 def sent_by(db: Session, user: User, limit: int = 200) -> list[ApprovalRequest]:

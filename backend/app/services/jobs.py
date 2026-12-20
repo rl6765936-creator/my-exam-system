@@ -45,7 +45,7 @@ class JobSpec:
 
     @property
     def daily_time(self) -> time | None:
-        """השעה היומית הנוכחית. כשהיא פונקציה (הגדרה שמזכירת-על יכולה לשנות) – נקראת עכשיו."""
+        """השעה היומית הנוכחית. כשהיא פונקציה (הגדרה שבעלת תפקיד-על יכולה לשנות) – נקראת עכשיו."""
         if self.daily_at is None:
             return None
         return self.daily_at() if callable(self.daily_at) else self.daily_at

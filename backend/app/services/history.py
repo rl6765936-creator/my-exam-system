@@ -81,20 +81,20 @@ def entries(db: Session, entity_type: str, entity_id: int) -> list[History]:
 def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
     """מי רואה את ההיסטוריה של ישות.
 
-    - מזכירה ומזכירת-על: לפי ההגדרה history.secretary_view (⏳ שאלה 9). ברירת המחדל "all" – הכול.
-    - הנהלה: אירועים וחובות (מה שהיא רשאית לראות לפי תוספת ההרשאות).
+    - מזכירה: לפי ההגדרה history.secretary_view (⏳ שאלה 9). ברירת המחדל "all" – הכול.
+    - תפקיד-על: הכול (#201).
     - מרכזת: רק מה שבתחום האחריות שלה, כולל מה שהיא מטפלת בו כמחליפה (BR-20). מועדי השלמה – כולן.
     - תלמידה: לא.
     """
     from ..models import ApprovalRequest, Call, Debt, Event, MakeupRequest, PostponeRequest
-    from ..security import acting_ids, can_manage_event, has_role, is_secretary
+    from ..security import acting_ids, can_manage_event, has_role, is_secretary, is_super
     from . import app_settings
     from .makeup import subject_coordinator
 
+    if is_super(user):
+        return True  # תפקיד-על רואה את כל המוסד (#201)
     if is_secretary(user):
         return app_settings.get("history.secretary_view", db) == "all"
-    if has_role(user, Role.management) and entity_type in ("event", "debt"):
-        return True
     if not has_role(user, Role.coordinator):
         return False
 

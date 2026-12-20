@@ -24,7 +24,7 @@ def _get(db: Session, rid: int) -> ApprovalRequest:
 
 
 @router.get("/approvals/pending")
-def pending(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
+def pending(user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)), db: Session = Depends(get_db)):
     """בקשות שממתינות לאישור שלי (כולל כמחליפה), לפי יעד התשובה. מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן."""
     return [svc.request_out(db, r, user) for r in svc.pending_for(db, user)]
 
@@ -49,9 +49,10 @@ class VoteIn(BaseModel):
 
 
 @router.post("/approvals/{rid}/vote")
-def vote(rid: int, body: VoteIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
+def vote(rid: int, body: VoteIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.super_role)),
          db: Session = Depends(get_db)):
-    """מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505)."""
+    """מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505).
+    תפקיד-על: אישור או דחייה, רק בבקשה דחופה או כשהמרכזת לא ענתה בזמן, עם סיבה חובה בשדה note (#201)."""
     req = _get(db, rid)
     svc.vote(db, req, user, body.decision, body.note)
     db.commit()

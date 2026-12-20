@@ -22,7 +22,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
 
   return (
     <div>
-      <PageHead title={mine ? 'חובות השלמה במקצועות שלי' : has('management') && !has('secretary') ? 'חובות פתוחים' : 'כל חובות ההשלמה'}
+      <PageHead title={mine ? 'חובות השלמה במקצועות שלי' : has('super_role') && !has('secretary') ? 'חובות פתוחים' : 'כל חובות ההשלמה'}
         sub="חוב נוצר כשרשימת נוכחות מאושרת: נעדרה, לא עברה או דחייה מאושרת" >
         <Seg value={status} onChange={setStatus} options={[['open', 'פתוחות'], ['all', 'כולל סגורות']]} />
       </PageHead>
@@ -59,7 +59,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
                     {has('coordinator') && me?.subjects.some((s) => s.name === d.subject) && ['open', 'in_progress'].includes(d.status) && (
                       <button className="btn sm ghost" onClick={() => setClosing(d)}>סגירה ידנית</button>
                     )}
-                    {has('management') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>הערה</button>}
+                    {has('super_role') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>הערה</button>}
                   </td>
                 </tr>
               ))}

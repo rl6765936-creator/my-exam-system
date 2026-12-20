@@ -193,6 +193,43 @@ def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, appro
     decide(db, mrs, actor, approve, note)
 
 
+def all_awaiting_eligibility(db: Session) -> list[MakeupRequest]:
+    """כל הבקשות שממתינות לזכאות במוסד (התור של תפקיד-על, #201)."""
+    return (db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility)
+            .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
+
+
+def super_may_decide(db: Session, mr: MakeupRequest, row: dict | None = None) -> bool:
+    """תפקיד-על רשאית להחליט במקום המרכזת: יום ההשלמה שנבחר קרוב (דחוף), או שהבקשה ממתינה
+    makeups.eligibility_reminder_days ימי לימודים או יותר (המרכזת לא ענתה בזמן)."""
+    from .super_role import urgent_by_date
+    row = row or queue_row(db, mr)
+    return urgent_by_date(db, mr.slot.date if mr.slot else None) or bool(row["overdue"])
+
+
+def decide_eligibility_by_super(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool,
+                                note: str | None, others: list[MakeupRequest]) -> None:
+    """בעלת תפקיד-על מחליטה במקום מרכזת המקצוע (#201). כל בקשה שאינה בתחום שלה (others) חייבת להיות דחופה או
+    באיחור (403), וסיבה חובה (400). המרכזת מקבלת הודעה, וההחלטה נרשמת בהיסטוריה בשם בעלת התפקיד; התלמידה רואה רק
+    את ההחלטה. לא על בקשה שהיא עצמה פתחה. בלי commit."""
+    from . import super_role
+    from ..security import forbid
+    if any(mr.opened_by_id == actor.id for mr in others):
+        forbid(super_role.OWN_REQUEST)
+    sd = SchoolDays(db)
+    allowed = all(super_may_decide(db, mr, queue_row(db, mr, sd)) for mr in others)
+    reason = super_role.check(allowed, False, note)
+    decide_eligibility(db, mrs, actor, approve, reason)
+    for mr in others:
+        mr.eligibility_note = None  # הסיבה – למרכזת ובהיסטוריה בלבד, לא לתלמידה
+        d = mr.debt
+        super_role.record_and_notify(
+            db, actor, entity_type="makeup_request", entity_id=mr.id,
+            action="החלטת זכאות של תפקיד-על במקום המרכזת", coordinators=_approvers(db, d),
+            what=f"בקשת ההשלמה של {d.student.full_name} ב{d.event.title}", reason=reason,
+            link="/coordinator/eligibility", ref_type="makeup_request", ref_id=mr.id, approved=approve)
+
+
 # ---------------- 048: תזכורת ----------------
 
 def run_eligibility_reminders(db: Session) -> dict:
@@ -226,5 +263,5 @@ def run_eligibility_reminders(db: Session) -> dict:
     return {"reminded": n}
 
 
-__all__ = ["ACTIVE_MR", "decide_eligibility", "duty_card", "eligibility_queue", "open_duties", "open_requests",
-           "previous_attempts", "queue_row", "run_eligibility_reminders", "student_status"]
+__all__ = ["ACTIVE_MR", "all_awaiting_eligibility", "decide_eligibility", "decide_eligibility_by_super", "duty_card", "eligibility_queue", "open_duties", "open_requests",
+           "previous_attempts", "queue_row", "run_eligibility_reminders", "student_status", "super_may_decide"]
