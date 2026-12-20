@@ -1,7 +1,7 @@
 """merge C1 and rest days heads (S2)
 
 Revision ID: b51fc74a2bf4
-Revises: a600b5ab7e01, c1a6e163b001
+Revises: f1a9d2c7b3e5, c1a6e163b001
 Create Date: 2026-12-20 07:58:04.966368
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b51fc74a2bf4'
-down_revision: Union[str, Sequence[str], None] = ('a600b5ab7e01', 'c1a6e163b001')
+down_revision: Union[str, Sequence[str], None] = ('f1a9d2c7b3e5', 'c1a6e163b001')
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
