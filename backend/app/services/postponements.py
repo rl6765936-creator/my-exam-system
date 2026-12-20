@@ -157,6 +157,9 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
     note = (note or "").strip() or None
     if not approve and not note:
         bad("דחייה מחייבת נימוק")
+    if approve and r.student_id not in participant_ids(r.event):
+        # הגנה: הבקשה מתבטלת כשהיא יוצאת מהרשימה, אבל אישור לא יוצר חובה למבחן שהיא לא רשומה אליו (FIX62, החלטה 1320)
+        bad("אי אפשר לאשר: התלמידה כבר לא ברשימת הנבחנות של המבחן")
     if approve:
         _check_duty_allows_approval(db, r)  # לפני כל שינוי: אישור לא דורס חובה שכבר בטיפול או שנסגרה (החלטה 370)
     r.status = PostponeStatus.approved if approve else PostponeStatus.rejected

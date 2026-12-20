@@ -73,6 +73,16 @@ def _secretary_on_behalf_reset(seeded):
 
 
 @pytest.fixture()
+def settings_cache_pinned(monkeypatch):
+    """לבדיקות שסופרות שאילתות: מטמון ההגדרות (app_settings) לא פג באמצע המדידה. בלי זה, כשהריצה איטית
+    (עומס) ועוברות 60 שניות (CACHE_SECONDS) בין החימום למדידה, נוספת שאילתה אחת של טעינת ההגדרות, והבדיקה
+    נכשלת בלי קשר לקוד (FIX75, החלטה 1470). invalidate() עדיין טוען מחדש מיד."""
+    from app.services import app_settings
+    monkeypatch.setattr(app_settings, "CACHE_SECONDS", float("inf"))
+    yield
+
+
+@pytest.fixture()
 def db():
     s = SessionLocal()
     yield s
