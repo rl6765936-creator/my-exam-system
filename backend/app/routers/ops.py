@@ -21,6 +21,7 @@ from ..services import after_exam as ae
 from ..services import home as hm
 from ..services import makeup as mk
 from ..services import importer
+from ..services.board_import import OPTIONAL_COLUMNS
 from ..services.digest import info_items
 from ..services import files
 from ..services.jobs import run_job
@@ -131,7 +132,7 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
         forbid()  # תבנית רק למי שמורשית לייבא את הסוג
     cols = list(t.columns)
     if kind == "board":
-        cols += ["מורה", "ימים חסומים לפני"]
+        cols += OPTIONAL_COLUMNS
     return _xlsx(importer.template_xlsx(cols, []), f"{kind}-template.xlsx")
 
 
