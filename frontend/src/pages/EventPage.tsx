@@ -72,7 +72,8 @@ export default function EventPage() {
         {e.can_manage && published && (
           <>
             <button className="btn" onClick={() => setModal('details')}>{T.eventPage.fixDetails}</button>
-            {(!e.fixed || isExternal(e)) && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
+            {/* גם במבחן "קבוע": המרכזת מזיזה אותו בעצמה, "קבוע" רק מוציא אותו משרשרת ההחלפות (שאלה 2, החלטה 1432) */}
+            {e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
             <button className="btn danger" onClick={() => setModal('cancel')}>{T.eventPage.cancelEvent}</button>
           </>
         )}
