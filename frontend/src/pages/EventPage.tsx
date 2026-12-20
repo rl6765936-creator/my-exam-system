@@ -6,6 +6,7 @@ import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
+import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useToast } from '../ui'
@@ -319,10 +320,15 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
     if (!d) return
     post(`/events/${e.id}/change-date/preview`, { date: d }).then(setPv).catch((x: ApiError) => setPv({ rule_error: x.message, findings: [] }))
   }, [d, e.id])
-  const send = async (send_request: boolean) => {
+  const send = async (send_request: boolean, confirm_friday = false) => {
     setBusy(true)
-    const r = await act(() => post(`/events/${e.id}/change-date`, { date: d, reason, send_request, urgent }))
+    const r = await act(() => post(`/events/${e.id}/change-date`, { date: d, reason, send_request, urgent, confirm_friday }))
     setBusy(false)
+    // FIX36: הזזה ליום שישי רק במקרה חריג – שואלות ושולחות שוב עם האישור (החלטה 1060)
+    if (needsExceptionalConfirm(r)) {
+      if (askExceptionalDay(r.exceptional_day)) await send(send_request, true)
+      return
+    }
     if (r?.saved) onClose()
   }
   const sendChain = async (c: ChainOption) => {
@@ -341,6 +347,7 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
             <Field label={T.eventPage.reasonRequired} className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
           </div>
           {pv?.rule_error && <div className="note bad">{pv.rule_error}</div>}
+          {pv?.exceptional_day && <div className="note">{T.exceptionalDay.note(pv.exceptional_day.message_he)}</div>}
           {pv && !pv.rule_error && (
             <>
               <div className="note plain">
@@ -400,19 +407,31 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const [fridayOk, setFridayOk] = useState(false) // FIX36: אושר כמקרה חריג (נשלח שוב עם כל המשך)
+  // תשובת השרת: מקרה חריג (FIX36) – שואלים ושולחים שוב עם האישור; נשמר – סוגרים; אחרת – מציגים את הניתוח
+  const handle = async (r: any, extra: any) => {
+    if (needsExceptionalConfirm(r)) {
+      if (askExceptionalDay(r.exceptional_day)) {
+        setFridayOk(true)
+        await run({ ...extra, confirm_friday: true })
+      } else onClose()
+      return
+    }
+    if (r.saved) onClose()
+    else setA(r)
+  }
   // הבדיקה הראשונה רצה בלי act: שגיאה מוצגת בתוך החלונית ולא משאירה אותה על "בודקת מול הלוח…" (FIX30)
   useEffect(() => {
     post<any>(`/events/${e.id}/publish`, {})
-      .then((r) => { if (r.saved) onClose(); else setA(r) })
+      .then((r) => handle(r, {}))
       .catch((x) => setFailed(errorText(x)))
   }, []) // eslint-disable-line
-  const run = async (extra: any) => {
+  const run = async (extra: any = {}) => {
     setBusy(true)
-    const r = await act(() => post<any>(`/events/${e.id}/publish`, extra))
+    const r = await act(() => post<any>(`/events/${e.id}/publish`, fridayOk ? { ...extra, confirm_friday: true } : extra))
     setBusy(false)
     if (!r) return
-    if (r.saved) onClose()
-    else setA(r)
+    await handle(r, extra)
   }
   return (
     <Modal title={T.eventPage.publish} onClose={onClose}>
