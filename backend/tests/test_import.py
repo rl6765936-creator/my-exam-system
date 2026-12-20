@@ -197,6 +197,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import History, ImportStatus, Notification, QuizRecord, StoredFile, User  # noqa: E402
 from app.services import files as files_svc  # noqa: E402
+from .test_route_roles import parse_route_roles  # noqa: E402
 
 QUIZ_HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע"]
 UNKNOWN_NID = "000000018"
@@ -524,7 +525,9 @@ def test_large_file_is_parsed_in_background(client, as_, db, monkeypatch):
     chana = db.query(User).filter_by(username="chana").one()
     n = db.query(Notification).filter(Notification.user_id == chana.id, Notification.kind == "import_ready",
                                       Notification.ref_id == p["import_id"]).one()
-    assert n.link == "/secretary/imports"
+    # בחנים וצפייה: הקישור חוזר למסך הבחנים, שפתוח גם למרכזת, ושם התצוגה המקדימה נפתחת (FIX60, החלטה 1300)
+    assert n.link == f"/quiz-records?import_id={p['import_id']}"
+    assert "coordinator" in parse_route_roles()["/quiz-records"]
     assert client.post(f"/api/imports/{p['import_id']}/commit", headers=h).status_code == 200
 
 
@@ -537,6 +540,9 @@ def test_background_parse_error_is_reported(client, as_, db, monkeypatch):
     jobs.run_queued()
     r = client.get(f"/api/imports/{p['import_id']}", headers=h).json()
     assert r["status"] == "cancelled" and r["error"].startswith("חסרות עמודות בקובץ")
+    db.expire_all()
+    n = db.query(Notification).filter(Notification.kind == "import_ready", Notification.ref_id == p["import_id"]).one()
+    assert n.link == f"/quiz-records?import_id={p['import_id']}"  # גם על כישלון: למסך שממנו הועלה (FIX60)
 
 
 def _corrupt_sheet(content: bytes) -> bytes:

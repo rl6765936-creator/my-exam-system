@@ -11,10 +11,11 @@ from datetime import date, time
 
 from sqlalchemy.orm import Session
 
-from ..models import History, Student, Subject, User
+from ..models import History, HomeClass, Specialization, Student, Subject, User
+from .history import changed_fields
 from .util import (
-    ATT_LABEL, DEBT_STATUS_LABEL, EVENT_STATUS_LABEL, EVENT_TYPE_LABEL, MR_STATUS_LABEL, POSTPONE_STATUS_LABEL,
-    REQ_KIND_LABEL, REQ_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date,
+    ATT_LABEL, DEBT_STATUS_LABEL, EVENT_STATUS_LABEL, EVENT_TYPE_LABEL, MR_STATUS_LABEL, PERM_LABEL,
+    POSTPONE_STATUS_LABEL, REQ_KIND_LABEL, REQ_STATUS_LABEL, ROLE_LABEL, SLOT_STATUS_LABEL, fmt_date,
 )
 
 LABELS: dict[str, str] = {
@@ -31,8 +32,14 @@ LABELS: dict[str, str] = {
     "student": "תלמידה", "not_entered": "טרם הוזן",
     # סנכרון אוטומטי (E7): שם החג או החופשה
     "name": "שם",
+    # תלמידה ומשתמשת (FIX49)
+    "first_name": "שם פרטי", "last_name": "שם משפחה", "full_name": "שם מלא", "national_id": "ת\"ז",
+    "graduation_year": "שנת סיום", "stop_reminders": "הפסקת תזכורות", "home_class_id": "כיתת אם",
+    "specializations": "התמחויות",
+    # מועד השלמה
+    "subjects": "מקצועות", "exams": "מבחנים",
     # כללי
-    "student_id": "תלמידה", "coordinator_id": "מרכזת", "substitute": "מחליפה", "until": "עד", "reason": "סיבה",
+    "student_id": "תלמידה", "coordinator_id": "מרכזת", "approver_id": "מאשרת", "substitute": "מחליפה", "until": "עד", "reason": "סיבה",
     "request_id": "בקשה", "target_id": "שיוך", "row_no": "שורה", "key": "הגדרה", "value": "ערך", "roles": "תפקידים",
     "perms": "הרשאות", "phone": "טלפון", "email": "מייל", "days": "ימים", "absent": "נעדרו", "failed": "לא עברו",
 }
@@ -41,7 +48,7 @@ EMPTY = "—"
 
 GROUP_TYPE_LABEL = {"specialization": "התמחות", "home_class": "כיתת אם", "institution": "כל המוסד"}
 SOURCE_LABEL = {"manual": "ידני", "import": "ייבוא"}
-USER_FIELDS = {"owner_id", "typed_by_id", "coordinator_id"}
+USER_FIELDS = {"owner_id", "typed_by_id", "coordinator_id", "approver_id"}
 STUDENT_LIST_FIELDS = {"added", "removed", "pending", "add"}
 STATUS_LABELS = {
     "event": EVENT_STATUS_LABEL, "approval": REQ_STATUS_LABEL, "postpone": POSTPONE_STATUS_LABEL,
@@ -75,6 +82,16 @@ def _scalar(db: Session, entity_type: str, field: str, v, ctx: dict) -> str:
     if field == "student_id":
         st = db.get(Student, v)
         return st.full_name if st else str(v)
+    if field == "home_class_id":
+        hc = db.get(HomeClass, v)
+        return hc.name if hc else str(v)
+    if field == "specializations" and isinstance(v, int):
+        sp = db.get(Specialization, v)
+        return sp.name if sp else str(v)
+    if field == "roles" and isinstance(v, str):
+        return ROLE_LABEL.get(v, v)
+    if field == "perms" and isinstance(v, str):
+        return PERM_LABEL.get(v, v)
     if field == "group_id" and ctx.get("group_type"):
         from .groups import group_name
         try:
@@ -116,9 +133,17 @@ def _scalar(db: Session, entity_type: str, field: str, v, ctx: dict) -> str:
     return str(v)
 
 
+def _membership(pairs: list) -> dict:
+    """רשומת "שינוי שיוך" ישנה נשמרה כרשימת זוגות [["home_class", 1], ["specialization", 5]] (החלטה 1182)."""
+    return {"home_class_id": next((i for t, i in pairs if t == "home_class"), None),
+            "specializations": [i for t, i in pairs if t == "specialization"]}
+
+
 def changes(db: Session, h: History) -> list[dict]:
     """השדות של רשומה, בסדר: קודם השדות של הערך הקודם, אחר כך שדות חדשים בלבד."""
     old, new = h.old_value, h.new_value
+    if h.entity_type == "student" and isinstance(old, list) and isinstance(new, list):
+        old, new = changed_fields(_membership(old), _membership(new))
     if old is not None and not isinstance(old, dict) or new is not None and not isinstance(new, dict):
         old, new = {"value": old}, {"value": new}
     old, new = old or {}, new or {}

@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
-    Note, Role, Subject, User,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
+    Note, Role, Specialization, Subject, User,
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
@@ -81,7 +81,8 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
     """בשם מי האירוע: מרכזת – בשמה; מזכירה – רק בשם מרכזת שבחרה. מחזיר (בעלת האירוע, מי הקלידה)."""
     if on_behalf_of and is_secretary(user):
         owner = db.get(User, on_behalf_of)
-        if owner is None or not owner.has(Role.coordinator):
+        # FIX57 (#325): לא בשם מרכזת לא פעילה – היא לא יכולה להתחבר, לאשר התנגשויות או לנהל את הרשימה
+        if owner is None or not owner.has(Role.coordinator) or not owner.active:
             bad("יש לבחור מרכזת")
         return owner, user
     if has_role(user, Role.coordinator):
@@ -94,7 +95,23 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
 ADD_OUT_OF_SCOPE = "אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת"
 
 
-def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
+def _check_selectable(db: Session, body, existing: Event | None) -> None:
+    """מקצוע או התמחות שהורדו מהבחירה (החלטה 1431) לא נבחרים למבחן חדש. מבחן קיים שכבר משויך אליהם נשאר כמו שהוא,
+    ואפשר לערוך אותו."""
+    if body.subject_id and not (existing and existing.subject_id == body.subject_id):
+        subj = db.get(Subject, body.subject_id)
+        if subj is not None and not subj.active:
+            bad(f"המקצוע {subj.name} הורד מהבחירה")
+    if (body.group_type == GroupType.specialization and body.group_id
+            and not (existing and existing.group_type == GroupType.specialization
+                     and existing.group_id == body.group_id)):
+        spec = db.get(Specialization, body.group_id)
+        if spec is not None and not spec.active:
+            bad(f"ההתמחות {spec.name} הורדה מהבחירה")
+
+
+def _validate_scope(db: Session, owner: User, body: EventIn, existing: Event | None = None) -> None:
+    _check_selectable(db, body, existing)
     if not can_use_group(db, owner, body.group_type, body.group_id, body.type):
         forbid("אי אפשר ליצור אירוע לקבוצה שאינה באחריות המרכזת")
     if body.subject_id and body.subject_id not in my_subject_ids(db, owner):
@@ -123,7 +140,7 @@ def _notify_on_behalf(db: Session, owner: User, typed_by: User | None, e: Event,
 def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | None = None) -> dict:
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
-    _validate_scope(db, owner, body)
+    _validate_scope(db, owner, body, existing)
     svc.check_school_day(db, body.type, body.date)
     # FIX36 (#289): מבחן ביום שישי רק במקרה חריג – לא נשמר בלי אישור מפורש. מועד לא סופי נשמר, והאישור נדרש בפרסום
     exc = None if body.draft else svc.exceptional_day(db, body.type, body.date)
@@ -169,7 +186,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     if other_approvers:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=owner,
-                                 reason=None, urgent_flag=body.urgent)
+                                 reason=None, urgent_flag=body.urgent, typed_by=typed_by)
         svc.notify_draft_owners(db, e)  # ממתין לאישור כבר נספר במנוע – "תופס את היום"
         db.commit()
         return {**a, "saved": True, "status": "pending_approval", "request_id": req.id, "event": event_out(db, user, e)}
@@ -227,6 +244,7 @@ def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session
 @router.put("/events/{eid}")
 def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """עריכה מלאה לפני הפרסום. עריכה של אירוע ממתין מבטלת את הבקשה הישנה ומריצה בדיקה מחדש (076)."""
+    approvals.lock_decisions(db)  # מאשרת אולי עונה באותו רגע: הסטטוס נבדק אחרי שההחלטה שלה נשמרה (החלטה 1220)
     e = _get_event(db, eid)
     _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.pending_approval, EventStatus.rejected, EventStatus.expired):
@@ -238,12 +256,17 @@ def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_ro
 @router.delete("/events/{eid}")
 def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס."""
+    approvals.lock_decisions(db)  # כמו בעריכה (החלטה 1220)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if e.status not in EVENT_DELETABLE:
         raise HTTPException(409, {"code": "event_published",
                                   "message_he": "אירוע שפורסם לא מוחקים. אפשר לבטל אותו",
                                   "details": {"status": e.status.value}})
+    if db.query(Debt.id).filter(Debt.event_id == e.id).first() is not None:
+        # מבחן קודש שממתין לאישור, ושרשרת העבירה ממנו תלמידות להשלמה: לא מוחקים חובות בשקט (החלטה 1291)
+        raise HTTPException(409, {"code": "event_has_duties",
+                                  "message_he": "אי אפשר למחוק: כבר נפתחו לתלמידות חובות השלמה על המבחן הזה"})
     record(db, "event", e.id, "מחיקה", actor=e.owner, typed_by=typed_by,
            old={**svc.creation_snapshot(e), "status": e.status})
     db.delete(e)
@@ -262,7 +285,7 @@ class PublishDraftIn(BaseModel):
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
     e = _get_event(db, eid)
-    _manage(db, user, e)
+    typed_by = _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
     svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
@@ -281,11 +304,11 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
     if others:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=e.owner,
-                                 reason=None, urgent_flag=body.urgent)
+                                 reason=None, urgent_flag=body.urgent, typed_by=typed_by)
         svc.notify_draft_owners(db, e)
         db.commit()
         return {**a, "saved": True, "status": "pending_approval", "request_id": req.id}
-    approvals.record_self_approval(db, e, findings, e.owner, user if user.id != e.owner_id else None)
+    approvals.record_self_approval(db, e, findings, e.owner, typed_by)
     svc.publish(db, e, e.owner)
     db.commit()
     return {**a, "saved": True, "status": "published"}
@@ -370,7 +393,7 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
             svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
-                                 new={"date": body.date.isoformat()}, target_date=body.date)
+                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
@@ -446,6 +469,7 @@ def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("אפשר לבטל רק אירוע שפורסם")
+    # בשם בעלת האירוע; מי שפעלה בפועל (מזכירה, השותפה לקודש, מרכזת אחרת) ב-typed_by, וההודעה לבעלת האירוע לפיה
     svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
     db.commit()
     return {"ok": True}
@@ -542,6 +566,7 @@ async def upload_event_file(eid: int, file: UploadFile = File(...), user: User =
                             db: Session = Depends(get_db)):
     e = _get_event(db, eid)
     _manage(db, user, e)
+    event_edit.require_files_editable(e)  # אירוע שבוטל: 400, לפני השמירה באחסון (FIX61)
     f = await save_upload(db, file, user)
     db.add(EventFile(event_id=e.id, file_id=f.id))
     event_edit.record_file(db, e, user, new={"file": f.name})
@@ -571,6 +596,16 @@ def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.s
 def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
                 db: Session = Depends(get_db)):
     q = db.query(Event).options(selectinload(Event.participants))
+    missing_ids: set[int] | None = None
+    if filter == "missing_form":
+        from ..services.makeup_sessions import missing_forms, missing_forms_by_event
+        if scope == "mine" and has_role(user, Role.coordinator):
+            # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
+            missing_ids = set(missing_forms_by_event(db, acting_ids(db, user)))
+        else:
+            missing_ids = {e.id for _, e, _ in missing_forms(db)}
+        # מסננים לפני המגבלה של 500: אחרת מבחן קרוב נדחק החוצה על ידי מבחנים עתידיים (FIX53, החלטה 1224)
+        q = q.filter(Event.id.in_(missing_ids))
     if scope == "mine":
         q = manageable_events(db, user, q).filter(or_(Event.status != EventStatus.draft, Event.owner_id == user.id))
         evs = q.order_by(Event.date.desc(), Event.time.desc()).all()
@@ -586,10 +621,6 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
     elif filter == "pending_list":
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
-    elif filter == "missing_form":
-        from ..services.makeup_sessions import missing_forms
-        ids = {e.id for _, e, _ in missing_forms(db)}
-        evs = [e for e in evs if e.id in ids]
     return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 

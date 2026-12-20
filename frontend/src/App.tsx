@@ -59,11 +59,32 @@ function RestClosed({ message }: { message: string }) {
   )
 }
 
+/** "מי אני" לא נטען בגלל תקלה זמנית: הודעה וניסיון חוזר, בלי לנתק (החלטה 1210). */
+function LoadFailed({ message }: { message: string }) {
+  const { refresh, logout } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const retry = async () => {
+    setBusy(true)
+    await refresh()
+    setBusy(false)
+  }
+  return (
+    <div className="card stack" style={{ maxWidth: 520, margin: '80px auto', textAlign: 'center' }}>
+      <div className="note bad" role="alert">{message}</div>
+      <div className="row" style={{ justifyContent: 'center' }}>
+        <button className="btn primary" disabled={busy} onClick={retry}>{T.app.retry}</button>
+        <button className="btn ghost" onClick={logout}>{T.app.logout}</button>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
-  const { me, loading } = useAuth()
+  const { me, loading, loadError } = useAuth()
   const rest = useRestDay()
   if (rest) return <RestClosed message={rest} />
   if (loading) return <div className="empty" style={{ margin: 60 }}>{T.app.loading}</div>
+  if (!me && loadError) return <LoadFailed message={loadError} />
   return (
     <ToastProvider>
       {!me ? (
@@ -227,6 +248,7 @@ function Bell() {
   const { data, reload } = useApi<{ items: Notif[]; unread: number }>('/notifications', { every: 120000 })
   const nav = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
+  const bellRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
     document.addEventListener('mousedown', h)
@@ -239,11 +261,12 @@ function Bell() {
     if (n.link) nav(n.link)
   }
   return (
-    <div className="bell" ref={ref}>
-      <button className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="true" aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
+    // Escape סוגר את הרשימה ומחזיר את הפוקוס לפעמון (FIX72)
+    <div className="bell" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); bellRef.current?.focus() } }}>
+      <button ref={bellRef} className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
       {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
-        <div className="pop">
+        <div className="pop" role="dialog" aria-label={T.app.notifications}>
           <div className="row spread" style={{ padding: '8px 14px', borderBottom: '2px solid var(--ink)' }}>
             <b>{T.app.notifications}</b>
             <button className="btn sm ghost" onClick={async () => { await post('/notifications/read-all'); reload() }}>{T.app.markAllRead}</button>
@@ -252,7 +275,7 @@ function Bell() {
           {data?.items.slice(0, 40).map((n) => (
             <div key={n.id} className={'pi' + (n.read ? '' : ' unread')} onClick={() => click(n)}>
               <div className="row spread top">
-                <span>{n.urgent && <span className="tag hot">{T.app.urgent}</span>} <button className="linklike" onClick={(e) => { e.stopPropagation(); click(n) }}>{n.title}</button></span>
+                <span>{!n.read && <span className="sr-only">{T.app.unreadItem}, </span>}{n.urgent && <span className="tag hot">{T.app.urgent}</span>} <button className="linklike" onClick={(e) => { e.stopPropagation(); click(n) }}>{n.title}</button></span>
                 <HandledButton id={n.id} needsAction={n.needs_action} handledAt={n.handled_at} onDone={reload} />
               </div>
               {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}

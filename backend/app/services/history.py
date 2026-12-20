@@ -30,6 +30,7 @@ ENTITY_TYPES: dict[str, str] = {
     "call": "צינתוק",
     "student": "תלמידה",
     "subject": "מקצוע",
+    "specialization": "התמחות",
     "user": "משתמשת",
     "calendar": "לוח המוסד",
     "setting": "הגדרת מערכת",
@@ -49,6 +50,15 @@ def _jsonable(v):
     if hasattr(v, "value"):
         return v.value
     return v
+
+
+def changed_fields(old: dict, new: dict) -> tuple[dict, dict]:
+    """רק השדות שהשתנו, כ-(old, new) ל-record (החלטה 1180). None וטקסט ריק נחשבים אותו ערך. אין שינוי – ({}, {})."""
+    def blank(v):
+        return None if v == "" else v
+
+    keys = [k for k in new if blank(old.get(k)) != blank(new[k])]
+    return {k: old.get(k) for k in keys}, {k: new[k] for k in keys}
 
 
 def record(db: Session, entity_type: str, entity_id: int, action: str, *, actor: User | None = None,

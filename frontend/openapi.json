@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "ActiveIn": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "ActiveIn",
+        "type": "object"
+      },
       "AttStatus": {
         "description": "מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results\n(attendance, result, status) דרך AttendanceResult.outcome (החלטה 200).",
         "enum": [
@@ -1200,6 +1213,11 @@
               }
             ],
             "title": "Note"
+          },
+          "show_note_to_student": {
+            "default": false,
+            "title": "Show Note To Student",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1499,6 +1517,46 @@
           }
         },
         "title": "ForgotPasswordIn",
+        "type": "object"
+      },
+      "GraduateIn": {
+        "description": "עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id}).",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "stop_reminders": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reminders"
+          }
+        },
+        "title": "GraduateIn",
         "type": "object"
       },
       "GroupType": {
@@ -2490,6 +2548,43 @@
         "title": "StudentIn",
         "type": "object"
       },
+      "StudentStatus": {
+        "enum": [
+          "active",
+          "graduate"
+        ],
+        "title": "StudentStatus",
+        "type": "string"
+      },
+      "SubjectEditIn": {
+        "properties": {
+          "is_kodesh": {
+            "default": false,
+            "title": "Is Kodesh",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "specialization_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specialization Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SubjectEditIn",
+        "type": "object"
+      },
       "SubjectIn": {
         "properties": {
           "is_kodesh": {
@@ -2861,6 +2956,59 @@
         "summary": "Admin Update Spec"
       }
     },
+    "/api/admin/specializations/{sid}/active": {
+      "post": {
+        "description": "הורדת התמחות מהבחירה (active=false) או החזרה, באותם כללים כמו מקצוע.",
+        "operationId": "admin_spec_active_api_admin_specializations__sid__active_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Spec Active"
+      }
+    },
     "/api/admin/subjects": {
       "post": {
         "operationId": "admin_create_subject_api_admin_subjects_post",
@@ -2900,6 +3048,111 @@
           }
         ],
         "summary": "Admin Create Subject"
+      }
+    },
+    "/api/admin/subjects/{sid}": {
+      "put": {
+        "operationId": "admin_update_subject_api_admin_subjects__sid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Update Subject"
+      }
+    },
+    "/api/admin/subjects/{sid}/active": {
+      "post": {
+        "description": "הורדת מקצוע מהבחירה (active=false) או החזרה. אי אפשר להוריד כשיש מבחנים עתידיים או חובות פתוחות.",
+        "operationId": "admin_subject_active_api_admin_subjects__sid__active_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Subject Active"
       }
     },
     "/api/admin/subjects/{sid}/transfer": {
@@ -3426,7 +3679,7 @@
     },
     "/api/auth/change-password": {
       "post": {
-        "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).",
+        "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).\n\nניחוש הסיסמה הנוכחית נספר כמו בהתחברות: הגבלת קצב, ונעילה אחרי auth.lockout_attempts (FIX58, החלטה 1281).",
         "operationId": "change_password_api_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -3540,7 +3793,7 @@
     },
     "/api/auth/reset-request": {
       "post": {
-        "description": "שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).",
+        "description": "שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).\n\nהקישור והמייל נוצרים אחרי שהתשובה נשלחה, כדי שגם זמן התגובה לא יגלה מי רשומה (FIX58, החלטה 1280).",
         "operationId": "forgot_password_api_auth_reset_request_post",
         "requestBody": {
           "content": {
@@ -4076,7 +4329,7 @@
     },
     "/api/conflicts/load-map": {
       "get": {
-        "description": "לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים\n(event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן\nבכל יום מה יקרה אם האירוע ייקבע בו (expected).",
+        "description": "לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים\n(event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן\nבכל יום מה יקרה אם האירוע ייקבע בו (expected).\nexclude_event_id: עריכה של אירוע קיים לפי המשתתפות שבטופס – האירוע עצמו לא נספר בעומס, כמו ב-/conflicts/check\n(FIX67, החלטה 1376). רק מי שמנהלת אותו.",
         "operationId": "load_map_api_conflicts_load_map_get",
         "parameters": [
           {
@@ -4245,6 +4498,22 @@
                 }
               ],
               "title": "Duration Minutes"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Event Id"
             }
           }
         ],
@@ -6078,6 +6347,7 @@
     },
     "/api/graduates/transition": {
       "post": {
+        "description": "מעבר מרוכז. מחזירה כמה עברו בפועל; מי שכבר בוגרת מדולגת (החלטה 1401).",
         "operationId": "grads_transition_api_graduates_transition_post",
         "requestBody": {
           "content": {
@@ -6115,6 +6385,58 @@
           }
         ],
         "summary": "Grads Transition"
+      }
+    },
+    "/api/graduates/{sid}": {
+      "patch": {
+        "operationId": "grad_update_api_graduates__sid__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GraduateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Grad Update"
       }
     },
     "/api/graduates/{sid}/assign": {
@@ -6212,6 +6534,49 @@
         "summary": "Grad Cert"
       }
     },
+    "/api/graduates/{sid}/debts": {
+      "get": {
+        "description": "החובות של בוגרת, לרישום להשלמה ממסך הבוגרות (045).",
+        "operationId": "grad_debts_api_graduates__sid__debts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Grad Debts"
+      }
+    },
     "/api/groups/{group_type}/{group_id}/students": {
       "get": {
         "operationId": "group_students_api_api_groups__group_type___group_id__students_get",
@@ -6221,8 +6586,7 @@
             "name": "group_type",
             "required": true,
             "schema": {
-              "title": "Group Type",
-              "type": "string"
+              "$ref": "#/components/schemas/GroupType"
             }
           },
           {
@@ -7715,7 +8079,7 @@
     },
     "/api/makeup-sessions/{sid}/preview": {
       "post": {
-        "description": "תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,\nומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.",
+        "description": "תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,\nאילו בקשות ממתינות יאבדו את היום, ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.",
         "operationId": "preview_change_api_makeup_sessions__sid__preview_post",
         "parameters": [
           {
@@ -7864,7 +8228,7 @@
     },
     "/api/makeup-sessions/{sid}/results/{rid}/correct": {
       "post": {
-        "description": "תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.",
+        "description": "תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.\nהמזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.",
         "operationId": "correct_result_api_makeup_sessions__sid__results__rid__correct_post",
         "parameters": [
           {
@@ -9635,7 +9999,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/StudentStatus"
                 },
                 {
                   "type": "null"

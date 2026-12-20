@@ -217,13 +217,17 @@ def _makeup(db, slot_days: int) -> MakeupRequest:
 def test_makeup_request_and_day_change(tx):
     actor = _user(tx, SUPER)
     assert _code(lambda: svc.decide(tx, "eligibility", _makeup(tx, 30).id, actor, True, "סיבה")) == 403
-    mr = _makeup(tx, 1)
+    # FIX54: בקשה ליום שמחר כבר פגה ואי אפשר לאשר, ובקשה ליום שבעוד יומיים לא דחופה. לכן בקשה שהמרכזת
+    # לא ענתה עליה בזמן (נפתחה לפני שבוע)
+    mr = _makeup(tx, 2)
+    mr.created_at = now() - timedelta(days=7)
+    tx.flush()
     since = _last_note(tx)
     svc.decide(tx, "eligibility", mr.id, actor, True, "סיבה פנימית")
     tx.flush()
     assert mr.status == MRStatus.placed and mr.eligibility_by_id == actor.id and mr.eligibility_note is None
     assert _history(tx, "makeup_request", mr.id) and _note(tx, COORD, since)
-    cr = SlotChangeRequest(request_id=mr.id, kind="cancel", reason="נסיעה")
+    cr = SlotChangeRequest(request_id=mr.id, kind="cancel", reason="נסיעה", created_at=now() - timedelta(days=7))
     tx.add(cr)
     tx.flush()
     tx.refresh(cr)

@@ -6,7 +6,7 @@
 אחורה: ההגדרה יורדת.
 
 Revision ID: e1107a5c0d42
-Revises: f36c0a1d2e60
+Revises: f71b3c8d4e10
 Create Date: 2026-12-20 23:00:00
 
 """
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'e1107a5c0d42'
-down_revision: Union[str, Sequence[str], None] = 'f36c0a1d2e60'
+down_revision: Union[str, Sequence[str], None] = 'f71b3c8d4e10'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

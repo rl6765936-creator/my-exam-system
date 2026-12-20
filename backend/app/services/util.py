@@ -23,7 +23,7 @@ DEBT_STATUS_LABEL = {
 MR_STATUS_LABEL = {
     "awaiting_eligibility": "ממתינה לאישור המרכזת", "eligibility_rejected": "נדחתה", "awaiting_session_choice": "אושרה – לבחור יום",
     "awaiting_exception": "ממתינה לאישור חריגה", "awaiting_placement": "ממתינה לאישור שיבוץ", "placed": "שובצה", "passed": "עברה", "failed": "לא עברה",
-    "no_show": "לא הגיעה", "cancelled": "בוטלה", "expired": "פגה – לא אושרה עד יום ההשלמה",
+    "no_show": "לא הגיעה", "cancelled": "בוטלה", "expired": "פגה – לא אושרה עד יום לפני ההשלמה",
 }
 SLOT_STATUS_LABEL = {
     "published": "פורסם", "changed": "שונה", "cancelled": "בוטל", "held": "התקיים – ממתין לתוצאות",
@@ -35,6 +35,8 @@ REQ_STATUS_LABEL = {
 REQ_KIND_LABEL = {"create": "יצירה", "date": "שינוי תאריך", "cancel": "ביטול", "list": "שינוי רשימה", "chain": "שרשרת החלפות"}
 POSTPONE_STATUS_LABEL = {"pending": "ממתינה", "approved": "אושרה", "rejected": "נדחתה", "cancelled": "בוטלה", "expired": "לא טופלה"}
 GRAD_STATUS_LABEL = {"no_cert": "בוגרת – ללא תעודה", "waiting_cert": "ממתינה לתעודה", "got_cert": "קיבלה תעודה"}
+ROLE_LABEL = {"coordinator": "מרכזת", "secretary": "מזכירה", "super_role": "תפקיד-על", "student": "תלמידה"}
+PERM_LABEL = {"kodesh": "כיתות אם וכל המוסד"}
 CALL_PREF_LABEL = {"2_days": "יומיים לפני", "1_day": "יום לפני", "morning": "בבוקר המבחן", "none": "בלי תזכורת"}
 
 

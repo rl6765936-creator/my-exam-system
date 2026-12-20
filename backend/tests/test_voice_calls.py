@@ -385,7 +385,7 @@ def test_call_far_in_the_future_is_not_alerted_yet(tx):
 def test_cancelled_call_is_not_alerted_or_sent(tx, fake):
     mr, st, _slot_ = _placed(tx)
     call = _call_of(tx, mr)
-    voice_calls.cancel_by_coordinator(tx, call, _user(tx, COORD), {mr.debt.subject_id})
+    voice_calls.cancel_by_coordinator(tx, call, _user(tx, COORD))
     with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
         voice_calls.plan_tomorrow(tx)
         assert voice_calls.dispatch(tx)["sent"] == 0
@@ -426,7 +426,7 @@ def test_coordinator_cancels_only_her_exam_in_a_shared_call(tx, fake):
     slot.subjects.append(e2.subject)
     mr2 = _place_debt(tx, d2, slot)
     (call,) = _calls(tx, st, VoiceCallStatus.planned)
-    cancelled = voice_calls.cancel_by_coordinator(tx, call, _user(tx, COORD), {mr1.debt.subject_id})
+    cancelled = voice_calls.cancel_by_coordinator(tx, call, _user(tx, COORD))
     assert [i.request_id for i in cancelled] == [mr1.id]
     assert call.status == VoiceCallStatus.planned and call.request_ids == [mr2.id]
     with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
@@ -437,7 +437,7 @@ def test_coordinator_cancels_only_her_exam_in_a_shared_call(tx, fake):
         assert voice_calls.dispatch(tx)["sent"] == 1
     assert len(fake.sent) == 1 and e2.title in fake.sent[0][1] and mr1.debt.event.title not in fake.sent[0][1]
     # מרכזת שאין לה מבחן בשיחה לא מבטלת
-    assert voice_calls.cancel_by_coordinator(tx, call, _user(tx, "bracha"), {-1}) == []
+    assert voice_calls.cancel_by_coordinator(tx, call, _user(tx, "bracha")) == []
 
 
 def test_list_shows_each_coordinator_only_her_own_exams(client, as_, tx, api):
@@ -1055,3 +1055,205 @@ def test_late_alert_reset_in_a_shared_call_still_sends(tx, fake):
         out = voice_calls.dispatch(tx)
         assert out["sent"] == 1 and out["expired"] == 0
     assert mr1.debt.event.title in fake.sent[0][1] and mr2.debt.event.title in fake.sent[0][1]
+
+
+# ---------------- FIX19 (#251): סגירת ההתראה, מרכזת שהצטרפה, בעלות אחת, בוקר גובר ----------------
+
+def _open_alerts(db, user, call):
+    db.flush()
+    return db.query(Notification).filter_by(user_id=user.id, kind="call_tomorrow", ref_id=call.id,
+                                            handled_at=None).all()
+
+
+def _plan_day_before(db, call):
+    with clock.frozen(datetime.combine(SchoolDays(db).add(call.send_date, -1), time(12, 0))):
+        voice_calls.plan_tomorrow(db)
+
+
+def _shared_call(tx):
+    """תלמידה אחת, שני מבחנים של שתי מרכזות באותו יום השלמה: שיחה אחת."""
+    mr1, st, slot = _placed(tx, coordinator=COORD)
+    e2, _ = _approved_exam(tx, [AttStatus.failed], OTHER_COORD)
+    (d2,) = _duties(tx, e2, st)
+    slot.subjects.append(e2.subject)
+    return mr1, d2, st, slot
+
+
+@pytest.mark.parametrize("how", ["sent", "failed", "expired", "coordinator", "system"])
+def test_alert_is_marked_handled_when_the_call_leaves_planned(tx, fake, how):
+    """ההתראה "צינתוק יוצא" לא נשארת עם כפתור ביטול לשיחה שיצאה, נכשלה, פגה או בוטלה (החלטה 920)."""
+    mr, st, slot = _placed(tx)
+    call = _call_of(tx, mr)
+    coord = _user(tx, COORD)
+    _plan_day_before(tx, call)
+    (note,) = _open_alerts(tx, coord, call)
+    if how == "failed":
+        st.phone = None
+    if how in ("sent", "failed"):
+        with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
+            voice_calls.dispatch(tx)
+    elif how == "expired":
+        with clock.frozen(datetime.combine(slot.date + timedelta(days=1), time(9, 0))):
+            assert voice_calls.dispatch(tx)["expired"] == 1
+    elif how == "coordinator":
+        voice_calls.cancel_by_coordinator(tx, call, coord)
+    else:
+        placement._cancel_placed(tx, mr, _user(tx, SEC), "ביטלה")
+    tx.flush()
+    assert call.status != VoiceCallStatus.planned
+    assert note.handled_at is not None and _open_alerts(tx, coord, call) == []
+    assert note.handled_by_id == (coord.id if how == "coordinator" else None)
+
+
+def test_partial_cancel_closes_only_the_cancelling_coordinators_alert(tx):
+    mr1, d2, st, slot = _shared_call(tx)
+    _place_debt(tx, d2, slot)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    a, b = _user(tx, COORD), _user(tx, OTHER_COORD)
+    _plan_day_before(tx, call)
+    assert len(_open_alerts(tx, a, call)) == 1 and len(_open_alerts(tx, b, call)) == 1
+    voice_calls.cancel_by_coordinator(tx, call, a)
+    assert call.status == VoiceCallStatus.planned
+    assert _open_alerts(tx, a, call) == [] and len(_open_alerts(tx, b, call)) == 1
+
+
+def test_coordinator_whose_exam_joins_an_alerted_call_is_alerted_too(tx, fake):
+    """השחזור מ-#251: מרכזת א' הותרעה ב-12:00; ב-15:00 מבחן של מרכזת ב' מצטרף לאותה שיחה – גם היא מקבלת
+    התראה וזמן ביטול, ומרכזת א' לא מקבלת התראה כפולה (החלטה 923)."""
+    mr1, d2, st, slot = _shared_call(tx)
+    call = _call_of(tx, mr1)
+    a, b = _user(tx, COORD), _user(tx, OTHER_COORD)
+    _plan_day_before(tx, call)
+    assert call.coordinator_notified_at is not None and len(_open_alerts(tx, a, call)) == 1
+    _place_debt(tx, d2, slot)
+    (same,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert same.id == call.id and call.coordinator_notified_at is None
+    t0 = datetime.combine(SchoolDays(tx).add(call.send_date, -1), time(15, 0))
+    with clock.frozen(t0):
+        voice_calls.plan_tomorrow(tx)
+    assert len(_open_alerts(tx, b, call)) == 1 and len(_alerts(tx, a)) == 1
+    assert call.coordinator_notified_at == t0
+    # הצינתוק יוצא רק אחרי זמן ההתראה של מרכזת ב' (החלטה 722) – כאן הוא כבר עבר עד 17:00 למחרת
+    with clock.frozen(datetime.combine(call.send_date, time(17, 5))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_exam_of_an_already_alerted_coordinator_does_not_reset_the_alert(tx):
+    mr1, st, slot = _placed(tx, coordinator=COORD)
+    call = _call_of(tx, mr1)
+    _plan_day_before(tx, call)
+    e2, _ = _approved_exam(tx, [AttStatus.failed], COORD)
+    (d2,) = _duties(tx, e2, st)
+    slot.subjects.append(e2.subject)
+    _place_debt(tx, d2, slot)
+    assert call.coordinator_notified_at is not None and len(call.request_ids) == 2
+
+
+def _exam_without_subject(tx):
+    """חובה בלי מקצוע: המרכזת היא בעלת המבחן (`subject_coordinator`). בעלת המבחן כאן היא OTHER_COORD,
+    ומרכזת המקצוע המקורי (COORD) כבר לא קשורה לחובה."""
+    mr, st, slot = _placed(tx, coordinator=COORD)
+    mr.debt.event.owner_id = _user(tx, OTHER_COORD).id
+    mr.debt.subject_id = None
+    tx.flush()
+    tx.expire(mr.debt, ["subject"])
+    tx.expire(mr.debt.event, ["owner"])
+    return mr, st, _call_of(tx, mr)
+
+
+def test_owner_of_exam_without_subject_gets_the_alert_and_can_cancel(client, as_, tx, api):
+    """אותה בדיקת בעלות בהתראה, ברשימה ובביטול: מי שמקבלת את כפתור הביטול יכולה לבטל (החלטה 922)."""
+    mr, st, call = _exam_without_subject(tx)
+    owner = _user(tx, OTHER_COORD)
+    _plan_day_before(tx, call)
+    assert len(_open_alerts(tx, owner, call)) == 1 and _open_alerts(tx, _user(tx, COORD), call) == []
+    rows = client.get("/api/voice-calls", headers=as_(OTHER_COORD)).json()
+    assert any(c["id"] == call.id and c["can_cancel"] for c in rows)
+    assert all(c["id"] != call.id for c in client.get("/api/voice-calls", headers=as_(COORD)).json())
+    assert client.post(f"/api/voice-calls/{call.id}/cancel", headers=as_(COORD)).status_code == 403
+    r = client.post(f"/api/voice-calls/{call.id}/cancel", headers=as_(OTHER_COORD))
+    assert r.status_code == 200, r.text
+    tx.expire_all()
+    assert tx.get(VoiceCall, call.id).status == VoiceCallStatus.cancelled
+    assert _open_alerts(tx, owner, call) == []
+
+
+def test_owner_of_exam_without_subject_turning_voice_off_drops_it(tx):
+    mr, st, call = _exam_without_subject(tx)
+    owner = _user(tx, OTHER_COORD)
+    set_values(tx, owner, {"makeups.voice_reminder": False}, owner)
+    _plan_day_before(tx, call)
+    assert call.status == VoiceCallStatus.cancelled
+
+
+@pytest.mark.parametrize("morning_first", [True, False])
+def test_morning_wins_when_a_morning_exam_shares_the_call(tx, morning_first):
+    """בוקר המבחן ומבחן "יום לפני" למחרת באותה שיחה: השיחה יוצאת בבוקר, לא אחרי המבחן (החלטה 924)."""
+    from app.models import CallPref
+    sd = SchoolDays(tx)
+    day = _slot_date(tx)
+    e1, (st,) = _approved_exam(tx, [AttStatus.failed])
+    st.phone = PHONE
+    (d1,) = _duties(tx, e1, st)
+    e2, _ = _approved_exam(tx, [AttStatus.failed])
+    (d2,) = _duties(tx, e2, st)
+    morning_mr = _place_debt(tx, d1, _slot(tx, [e1.subject], day))
+    next_mr = _place_debt(tx, d2, _slot(tx, [e2.subject], sd.next_school_day(day + timedelta(days=1))))
+    morning_mr.call_pref, next_mr.call_pref = CallPref.morning, CallPref.one_day
+    for mr in (morning_mr, next_mr):
+        voice_calls.cancel_calls_for(tx, mr)
+    for mr in ((morning_mr, next_mr) if morning_first else (next_mr, morning_mr)):
+        voice_calls.schedule_call(tx, mr)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert call.send_date == day and call.send_morning is True
+    assert sorted(call.request_ids) == sorted([morning_mr.id, next_mr.id])
+
+
+def test_coordinator_whose_exam_returns_to_the_call_gets_an_open_alert_again(tx):
+    """סקירת #254, סעיף 1: מרכזת א' ביטלה את המבחן שלה, והוא חזר לאותה שיחה. ההתראה החדשה מתאחדת לישנה (אותו
+    group_key, עוד לא נקראה) – והיא פתוחה שוב, עם כפתור ביטול, ולא "טופל" (החלטה 925)."""
+    mr1, d2, st, slot = _shared_call(tx)
+    _place_debt(tx, d2, slot)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    a = _user(tx, COORD)
+    _plan_day_before(tx, call)
+    voice_calls.cancel_by_coordinator(tx, call, a)
+    assert call.status == VoiceCallStatus.planned and _open_alerts(tx, a, call) == []
+    voice_calls.schedule_call(tx, mr1)  # המבחן חוזר לשיחה (למשל שינוי שעה באותו יום)
+    assert call.coordinator_notified_at is None
+    with clock.frozen(datetime.combine(SchoolDays(tx).add(call.send_date, -1), time(15, 0))):
+        voice_calls.plan_tomorrow(tx)
+    (note,) = _open_alerts(tx, a, call)
+    assert note.needs_action and note.handled_at is None and note.handled_by_id is None
+    assert len(_alerts(tx, a)) == 1  # התאחדה לאותה שורה, לא נוספה שנייה
+
+
+def test_switching_a_call_to_the_morning_after_the_alert_alerts_again(tx):
+    """סקירת #254, סעיף 2: המרכזת קיבלה "השיחה תצא אחר הצהריים", ואז נוסף לשיחה מבחן של בוקר והשיחה עברה לבוקר.
+    היא מקבלת התראה מעודכנת ("בבוקר") וזמן ביטול מחדש (החלטה 925)."""
+    from app.models import CallPref
+    sd = SchoolDays(tx)
+    day = _slot_date(tx)
+    e1, (st,) = _approved_exam(tx, [AttStatus.failed])
+    st.phone = PHONE
+    (d1,) = _duties(tx, e1, st)
+    e2, _ = _approved_exam(tx, [AttStatus.failed])
+    (d2,) = _duties(tx, e2, st)
+    next_mr = _place_debt(tx, d2, _slot(tx, [e2.subject], sd.next_school_day(day + timedelta(days=1))))
+    morning_mr = _place_debt(tx, d1, _slot(tx, [e1.subject], day))
+    for mr in (morning_mr, next_mr):
+        voice_calls.cancel_calls_for(tx, mr)
+    morning_mr.call_pref, next_mr.call_pref = CallPref.morning, CallPref.one_day
+    voice_calls.schedule_call(tx, next_mr)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert call.send_date == day and call.send_morning is False
+    coord = _user(tx, COORD)
+    _plan_day_before(tx, call)
+    (before,) = _open_alerts(tx, coord, call)
+    assert "אחר הצהריים" in before.body
+    voice_calls.schedule_call(tx, morning_mr)
+    assert call.send_morning is True and call.coordinator_notified_at is None
+    _plan_day_before(tx, call)
+    (after,) = _open_alerts(tx, coord, call)
+    assert "בבוקר" in after.body and "אחר הצהריים" not in after.body
+    assert call.coordinator_notified_at is not None

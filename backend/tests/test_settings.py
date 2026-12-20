@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.clock import now, today
-from app.models import CallPref, History, Setting
+from app.models import CallPref, History, Setting, User
 from app.services import app_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -77,6 +77,7 @@ SETTINGS_MIGRATIONS = {
     "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
     "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
     "f36c0a1d2e60_exam_exceptional_weekdays.py": "NEW_SETTINGS",  # FIX36: מבחן בשישי – מקרה חריג (ח3)
+    "a3f8c54e1240_coordinator_answers_2.py": "NEW_SETTINGS",  # FIX54: תשובות המרכזות לטופס השני
     "e1107a5c0d42_voice_after_rest_delay.py": "NEW_SETTINGS",  # FIX37: צינתוק שעה אחרי צאת שבת (1107)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
@@ -200,6 +201,12 @@ def test_unknown_key_is_404(client, as_):
     ("postponement.reasons", ["מחלה", "מחלה"]),
     ("graduates.reminder_dates", [[31, 2]]),
     ("graduates.reminder_dates", [[1, 13]]),
+    # FIX55 (#323): מחרוזות שנראות כמו מספר אבל int() לא ממיר – היו מפילות את השרת (500)
+    ("chain.max_swaps", "--5"),
+    ("chain.max_swaps", "²"),
+    ("chain.max_swaps", "9" * 5000),
+    ("jobs.daily_time", "07:00\n"),
+    ("jobs.daily_time", "0\u0667:00"),  # ספרה שאינה ASCII
 ])
 def test_invalid_values_are_rejected_in_hebrew(client, as_, key, value, restore):
     r = client.put(f"/api/settings/{key}", json={"value": value}, headers=as_("rivka"))
@@ -273,6 +280,117 @@ def test_on_change_listener_runs(client, as_, restore):
     assert seen == ["06:30"]
 
 
+def test_number_as_text_is_still_accepted(client, as_, restore):
+    h = as_("rivka")
+    assert client.put("/api/settings/chain.max_swaps", json={"value": " 4 "}, headers=h).json()["value"] == 4
+
+
+# ---------- FIX55 (#323): המטמון והמאזינים רק אחרי commit ----------
+
+def test_listener_runs_after_commit_and_sees_new_value(client, as_, restore):
+    seen = []
+
+    def fn(_v):  # כמו tasks.daily_jobs_time: קריאה בלי db, בחיבור חדש
+        seen.append(app_settings.get("jobs.daily_time"))
+
+    app_settings.on_change("jobs.daily_time", fn)
+    try:
+        r = client.put("/api/settings/jobs.daily_time", json={"value": "05:15"}, headers=as_("rivka"))
+        assert r.status_code == 200 and r.json()["value"] == "05:15"
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(fn)
+    assert seen == ["05:15"]
+    assert app_settings.get("jobs.daily_time") == "05:15"
+
+
+def test_read_between_flush_and_commit_does_not_poison_cache(db, restore):
+    root = db.query(User).filter_by(username="rivka").one()
+    app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+    assert app_settings.get("jobs.daily_time") == "07:00"  # חיבור אחר עוד לא רואה – והערך הישן נכנס למטמון
+    db.commit()
+    assert app_settings.get("jobs.daily_time") == "05:15"
+
+
+def test_savepoint_commit_does_not_run_listeners(db, restore):
+    seen = []
+
+    def fn(_v):
+        seen.append(app_settings.get("jobs.daily_time"))
+
+    app_settings.on_change("jobs.daily_time", fn)
+    try:
+        root = db.query(User).filter_by(username="rivka").one()
+        with db.begin_nested():
+            app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+        assert seen == []
+        db.commit()
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(fn)
+    assert seen == ["05:15"]
+
+
+def test_rollback_does_not_run_listeners(db, restore):
+    seen = []
+    app_settings.on_change("jobs.daily_time", seen.append)
+    try:
+        root = db.query(User).filter_by(username="rivka").one()
+        app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+        assert app_settings.get("jobs.daily_time", db) == "05:15"  # באותה טרנזקציה
+        db.rollback()
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(seen.append)
+    assert seen == []
+    assert app_settings.get("jobs.daily_time") == "07:00"
+
+
+def test_failing_listener_does_not_fail_the_save(client, as_, restore):
+    def boom(_v):
+        raise RuntimeError("מאזין שנכשל")
+
+    app_settings.on_change("digest.send_time", boom)
+    try:
+        r = client.put("/api/settings/digest.send_time", json={"value": "06:30"}, headers=as_("rivka"))
+    finally:
+        app_settings._listeners["digest.send_time"].remove(boom)
+    assert r.status_code == 200
+    assert app_settings.get("digest.send_time") == "06:30"
+
+
+# ---------- FIX55 (#323): זוגות הגדרות שתלויות זו בזו ----------
+
+@pytest.mark.parametrize("first,second", [
+    (("voice.window_end", "06:00"), None),  # סוף לפני ההתחלה (07:00)
+    (("voice.window_start", "22:00"), None),  # התחלה אחרי הסוף (21:00)
+    (("voice.window_start", "21:00"), None),  # חלון ריק
+    (("voice.window_end", "10:00"), ("voice.window_start", "10:30")),
+    (("load.medium_from_percent", 300), None),  # בינוני מעל כבד (200)
+    (("load.heavy_from_percent", 40), None),  # כבד מתחת לבינוני (50)
+    (("load.medium_from_percent", 200), None),  # שווים: "בינוני" לא מופיע
+    (("load.heavy_from_percent", 100), ("load.medium_from_percent", 150)),
+])
+def test_inverted_pairs_are_rejected(client, as_, first, second, restore):
+    h = as_("rivka")
+    if second is not None:
+        assert client.put(f"/api/settings/{first[0]}", json={"value": first[1]}, headers=h).status_code == 200
+        first = second
+    key, value = first
+    before = app_settings.get(key)
+    r = client.put(f"/api/settings/{key}", json={"value": value}, headers=h)
+    assert r.status_code == 422
+    assert any("֐" <= ch <= "׿" for ch in r.json()["detail"])
+    assert app_settings.get(key) == before
+
+
+def test_valid_pairs_are_accepted(client, as_, restore):
+    from app.services.clash import load_level
+    h = as_("rivka")
+    assert client.put("/api/settings/voice.window_start", json={"value": "08:00"}, headers=h).status_code == 200
+    assert client.put("/api/settings/voice.window_end", json={"value": "08:30"}, headers=h).status_code == 200
+    assert client.put("/api/settings/load.heavy_from_percent", json={"value": 400}, headers=h).status_code == 200
+    assert client.put("/api/settings/load.medium_from_percent", json={"value": 300}, headers=h).status_code == 200
+    assert {load_level(s, 100) for s in range(1, 1000)} == {1, 2, 3}
+
+
 # ---------- מיגרציה קדימה ואחורה ----------
 
 def test_migration_downgrade_and_upgrade(restore):
@@ -292,3 +410,34 @@ def test_migration_downgrade_and_upgrade(restore):
         keys = {k for (k,) in c.execute(text("SELECT key FROM settings"))}
     assert keys == set(app_settings.REGISTRY)
     app_settings.invalidate()
+
+
+def test_coordinator_answers_migration_keeps_changed_values(restore):
+    """FIX54 (#318): המיגרציה משנה את סף הדחיפות רק אם הוא עדיין 3, ומוסיפה "צרכי הסמינר" גם לרשימה שהשתנתה."""
+    import json
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from app.db import engine
+
+    cfg = Config(os.path.join(ROOT, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(ROOT, "alembic"))
+
+    def migrate(days, reasons):
+        command.downgrade(cfg, "f36c0a1d2e60")
+        with engine.begin() as c:
+            for k, v in (("postponement.urgent_days", days), ("postponement.reasons", reasons)):
+                c.execute(text("UPDATE settings SET value = CAST(:v AS json) WHERE key = :k"), {"k": k, "v": json.dumps(v)})
+        command.upgrade(cfg, "head")
+        with engine.connect() as c:
+            return [c.execute(text("SELECT value FROM settings WHERE key = :k"), {"k": k}).scalar_one()
+                    for k in ("postponement.urgent_days", "postponement.reasons")]
+
+    try:
+        assert migrate(5, ["מחלה", "חתונה"]) == [5, ["מחלה", "חתונה", "צרכי הסמינר"]]
+    finally:
+        default = ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"]
+        assert migrate(3, default) == [2, app_settings.REGISTRY["postponement.reasons"].default]
+        app_settings.invalidate()

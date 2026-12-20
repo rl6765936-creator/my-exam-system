@@ -3,11 +3,11 @@
 עסקי §7.1.1, §7.1.5; טכנולוגי §4.6, §6, §10.2; החלטות 250–258.
 """
 import itertools
-from datetime import time
+from datetime import datetime, time
 
 import pytest
 
-from app.clock import today
+from app.clock import frozen, today
 from app.models import (
     Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, History, MakeupForm,
     MakeupRequest, MakeupSlot, MRStatus, Notification, SlotStatus, Student, Subject, User,
@@ -76,7 +76,9 @@ def _placed(db, s: MakeupSlot, subject=None, approve=True) -> MakeupRequest:
     d = _fresh_duty(db, subject or s.subjects[0])
     mr = placement.request_makeup(db, d, s, "מחלה", None, _user(db, SEC))
     if approve:
-        placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
+        # בקשה שלא אושרה פגה יום לימודים לפני ההשלמה (FIX54): המרכזת אישרה ביום הלימודים הקודם
+        with frozen(datetime.combine(SchoolDays(db).add(today(), -1), time(8))):
+            placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
     return mr
 
 
