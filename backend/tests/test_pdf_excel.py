@@ -96,7 +96,7 @@ def held_slot(db):
 
 @pytest.mark.parametrize("user,code", [
     ("sara", 200), ("chana", 200), ("rivka", 200),  # מזכירה, מרכזת, מזכירת-על
-    ("hanhala", 403), ("talmida", 403),
+    ("leah", 403), ("talmida", 403),
 ])
 def test_slot_kit_pdf_permissions(client, as_, held_slot, user, code):
     r = client.get(f"/api/slots/{held_slot}/kit.pdf", headers=as_(user))
@@ -108,7 +108,7 @@ def test_slot_kit_pdf_permissions(client, as_, held_slot, user, code):
 
 
 @pytest.mark.parametrize("user,code", [
-    ("sara", 200), ("chana", 200), ("rivka", 200), ("hanhala", 403), ("talmida", 403),
+    ("sara", 200), ("chana", 200), ("rivka", 200), ("leah", 403), ("talmida", 403),
 ])
 def test_slot_examinees_xlsx_permissions(client, as_, held_slot, user, code):
     r = client.get(f"/api/slots/{held_slot}/examinees.xlsx", headers=as_(user))
@@ -122,7 +122,7 @@ def test_slot_examinees_xlsx_permissions(client, as_, held_slot, user, code):
 
 @pytest.mark.parametrize("path", ["/api/reports/old-debts?export=true"])
 @pytest.mark.parametrize("user,code", [
-    ("sara", 200), ("miriam", 200), ("hanhala", 200), ("talmida", 403),
+    ("sara", 200), ("miriam", 200), ("leah", 200), ("talmida", 403),
 ])
 def test_report_exports_permissions(client, as_, path, user, code):
     r = client.get(path, headers=as_(user))

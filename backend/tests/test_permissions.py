@@ -10,7 +10,7 @@ from app.security import in_coordinator_scope, in_scope, scope_filter
 BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
 
 # תפקיד -> משתמשת דמו
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 # נקודת קצה -> מי מורשית (כל השאר מקבלות 403)
@@ -46,7 +46,8 @@ MATRIX = [
     # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
-    ("/api/admin/users", {SUPER}),
+    ("/api/admin/users", {SUPER, MGMT}),  # תפקיד-על (R1 #201)
+    ("/api/super/requests", {SUPER, MGMT}),
     # ההגדרות האישיות של המרכזת (U2): רק המרכזת עצמה; PUT לכל תפקיד – tests/test_coordinator_settings.py
     ("/api/me/coordinator-settings", {COORD, KODESH}),
     ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)

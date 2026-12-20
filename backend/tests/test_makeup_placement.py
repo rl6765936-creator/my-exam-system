@@ -21,7 +21,7 @@ from app.services import makeup_sessions as ms
 from app.services.coordinator_prefs import APPROVAL_IN_PERSON
 from app.services.util import with_check_digit
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 _n = itertools.count(1)

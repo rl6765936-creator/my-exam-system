@@ -8,12 +8,13 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from app.clock import today
 from app.models import ImportJob, QuizRecord, Student
 
-HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]
+HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]  # צפייה
+QUIZ_HEAD = HEAD[:4]  # בוחן: רק מי שלא עברה, בלי ציון (R1 #201)
 PAST = (today() - timedelta(days=3)).isoformat()
 
 
@@ -35,7 +36,7 @@ def _item():
     return f"פריט {uuid.uuid4().hex[:8]}"
 
 
-def _upload(client, h, rows, kind="quiz", name="quiz.xlsx"):
+def _upload(client, h, rows, kind="viewing", name="quiz.xlsx"):
     r = client.post("/api/imports/preview", headers=h, data={"kind": kind, "context": "{}"},
                     files={"file": (name, _xlsx(rows))})
     assert r.status_code == 200, r.text
@@ -54,7 +55,44 @@ def _reasons(p):
 
 # ---------------- שתי התבניות ----------------
 
-@pytest.mark.parametrize("kind", ["quiz", "viewing"])
+@pytest.mark.parametrize("extra", [[], ["ציון"]])
+def test_quiz_import_records_only_who_did_not_pass_and_never_a_score(client, as_, db, extra):
+    a, b, _ = _students(db)
+    item, h = _item(), as_("chana")
+    p = _upload(client, h, [QUIZ_HEAD + extra, *([s.national_id, item, PAST, "תכנות"] + ["40"] * len(extra)
+                                                 for s in (a, b))], kind="quiz")
+    assert len(p["ok"]) == 2 and not p["errors"]
+    assert _commit(client, h, p)["saved"] == 2
+    out = _records(client, h, kind="quiz", q=item)
+    assert {(r["student_id"], r["result"]) for r in out["items"]} == {(a.id, "fail"), (b.id, "fail")}
+    assert all("score" not in r and "grade" not in r for r in out["items"])
+
+
+def test_old_quiz_file_is_imported_by_presence(client, as_, db):
+    """תבנית ישנה: "נכחה = לא" – לא עברה. "כן" לא נרשמת."""
+    a, b, c = _students(db)
+    item, h = _item(), as_("chana")
+    p = _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "לא"], [b.national_id, item, PAST, "תכנות", "כן"],
+                            [c.national_id, item, PAST, "תכנות", "אולי"]], kind="quiz")
+    assert len(p["ok"]) == 2 and len(p["errors"]) == 1
+    assert _commit(client, h, p)["saved"] == 1
+    out = _records(client, h, kind="quiz", q=item)
+    assert [(r["student_id"], r["result"]) for r in out["items"]] == [(a.id, "fail")]
+
+
+def test_scores_are_not_kept_in_rows_or_in_the_stored_file(client, as_, db):
+    from app.models import ImportJob, ImportRow
+    from app.services import files
+    a, *_ = _students(db)
+    p = _upload(client, as_("chana"), [QUIZ_HEAD + ["ציון"], [a.national_id, _item(), PAST, "תכנות", 41]], kind="quiz")
+    assert len(p["ok"]) == 1
+    row = db.query(ImportRow).filter_by(import_id=p["import_id"]).one()
+    assert "ציון" not in row.raw
+    stored = files.read_file(db.get(ImportJob, p["import_id"]).file)
+    assert [c.value for c in load_workbook(io.BytesIO(stored)).active[1]] == QUIZ_HEAD
+
+
+@pytest.mark.parametrize("kind", ["viewing"])
 def test_template_saves_records_of_its_kind_linked_to_the_import(client, as_, db, kind):
     a, b, _ = _students(db)
     item = _item()
@@ -77,7 +115,7 @@ def test_template_xlsx_has_the_import_columns(client, as_, kind):
     r = client.get(f"/api/imports/templates/{kind}.xlsx", headers=as_("chana"))
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
-    assert [c.value for c in ws[1]] == HEAD
+    assert [c.value for c in ws[1]] == (QUIZ_HEAD if kind == "quiz" else HEAD)
 
 
 def test_presence_values(client, as_, db):
@@ -178,7 +216,7 @@ def test_same_item_as_quiz_and_as_viewing_are_different_records(client, as_, db)
     a, *_ = _students(db)
     item = _item()
     h = as_("chana")
-    _commit(client, h, _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "כן"]], kind="quiz"))
+    _commit(client, h, _upload(client, h, [QUIZ_HEAD, [a.national_id, item, PAST, "תכנות"]], kind="quiz"))
     p = _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "כן"]], kind="viewing")
     assert len(p["ok"]) == 1 and not p["duplicates"]
 
@@ -239,7 +277,7 @@ def test_client_cannot_spoof_the_uploader_in_context(client, as_, db):
     assert db.get(ImportJob, r.json()["import_id"]).context.get("uploader_id") is None
 
 
-@pytest.mark.parametrize("who,status", [("talmida", 403), ("hanhala", 403), ("miriam", 200), ("bracha", 200),
+@pytest.mark.parametrize("who,status", [("talmida", 403), ("leah", 403), ("miriam", 200), ("bracha", 200),
                                         ("sara", 200), ("rivka", 200)])
 @pytest.mark.parametrize("kind", ["quiz", "viewing"])
 def test_import_permissions(client, as_, db, who, status, kind):
@@ -264,12 +302,12 @@ def test_records_list_shows_what_was_imported(client, as_, db):
     p = _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "כן"],
                             [b.national_id, item, PAST, "תכנות", "לא"]], name="בחנים-דצמבר.xlsx")
     _commit(client, h, p)
-    out = _records(client, h, kind="quiz", q=item)
+    out = _records(client, h, kind="viewing", q=item)
     rows = sorted(out["items"], key=lambda r: r["student_id"])
     assert out["total"] == 2
     assert [(r["student_id"], r["present"]) for r in rows] == [(a.id, True), (b.id, False)]
     r = rows[0]
-    assert r["item"] == item and r["subject"] == "תכנות" and r["date"] == PAST and r["kind"] == "quiz"
+    assert r["item"] == item and r["subject"] == "תכנות" and r["date"] == PAST and r["kind"] == "viewing"
     assert r["student"] == a.full_name and r["national_id"] == a.national_id
     assert r["import_id"] == p["import_id"] and r["filename"] == "בחנים-דצמבר.xlsx"
 
@@ -300,7 +338,7 @@ def test_records_are_scoped_to_the_coordinator(client, as_, db):
                                            [a.national_id, item, PAST, "לקויות למידה", "כן"]]))
     assert [r["subject"] for r in _records(client, as_("miriam"), q=item)["items"]] == ["לקויות למידה"]
     assert [r["subject"] for r in _records(client, as_("chana"), q=item)["items"]] == ["תכנות"]
-    assert _records(client, as_("hanhala"), q=item)["total"] == 2
+    assert _records(client, as_("leah"), q=item)["total"] == 2
     assert _records(client, as_("sara"), q=item)["total"] == 2
 
 
