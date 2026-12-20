@@ -1,0 +1,483 @@
+"""בחירת יום השלמה ושיבוץ (משימה M4, #153; הצעת האפיון 18.12 §4, §5, §6.3).
+
+בקשה בשלב אחד: התלמידה בוחרת יום מימי ההשלמה שכוללים את המבחן שלה, וסיבה מהרשימה או סיבה חופשית.
+המרכזת מאשרת ("מאושר" / "לא מאושר" / "תגשי אליי"), לפי ההגדרה האישית שלה (U2, `coordinator_prefs.approval_mode`):
+- "בקשות במערכת": הבקשה מגיעה ל"בקשות ממתינות" במסך הבית שלה.
+- "חובה להגיע אליה": התלמידה מגיעה, והמרכזת פותחת לפי ת"ז את הבקשות שלה (`requests_for_national_id`).
+
+אין שלב זכאות נפרד ואין אישור שיבוץ של המזכירות (החלטות 310, 311). מצבי הבקשה:
+- awaiting_eligibility = ממתינה לאישור המרכזת, עם יום וסיבה. מוצגת אצל התלמידה באפור, ולא ברשימת היום.
+- placed = שובצה. awaiting_session_choice = אושרה (או לא צריכה אישור), אבל אין לה יום.
+- expired = המרכזת לא אישרה עד יום ההשלמה: התלמידה לא באה (`expire_pending`, משימה יומית).
+
+אישור נדרש רק כשהעילה "נעדרה" (החלטה 312). "לא עברה" משובצת אוטומטית ליום הבא בתור (`auto_place`, מאזין
+ל-`bus.DutyCreated`), ו"דחייה מאושרת" כבר אושרה – בשתיהן בחירת יום והחלפת יום הן מיידיות.
+
+כל מעבר סטטוס עובר דרך makeup.set_mr_status / set_debt_status (היסטוריה). אין כאן commit.
+"""
+from __future__ import annotations
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from ..clock import now, today
+from ..models import (
+    Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
+)
+from ..security import active_substitute, bad
+from . import app_settings, bus, coordinator_prefs
+from .history import record
+from .makeup import (
+    active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
+    slot_matches, slots_for, subject_coordinator,
+)
+from .notify import notify
+from .util import fmt_date, fmt_time
+
+OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
+OTHER_REASON = "אחר"
+
+
+# ---------------- כללים ----------------
+
+def needs_approval(debt: Debt) -> bool:
+    """אישור מרכזת נדרש רק למי שלא עשתה את המבחן (הצעה §4: "בקשת השלמה"). החלטה 312."""
+    return debt.reason == DebtReason.absent
+
+
+def approvers(db: Session, debt: Debt) -> list[User]:
+    """מרכזת המקצוע, ואם היא "לא זמינה" – גם המחליפה שלה (BR-04)."""
+    coord = subject_coordinator(db, debt)
+    if coord is None:
+        return []
+    sub = active_substitute(db, coord.id)
+    return [coord] + ([sub] if sub and sub.id != coord.id else [])
+
+
+def approval_mode(db: Session, debt: Debt) -> str:
+    """דרך האישור לפי ההגדרה האישית של מרכזת המקצוע (U2). מחליפה פועלת לפי ההגדרה של מי שהיא מחליפה."""
+    coord = subject_coordinator(db, debt)
+    if coord is None:
+        return coordinator_prefs.APPROVAL_REQUESTS
+    return coordinator_prefs.approval_mode(db, coord)
+
+
+def reasons(db: Session | None = None) -> list[str]:
+    """רשימת הסיבות לבחירה. אותה רשימה של בקשת הדחייה (`postponement.reasons`), כי זה אותו כפתור (החלטה 315)."""
+    return list(app_settings.get("postponement.reasons", db) or [])
+
+
+def reason_text(db: Session, reason: str | None, free_text: str | None) -> str:
+    """סיבה מהרשימה, או טקסט חופשי. "אחר" (או סיבה שלא ברשימה בלי טקסט) מחייב טקסט."""
+    reason = (reason or "").strip()
+    free = (free_text or "").strip()
+    if reason and reason != OTHER_REASON:
+        if reason not in reasons(db):
+            bad("יש לבחור סיבה מהרשימה, או לכתוב סיבה")
+        return reason + (f": {free}" if free else "")
+    if not free:
+        bad("יש לבחור סיבה מהרשימה, או לכתוב סיבה")
+    return free
+
+
+def check_slot(db: Session, debt: Debt, slot: MakeupSlot | None, exclude_mr: int | None = None) -> MakeupSlot:
+    """יום שאפשר לבחור: כולל את המבחן, פורסם או שונה, אחרי היום, ולא מלא (makeups.max_per_day)."""
+    if slot is None:
+        raise HTTPException(404, "יום ההשלמה לא נמצא")
+    if not slot_matches(slot, debt) or slot.status not in OPEN_SESSION:
+        bad("יום ההשלמה הזה לא כולל את המבחן")
+    if slot.date <= today():
+        bad("אפשר לבחור רק יום השלמה שעוד לא הגיע")
+    if day_is_full(db, debt.student_id, slot.date, exclude_mr):
+        bad(f"ביום הזה כבר יש לך {app_settings.get('makeups.max_per_day', db)} מבחני השלמה")
+    return slot
+
+
+def slot_options(db: Session, debt: Debt) -> list[dict]:
+    """הימים האפשריים לחובה: רק ימים שכוללים את המבחן. יום מלא מסומן ולא ניתן לבחירה (החלטה 313)."""
+    a = active_request(debt)
+    exclude = a.id if a else None
+    return [{"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time),
+             "full": day_is_full(db, debt.student_id, s.date, exclude), "current": bool(a and a.slot_id == s.id)}
+            for s in slots_for(db, debt)]
+
+
+def _when(slot: MakeupSlot) -> str:
+    return f"{fmt_date(slot.date)} בשעה {fmt_time(slot.time)}"
+
+
+def _urgent(db: Session, slot: MakeupSlot | None) -> bool:
+    """דחופה: יום ההשלמה בעוד פחות מ-approval.urgent_if_days_before ימים (כמו בקשת אישור, הצעה §5)."""
+    if slot is None:
+        return False
+    return (slot.date - today()).days < app_settings.get("approval.urgent_if_days_before", db)
+
+
+def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:
+    debt = mr.debt
+    urgent = _urgent(db, mr.slot)
+    in_person = approval_mode(db, debt) == coordinator_prefs.APPROVAL_IN_PERSON
+    body = f"{debt.event.title}" + (f" · יום ההשלמה {_when(mr.slot)}" if mr.slot else "") + \
+        (f" · סיבה: {mr.request_reason}" if mr.request_reason else "") + \
+        (" · התלמידה צריכה להגיע אלייך" if in_person else "")
+    for coord in approvers(db, debt):
+        notify(db, coord, "makeup_request_new", title, body=body,
+               link="/coordinator/makeup-lookup" if in_person else "/coordinator/eligibility",
+               channels=("in_app", "email") if urgent else ("digest",), urgent=urgent,
+               group_key=None if urgent else f"makeup-req-{coord.id}-{today().isoformat()}")
+
+
+# ---------------- שיבוץ ----------------
+
+def _place(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User | None, reason: str | None = None,
+           approved: bool = False) -> None:
+    """שיבוץ סופי ליום: התלמידה מופיעה ברשימת היום, וצינתוק מתוזמן (M6 יחליט לפי ההגדרה של המרכזת)."""
+    mr.slot_id = slot.id
+    db.flush()
+    db.refresh(mr, ["slot"])
+    if approved and actor is not None:
+        mr.placement_approved_by_id = actor.id
+        mr.placement_approved_at = now()
+    set_mr_status(db, mr, MRStatus.placed, actor, reason)
+    record(db, "makeup_request", mr.id, f"שובצה ליום השלמה {_when(slot)}", actor=actor,
+           new={"session_id": slot.id, "date": slot.date})
+    cancel_calls_for(db, mr)
+    schedule_call(db, mr)
+
+
+def _new_request(db: Session, debt: Debt, status: MRStatus, actor: User | None, *, slot: MakeupSlot | None = None,
+                 reason: str | None = None) -> MakeupRequest:
+    mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id if actor else None,
+                       status=status, call_pref=default_call_pref(), request_reason=reason,
+                       slot_id=slot.id if slot and status == MRStatus.awaiting_eligibility else None)
+    db.add(mr)
+    db.flush()
+    debt.requests.append(mr)
+    record(db, "makeup_request", mr.id, "נפתחה בקשת השלמה", actor=actor,
+           new={"status": status, "attempt_no": mr.attempt_no, "session_id": mr.slot_id, "reason": reason})
+    if debt.status == DebtStatus.open:
+        set_debt_status(db, debt, DebtStatus.in_progress, actor)
+    return mr
+
+
+def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str | None, free_text: str | None,
+                   actor: User) -> MakeupRequest:
+    """כפתור "השלמה": יום וסיבה בשלב אחד. בעילה "נעדרה" – ממתינה לאישור המרכזת (באפור). אחרת – שובצה מיד."""
+    from .makeup_requests import _check_can_open
+    _check_can_open(db, debt)
+    slot = check_slot(db, debt, slot)
+    text = reason_text(db, reason, free_text)
+    student = debt.student
+    by_secretary = actor.student_id != student.id
+    if needs_approval(debt):
+        mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text)
+        db.refresh(mr, ["slot"])
+        _notify_approvers(db, mr, f"בקשת השלמה: {student.full_name}")
+    else:
+        mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text)
+        _place(db, mr, slot, actor)
+        notify(db, student, "assigned", f"שובצת להשלמה: {debt.event.title}", body=_when(slot), link="/me/makeups")
+    if by_secretary:
+        notify(db, student, "makeup_request_by_secretary", "המזכירות פתחה בשמך בקשת השלמה",
+               body=f"{debt.event.title} · {_when(slot)}", link="/me/makeups")
+    return mr
+
+
+def pick(db: Session, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -> dict:
+    """בחירת יום (או החלפת יום) לבקשה פעילה. מחזיר מה קרה: placed / pending / change_requested."""
+    debt = mr.debt
+    slot = check_slot(db, debt, slot, exclude_mr=mr.id)
+    if mr.status == MRStatus.awaiting_session_choice:
+        _place(db, mr, slot, actor)
+        notify(db, debt.student, "assigned", f"שובצת להשלמה: {debt.event.title}", body=_when(slot), link="/me/makeups")
+        return {"result": "placed"}
+    if mr.status == MRStatus.awaiting_eligibility:
+        # עוד לא אושרה: רק היום משתנה, והבקשה ממשיכה לחכות לאותה מרכזת
+        if mr.slot_id == slot.id:
+            bad("זה היום שכבר בחרת")
+        old = mr.slot
+        mr.slot_id = slot.id
+        db.flush()
+        db.refresh(mr, ["slot"])
+        record(db, "makeup_request", mr.id, "התלמידה החליפה יום בבקשה הממתינה", actor=actor,
+               old={"session_id": old.id if old else None}, new={"session_id": slot.id})
+        _notify_approvers(db, mr, f"בקשת השלמה – יום אחר: {debt.student.full_name}")
+        return {"result": "pending"}
+    if mr.status == MRStatus.placed:
+        if mr.slot_id == slot.id:
+            bad("זה היום שכבר שובצת אליו")
+        if pending_change(db, mr):
+            bad("כבר יש בקשה ממתינה להחלפת היום")
+        if not needs_approval(debt):
+            _move(db, mr, slot, actor, "התלמידה החליפה יום")
+            return {"result": "placed"}
+        cr = SlotChangeRequest(request_id=mr.id, kind="change", reason="החלפת יום", new_slot_id=slot.id)
+        db.add(cr)
+        db.flush()
+        record(db, "makeup_request", mr.id, "בקשה להחלפת יום", actor=actor, new={"new_session_id": slot.id})
+        for coord in approvers(db, debt):
+            notify(db, coord, "makeup_change_new", f"בקשה להחלפת יום השלמה: {debt.student.full_name}",
+                   body=f"{debt.event.title} · מ-{_when(mr.slot)} ל-{_when(slot)}", link="/",
+                   channels=("in_app", "email") if _urgent(db, slot) else ("digest",), urgent=_urgent(db, slot))
+        return {"result": "change_requested"}
+    bad("אי אפשר לבחור יום לבקשה הזו")
+    raise AssertionError  # bad זורקת
+
+
+def _move(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User | None, why: str) -> None:
+    old = mr.slot
+    mr.slot_id = slot.id
+    db.flush()
+    db.refresh(mr, ["slot"])
+    record(db, "makeup_request", mr.id, f"הוחלף יום ההשלמה: {_when(slot)}", actor=actor,
+           old={"session_id": old.id if old else None}, new={"session_id": slot.id}, reason=why)
+    cancel_calls_for(db, mr)
+    schedule_call(db, mr)
+    notify(db, mr.debt.student, "assigned", f"יום ההשלמה ב{mr.debt.event.title} הוחלף", body=_when(slot),
+           link="/me/makeups")
+
+
+def pending_change(db: Session, mr: MakeupRequest) -> SlotChangeRequest | None:
+    return db.query(SlotChangeRequest).filter_by(request_id=mr.id, status="pending").first()
+
+
+def withdraw(db: Session, mr: MakeupRequest, actor: User, reason: str | None) -> dict:
+    """התלמידה מבטלת: בקשת החלפה שממתינה, בקשה שממתינה לאישור, או שיבוץ.
+    ביטול שיבוץ שהמרכזת אישרה עובר לאישור המרכזת, והמקום משתחרר רק באישור (החלטה 317)."""
+    debt = mr.debt
+    cr = pending_change(db, mr)
+    if cr is not None:
+        cr.status = "cancelled"
+        record(db, "makeup_request", mr.id, "התלמידה ביטלה את בקשת ההחלפה", actor=actor)
+        return {"result": "change_withdrawn"}
+    if mr.status == MRStatus.awaiting_eligibility:
+        set_mr_status(db, mr, MRStatus.cancelled, actor, "התלמידה ביטלה את הבקשה")
+        set_debt_status(db, debt, DebtStatus.open, actor)
+        return {"result": "cancelled"}
+    if mr.status != MRStatus.placed or mr.slot is None:
+        bad("אין שיבוץ לבטל")
+    if mr.slot.date <= today():
+        bad("אי אפשר לבטל ביום ההשלמה עצמו")
+    if needs_approval(debt):
+        text = (reason or "").strip()
+        if not text:
+            bad("סיבה היא שדה חובה")
+        cr = SlotChangeRequest(request_id=mr.id, kind="cancel", reason=text)
+        db.add(cr)
+        db.flush()
+        record(db, "makeup_request", mr.id, "בקשה לביטול השיבוץ", actor=actor, reason=text)
+        for coord in approvers(db, debt):
+            notify(db, coord, "makeup_change_new", f"בקשה לביטול שיבוץ להשלמה: {debt.student.full_name}",
+                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/", channels=("digest",))
+        return {"result": "change_requested"}
+    _cancel_placed(db, mr, actor, (reason or "").strip() or "התלמידה ביטלה את השיבוץ")
+    return {"result": "cancelled"}
+
+
+def _cancel_placed(db: Session, mr: MakeupRequest, actor: User | None, why: str) -> None:
+    cancel_calls_for(db, mr)
+    set_mr_status(db, mr, MRStatus.cancelled, actor, why)
+    if mr.debt.status == DebtStatus.in_progress:
+        set_debt_status(db, mr.debt, DebtStatus.open, actor)
+
+
+# ---------------- אישור המרכזת ----------------
+
+def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
+    """"מאושר" (גם מרוכז) או "לא מאושר" (אחת-אחת, עם נימוק – החלטה 265). באישור עם יום: שובצה.
+    באישור בלי יום (היום בוטל בינתיים): אפשר לבחור יום בלי אישור נוסף. יום שכבר הגיע – אי אפשר לאשר."""
+    from .notify import mark_handled
+    note = (note or "").strip() or None
+    if not approve:
+        if note is None:
+            bad("דחייה מחייבת נימוק")
+        if len(mrs) != 1:
+            bad("דחייה – בקשה אחת בכל פעם")
+    for mr in mrs:
+        if mr.status != MRStatus.awaiting_eligibility:
+            raise HTTPException(409, "הבקשה כבר טופלה")
+        if approve and mr.slot is not None and mr.slot.date <= today():
+            raise HTTPException(409, "יום ההשלמה כבר הגיע. התלמידה צריכה לבחור יום אחר")
+    for mr in mrs:
+        mr.eligibility_by_id = actor.id
+        mr.eligibility_at = now()
+        mr.eligibility_note = note
+        debt = mr.debt
+        title = debt.event.title
+        if approve:
+            slot = mr.slot
+            if slot is not None and slot.status in OPEN_SESSION:
+                _place(db, mr, slot, actor, note, approved=True)
+                notify(db, debt.student, "assigned", f"בקשת ההשלמה ב{title} אושרה", body=f"שובצת ל-{_when(slot)}",
+                       link="/me/makeups")
+            else:
+                mr.slot_id = None
+                set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, note)
+                notify(db, debt.student, "eligibility", f"בקשת ההשלמה ב{title} אושרה", body="אפשר לבחור יום השלמה",
+                       link="/me/makeups", action_label="לבחירת יום")
+        else:
+            set_mr_status(db, mr, MRStatus.eligibility_rejected, actor, note)
+            if debt.status == DebtStatus.in_progress:
+                set_debt_status(db, debt, DebtStatus.open, actor)
+            # הנימוק לא נשלח לתלמידה (§12 #14)
+            notify(db, debt.student, "eligibility", f"בקשת ההשלמה ב{title} לא אושרה",
+                   body="לפרטים אפשר לפנות למרכזת", link="/me/makeups")
+        mark_handled(db, "makeup_request", mr.id, actor, kind="eligibility_reminder")
+
+
+def see_me(db: Session, mr: MakeupRequest, actor: User) -> None:
+    """"תגשי אליי": הבקשה נשארת ממתינה (ובאפור), והתלמידה מתבקשת להגיע למרכזת (החלטה 314)."""
+    if mr.status != MRStatus.awaiting_eligibility:
+        raise HTTPException(409, "הבקשה כבר טופלה")
+    if mr.see_me_at is not None:
+        bad("כבר ביקשת שהתלמידה תגיע אלייך")
+    mr.see_me_at = now()
+    record(db, "makeup_request", mr.id, "המרכזת ביקשה שהתלמידה תגיע אליה", actor=actor)
+    notify(db, mr.debt.student, "makeup_see_me", f"{actor.full_name} מבקשת שתגשי אליה",
+           body=f"בעניין בקשת ההשלמה ב{mr.debt.event.title}", link="/me/makeups")
+
+
+def decide_change(db: Session, cr: SlotChangeRequest, actor: User, approve: bool, note: str | None) -> None:
+    """החלפת יום או ביטול של שיבוץ מאושר. באישור: המקום הקודם משתחרר. בדחייה: השיבוץ נשאר."""
+    if cr.status != "pending":
+        raise HTTPException(409, "הבקשה כבר טופלה")
+    mr = cr.request
+    note = (note or "").strip() or None
+    if approve and cr.kind == "change":
+        check_slot(db, mr.debt, cr.new_slot, exclude_mr=mr.id)
+    cr.status = "approved" if approve else "rejected"
+    cr.decided_by_id = actor.id
+    record(db, "makeup_request", mr.id, ("אושרה " if approve else "נדחתה ") +
+           ("החלפת היום" if cr.kind == "change" else "בקשת הביטול"), actor=actor, reason=note, approver=actor)
+    if not approve:
+        notify(db, mr.debt.student, "slot_change", "הבקשה לא אושרה", body=f"השיבוץ נשאר: {_when(mr.slot)}",
+               link="/me/makeups")
+    elif cr.kind == "change":
+        assert cr.new_slot is not None
+        _move(db, mr, cr.new_slot, actor, "החלפת יום אושרה")
+    else:
+        _cancel_placed(db, mr, actor, cr.reason)
+        notify(db, mr.debt.student, "slot_change", "ביטול השיבוץ אושר", body=mr.debt.event.title, link="/me/makeups")
+
+
+# ---------------- פקיעה ביום ההשלמה ----------------
+
+def expire_pending(db: Session) -> dict:
+    """המשימה makeups.expire_requests: בקשה שלא אושרה עד יום ההשלמה – פגה, והתלמידה לא באה (הצעה §6.3).
+    החובה חוזרת ל"פתוחה", והתלמידה צריכה לבחור יום חדש. בקשת החלפה שלא אושרה – פגה, והשיבוץ הקודם נשאר.
+    אידמפוטנטית: רק בקשות שעדיין ממתינות."""
+    expired = changes = 0
+    rows = (db.query(MakeupRequest).join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
+            .filter(MakeupRequest.status == MRStatus.awaiting_eligibility, MakeupSlot.date <= today()).all())
+    for mr in rows:
+        set_mr_status(db, mr, MRStatus.expired, None, "המרכזת לא אישרה עד יום ההשלמה")
+        if mr.debt.status == DebtStatus.in_progress:
+            set_debt_status(db, mr.debt, DebtStatus.open, None)
+        notify(db, mr.debt.student, "makeup_expired", f"בקשת ההשלמה ב{mr.debt.event.title} לא אושרה בזמן",
+               body="יש לבחור יום השלמה חדש", link="/me/makeups", action_label="לבקשת השלמה")
+        expired += 1
+    for cr in (db.query(SlotChangeRequest).join(MakeupSlot, MakeupSlot.id == SlotChangeRequest.new_slot_id)
+               .filter(SlotChangeRequest.status == "pending", MakeupSlot.date <= today()).all()):
+        cr.status = "expired"
+        record(db, "makeup_request", cr.request_id, "בקשת ההחלפה פגה: לא אושרה עד היום החדש")
+        notify(db, cr.request.debt.student, "slot_change", "בקשת החלפת היום לא אושרה בזמן",
+               body="השיבוץ הקודם נשאר", link="/me/makeups")
+        changes += 1
+    return {"expired": expired, "changes_expired": changes}
+
+
+# ---------------- יום השלמה שבוטל או שונה (M2) ----------------
+
+def release_pending(db: Session, slot: MakeupSlot, actor: User | None, reason: str,
+                    only: list[MakeupRequest] | None = None) -> int:
+    """בקשות שממתינות לאישור עם היום הזה (או הרשימה only): היום יורד מהבקשה, והיא ממשיכה לחכות למרכזת.
+    התלמידה מתבקשת לבחור יום אחר. בקשות החלפה ליום הזה מתבטלות (החלטה 319)."""
+    pend = only if only is not None else db.query(MakeupRequest).filter(
+        MakeupRequest.slot_id == slot.id, MakeupRequest.status == MRStatus.awaiting_eligibility).all()
+    for mr in pend:
+        mr.slot_id = None
+        record(db, "makeup_request", mr.id, "היום הוסר מהבקשה הממתינה", actor=actor, reason=reason,
+               old={"session_id": slot.id}, new={"session_id": None})
+        notify(db, mr.debt.student, "session_cancelled", f"יום ההשלמה שבחרת ב{mr.debt.event.title} השתנה",
+               body=f"{reason}. אפשר לבחור יום אחר", link="/me/makeups", action_label="לבחירת יום")
+    if only is None:
+        for cr in db.query(SlotChangeRequest).filter_by(new_slot_id=slot.id, status="pending").all():
+            cr.status = "cancelled"
+            record(db, "makeup_request", cr.request_id, "בקשת ההחלפה בוטלה: היום החדש בוטל", actor=actor, reason=reason)
+    db.flush()
+    return len(pend)
+
+
+# ---------------- שיבוץ אוטומטי של מי שלא עברה ----------------
+
+def next_free_slot(db: Session, debt: Debt) -> MakeupSlot | None:
+    """יום ההשלמה הבא בתור שכולל את המבחן ושאינו מלא לתלמידה."""
+    for s in slots_for(db, debt):
+        if not day_is_full(db, debt.student_id, s.date):
+            return s
+    return None
+
+
+def auto_place(db: Session, debt: Debt, actor: User | None) -> MakeupRequest | None:
+    """"לא עברה": שיבוץ ליום ההשלמה הבא בתור, בלי בקשה ובלי אישור (הצעה §4). אין יום מתאים: בקשה ב"לבחור
+    מועד", והשיבוץ יקרה כשיתפרסם יום (`_on_session_published`). אידמפוטנטית: חובה עם בקשה פעילה מדולגת."""
+    if debt.reason != DebtReason.failed or debt.status not in (DebtStatus.open, DebtStatus.in_progress):
+        return None
+    if active_request(debt) is not None:
+        return None
+    slot = next_free_slot(db, debt)
+    mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor)
+    title = debt.event.title
+    if slot is not None:
+        _place(db, mr, slot, actor, "שיבוץ אוטומטי: לא עברה")
+        notify(db, debt.student, "assigned", f"לא עברת את המבחן ב{title}: שובצת להשלמה",
+               body=f"{_when(slot)}. אם היום לא מתאים לך, אפשר לבחור יום אחר", link="/me/makeups")
+    else:
+        notify(db, debt.student, "debt_new", f"לא עברת את המבחן ב{title}",
+               body="עוד אין יום השלמה שכולל את המבחן. נשבץ אותך כשייפתח יום, ואפשר גם לבחור בעצמך",
+               link="/me/makeups")
+    return mr
+
+
+@bus.subscribe(bus.DutyCreated)
+def _on_duty_created(db: Session, ev: bus.DutyCreated) -> None:
+    auto_place(db, ev.debt, ev.actor)
+
+
+@bus.subscribe(bus.MakeupSessionPublished)
+def _on_session_published(db: Session, ev: bus.MakeupSessionPublished) -> None:
+    """יום השלמה חדש: מי שלא עברה ומחכה לשיבוץ (לבחור מועד, בלי יום) משובצת אליו, אם הוא כולל את המבחן."""
+    slot = ev.slot
+    if slot.date <= today():
+        return
+    waiting = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
+               .filter(MakeupRequest.status == MRStatus.awaiting_session_choice, MakeupRequest.slot_id.is_(None),
+                       Debt.reason == DebtReason.failed).order_by(MakeupRequest.id).all())
+    for mr in waiting:
+        debt = mr.debt
+        if not slot_matches(slot, debt) or day_is_full(db, debt.student_id, slot.date):
+            continue
+        _place(db, mr, slot, ev.actor, "שיבוץ אוטומטי: נפתח יום השלמה")
+        notify(db, debt.student, "assigned", f"שובצת להשלמה ב{debt.event.title}",
+               body=f"{_when(slot)}. אם היום לא מתאים לך, אפשר לבחור יום אחר", link="/me/makeups")
+
+
+# ---------------- "חובה להגיע אליה": חיפוש לפי ת"ז ----------------
+
+def requests_for_national_id(db: Session, user: User, national_id: str) -> tuple[Student | None, list[MakeupRequest]]:
+    """המרכזת פותחת את האזור האישי של תלמידה לפי ת"ז (מצב "חובה להגיע אליה"): הבקשות הממתינות שלה בתחום
+    של המרכזת (ושל מי שהיא מחליפה). תלמידה לא קיימת: (None, []). מחוץ לתחום – לא מופיע."""
+    from ..security import in_coordinator_scope
+    from .importer import student_by_nid
+    st = student_by_nid(db, national_id)
+    if st is None:
+        return None, []
+    rows = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
+            .filter(Debt.student_id == st.id, MakeupRequest.status == MRStatus.awaiting_eligibility)
+            .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
+    return st, [mr for mr in rows if in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id)]
+
+
+__all__ = ["approval_mode", "approvers", "auto_place", "check_slot", "decide", "decide_change", "expire_pending",
+           "needs_approval", "pending_change", "pick", "reason_text", "reasons", "release_pending", "request_makeup",
+           "requests_for_national_id", "see_me", "slot_matches", "slot_options", "withdraw"]

@@ -238,40 +238,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/assignments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Pending Assignments */
-        get: operations["pending_assignments_api_assignments_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assignments/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Approve Assignments */
-        post: operations["approve_assignments_api_assignments_approve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/auth/change-password": {
         parameters: {
             query?: never;
@@ -1041,23 +1007,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/exceptions/{xid}/decide": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Exception Decide */
-        post: operations["exception_decide_api_exceptions__xid__decide_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/files/signed/{key}": {
         parameters: {
             query?: never;
@@ -1211,7 +1160,7 @@ export interface paths {
         put?: never;
         /**
          * Grad Assign
-         * @description בוגרת: המזכירות בוחרת מועד ומשבצת בפעולה אחת (045).
+         * @description בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). רק בקשה שכבר אושרה (לבחור מועד).
          */
         post: operations["grad_assign_api_graduates__sid__assign_post"];
         delete?: never;
@@ -1534,6 +1483,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/makeup-requests/by-student": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * By Student
+         * @description "חובה להגיע אליה": המרכזת פותחת לפי ת"ז את הבקשות הממתינות של התלמידה, בתחום שלה בלבד.
+         */
+        get: operations["by_student_api_makeup_requests_by_student_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/changes/{cid}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Decide
+         * @description מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).
+         */
+        post: operations["change_decide_api_makeup_requests_changes__cid__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/makeup-requests/eligibility": {
         parameters: {
             query?: never;
@@ -1552,6 +1541,26 @@ export interface paths {
          * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
          */
         post: operations["eligibility_decide_api_makeup_requests_eligibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/{rid}/see-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See Me
+         * @description "תגשי אליי": הבקשה נשארת ממתינה, והתלמידה מקבלת הודעה להגיע למרכזת.
+         */
+        post: operations["see_me_api_makeup_requests__rid__see_me_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1825,23 +1834,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/me/makeups/{did}/change": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change Request */
-        post: operations["change_request_api_me_makeups__did__change_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/me/makeups/{did}/pick": {
         parameters: {
             query?: never;
@@ -1851,8 +1843,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pick */
+        /**
+         * Pick
+         * @description בחירת יום או החלפת יום לבקשה פעילה. שיבוץ שהמרכזת אישרה – ההחלפה עוברת לאישורה (החלטה 317).
+         */
         post: operations["pick_api_me_makeups__did__pick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/makeups/{did}/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Makeup
+         * @description כפתור "השלמה": יום וסיבה בשלב אחד (M4, הצעה §4). "נעדרה" – ממתינה לאישור המרכזת; אחרת – שובצה.
+         */
+        post: operations["request_makeup_api_me_makeups__did__request_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1866,10 +1881,33 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Slots For Debt */
+        /**
+         * Slots For Debt
+         * @description ימי ההשלמה האפשריים לחובה (רק כאלה שכוללים את המבחן). יום מלא מסומן full ולא ניתן לבחירה (M4).
+         */
         get: operations["slots_for_debt_api_me_makeups__did__slots_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/makeups/{did}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw
+         * @description ביטול: בקשת החלפה שממתינה, בקשה שממתינה לאישור, או שיבוץ (שיבוץ מאושר – באישור המרכזת, עם סיבה).
+         */
+        post: operations["withdraw_api_me_makeups__did__withdraw_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2316,23 +2354,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/slot-changes/{rid}/decide": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Slot Change Decide */
-        post: operations["slot_change_decide_api_slot_changes__rid__decide_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/slots/{sid}/examinees.xlsx": {
         parameters: {
             query?: never;
@@ -2589,6 +2610,11 @@ export interface components {
              * @default false
              */
             moved: boolean;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
             /** Specialization */
             specialization?: string | null;
             /** Tab */
@@ -2772,12 +2798,12 @@ export interface components {
              */
             urgent: boolean;
         };
-        /** ChangeIn */
-        ChangeIn: {
-            /** Kind */
-            kind: string;
-            /** Reason */
-            reason: string;
+        /** ChangeDecideIn */
+        ChangeDecideIn: {
+            /** Approve */
+            approve: boolean;
+            /** Note */
+            note?: string | null;
         };
         /** ChangePasswordIn */
         ChangePasswordIn: {
@@ -3130,6 +3156,15 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** MakeupRequestIn */
+        MakeupRequestIn: {
+            /** Reason */
+            reason?: string | null;
+            /** Reason Text */
+            reason_text?: string | null;
+            /** Slot Id */
+            slot_id: number;
+        };
         /** NoteIn */
         NoteIn: {
             /** Text */
@@ -3363,6 +3398,11 @@ export interface components {
              * @default false
              */
             moved: boolean;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
             /** Postpone */
             postpone?: {
                 [key: string]: unknown;
@@ -3456,6 +3496,11 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** WithdrawIn */
+        WithdrawIn: {
+            /** Reason */
+            reason?: string | null;
+        };
         /** WorkPeriodOut */
         WorkPeriodOut: {
             /** From */
@@ -3467,13 +3512,6 @@ export interface components {
         app__routers__events__DecideIn: {
             /** Decision */
             decision: string;
-            /** Note */
-            note?: string | null;
-        };
-        /** DecideIn */
-        app__routers__makeup__DecideIn: {
-            /** Approve */
-            approve: boolean;
             /** Note */
             note?: string | null;
         };
@@ -3924,68 +3962,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["VoteIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    pending_assignments_api_assignments_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    approve_assignments_api_assignments_approve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IdsIn"];
             };
         };
         responses: {
@@ -5535,41 +5511,6 @@ export interface operations {
             };
         };
     };
-    exception_decide_api_exceptions__xid__decide_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                xid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["app__routers__makeup__DecideIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     download_signed_api_files_signed__key__get: {
         parameters: {
             query: {
@@ -6380,6 +6321,72 @@ export interface operations {
             };
         };
     };
+    by_student_api_makeup_requests_by_student_get: {
+        parameters: {
+            query: {
+                national_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    change_decide_api_makeup_requests_changes__cid__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeDecideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     eligibility_queue_api_makeup_requests_eligibility_get: {
         parameters: {
             query?: never;
@@ -6421,6 +6428,37 @@ export interface operations {
                 "application/json": components["schemas"]["EligibilityIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    see_me_api_makeup_requests__rid__see_me_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -6989,41 +7027,6 @@ export interface operations {
             };
         };
     };
-    change_request_api_me_makeups__did__change_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                did: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChangeIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     pick_api_me_makeups__did__pick_post: {
         parameters: {
             query?: never;
@@ -7059,6 +7062,41 @@ export interface operations {
             };
         };
     };
+    request_makeup_api_me_makeups__did__request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeupRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     slots_for_debt_api_me_makeups__did__slots_get: {
         parameters: {
             query?: never;
@@ -7069,6 +7107,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    withdraw_api_me_makeups__did__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7828,41 +7901,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SettingIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    slot_change_decide_api_slot_changes__rid__decide_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                rid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["app__routers__makeup__DecideIn"];
             };
         };
         responses: {

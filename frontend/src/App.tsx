@@ -22,7 +22,7 @@ import EventPage from './pages/EventPage'
 import MyEvents from './pages/MyEvents'
 import Debts from './pages/Debts'
 import { SlotPage, Slots } from './pages/Slots'
-import Assignments from './pages/Assignments'
+import MakeupLookup from './pages/MakeupLookup'
 import Calls from './pages/Calls'
 import Graduates from './pages/Graduates'
 import { ImportQueue, Imports } from './pages/Imports'
@@ -77,12 +77,12 @@ export default function App() {
             <Route path="/coordinator/events" element={<RequireRole pattern="/coordinator/events"><MyEvents /></RequireRole>} />
             <Route path="/coordinator/debts" element={<RequireRole pattern="/coordinator/debts"><Debts mine /></RequireRole>} />
             <Route path="/coordinator/eligibility" element={<RequireRole pattern="/coordinator/eligibility"><Eligibility /></RequireRole>} />
+            <Route path="/coordinator/makeup-lookup" element={<RequireRole pattern="/coordinator/makeup-lookup"><MakeupLookup /></RequireRole>} />
             <Route path="/coordinator/settings" element={<RequireRole pattern="/coordinator/settings"><MySettings /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
             <Route path="/coordinator/missing" element={<RequireRole pattern="/coordinator/missing"><MissingReport /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
             <Route path="/secretary/today" element={<RequireRole pattern="/secretary/today"><SecretaryToday /></RequireRole>} />
-            <Route path="/secretary/assignments" element={<RequireRole pattern="/secretary/assignments"><Assignments /></RequireRole>} />
             <Route path="/makeup-sessions" element={<RequireRole pattern="/makeup-sessions"><Slots /></RequireRole>} />
             <Route path="/slots/:id" element={<RequireRole pattern="/slots/:id"><SlotPage /></RequireRole>} />
             <Route path="/secretary/queue" element={<RequireRole pattern="/secretary/queue"><ImportQueue /></RequireRole>} />

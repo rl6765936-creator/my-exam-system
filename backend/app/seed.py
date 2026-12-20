@@ -24,6 +24,7 @@ from .services import app_settings
 from .services import approvals
 from .services import events as ev
 from .services import makeup as mk
+from .services import makeup_placement as placement
 from .services import makeup_requests as mr_svc
 from .services.groups import build_participants
 from .services.history import record
@@ -273,7 +274,8 @@ def run():
     db.flush()
     mk.set_session_status(db, slot_past, mk.SlotStatus.held, None)  # המועד עבר – ממתין לתוצאות
 
-    debts = db.query(Debt).order_by(Debt.id).all()
+    # "לא עברה" כבר קיבלה בקשה אוטומטית (M4: שיבוץ ליום הבא בתור, וכאן עוד לא היה יום). כאן רק "נעדרה"
+    debts = [d for d in db.query(Debt).order_by(Debt.id).all() if mk.active_request(d) is None]
     # חלק מהחובות: בקשות בשלבים שונים
     by_event = {}
     for d in debts:
@@ -281,30 +283,28 @@ def run():
     cs_debts = by_event.get(past2.id, [])
     ms_debts = [d for d in by_event.get(past1.id, []) if d.student_id != talmida.id]
     kd_debts = by_event.get(past4.id, [])
-    # בקשות שממתינות לזכאות אצל מרים
-    for d in ms_debts[:3]:
-        mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
+    # בקשות השלמה (יום וסיבה) שממתינות לאישור של מרים – מוצגות לתלמידה באפור
+    for d in ms_debts[:1]:
+        if placement.slot_matches(slot1, d):
+            placement.request_makeup(db, d, slot1, "מחלה", None,
+                                     db.query(User).filter_by(student_id=d.student_id).one())
+        else:
+            mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
     # משובצות במועד שעבר (ממתין לתוצאות)
-    for d in cs_debts[:3]:
+    for d in cs_debts[:2]:
         r = mr_svc.open_requests(db, [d], sara)[0]
         mr_svc.decide_eligibility(db, [r], chana, True, None)
         r.slot_id = slot_past.id
-        mk.set_mr_status(db, r, MRStatus.awaiting_placement, sara)
         mk.set_mr_status(db, r, MRStatus.placed, sara)
-    # ממתינה לאישור שיבוץ אצל המזכירות
-    for d in cs_debts[3:5] + kd_debts[:1]:
-        r = mr_svc.open_requests(db, [d], sara)[0]
-        approver = chana if d in cs_debts else bracha
-        mr_svc.decide_eligibility(db, [r], approver, True, None)
-        mk.pick_slot(db, r, slot1, sara)
+    # ממתינות לאישור המרכזת עם יום קרוב
+    for d in cs_debts[2:3] + kd_debts[:1]:
+        placement.request_makeup(db, d, slot1, "אירוע משפחתי", None, sara)
     # משובצת במועד קרוב + צינתוק
-    for d in kd_debts[1:3]:
-        r = mr_svc.open_requests(db, [d], sara)[0]
+    for d in kd_debts[1:2]:
+        r = placement.request_makeup(db, d, slot2, "מחלה", None, sara)
         mr_svc.decide_eligibility(db, [r], bracha, True, None)
-        mk.pick_slot(db, r, slot2, sara)
-        mk.approve_assignment(db, r, sara)
     # חובות ותיקות (לדוח): מזיזים אחורה את תאריך היצירה של חלק
-    for d in cs_debts[5:]:
+    for d in cs_debts[3:]:
         d.created_at = datetime.now() - timedelta(days=120)
 
     # ---------- טופס השלמה לאחד המבחנים ----------

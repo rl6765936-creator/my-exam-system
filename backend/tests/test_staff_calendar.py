@@ -162,11 +162,11 @@ def test_bad_range_is_400(tx, sun):
 # ---------------- מועדי השלמה ----------------
 
 def test_makeup_sessions_separate_with_students_count(tx, sun):
-    """מועדי השלמה בנפרד מהאירועים (עסקי §8.1). נספרות מי ששובצה ומי שממתינה לאישור שיבוץ."""
+    """מועדי השלמה בנפרד מהאירועים (עסקי §8.1). נספרות מי ששובצה ומי שממתינה לאישור המרכזת (מאז M4: awaiting_eligibility)."""
     a, b, c = _students(tx, 3)
     slot = _placed_makeup(tx, a, sun)
-    _placed_makeup(tx, b, sun, status=MRStatus.awaiting_placement)
-    # שתי בקשות נוספות לאותו מועד: אחת ממתינה לאישור שיבוץ, אחת בוטלה
+    _placed_makeup(tx, b, sun, status=MRStatus.awaiting_eligibility)
+    # שתי בקשות נוספות לאותו מועד: אחת ממתינה לאישור המרכזת, אחת בוטלה
     other_b = tx.query(MakeupRequest).join(MakeupRequest.debt).filter_by(student_id=b.id).one()
     other_b.slot_id = slot.id
     c_slot = _placed_makeup(tx, c, sun, status=MRStatus.cancelled)

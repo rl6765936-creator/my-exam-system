@@ -27,7 +27,8 @@ MATRIX = [
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
-    ("/api/assignments", {SEC, SUPER}),
+    # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
+    ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
     ("/api/graduates", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
