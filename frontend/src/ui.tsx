@@ -101,6 +101,27 @@ export function useAct() {
   }
 }
 
+/**
+ * נעילה בזמן שליחה (FIX53, החלטה 1223): once(f) מריצה את f, ומתעלמת מלחיצה נוספת עד שהיא מסתיימת.
+ * ה-ref חוסם גם לחיצה שנייה שמגיעה לפני שהכפתור הספיק להינעל; busy משמש ל-disabled.
+ */
+export function useOnce(): [boolean, <T>(f: () => Promise<T>) => Promise<T | undefined>] {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const once = async <T,>(f: () => Promise<T>) => {
+    if (running.current) return undefined
+    running.current = true
+    setBusy(true)
+    try {
+      return await f()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  return [busy, once]
+}
+
 /* ---------- רכיבים ---------- */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 

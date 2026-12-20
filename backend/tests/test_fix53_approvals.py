@@ -144,8 +144,10 @@ def sara_super(db):
     db.commit()
 
 
-def _published_by_chana(client, as_, db, d):
-    r = client.post("/api/events", headers=as_("chana"), json=_body(db, "chana", d, confirm_load=True))
+def _published_for_chana(client, as_, db, d):
+    """מבחן שפורסם: שרה הקלידה בשם חנה, ולכן היא רשאית לנהל אותו."""
+    r = client.post("/api/events", headers=as_("sara"),
+                    json=_body(db, "chana", d, confirm_load=True, on_behalf_of=_user(db, "chana").id))
     assert r.status_code == 200 and r.json()["status"] == "published", r.text
     return r.json()["event"]["id"]
 
@@ -166,7 +168,7 @@ def _assert_cannot_decide(client, as_, rid):
 def test_super_role_cannot_decide_a_date_request_she_typed(client, as_, db, no_availability, sara_super):  # noqa: F811
     d2, d = _day(db), _day(db)
     _publish(client, as_, db, "miriam", d)
-    eid = _published_by_chana(client, as_, db, d2)
+    eid = _published_for_chana(client, as_, db, d2)
     r = client.post(f"/api/events/{eid}/change-date", headers=as_("sara"),
                     json={"date": d.isoformat(), "reason": "בקשה", "send_request": True, "urgent": True})
     assert r.status_code == 200 and r.json()["status"] == "pending", r.text
@@ -183,7 +185,7 @@ def test_super_role_cannot_decide_a_date_request_she_typed(client, as_, db, no_a
 
 def test_super_role_cannot_decide_a_list_request_she_typed(client, as_, db, no_availability, sara_super):  # noqa: F811
     d = _day(db)
-    eid = _published_by_chana(client, as_, db, d)
+    eid = _published_for_chana(client, as_, db, d)
     e = db.get(Event, eid)
     p = e.participants[0]
     p.manually_excluded = True  # תלמידה שהוצאה, ועכשיו מחזירים אותה ביום שיש לה מבחן של מרים
@@ -199,17 +201,13 @@ def test_super_role_cannot_decide_a_list_request_she_typed(client, as_, db, no_a
     _assert_cannot_decide(client, as_, r.json()["request_id"])
 
 
-def test_super_role_cannot_decide_a_draft_she_published(client, as_, db, no_availability, sara_super):  # noqa: F811
-    """טיוטה שיצרה מזכירה אחת, ושרה שלחה לאישור: גם שרה היא המגישה."""
-    d = _day(db)
-    r = client.post("/api/events", headers=as_("chana"),
-                    json=_body(db, "chana", d, draft=True))
-    assert r.status_code == 200, r.text
-    e = db.get(Event, r.json()["event"]["id"])
-    e.typed_by_id = _user(db, "leah").id
+def test_super_role_cannot_decide_an_event_she_sent_again(client, as_, db, no_availability, sara_super):  # noqa: F811
+    """אירוע שמזכירה אחרת הקלידה ונדחה, ושרה שלחה שוב לאישור: שרה היא המגישה, אף שלא הקלידה את האירוע."""
+    req, eid = _request(client, as_, db, _day(db))
+    approvals.vote(db, req, _user(db, "miriam"), "rejected", "לא מתאים")
+    db.get(Event, eid).typed_by_id = _user(db, "leah").id
     db.commit()
-    _publish(client, as_, db, "miriam", d)
-    r = client.post(f"/api/events/{e.id}/publish", headers=as_("sara"),
+    r = client.post(f"/api/events/{eid}/publish", headers=as_("sara"),
                     json={"send_request": True, "urgent": True, "confirm_load": True})
     assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
     assert _super_row(client, as_, "sara", r.json()["request_id"])["can_decide"] is False
