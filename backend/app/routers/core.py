@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..config import settings
-from ..services import app_settings, approvals, auth_security, coordinator_prefs
+from ..services import app_settings, approvals, auth_security, catalog, coordinator_prefs
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -343,10 +343,12 @@ def basedata(user: User = Depends(get_current_user), db: Session = Depends(get_d
     coords = users_with(db, Role.coordinator, options=(selectinload(User.specializations),))
     return {
         "home_classes": [{"id": h.id, "name": h.name} for h in db.query(HomeClass).order_by(HomeClass.name).all()],
-        "specializations": [{"id": s.id, "name": s.name, "color": s.color} for s in db.query(Specialization).order_by(Specialization.name).all()],
+        # גם מה שהורד מהבחירה (active=false), בשביל השמות במבחנים הישנים; הטפסים מסננים (החלטה 1431)
+        "specializations": [{"id": s.id, "name": s.name, "color": s.color, "active": s.active}
+                            for s in db.query(Specialization).order_by(Specialization.name).all()],
         "subjects": [{"id": s.id, "name": s.name, "specialization_id": s.specialization_id,
                       "coordinator_id": s.coordinator_id, "coordinator": s.coordinator.full_name if s.coordinator else None,
-                      "is_kodesh": s.is_kodesh}
+                      "is_kodesh": s.is_kodesh, "active": s.active}
                      for s in db.query(Subject).options(selectinload(Subject.coordinator)).order_by(Subject.name).all()],
         "coordinators": [{"id": u.id, "name": u.full_name, "phone": u.phone, "kodesh": u.has_perm(Perm.kodesh),
                           "specialization_ids": [s.id for s in u.specializations]} for u in coords]
@@ -699,14 +701,60 @@ def admin_create_spec(body: SpecIn, user: User = Depends(SUPER), db: Session = D
     s = Specialization(name=body.name, color=body.color)
     db.add(s)
     db.flush()
+    record(db, "specialization", s.id, "הוספת התמחות", actor=user)
     db.commit()
     return {"id": s.id}
 
 
+# עריכה והורדה מהבחירה (FIX71 #359, החלטה 1431) – הכללים ב-services/catalog.py
+
+class SubjectEditIn(BaseModel):
+    name: str
+    specialization_id: int | None = None
+    is_kodesh: bool = False
+
+
+class ActiveIn(BaseModel):
+    active: bool
+
+
+def _get_or_404(db: Session, model, oid: int, what: str):
+    obj = db.get(model, oid)
+    if obj is None:
+        raise HTTPException(404, f"{what} לא נמצא")
+    return obj
+
+
+@router.put("/admin/subjects/{sid}")
+def admin_update_subject(sid: int, body: SubjectEditIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    s = _get_or_404(db, Subject, sid, "המקצוע")
+    catalog.edit_subject(db, s, body.name, body.specialization_id, body.is_kodesh, user)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/admin/subjects/{sid}/active")
+def admin_subject_active(sid: int, body: ActiveIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    """הורדת מקצוע מהבחירה (active=false) או החזרה. אי אפשר להוריד כשיש מבחנים עתידיים או חובות פתוחות."""
+    s = _get_or_404(db, Subject, sid, "המקצוע")
+    catalog.set_subject_active(db, s, body.active, user)
+    db.commit()
+    return {"ok": True}
+
+
 @router.put("/admin/specializations/{sid}")
 def admin_update_spec(sid: int, body: SpecIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
-    s = db.get(Specialization, sid)
-    s.name, s.color = body.name, body.color
+    s = _get_or_404(db, Specialization, sid, "ההתמחות")
+    catalog.edit_spec(db, s, body.name, body.color, user)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/admin/specializations/{sid}/active")
+def admin_spec_active(sid: int, body: ActiveIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    """הורדת התמחות מהבחירה (active=false) או החזרה, באותם כללים כמו מקצוע."""
+    s = _get_or_404(db, Specialization, sid, "ההתמחות")
+    catalog.set_spec_active(db, s, body.active, user)
     db.commit()
     return {"ok": True}
 

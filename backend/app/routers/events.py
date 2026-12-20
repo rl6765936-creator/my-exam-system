@@ -10,7 +10,7 @@ from ..clock import today
 from ..db import get_db
 from ..models import (
     EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventParticipant, EventStatus, EventType,
-    GroupType, History, Note, Role, Student, Subject, User,
+    GroupType, History, Note, Role, Specialization, Student, Subject, User,
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
@@ -95,7 +95,23 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
 ADD_OUT_OF_SCOPE = "אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת"
 
 
-def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
+def _check_selectable(db: Session, body, existing: Event | None) -> None:
+    """מקצוע או התמחות שהורדו מהבחירה (החלטה 1431) לא נבחרים למבחן חדש. מבחן קיים שכבר משויך אליהם נשאר כמו שהוא,
+    ואפשר לערוך אותו."""
+    if body.subject_id and not (existing and existing.subject_id == body.subject_id):
+        subj = db.get(Subject, body.subject_id)
+        if subj is not None and not subj.active:
+            bad(f"המקצוע {subj.name} הורד מהבחירה")
+    if (body.group_type == GroupType.specialization and body.group_id
+            and not (existing and existing.group_type == GroupType.specialization
+                     and existing.group_id == body.group_id)):
+        spec = db.get(Specialization, body.group_id)
+        if spec is not None and not spec.active:
+            bad(f"ההתמחות {spec.name} הורדה מהבחירה")
+
+
+def _validate_scope(db: Session, owner: User, body: EventIn, existing: Event | None = None) -> None:
+    _check_selectable(db, body, existing)
     if not can_use_group(db, owner, body.group_type, body.group_id, body.type):
         forbid("אי אפשר ליצור אירוע לקבוצה שאינה באחריות המרכזת")
     if body.subject_id and body.subject_id not in my_subject_ids(db, owner):
@@ -124,7 +140,7 @@ def _notify_on_behalf(db: Session, owner: User, typed_by: User | None, e: Event,
 def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | None = None) -> dict:
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
-    _validate_scope(db, owner, body)
+    _validate_scope(db, owner, body, existing)
     svc.check_school_day(db, body.type, body.date)
     # FIX36 (#289): מבחן ביום שישי רק במקרה חריג – לא נשמר בלי אישור מפורש. מועד לא סופי נשמר, והאישור נדרש בפרסום
     exc = None if body.draft else svc.exceptional_day(db, body.type, body.date)
