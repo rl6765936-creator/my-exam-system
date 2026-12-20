@@ -13,7 +13,7 @@ from ..clock import now, today
 from . import app_settings
 from ..models import (
     AttStatus, Debt, DebtReason, DebtStatus, Event,
-    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
+    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
 )
 from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad

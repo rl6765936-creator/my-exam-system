@@ -9,25 +9,29 @@ import uuid
 from datetime import datetime, time, timedelta
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app import clock
 from app.db import engine, get_db
 from app.main import app
 from app.models import (
-    Debt, DebtReason, DebtStatus, Event, EventStatus, GradReminder, GradReminderRecipient, GradStatus, History,
-    InvalidMakeupTransition,
-    MakeupRequest, MRStatus, Notification, Student, StudentStatus, Subject, User,
+    CoordinatorPreference, Debt, DebtReason, DebtStatus, Event, EventStatus, GradReminder, GradReminderRecipient,
+    GradStatus, History, InvalidMakeupTransition, MakeupRequest, MRStatus, Notification, Student, StudentStatus,
+    Subject, User, VoiceCall, VoiceCallItem, VoiceCallStatus,
 )
 from app.services import graduates as gr
 from app.services import makeup as mk
+from app.services import makeup_placement as placement
+from app.services import makeup_results as mkr
 from app.services import notify as notify_mod
 from app.services.school_calendar import school_year_bounds
-from app.services.util import with_check_digit
+from app.services.util import fmt_date, fmt_time, with_check_digit
+from tests.test_makeup_sessions import _placed, _session
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
-WRITERS = {SEC, SUPER}  # מזכירת-על נחשבת מזכירה
+WRITERS = {SEC, SUPER}  # rivka: תפקיד-על וגם מזכירה. leah: תפקיד-על בלבד – אינה מזכירה (R1, החלטה 800)
 
 
 @pytest.fixture()
@@ -118,13 +122,13 @@ def test_permissions_all_endpoints(client, as_, iso, who):
         ("post", "/api/graduates/transition", {"ids": [st.id]}),  # מזכירה: 400 (כבר בוגרת)
         ("patch", f"/api/graduates/{st.id}", {"phone": "0509999999", "email": None}),
         ("post", f"/api/graduates/{st.id}/certificate", None),  # מזכירה: 400 (לא ממתינה לתעודה)
-        ("post", f"/api/graduates/{st.id}/assign", {"request_id": 0, "slot_id": 0}),  # מזכירה: 400
+        ("post", f"/api/graduates/{st.id}/assign", {"request_id": 0, "slot_id": 0}),  # מזכירה: 404
         ("post", f"/api/graduates/reminders/{rem.id}/send-now", None),
     ]
     for method, url, body in calls:
         r = getattr(client, method)(url, headers=as_(who), **({"json": body} if body is not None else {}))
         if who in WRITERS:
-            assert r.status_code in (200, 400), f"{who} {method} {url}: {r.status_code} {r.text[:200]}"
+            assert r.status_code in (200, 400, 404), f"{who} {method} {url}: {r.status_code} {r.text[:200]}"
         else:
             assert r.status_code == 403, f"{who} {method} {url}: {r.status_code}"
     assert client.get("/api/graduates/suggested").status_code == 401
@@ -276,6 +280,164 @@ def test_state_machine_rejects_skipping(iso):
     with pytest.raises(InvalidMakeupTransition):
         gr.set_grad_status(iso, st, GradStatus.no_cert, None)
     assert st.grad_status == GradStatus.no_cert
+
+
+# ---------------- תיקון תוצאת השלמה של בוגרת (M5, החלטות 710, 646) ----------------
+
+def _placed_graduate(db):
+    """בוגרת משובצת ליום השלמה, שזו החובה הפתוחה היחידה שלה."""
+    s = _session(db)
+    mr = _placed(db, s)
+    st = mr.debt.student
+    for d in db.query(Debt).filter(Debt.student_id == st.id, Debt.id != mr.debt_id,
+                                   Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).all():
+        mk.close_manually(db, d, _user(db, COORD), "בדיקה", "other")
+    gr.make_graduates(db, [st.id], _user(db, SEC))
+    st.grad_since = clock.today() - timedelta(days=100)
+    db.flush()
+    return s, mr, st
+
+
+def test_correcting_passed_returns_waiting_graduate_to_no_cert(iso, sent):
+    s, mr, st = _placed_graduate(iso)
+    sec = _user(iso, SEC)
+    mk.set_result(iso, mr, "passed", sec)
+    assert st.grad_status == GradStatus.waiting_cert  # החובה האחרונה נסגרה
+    since = st.grad_since
+    mkr.correct(iso, s, mr, "failed", "עברה בטעות", sec)
+    assert st.grad_status == GradStatus.no_cert and mr.debt.status == DebtStatus.open
+    assert st.grad_since == since  # "בוגרת מאז" לא מתאפס
+    h = (iso.query(History).filter_by(entity_type="student", entity_id=st.id)
+         .order_by(History.id.desc()).first())
+    assert h.action == "חזרה ל\"ללא תעודה\": תוצאת השלמה תוקנה" and h.reason == "עברה בטעות"
+    assert (h.old_value, h.new_value) == ({"grad_status": "waiting_cert"}, {"grad_status": "no_cert"})
+    mkr.correct(iso, s, mr, "passed", "בכל זאת עברה", sec)  # תיקון חוזר: שוב כל החובות נסגרו
+    assert st.grad_status == GradStatus.waiting_cert
+
+
+def test_correction_blocked_after_certificate(iso, sent):
+    s, mr, st = _placed_graduate(iso)
+    sec = _user(iso, SEC)
+    mk.set_result(iso, mr, "passed", sec)
+    gr.mark_certificate(iso, st, sec)
+    with pytest.raises(HTTPException) as e:
+        mkr.correct(iso, s, mr, "failed", "טעות", sec)
+    assert e.value.status_code == 400
+    assert st.grad_status == GradStatus.got_cert
+
+
+# ---------------- 045: רישום בוגרת להשלמה, והודעות בכל הערוצים ----------------
+
+def _voice_off(db, username=COORD):
+    """המרכזת כיבתה צינתוק לפני השלמה בהגדרות האישיות שלה (U2, #185)."""
+    db.merge(CoordinatorPreference(user_id=_user(db, username).id, key="makeups.voice_reminder", value=False))
+    db.flush()
+
+
+def _planned_call(db, mr) -> VoiceCall | None:
+    return (db.query(VoiceCall).join(VoiceCallItem)
+            .filter(VoiceCallItem.request_id == mr.id, VoiceCallItem.cancelled.is_(False),
+                    VoiceCall.status == VoiceCallStatus.planned).first())
+
+
+def test_graduate_registration_end_to_end(client, as_, iso, sent):
+    """עסקי §7.1.9 #3: המזכירות פותחת (יום וסיבה), המרכזת מאשרת זכאות, והבוגרת משובצת ליום שנבחר.
+    ההודעות יוצאות במייל ובשיחה עם המבחן, התאריך והשעה, וצינתוק יום לפני – גם כשהמרכזת כיבתה צינתוק."""
+    st, (d,) = _graduate(iso)
+    _voice_off(iso)
+    s = _session(iso)
+    sec = as_(SEC)
+    opts = client.get(f"/api/makeup-requests/duties/{d.id}/slots", headers=sec).json()
+    assert s.id in {o["id"] for o in opts["slots"]}
+    r = client.post(f"/api/makeup-requests/duties/{d.id}/request", headers=sec,
+                    json={"slot_id": s.id, "reason": opts["reasons"][0]})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "awaiting_eligibility"  # "נעדרה" – לאישור המרכזת
+    mr = iso.get(MakeupRequest, r.json()["request_id"])
+    assert iso.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id,
+                                        action="נפתחה בקשת השלמה על ידי המזכירות בשם הבוגרת").count() == 1
+    sent.clear()
+    r = client.post("/api/makeup-requests/eligibility", headers=as_(COORD), json={"ids": [mr.id], "approve": True})
+    assert r.status_code == 200, r.text
+    iso.expire_all()
+    assert mr.status == MRStatus.placed and mr.slot_id == s.id
+    when = (fmt_date(s.date), fmt_time(s.time))
+    mails = [c for c in sent if c[0] == "email" and c[1] == st.email]
+    calls = [c for c in sent if c[0] == "call" and c[1] == st.phone]
+    assert mails and calls
+    assert d.event.title in calls[0][2] and all(w in calls[0][2] for w in when)  # מבחן, תאריך ושעה
+    call = _planned_call(iso, mr)
+    assert call is not None and call.send_date < s.date  # צינתוק יום לפני, למרות שהמרכזת כיבתה
+
+
+def test_failed_duty_of_graduate_is_placed_at_once(client, as_, iso, sent):
+    """"לא עברה" (וגם "דחייה מאושרת"): בלי אישור מרכזת – המזכירות בוחרת יום ומשבצת בפעולה אחת (החלטה 312)."""
+    st, (d,) = _graduate(iso)
+    d.reason = DebtReason.failed
+    iso.flush()
+    s = _session(iso)
+    reason = placement.reasons(iso)[0]
+    r = client.post(f"/api/makeup-requests/duties/{d.id}/request", headers=as_(SEC),
+                    json={"slot_id": s.id, "reason": reason})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "placed"
+    assert any(c[0] == "call" and c[1] == st.phone and d.event.title in c[2] for c in sent)
+
+
+def test_assign_waiting_graduate_in_one_action(client, as_, iso, sent):
+    """בקשה שהזכאות שלה בתוקף ומחכה ליום ("לא הגיעה"): המזכירות בוחרת יום ומשבצת בשם הבוגרת."""
+    s1, mr, st = _placed_graduate(iso)
+    mk.set_result(iso, mr, "no_show", _user(iso, SEC), "מחלה")
+    assert mr.status == MRStatus.awaiting_session_choice
+    s2 = _session(iso)
+    _voice_off(iso)
+    sent.clear()
+    r = client.post(f"/api/graduates/{st.id}/assign", headers=as_(SEC), json={"request_id": mr.id, "slot_id": s2.id})
+    assert r.status_code == 200, r.text
+    assert r.json()["result"] == "placed"
+    iso.expire_all()
+    assert mr.status == MRStatus.placed and mr.slot_id == s2.id
+    assert iso.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id,
+                                        action="המזכירות שיבצה בשם הבוגרת").one().actor_id == _user(iso, SEC).id
+    assert any(c[0] == "email" and c[1] == st.email for c in sent)
+    assert _planned_call(iso, mr) is not None
+    # שוב: הבקשה כבר משובצת – לא דרך הנתיב הזה
+    again = client.post(f"/api/graduates/{st.id}/assign", headers=as_(SEC), json={"request_id": mr.id, "slot_id": s1.id})
+    assert again.status_code == 400
+
+
+def test_assign_rejects_active_student_and_foreign_request(client, as_, iso):
+    s = _session(iso)
+    mr = _placed(iso, s)
+    active = mr.debt.student
+    other, _ = _graduate(iso)
+    h = as_(SEC)
+    body = {"request_id": mr.id, "slot_id": s.id}
+    assert client.post(f"/api/graduates/{active.id}/assign", headers=h, json=body).status_code == 400
+    assert client.post(f"/api/graduates/{other.id}/assign", headers=h, json=body).status_code == 400  # לא שלה
+    assert client.post("/api/graduates/999999/assign", headers=h, json=body).status_code == 404
+
+
+def test_placed_student_who_becomes_graduate_gets_a_call(iso):
+    """עסקי §7.2.5 #3: שובצה כשהייתה תלמידה, ואצל המרכזת הצינתוק כבוי – אחרי המעבר לבוגרת יש צינתוק."""
+    _voice_off(iso)
+    s = _session(iso)
+    mr = _placed(iso, s)
+    assert _planned_call(iso, mr) is None  # תלמידה פעילה: המרכזת כיבתה
+    st = mr.debt.student
+    gr.make_graduates(iso, [st.id], _user(iso, SEC))
+    call = _planned_call(iso, mr)
+    assert call is not None and call.student_id == st.id
+    assert iso.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False).count() == 1  # בלי פריט כפול
+
+
+def test_result_for_graduate_goes_to_all_channels(iso, sent):
+    """הודעת תוצאה (M5) לבוגרת: מייל ושיחה, עם שם המבחן."""
+    s, mr, st = _placed_graduate(iso)
+    sent.clear()
+    mk.set_result(iso, mr, "failed", _user(iso, SEC))
+    assert any(c[0] == "email" and c[1] == st.email for c in sent)
+    assert any(c[0] == "call" and c[1] == st.phone and mr.debt.event.title in c[2] for c in sent)
 
 
 # ---------------- 046: תזכורת חצי-שנתית ----------------

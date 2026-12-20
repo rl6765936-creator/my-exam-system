@@ -21,7 +21,7 @@ from ..clock import today
 from ..config import settings
 from ..models import (
     ACTIVE_MR, OPEN_DEBT, Debt, GradReminder, GradReminderRecipient, GradStatus, InvalidMakeupTransition,
-    MakeupRequest, Student, StudentStatus, User,
+    MakeupRequest, MakeupSlot, MRStatus, Student, StudentStatus, User,
 )
 from ..security import bad
 from . import app_settings, bus
@@ -30,30 +30,31 @@ from .notify import notify, secretaries
 from .util import GRAD_STATUS_LABEL, fmt_date
 
 # מכונת המצבים של בוגרת (UML §10.6). None = תלמידה פעילה שעוד לא עברה לבוגרת.
-# ⚠️ אחרי מיזוג PR #200 (M5): makeup_results.correct מחזיר "ממתינה לתעודה" ל"ללא תעודה" בתיקון תוצאה
-# (החלטה 700 שם). המעבר הזה לא בתרשים. צריך להוסיף אותו כאן (waiting_cert → no_cert) ולהעביר את correct
-# דרך set_grad_status, במקום כתיבה ישירה ל-grad_status.
+# ממתינה לתעודה ← ללא תעודה: לא בתרשים. תיקון תוצאת השלמה ש"עברה" בטעות פותח מחדש את החובה
+# (makeup_results.correct, M5, החלטה 710), ולכן הבוגרת שוב לא סגרה את כל החובות (החלטה 646).
 GRAD_TRANSITIONS: dict[GradStatus | None, frozenset[GradStatus]] = {
     None: frozenset({GradStatus.no_cert}),
     GradStatus.no_cert: frozenset({GradStatus.waiting_cert}),
-    GradStatus.waiting_cert: frozenset({GradStatus.got_cert}),
+    GradStatus.waiting_cert: frozenset({GradStatus.got_cert, GradStatus.no_cert}),
     GradStatus.got_cert: frozenset(),
 }
 
 
 def set_grad_status(db: Session, st: Student, new: GradStatus, actor: User | None,
-                    reason: str | None = None) -> None:
-    """המעבר היחיד של מצב בוגרת. רושם היסטוריה באותה טרנזקציה. actor=None – המערכת (מאזין)."""
+                    reason: str | None = None, action: str | None = None) -> None:
+    """המעבר היחיד של מצב בוגרת. רושם היסטוריה באותה טרנזקציה. actor=None – המערכת (מאזין).
+
+    action – נוסח הפעולה בהיסטוריה, כשיש נוסח מדויק יותר מ"מצב בוגרת: ..." (למשל חזרה אחרי תיקון תוצאה)."""
     old = st.grad_status
     if new not in GRAD_TRANSITIONS.get(old, frozenset()):
         raise InvalidMakeupTransition("graduate", old, new)
     st.grad_status = new
-    if new == GradStatus.no_cert:
+    if old is None:  # מעבר לבוגרת. חזרה מ"ממתינה לתעודה" לא משנה את "בוגרת מאז"
         st.status = StudentStatus.graduate
         st.grad_since = today()
     elif new == GradStatus.got_cert:
         st.grad_cert_date = today()
-    record(db, "student", st.id, f"מצב בוגרת: {GRAD_STATUS_LABEL[new.value]}", actor=actor,
+    record(db, "student", st.id, action or f"מצב בוגרת: {GRAD_STATUS_LABEL[new.value]}", actor=actor,
            old={"grad_status": old}, new={"grad_status": new}, reason=reason)
     db.flush()
 
@@ -102,7 +103,37 @@ def make_graduates(db: Session, ids: list[int], actor: User) -> int:
         bad("אין חובות פתוחים, ולכן לא עוברות לבוגרות: " + ", ".join(sorted(no_debts)))
     for s in students:
         set_grad_status(db, s, GradStatus.no_cert, actor, reason="מעבר מרוכז בסוף שנה")
+        _calls_for_placed(db, s)
     return len(students)
+
+
+def _calls_for_placed(db: Session, st: Student) -> None:
+    """עסקי §7.2.5 #3: מי שכבר שובצה לפני המעבר מקבלת מעכשיו גם צינתוק יום לפני, כמו כל בוגרת ששובצה.
+    schedule_call לא מכפילה פריט קיים, ולכן בטוח לקרוא לה גם כשהצינתוק כבר תוכנן (החלטה 647)."""
+    from .voice_calls import schedule_call
+    for mr in (db.query(MakeupRequest).join(MakeupRequest.debt)
+               .filter(Debt.student_id == st.id, MakeupRequest.status == MRStatus.placed).all()):
+        schedule_call(db, mr)
+
+
+# ---------------- 045: רישום בוגרת להשלמה ----------------
+# המזכירות פותחת בקשה בשם הבוגרת עם יום וסיבה (POST /makeup-requests/duties/{id}/request, FIX7): "נעדרה" עוברת
+# לאישור זכאות של המרכזת, ובאישור הבוגרת משובצת ליום שנבחר. "לא עברה" ו"דחייה מאושרת" משובצות מיד (החלטה 312).
+# כשהבקשה מחכה ליום (היום בוטל, או "לא הגיעה" – הזכאות בתוקף), המזכירות בוחרת יום ומשבצת כאן, בפעולה אחת.
+
+def assign(db: Session, st: Student, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -> dict:
+    """שיבוץ בוגרת ליום השלמה בפעולה אחת, בשם הבוגרת (UML §3). ההודעות והצינתוק – כמו בכל שיבוץ."""
+    from . import makeup_placement as placement
+    if st.status != StudentStatus.graduate:
+        bad("שיבוץ בפעולה אחת הוא לבוגרת בלבד. תלמידה פעילה בוחרת יום באזור האישי")
+    if mr.debt.student_id != st.id:
+        bad("בקשה לא נמצאה")
+    if mr.status != MRStatus.awaiting_session_choice:
+        bad("אפשר לשבץ כאן רק בקשה שהזכאות שלה אושרה ושמחכה ליום")
+    res = placement.pick(db, mr, slot, actor)
+    record(db, "makeup_request", mr.id, "המזכירות שיבצה בשם הבוגרת", actor=actor,
+           new={"session_id": mr.slot_id})
+    return res
 
 
 def update_contact(db: Session, st: Student, phone: str | None, email: str | None, actor: User) -> None:

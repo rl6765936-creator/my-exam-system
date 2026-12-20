@@ -151,8 +151,10 @@ def correct(db: Session, slot: MakeupSlot, mr: MakeupRequest, new_result: str, r
         if st.grad_status == GradStatus.got_cert:
             bad("הבוגרת כבר קיבלה תעודה, אי אפשר לפתוח מחדש את החובה")
         if st.grad_status == GradStatus.waiting_cert:
-            st.grad_status = GradStatus.no_cert
-            record(db, "student", st.id, "חזרה ל\"ללא תעודה\": תוצאת השלמה תוקנה", actor=actor, reason=reason)
+            # המעבר עובר במכונת המצבים של הבוגרות (services/graduates.py, החלטות 642, 646)
+            from .graduates import set_grad_status
+            set_grad_status(db, st, GradStatus.no_cert, actor, reason=reason,
+                            action="חזרה ל\"ללא תעודה\": תוצאת השלמה תוקנה")
     if debt.status != DebtStatus.in_progress:
         set_debt_status(db, debt, DebtStatus.in_progress, actor, f"תיקון תוצאה: {reason}")
         debt.closed_by_id, debt.close_reason = None, None

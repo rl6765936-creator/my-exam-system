@@ -124,7 +124,7 @@ export function GradAssign({ d, onClose }: { d: any; onClose: () => void }) {
         <Field label="מועד השלמה">
           <select value={slot ?? ''} onChange={(e) => setSlot(Number(e.target.value))}>
             <option value="">בחרי מועד</option>
-            {data?.map((s) => <option key={s.id} value={s.id}>{short(s.date)} {s.time}{s.needs_approval ? ' (דורש אישור מרכזת)' : ''}</option>)}
+            {data?.map((s) => <option key={s.id} value={s.id} disabled={s.full}>{short(s.date)} {s.time}{s.full ? ' (יום מלא)' : ''}</option>)}
           </select>
         </Field>
         <button className="btn primary" disabled={!slot} onClick={async () => {

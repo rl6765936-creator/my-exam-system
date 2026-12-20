@@ -80,9 +80,11 @@ def schedule_call(db: Session, mr: MakeupRequest) -> VoiceCall | None:
         return None
     student = mr.debt.student
     pref = mr.call_pref
-    if student.status == StudentStatus.graduate and pref == CallPref.none:
+    graduate = student.status == StudentStatus.graduate
+    if graduate and pref == CallPref.none:
         pref = CallPref.one_day  # בוגרת: צינתוק יום לפני (עסקי §7.2.5)
-    if pref == CallPref.none or not _coordinator_allows(db, mr):
+    # בוגרת לא נכנסת למערכת, ולכן הכיבוי הכללי של המרכזת לא חל עליה. ביטול של צינתוק מסוים – כן (G1, החלטה 647)
+    if pref == CallPref.none or (not graduate and not _coordinator_allows(db, mr)):
         return None
     send, morning = call_send_date(db, mr.slot.date, pref)
     db.flush()
@@ -304,8 +306,8 @@ def _in_window(t: datetime) -> bool:
 
 
 def _drop_disabled(db: Session, call: VoiceCall) -> None:
-    """מרכזת שכיבתה את הצינתוק (#185) אחרי התכנון: המבחנים שלה יוצאים מהשיחה (החלטה 733)."""
-    if call.kind != VoiceCallKind.reminder:
+    """מרכזת שכיבתה את הצינתוק (#185) אחרי התכנון: המבחנים שלה יוצאים מהשיחה (החלטה 733). לא לבוגרת (החלטה 647)."""
+    if call.kind != VoiceCallKind.reminder or call.student.status == StudentStatus.graduate:
         return
     from .makeup import subject_coordinator
     for it in call.items:

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { patch, post } from '../api'
+import { OpenRequestModal } from '../components/OpenRequestModal'
 import { long } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Loading, PageHead, Tabs, useAct, useToast } from '../ui'
@@ -18,6 +19,7 @@ export default function Graduates() {
   const rem = useApi<any[]>(tab === 'reminders' ? '/graduates/reminders' : null)
   const [sel, setSel] = useState<number[]>([])
   const [editing, setEditing] = useState<{ id: number; phone: string; email: string } | null>(null)
+  const [onBehalf, setOnBehalf] = useState<{ id: number; name: string } | null>(null)
 
   async function saveContact() {
     if (!editing) return
@@ -74,6 +76,7 @@ export default function Graduates() {
                     ) : (
                       <button className="btn sm" onClick={() => setEditing({ id: g.id, phone: g.phone || '', email: g.email || '' })}>{G.edit}</button>
                     )}
+                    {g.remaining > 0 && <button className="btn sm" onClick={() => setOnBehalf({ id: g.id, name: g.full_name })}>{G.openRequest}</button>}
                     {g.grad_status === 'waiting_cert' && <button className="btn sm primary" onClick={async () => { if (await act(() => post(`/graduates/${g.id}/certificate`), G.gotCertToast)) list.reload() }}>{G.gotCert}</button>}
                   </td>
                 </tr>
@@ -121,6 +124,7 @@ export default function Graduates() {
           ))}
         </div>
       )))}
+      {onBehalf && <OpenRequestModal student={onBehalf} graduate onClose={() => { setOnBehalf(null); list.reload() }} />}
     </div>
   )
 }

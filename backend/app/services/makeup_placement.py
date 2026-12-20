@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
+    Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student,
+    StudentStatus, User,
 )
 from ..security import active_substitute, bad
 from . import app_settings, approvals, bus, coordinator_prefs
@@ -170,7 +171,9 @@ def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str
     text = reason_text(db, reason, free_text)
     student = debt.student
     by_secretary = actor.student_id != student.id
-    action = "נפתחה בקשת השלמה" + (" על ידי המזכירות בשם התלמידה" if by_secretary else "")  # FIX7
+    # FIX7. בוגרת: כל פעולה שלה היא שיחה למזכירה, ונרשמת כפעולה של המזכירה בשם הבוגרת (UML §3, G1)
+    on_behalf = " בשם הבוגרת" if student.status == StudentStatus.graduate else " בשם התלמידה"
+    action = "נפתחה בקשת השלמה" + (" על ידי המזכירות" + on_behalf if by_secretary else "")
     if needs_approval(debt):
         mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text, action=action)
         db.refresh(mr, ["slot"])

@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import (
     Debt, DebtStatus, Event,
-    MakeupRequest, MakeupSlot, MRStatus, Role, Student,
+    MakeupRequest, Role, Student,
     Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, in_coordinator_scope, require_roles, scope_filter,
+    STAFF, forbid, in_coordinator_scope, require_roles, scope_filter,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement

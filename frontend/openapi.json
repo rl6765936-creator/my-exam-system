@@ -6148,7 +6148,7 @@
     },
     "/api/graduates/{sid}/assign": {
       "post": {
-        "description": "בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). רק בקשה שכבר אושרה (לבחור מועד).",
+        "description": "בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). הבוגרת מקבלת מקצוע, תאריך ושעה בכל הערוצים.",
         "operationId": "grad_assign_api_graduates__sid__assign_post",
         "parameters": [
           {

@@ -1,6 +1,6 @@
 """בוגרות – מסך המזכירות (G1, #164; משימות 044–047). הלוגיקה: services/graduates.py.
 
-הנתיבים נשארו כמו באב הטיפוס (עברו לכאן מ-routers/makeup.py). כולם למזכירות בלבד (מזכירת-על נחשבת מזכירה).
+הנתיבים נשארו כמו באב הטיפוס (עברו לכאן מ-routers/makeup.py). כולם למזכירות בלבד (תפקיד-על אינו מזכירה, החלטה 800).
 """
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -8,12 +8,11 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import (
-    GradReminder, GradReminderRecipient, MakeupRequest, MakeupSlot, MRStatus, Role, Student, StudentStatus, User,
+    GradReminder, GradReminderRecipient, MakeupRequest, MakeupSlot, Role, Student, StudentStatus, User,
 )
-from ..security import bad, require_roles
+from ..security import require_roles
 from ..serializers import student_out
 from ..services import graduates as gr
-from ..services import makeup_placement as placement
 from ..services.util import GRAD_STATUS_LABEL
 
 router = APIRouter()
@@ -79,8 +78,8 @@ def grad_contact(sid: int, body: ContactIn, user: User = Depends(SEC), db: Sessi
 
 
 # ---------------- 045: שיבוץ בוגרת בפעולה אחת ----------------
-# ⚠️ לבדוק שוב אחרי מיזוג PR #200 (M5): נקודת הקצה הועברה כמו שהיא מ-routers/makeup.py, בלי שינוי.
-# החלק [045] (רישום מקצה לקצה, והודעות תוצאה לבוגרת בכל הערוצים) עוד לא נבנה ולא נבדק – הוא תלוי ב-#158.
+# פתיחת הבקשה בשם הבוגרת (יום וסיבה): POST /makeup-requests/duties/{id}/request (FIX7), כמו לכל תלמידה.
+# כאן: בקשה שהזכאות שלה אושרה ושמחכה ליום – המזכירות בוחרת יום ומשבצת בפעולה אחת.
 
 class RegisterIn(BaseModel):
     request_id: int
@@ -89,13 +88,12 @@ class RegisterIn(BaseModel):
 
 @router.post("/graduates/{sid}/assign")
 def grad_assign(sid: int, body: RegisterIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). רק בקשה שכבר אושרה (לבחור מועד)."""
+    """בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). הבוגרת מקבלת מקצוע, תאריך ושעה בכל הערוצים."""
+    s = _student(db, sid)
     mr = db.get(MakeupRequest, body.request_id)
-    if mr is None or mr.debt.student_id != sid:
-        bad("בקשה לא נמצאה")
-    if mr.status != MRStatus.awaiting_session_choice:
-        bad("אפשר לשבץ רק בקשה שאושרה וממתינה ליום")
-    res = placement.pick(db, mr, db.get(MakeupSlot, body.slot_id), user)
+    if mr is None:
+        raise HTTPException(404, "הבקשה לא נמצאה")
+    res = gr.assign(db, s, mr, db.get(MakeupSlot, body.slot_id), user)
     db.commit()
     return {"ok": True, **res}
 
