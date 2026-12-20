@@ -64,7 +64,8 @@ def test_urgent_request_is_approved_with_reason_history_and_notice(client, as_, 
     for empty in ("", "   ", None):
         assert _approve(client, as_, "approval", req.id, reason=empty).status_code == 400
     since = _last_note(db)
-    assert _approve(client, as_, "approval", req.id, reason="דחוף מאוד").status_code == 200
+    r = _approve(client, as_, "approval", req.id, reason="דחוף מאוד")
+    assert r.status_code == 200 and r.json()["status"] == "approved"
     db.expire_all()
     assert req.status == RequestStatus.approved and db.get(Event, eid).status == EventStatus.published
     h = _history(db, "approval", req.id)
@@ -73,6 +74,42 @@ def test_urgent_request_is_approved_with_reason_history_and_notice(client, as_, 
     assert n and "דחוף מאוד" in n.body
     assert _listed(client, as_, "approval", req.id) is None
     assert _approve(client, as_, "approval", req.id).status_code == 409
+
+
+def test_approve_that_turned_stale_is_reported_as_cancelled_not_approved(client, as_, db, no_availability):  # noqa: F811
+    """FIX27 (החלטות 502, 801, 803, 1001): בזמן ההמתנה נוצרה התנגשות חדשה, והבדיקה החוזרת מבטלת את הבקשה.
+    התשובה אומרת שהבקשה בוטלה, אין "אישור של תפקיד-על" בהיסטוריה, והמרכזת לא מקבלת "אישרה במקומך"."""
+    from tests.test_approvals import _body
+    d = _day(db)
+    req, eid = _request(client, as_, db, d, urgent=True)
+    b = _body(db, "dvora", d)
+    other = Event(type="internal_exam", title="התנגשות חדשה בזמן ההמתנה", subject_id=b["subject_id"],
+                  group_type="specialization", group_id=b["group_id"], date=d, time=time(9, 0),
+                  owner_id=_user(db, "dvora").id, status=EventStatus.published, postponable=True)
+    db.add(other)
+    db.flush()
+    for p in db.get(Event, eid).participants:
+        db.add(EventParticipant(event_id=other.id, student_id=p.student_id))
+    db.commit()
+    since = _last_note(db)
+    try:
+        r = _approve(client, as_, "approval", req.id, reason="דחוף")
+        assert r.status_code == 200
+        assert r.json()["status"] == "cancelled" and r.json()["reason"]
+        db.expire_all()
+        assert req.status == RequestStatus.cancelled
+        assert db.get(Event, eid).status != EventStatus.published
+        assert _history(db, "approval", req.id) is None
+        assert _note(db, COORD, since) is None
+        # המבקשת והמרכזת יודעות שהבקשה בוטלה (החלטה 502), ובהיסטוריה נרשם שתפקיד-על ניסתה לאשר ולא אושר
+        assert db.query(Notification).filter(Notification.id > since, Notification.kind == "approval_cancelled",
+                                             Notification.user_id == _user(db, COORD).id).count()
+        assert db.query(History).filter_by(entity_type="approval", entity_id=req.id, action=svc.NOT_APPROVED,
+                                           actor_id=_user(db, SUPER).id).count() == 1
+    finally:
+        db.query(EventParticipant).filter_by(event_id=other.id).delete()
+        db.delete(db.get(Event, other.id))
+        db.commit()
 
 
 def test_regular_request_after_the_coordinator_did_not_answer(client, as_, db, no_availability):  # noqa: F811
