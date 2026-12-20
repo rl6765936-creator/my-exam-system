@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // טופס אירוע (משימה 059): כל סוג מציג רק את השדות שלו, מבחן חיצוני נעול, ושדות חובה מסומנים ונבדקים.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EventForm from './EventForm'
 
@@ -127,5 +127,57 @@ describe('טופס אירוע לפי סוג', () => {
     const options = screen.getAllByRole('option').map((o) => o.textContent)
     expect(options).toContain("שנה א' – כיתה 1")
     expect(options).toContain('כל המוסד')
+  })
+})
+
+// FIX30 (#281): עריכה של אירוע קיים
+const EDIT_EVENT = {
+  id: 7, type: 'internal_exam', title: 'מבחן בדיקה', subject_id: 1, group_type: 'specialization', group_id: 3, date: '2099-03-03',
+  time: '09:00', prep_start: null, duration_minutes: 60, teacher_name: '', description: '', internal_notes: '', fixed: false,
+  blocked_before: 0, blocked_after: 0, postponable: true, max_postpone_days: null, allow_advance: false, max_advance_days: null,
+  partial_class: false, status: 'draft', owner: { id: 5, name: 'מרים', phone: null }, participants: [],
+}
+
+function renderEdit(event: (url: string) => Response) {
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    const u = String(url)
+    if (u.includes('/basedata')) return ok(BASE)
+    if (/\/events\/7$/.test(u)) return event(u)
+    if (u.includes('load-map')) return ok({ month: '2099-03', students: 0, days: [] })
+    return ok([])
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/events/7/edit']}>
+        <Routes><Route path="/events/:id/edit" element={<EventForm />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return fetchMock
+}
+
+describe('עריכת אירוע קיים', () => {
+  it('מזכירה שעורכת אירוע של מרכזת רואה את הקבוצות והמקצועות של המרכזת האחראית', async () => {
+    auth.current = SECRETARY
+    renderEdit(() => new Response(JSON.stringify(EDIT_EVENT), { status: 200, headers: { 'content-type': 'application/json' } }))
+    await screen.findByText('עריכת אירוע')
+    expect(screen.queryByRole('option', { name: 'חינוך מיוחד' })).not.toBeNull()
+    expect(screen.queryByRole('option', { name: 'לקויות למידה' })).not.toBeNull()
+  })
+
+  it('אירוע שלא נמצא (404): מוצגת השגיאה מהשרת ולא "טוען…" לתמיד', async () => {
+    renderEdit(() => new Response(JSON.stringify({ code: 'not_found', message_he: 'האירוע לא נמצא', details: null }),
+      { status: 404, headers: { 'content-type': 'application/json' } }))
+    await waitFor(() => expect(screen.queryByText('האירוע לא נמצא')).not.toBeNull())
+    expect(screen.queryByText('טוען…')).toBeNull()
+  })
+
+  it('אין הרשאה (403): מוצגת השגיאה מהשרת', async () => {
+    renderEdit(() => new Response(JSON.stringify({ code: 'forbidden', message_he: 'אין הרשאה לאירוע הזה', details: null }),
+      { status: 403, headers: { 'content-type': 'application/json' } }))
+    await waitFor(() => expect(screen.queryByText('אין הרשאה לאירוע הזה')).not.toBeNull())
   })
 })
