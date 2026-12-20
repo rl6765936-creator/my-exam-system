@@ -1,5 +1,4 @@
 """אירועים, לוח מרכזי, לוח עומס, בקשות אישור (משימות 017–018, 059–087)."""
-from datetime import date
 from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -11,10 +10,10 @@ from ..clock import today
 from ..db import get_db
 from ..models import (
     EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
-    InstitutionDay, MakeupSlot, MRStatus, Note, Role, SlotStatus, Student, Subject, User,
+    Note, Role, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
+    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
 )
 from ..serializers import event_out
 from ..services import clash as engine
@@ -23,13 +22,12 @@ from ..services import events as svc
 from ..services import event_edit
 from ..services.files import save_upload
 from ..services import approvals
-from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
+from ..services.groups import addable_ids, addable_students, build_participants, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
 from ..services.history_view import action as history_action
 from ..services.history_view import changes as history_changes
-from ..services.makeup import slot_examinees
 from ..services.notify import notify
 from ..services.util import ATT_LABEL, fmt_date
 
@@ -71,14 +69,6 @@ FIELDS = ["type", "title", "subject_id", "group_type", "group_id", "date", "time
           "max_postpone_days", "allow_advance", "max_advance_days", "partial_class"]
 
 
-def _my_students(db: Session, user: User) -> set[int]:
-    """התלמידות "של" המרכזת: משתתפות באירועים שלה ובקבוצות שבאחריותה."""
-    ids = set()
-    for gt, gid in allowed_groups(db, user):
-        if gt == "institution":
-            continue
-        ids |= {s.id for s in group_students(db, GroupType(gt), gid)}
-    return ids
 
 
 def _resolve_owner(db: Session, user: User, body: EventIn) -> tuple[User, User | None]:
@@ -541,51 +531,7 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
     return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 
-@router.get("/board")
-def board(start: date, end: date, group_type: str | None = None, group_id: int | None = None, type: str | None = None,
-          owner_id: int | None = None, scope: str = "all", with_load: bool = False,
-          user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    """לוח מרכזי: אירועים מפורסמים וממתינים (טיוטות רק של המשתמשת), מועדי השלמה, חגים (074, 075)."""
-    evs = db.query(Event).options(selectinload(Event.participants)).filter(Event.date.between(start, end)).all()
-    mine_students = _my_students(db, user) if scope == "my_students" and has_role(user, Role.coordinator) else None
-    specs = my_specialization_ids(db, user) if scope == "my_spec" else None
-    out = []
-    for e in evs:
-        if e.status in (EventStatus.cancelled, EventStatus.rejected, EventStatus.expired):
-            continue
-        if e.status == EventStatus.draft and e.owner_id != user.id:
-            continue
-        if group_type and (e.group_type.value != group_type or (group_id and e.group_id != group_id)):
-            continue
-        if type and e.type.value != type:
-            continue
-        if owner_id and e.owner_id != owner_id:
-            continue
-        if mine_students is not None and not (participant_ids(e) & mine_students) and e.owner_id != user.id:
-            continue
-        if specs is not None and not (e.group_type == GroupType.specialization and e.group_id in specs):
-            if not (is_kodesh(user) and e.group_type != GroupType.specialization):
-                continue
-        d = event_out(db, user, e)
-        d.pop("participants", None)
-        from ..models import Specialization
-        if e.group_type == GroupType.specialization:
-            sp = db.get(Specialization, e.group_id)
-            d["color"] = sp.color if sp else None
-        out.append(d)
-    slots = []
-    for s in db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled).all():
-        slots.append({"id": s.id, "date": s.date.isoformat(), "time": s.time.strftime("%H:%M"), "status": s.status.value,
-                      "subjects": [x.name for x in s.subjects] + [x.title for x in s.events],
-                      "students": len(slot_examinees(db, s, (MRStatus.placed,)))})
-    holidays = [{"date": d.date.isoformat(), "name": d.name, "type": d.type.value}
-                for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()]
-    load = None
-    if with_load:
-        ids = _my_students(db, user) if has_role(user, Role.coordinator) else {s.id for s in db.query(Student).all()}
-        scores = engine.load_by_day(db, start, end, ids)
-        load = {d.isoformat(): engine.load_level(v, len(ids)) for d, v in scores.items()}
-    return {"events": out, "makeup_slots": slots, "holidays": holidays, "load": load}
+# הלוח הישן GET /board הוסר: הלוח המרכזי לצוות הוא GET /calendar/central (E5, החלטה 340; FIX2 #197, החלטה 577).
 
 
 # ---------------- בקשות אישור ----------------
