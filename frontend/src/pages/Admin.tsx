@@ -55,7 +55,7 @@ export default function Admin() {
             <table className="t">
               <thead><tr><th>{T.admin.colSubject}</th><th>{T.admin.colSpec}</th><th>{T.admin.colCoordinator}</th><th /></tr></thead>
               <tbody>{base.data.subjects.map((s: any) => (
-                <tr key={s.id} style={s.active === false ? { opacity: 0.5 } : undefined}>
+                <tr key={s.id} className={s.active === false ? 'dimmed' : undefined}>
                   <td>{s.name}{s.is_kodesh && <span className="tag" style={{ marginRight: 6 }}>{T.admin.kodesh}</span>}{s.active === false && <span className="tag" style={{ marginRight: 6 }}>{T.admin.retired}</span>}</td>
                   <td>{base.data.specializations.find((x: any) => x.id === s.specialization_id)?.name || '—'}</td>
                   <td>{s.coordinator || <span className="tag bad">{T.admin.noCoordinator}</span>}</td>
@@ -81,7 +81,7 @@ export default function Admin() {
         <>
           <div className="grid3">
             {base.data.specializations.map((s: any) => (
-              <div key={s.id} className="card row wrap" style={{ borderRightWidth: 10, borderRightColor: s.color, ...(s.active === false ? { opacity: 0.5 } : {}) }}>
+              <div key={s.id} className={'card row wrap' + (s.active === false ? ' dimmed' : '')} style={{ borderRightWidth: 10, borderRightColor: s.color }}>
                 <b className="grow">{s.name}{s.active === false && <span className="tag" style={{ marginRight: 6 }}>{T.admin.retiredFem}</span>}</b><span className="num faint">{s.color}</span>
                 <button className="btn sm" onClick={() => setEditSpec({ id: s.id, name: s.name, color: s.color || '#2f7d6d' })}>{T.admin.edit}</button>
                 <button className="btn sm ghost" title={T.admin.retireNote} onClick={() => setActive('specializations', s.id, s.active === false, true)}>{s.active === false ? T.admin.restore : T.admin.retire}</button>
