@@ -26,7 +26,7 @@ export function BoardChip({ it, onOpen, full, showSpec }: { it: BoardItem; onOpe
     )
   }
   return (
-    <button className="ev" style={{ ['--c' as string]: it.pending ? '#9a9a9a' : color(it), opacity: it.pending ? 0.6 : 1 }}
+    <button className="ev" style={{ ['--c' as string]: it.pending ? '#6b6b6b' : color(it) }}
       onClick={() => onOpen(it)} data-kind={it.kind} data-pending={it.pending ? 'true' : undefined}>
       <div className="ev-t"><Icon name={itemIcon(it)} /> <span>{it.title}</span></div>
       <div className="ev-s">
@@ -51,7 +51,7 @@ export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; to
       <div className="strip" data-testid="upcoming">
         {days.map((d) => (
           <div key={d} className={'sd' + (d === today ? ' today' : '') + (isSat(d) ? ' sat' : '')} data-date={d}>
-            <h4><span>{d === today ? B.today : dayName(d)}</span><span className="num faint">{short(d)}</span></h4>
+            <h3><span>{d === today ? B.today : dayName(d)}</span><span className="num faint">{short(d)}</span></h3>
             <div className="stack-sm" style={{ marginTop: 6 }}>
               {onDay(items, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} showSpec />)}
             </div>
@@ -120,7 +120,7 @@ export function StudentCalendar({ items, tabs, year, today, onOpen }: {
 /** מקרא: סמל ושם לכל סוג (קריא גם בשחור-לבן), ומועד השלמה כללי בעדינות. */
 export function Legend() {
   return (
-    <div className="legend" aria-label={B.legendTitle} data-testid="legend">
+    <div className="legend" role="group" aria-label={B.legendTitle} data-testid="legend">
       {Object.entries(EV_TYPES).map(([k, v]) => (
         <span key={k} style={{ color: v.color }}><Icon name={typeIcon(k)} /> {v.label}</span>
       ))}

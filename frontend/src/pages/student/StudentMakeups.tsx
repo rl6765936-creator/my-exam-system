@@ -62,7 +62,7 @@ export default function StudentMakeups() {
               <div className="body stack-sm">
                 <div className="row spread top">
                   <div>
-                    <h3>{c.subject}</h3>
+                    <h2 id={`duty-${c.id}`}>{c.subject}</h2>
                     <div className="faint">{c.event} · {M.originalDate} {short(c.event_date)} · {M.reason}: {c.reason}</div>
                     <div className="faint">
                       {M.attempts}: <span className="num">{c.attempts}</span>
@@ -72,24 +72,24 @@ export default function StudentMakeups() {
                   <span className={'stamp'} style={{ color: c.next_action === 'pick' || c.next_action === 'request' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
                 </div>
                 {c.slot && (
-                  <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19, opacity: c.slot.pending ? 0.6 : 1 }}>
+                  <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19 }}>
                     <Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span>
                     {c.slot.pending && <span className="tag" style={{ marginRight: 8 }}>{M.pendingNote}</span>}
                   </div>
                 )}
                 {c.next_action === 'pending' && c.in_person && <div className="note plain">{M.inPersonNote}</div>}
                 {c.request_reason && c.next_action === 'pending' && <div className="faint">{M.yourReason}: {c.request_reason}</div>}
-                {c.next_action === 'request' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
-                {c.next_action === 'pick' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
+                {c.next_action === 'request' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
+                {c.next_action === 'pick' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
                 {c.next_action === 'pending' && (
                   <div className="row wrap">
-                    <button className="btn sm" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
-                    <button className="btn sm ghost" onClick={() => withdraw(c)}>{M.withdrawRequest}</button>
+                    <button className="btn sm" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
+                    <button className="btn sm ghost" aria-describedby={`duty-${c.id}`} onClick={() => withdraw(c)}>{M.withdrawRequest}</button>
                   </div>
                 )}
                 {c.next_action === 'assigned' && (
                   <div className="row wrap">
-                    <Field label="צינתוק תזכורת">
+                    <Field label={`צינתוק תזכורת: ${c.subject}`}>
                       <select value={c.call_pref} onChange={async (e) => { if (await act(() => post(`/me/makeups/${c.id}/call-pref`, { pref: e.target.value }), 'נשמר')) reload() }}>
                         {data.call_options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                       </select>
@@ -97,12 +97,12 @@ export default function StudentMakeups() {
                     {c.change_request_pending ? (
                       <>
                         <span className="tag mark">{c.change_to ? M.changePending(short(c.change_to.date)) : M.cancelPending}</span>
-                        <button className="btn sm ghost" onClick={() => withdraw(c)}>{M.withdrawChange}</button>
+                        <button className="btn sm ghost" aria-describedby={`duty-${c.id}`} onClick={() => withdraw(c)}>{M.withdrawChange}</button>
                       </>
                     ) : c.can_request_change && (
                       <>
-                        <button className="btn sm" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
-                        <button className="btn sm ghost" onClick={() => (c.needs_approval ? setCancelOf(c) : withdraw(c))}>{M.cancelPlaced}</button>
+                        <button className="btn sm" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
+                        <button className="btn sm ghost" aria-describedby={`duty-${c.id}`} onClick={() => (c.needs_approval ? setCancelOf(c) : withdraw(c))}>{M.cancelPlaced}</button>
                       </>
                     )}
                   </div>
