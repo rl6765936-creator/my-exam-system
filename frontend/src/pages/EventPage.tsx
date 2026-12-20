@@ -37,13 +37,13 @@ export default function EventPage() {
   const isExam = EXAM_TYPES.includes(e.type)
   const published = e.status === 'published'
   const before = BEFORE_PUBLISH.includes(e.status)
-  const tabs: [Tab, string][] = [['details', 'פרטים']]
+  const tabs: [Tab, string][] = [['details', T.eventPage.tabDetails]]
   if (e.full) {
-    tabs.push(['students', `תלמידות (${e.students_count})`])
-    if (isExam && published) tabs.push(['attendance', 'נוכחות ותוצאות'])
-    tabs.push(['files', 'קבצים, טופס השלמה והערות'])
-    tabs.push(['history', 'היסטוריה'])
-  } else if (has('super_role')) tabs.push(['files', 'הערות תפקיד-על'])
+    tabs.push(['students', T.eventPage.tabStudents(e.students_count)])
+    if (isExam && published) tabs.push(['attendance', T.eventPage.tabAttendance])
+    tabs.push(['files', T.eventPage.tabFiles])
+    tabs.push(['history', T.eventPage.tabHistory])
+  } else if (has('super_role')) tabs.push(['files', T.eventPage.superNotes])
   // לשונית מהקישור שלא קיימת, או שאין לה מקום באירוע הזה, פותחת את הפרטים ולא מסך ריק (FIX30)
   const current: Tab = tabs.some(([k]) => k === tab) ? tab : 'details'
 
@@ -54,24 +54,24 @@ export default function EventPage() {
         sub={<span className="row wrap" style={{ gap: 8 }}>
           <TypeTag type={e.type} label={e.type_label} />
           <span className={eventStatusTag(e.status)}>{e.status_label}</span>
-          {e.moved && <span className="tag"><Icon name="moved" /> הוזז</span>}
-          {e.fixed && <span className="tag ink"><Icon name="lock" /> קבוע</span>}
-          {e.source === 'import' && <span className="tag">יובא מהלוח</span>}
-          {e.typed_by && <span className="tag">הוקלד על ידי {e.typed_by}</span>}
+          {e.moved && <span className="tag"><Icon name="moved" /> {T.eventPage.moved}</span>}
+          {e.fixed && <span className="tag ink"><Icon name="lock" /> {T.eventPage.fixed}</span>}
+          {e.source === 'import' && <span className="tag">{T.eventPage.imported}</span>}
+          {e.typed_by && <span className="tag">{T.eventPage.typedBy} {e.typed_by}</span>}
         </span>}
       >
         {e.can_manage && before && (
           <>
-            <Link className="btn" to={`/events/${e.id}/edit`}>עריכה</Link>
-            {e.status !== 'pending_approval' && <button className="btn primary" onClick={() => setModal('publish')}>לאשר ולפרסם</button>}
-            <button className="btn" onClick={async () => { if (await act(() => del(`/events/${e.id}`), 'נמחק')) nav('/') }}>מחיקה</button>
+            <Link className="btn" to={`/events/${e.id}/edit`}>{T.eventPage.edit}</Link>
+            {e.status !== 'pending_approval' && <button className="btn primary" onClick={() => setModal('publish')}>{T.eventPage.publish}</button>}
+            <button className="btn" onClick={async () => { if (await act(() => del(`/events/${e.id}`), T.eventPage.removed)) nav('/') }}>{T.eventPage.remove}</button>
           </>
         )}
         {e.can_manage && published && (
           <>
-            <button className="btn" onClick={() => setModal('details')}>תיקון פרטים</button>
-            {(!e.fixed || isExternal(e)) && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? 'הגוף החיצוני הזיז' : 'שינוי תאריך'}</button>}
-            <button className="btn danger" onClick={() => setModal('cancel')}>ביטול האירוע</button>
+            <button className="btn" onClick={() => setModal('details')}>{T.eventPage.fixDetails}</button>
+            {(!e.fixed || isExternal(e)) && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
+            <button className="btn danger" onClick={() => setModal('cancel')}>{T.eventPage.cancelEvent}</button>
           </>
         )}
       </PageHead>
@@ -116,45 +116,45 @@ function Details({ e }: { e: any; reload: () => void }) {
   return (
     <div className="grid2" style={{ alignItems: 'start' }}>
       <div className="card">
-        <Row k="תאריך" v={<>{long(e.date)} · {hebDate(e.date, true)}</>} />
-        <Row k="שעה" v={<span className="num">{e.time}</span>} />
-        <Row k="מקצוע" v={e.subject} />
-        <Row k="קבוצה" v={e.group} />
-        <Row k="מספר תלמידות" v={<span className="num">{e.students_count}</span>} />
-        <Row k="ימים חסומים" v={(e.blocked_before || e.blocked_after) ? `${e.blocked_before} לפני · ${e.blocked_after} אחרי` : 'אין'} />
-        <Row k="קבוע או גמיש" v={e.fixed ? 'קבוע' : 'גמיש'} />
-        {e.partial_class && <Row k="חלק מהכיתה" v="מבחן לחלק מהכיתה בלבד" />}
-        <Row k="מרכזת" v={<span className="row">{e.owner.name} <Phone n={e.owner.phone} /></span>} />
+        <Row k={T.eventPage.date} v={<>{long(e.date)} · {hebDate(e.date, true)}</>} />
+        <Row k={T.eventPage.time} v={<span className="num">{e.time}</span>} />
+        <Row k={T.eventPage.subject} v={e.subject} />
+        <Row k={T.eventPage.group} v={e.group} />
+        <Row k={T.eventPage.studentsCount} v={<span className="num">{e.students_count}</span>} />
+        <Row k={T.eventPage.blockedDays} v={(e.blocked_before || e.blocked_after) ? T.eventPage.blockedValue(e.blocked_before, e.blocked_after) : T.eventPage.none} />
+        <Row k={T.eventPage.fixedOrFlexible} v={e.fixed ? T.eventPage.fixed : T.eventPage.flexible} />
+        {e.partial_class && <Row k={T.eventPage.partialClass} v={T.eventPage.partialClassValue} />}
+        <Row k={T.eventPage.coordinator} v={<span className="row">{e.owner.name} <Phone n={e.owner.phone} /></span>} />
         {e.full && (
           <>
-            <Row k="תחילת עבודה" v={e.prep_start && long(e.prep_start)} />
-            <Row k="משך משוער" v={durationText(e.duration_minutes)} />
-            <Row k="מורה" v={e.teacher_name} />
-            <Row k="תיאור" v={e.description && <span style={{ whiteSpace: 'pre-line' }}>{e.description}</span>} />
-            <Row k="הערות פנימיות" v={e.internal_notes} />
-            <Row k="דחייה והקדמה" v={moveRulesText(e)} />
+            <Row k={T.eventPage.prepStart} v={e.prep_start && long(e.prep_start)} />
+            <Row k={T.eventPage.duration} v={durationText(e.duration_minutes)} />
+            <Row k={T.eventPage.teacher} v={e.teacher_name} />
+            <Row k={T.eventPage.description} v={e.description && <span style={{ whiteSpace: 'pre-line' }}>{e.description}</span>} />
+            <Row k={T.eventPage.internalNotes} v={e.internal_notes} />
+            <Row k={T.eventPage.moveRules} v={moveRulesText(e)} />
           </>
         )}
-        {!e.full && <div className="faint" style={{ marginTop: 10 }}>זה אירוע של מרכזת אחרת. מוצגים פרטי התכנון בלבד.</div>}
+        {!e.full && <div className="faint" style={{ marginTop: 10 }}>{T.eventPage.otherCoordinator}</div>}
       </div>
       {e.full && (
         <div className="stack">
-          <h3>בקשות אישור</h3>
-          {!e.requests?.length && <Empty>לא נשלחו בקשות על האירוע</Empty>}
+          <h3>{T.eventPage.requestsTitle}</h3>
+          {!e.requests?.length && <Empty>{T.eventPage.noRequests}</Empty>}
           {e.requests?.map((r: any) => (
             <div key={r.id} className="card flat">
               <div className="row spread">
-                <b>{{ create: 'יצירה', date: 'שינוי תאריך', cancel: 'ביטול', list: 'שינוי רשימה', chain: 'שרשרת הזזות' }[r.kind as string]}{r.new_value?.date ? ` ל-${short(r.new_value.date)}` : ''}</b>
+                <b>{(T.eventPage.requestKinds as Record<string, string>)[r.kind]}{r.new_value?.date ? T.eventPage.requestTo(short(r.new_value.date)) : ''}</b>
                 <span className={'tag ' + (r.status === 'approved' ? 'ok' : r.status === 'pending' ? 'mark' : 'bad')}>
-                  {{ pending: 'ממתינה', approved: 'אושרה', rejected: 'נדחתה', cancelled: 'בוטלה', expired: 'פג תוקף' }[r.status as string] || r.status}
+                  {(T.eventPage.requestStatuses as Record<string, string>)[r.status] || r.status}
                 </span>
               </div>
-              {r.reason && <div className="faint">סיבה: {r.reason}</div>}
-              <Link to={`/approvals/${r.id}`}>לדף הבקשה</Link>
+              {r.reason && <div className="faint">{T.eventPage.reason} {r.reason}</div>}
+              <Link to={`/approvals/${r.id}`}>{T.eventPage.toRequest}</Link>
               {r.approvers.map((a: any) => (
                 <div key={a.name} className="row" style={{ fontSize: 16 }}>
-                  <span>{a.name}{a.substitute ? ` (מחליפה: ${a.substitute})` : ''}:</span>
-                  <b>{a.decision === 'approved' ? 'אישרה' : a.decision === 'rejected' ? 'דחתה' : 'ממתינה'}</b>
+                  <span>{a.name}{a.substitute ? T.eventPage.substitute(a.substitute) : ''}:</span>
+                  <b>{a.decision === 'approved' ? T.eventPage.approved : a.decision === 'rejected' ? T.eventPage.rejected : T.eventPage.waiting}</b>
                   {a.note && <span className="faint">"{a.note}"</span>}
                   <Phone n={a.phone} />
                 </div>
@@ -185,16 +185,16 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
     <div className="stack">
       {canChange && (
         <div className="row">
-          <button className="btn" onClick={() => setAdding(true)}>הוספת תלמידות</button>
-          {remove.length > 0 && <span className="tag mark">{remove.length} מסומנות להוצאה</span>}
+          <button className="btn" onClick={() => setAdding(true)}>{T.eventPage.addStudents}</button>
+          {remove.length > 0 && <span className="tag mark">{T.eventPage.markedForRemoval(remove.length)}</span>}
         </div>
       )}
       {remove.length > 0 && (
-        <ReasonBox label="סיבת השינוי (חובה)" sendText="הוצאה מהרשימה" onCancel={() => setRemove([])} onSend={(t) => send([], remove, t)} />
+        <ReasonBox label={T.eventPage.changeReason} sendText={T.eventPage.removeFromList} onCancel={() => setRemove([])} onSend={(t) => send([], remove, t)} />
       )}
       <div className="t-wrap">
         <table className="t">
-          <thead><tr>{canChange && <th />}<th>שם</th><th>ת"ז</th><th>כיתת אם</th><th>מצב</th>{has('secretary') && e.postponable && <th />}</tr></thead>
+          <thead><tr>{canChange && <th />}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th />}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
               <tr key={p.student_id} style={p.manually_excluded ? { opacity: 0.5 } : undefined}>
@@ -204,28 +204,28 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
                 <td>{p.home_class}</td>
                 <td>{p.manually_excluded ? <span className="tag">{T.participants.excluded}</span> : p.pending_add ? <span className="tag mark">{T.participants.pendingAdd}</span> : p.origin === 'manual' ? <span className="tag">{T.participants.manual}</span> : ''}</td>
                 {has('secretary') && e.postponable && (
-                  <td>{!p.manually_excluded && <button className="btn sm ghost" onClick={() => setPp(p.student_id)}>בקשת דחייה בשמה</button>}</td>
+                  <td>{!p.manually_excluded && <button className="btn sm ghost" onClick={() => setPp(p.student_id)}>{T.eventPage.postponeFor}</button>}</td>
                 )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="faint">{active.length} משתתפות פעילות</div>
+      <div className="faint">{T.eventPage.activeCount(active.length)}</div>
       {adding && <AddStudents e={e} onClose={() => setAdding(false)} onSend={(ids, reason) => send(ids, [], reason)} />}
       {pp && (
-        <Modal title="בקשת דחייה בשם תלמידה" onClose={() => setPp(null)}>
+        <Modal title={T.eventPage.postponeTitle} onClose={() => setPp(null)}>
           <div className="stack">
-            <div className="note">הבקשה תסומן "הוגשה על ידי המזכירות", והתלמידה תקבל הודעה.</div>
-            <Field label="עילה">
+            <div className="note">{T.eventPage.postponeNote}</div>
+            <Field label={T.eventPage.postponeReason}>
               <select value={ppReason} onChange={(x) => setPpReason(x.target.value)}>
-                <option value="">בחרי</option>
+                <option value="">{T.eventPage.choose}</option>
                 {me?.postpone_reasons.map((r) => <option key={r}>{r}</option>)}
               </select>
             </Field>
             <button className="btn primary" disabled={!ppReason} onClick={async () => {
-              if (await act(() => post('/me/postpone', { event_id: e.id, student_id: pp, reason: ppReason }), 'הבקשה נשלחה למרכזת')) setPp(null)
-            }}>שליחה</button>
+              if (await act(() => post('/me/postpone', { event_id: e.id, student_id: pp, reason: ppReason }), T.eventPage.postponeSent)) setPp(null)
+            }}>{T.eventPage.send}</button>
           </div>
         </Modal>
       )}
@@ -251,8 +251,8 @@ function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSe
             </label>
           ))}
         </div>
-        <div className="faint">אפשר להוסיף רק תלמידות מהקבוצות שבאחריות המרכזת. הוספה שיוצרת התנגשות תישלח לאישור.</div>
-        {sel.length > 0 && <ReasonBox label={`סיבת ההוספה של ${sel.length} תלמידות (חובה)`} sendText="הוספה" onCancel={onClose} onSend={(t) => onSend(sel, t)} />}
+        <div className="faint">{T.eventPage.addHint}</div>
+        {sel.length > 0 && <ReasonBox label={T.eventPage.addReason(sel.length)} sendText={T.eventPage.add} onCancel={onClose} onSend={(t) => onSend(sel, t)} />}
       </div>
     </Modal>
   )
@@ -268,8 +268,8 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
       {e.full && (
         <div className="stack">
           <div className="card">
-            <h3>קבצים מצורפים</h3>
-            {!e.files.length && <div className="faint">אין קבצים</div>}
+            <h3>{T.eventPage.attachments}</h3>
+            {!e.files.length && <div className="faint">{T.eventPage.noFiles}</div>}
             {e.files.map((f: any) => (
               <div key={f.id} className="row">
                 <button className="btn ghost" onClick={() => act(() => downloadFile(f.id))}><Icon name="file" /> {f.name}</button>
@@ -280,26 +280,26 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
           </div>
           {EXAM_TYPES.includes(e.type) && (
             <div className="card">
-              <h3>טופס מבחן להשלמה</h3>
-              <p className="faint" style={{ marginTop: 0 }}>הטופס נכנס לערכת המבחן של מועדי ההשלמה.</p>
+              <h3>{T.eventPage.makeupForm}</h3>
+              <p className="faint" style={{ marginTop: 0 }}>{T.eventPage.makeupFormHint}</p>
               {form.data ? (
-                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">הועלה {dateTime(form.data.uploaded_at)}{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
-              ) : <div className="note">עדיין לא הועלה טופס</div>}
+                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">{T.eventPage.uploaded} {dateTime(form.data.uploaded_at)}{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
+              ) : <div className="note">{T.eventPage.noForm}</div>}
               {has('coordinator', 'secretary') && form.data?.can_upload !== false && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
           )}
         </div>
       )}
       <div className="card stack-sm">
-        <h3>הערות תפקיד-על</h3>
-        {!e.notes?.length && <div className="faint">אין הערות</div>}
+        <h3>{T.eventPage.superNotes}</h3>
+        {!e.notes?.length && <div className="faint">{T.eventPage.noNotes}</div>}
         {e.notes?.map((n: any, i: number) => (
           <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint">{dateTime(n.created_at)}</span><div>{n.text}</div></div>
         ))}
         {has('super_role') && (
           <div className="stack-sm">
-            <textarea placeholder="הערה למרכזת (תגיע אליה בסיכום היומי, התלמידות לא רואות)" value={note} onChange={(x) => setNote(x.target.value)} />
-            <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), 'ההערה נשמרה')) { setNote(''); reload() } }}>שמירת הערה</button>
+            <textarea placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
+            <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), T.eventPage.noteSaved)) { setNote(''); reload() } }}>{T.eventPage.saveNote}</button>
           </div>
         )}
       </div>
@@ -327,25 +327,25 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
   }
   const sendChain = async (c: ChainOption) => {
     setBusy(true)
-    const ok = await act(() => post(`/events/${e.id}/chain`, { steps: c.steps, reason, urgent }), 'נשלחה בקשה לשרשרת ההזזות')
+    const ok = await act(() => post(`/events/${e.id}/chain`, { steps: c.steps, reason, urgent }), T.eventPage.chainSent)
     setBusy(false)
     if (ok) onClose()
   }
   return (
-    <Modal title={`שינוי תאריך: ${e.title}`} onClose={onClose} wide>
+    <Modal title={T.eventPage.dateTitle(e.title)} onClose={onClose} wide>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20 }}>
         <div className="stack">
           <div className="form-grid">
-            <Field label="תאריך נוכחי"><input type="text" value={long(e.date)} disabled /></Field>
-            <Field label="תאריך חדש"><input type="date" value={d} onChange={(x) => setD(x.target.value)} /></Field>
-            <Field label="סיבה (חובה)" className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
+            <Field label={T.eventPage.currentDate}><input type="text" value={long(e.date)} disabled /></Field>
+            <Field label={T.eventPage.newDate}><input type="date" value={d} onChange={(x) => setD(x.target.value)} /></Field>
+            <Field label={T.eventPage.reasonRequired} className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
           </div>
           {pv?.rule_error && <div className="note bad">{pv.rule_error}</div>}
           {pv && !pv.rule_error && (
             <>
               <div className="note plain">
-                ההזזה תשפיע על <b className="num">{pv.students}</b> תלמידות, שיקבלו הודעה.
-                {pv.adjacent?.length > 0 && <div style={{ marginTop: 6 }}>מרכזות עם מבחנים צמודים שיקבלו עדכון: {pv.adjacent.map((a: any) => `${a.coordinator} (${a.event}, ${short(a.date)}, ${a.common} משותפות)`).join(' · ')}</div>}
+                {T.eventPage.moveAffects} <b className="num">{pv.students}</b> {T.eventPage.studentsNotified}
+                {pv.adjacent?.length > 0 && <div style={{ marginTop: 6 }}>{T.eventPage.adjacentUpdate} {pv.adjacent.map((a: any) => T.eventPage.adjacentItem(a.coordinator, a.event, short(a.date), a.common)).join(' · ')}</div>}
               </div>
               {dateChangeNotes(e, d, pv).map((n, i) => <div key={i} className={n.tone === 'plain' ? 'note plain' : 'note'}>{n.text}</div>)}
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
@@ -357,11 +357,11 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
               <div className="row">
                 {pv.has_clash && !isExternal(e) ? (
                   <>
-                    <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(true)}>שליחת בקשה ל{pv.needs_approval_from.join(' ול')}</button>
-                    <label className="check"><input type="checkbox" checked={urgent} onChange={(x) => setUrgent(x.target.checked)} /> דחוף</label>
+                    <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(true)}>{T.eventPage.sendRequestTo(pv.needs_approval_from)}</button>
+                    <label className="check"><input type="checkbox" checked={urgent} onChange={(x) => setUrgent(x.target.checked)} /> {T.eventPage.urgent}</label>
                   </>
                 ) : (
-                  <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(false)}>שמירת התאריך החדש</button>
+                  <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(false)}>{T.eventPage.saveNewDate}</button>
                 )}
               </div>
             </>
@@ -377,17 +377,17 @@ function CancelEvent({ e, onClose }: { e: any; onClose: () => void }) {
   const act = useAct()
   const { data } = useApi<any>(`/events/${e.id}/cancel/preview`)
   return (
-    <Modal title={`ביטול: ${e.title}`} onClose={onClose}>
+    <Modal title={T.eventPage.cancelTitle(e.title)} onClose={onClose}>
       <div className="stack">
         {data && (
           <div className="note">
-            <b className="num">{data.students}</b> תלמידות יקבלו הודעה על הביטול.
-            {data.adjacent?.length > 0 && <div>מרכזות עם מבחנים צמודים: {data.adjacent.map((a: any) => `${a.coordinator} (${a.event})`).join(', ')}</div>}
+            <b className="num">{data.students}</b> {T.eventPage.cancelNotified}
+            {data.adjacent?.length > 0 && <div>{T.eventPage.adjacent} {data.adjacent.map((a: any) => `${a.coordinator} (${a.event})`).join(', ')}</div>}
             {cancelNotes(data).map((n, i) => <div key={i} style={{ marginTop: 6 }}>{n.text}</div>)}
           </div>
         )}
-        <ReasonBox label="סיבת הביטול (חובה)" danger sendText="ביטול האירוע" onCancel={onClose}
-          onSend={async (t) => { if (await act(() => post(`/events/${e.id}/cancel`, { reason: t }), 'האירוע בוטל')) onClose() }} />
+        <ReasonBox label={T.eventPage.cancelReason} danger sendText={T.eventPage.cancelEvent} onCancel={onClose}
+          onSend={async (t) => { if (await act(() => post(`/events/${e.id}/cancel`, { reason: t }), T.eventPage.cancelled)) onClose() }} />
       </div>
     </Modal>
   )
@@ -415,8 +415,8 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
     else setA(r)
   }
   return (
-    <Modal title="לאשר ולפרסם" onClose={onClose}>
-      {failed ? <div className="note bad" role="alert">{failed}</div> : !a ? <div className="empty">בודקת מול הלוח…</div> : (
+    <Modal title={T.eventPage.publish} onClose={onClose}>
+      {failed ? <div className="note bad" role="alert">{failed}</div> : !a ? <div className="empty">{T.eventPage.checking}</div> : (
         <ClashPanel a={a} urgent={urgent} setUrgent={setUrgent} busy={busy} onPick={(d) => nav(`/events/${e.id}/edit?date=${d}`)}
           onSend={() => run({ send_request: true, urgent })} onConfirmLoad={() => run({ confirm_load: true })} onBack={onClose} />
       )}

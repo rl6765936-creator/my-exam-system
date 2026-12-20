@@ -21,7 +21,7 @@ from ..services import clash as engine
 from ..services import create_flow
 from ..services import events as svc
 from ..services.groups import participant_ids
-from .events import EventIn, _get_event, _manage, _resolve_owner, _validate_scope, _visible
+from .events import EventIn, _get_event, _manage, _resolve_owner, _validate_scope
 
 router = APIRouter()
 
@@ -35,8 +35,7 @@ def conflicts_check(body: CheckIn, user: User = Depends(require_roles(*WORKERS))
     """בדיקת התנגשויות ועומס לאירוע מוצע, בלי לשמור דבר."""
     if body.event_id:
         e = _get_event(db, body.event_id)
-        _visible(db, user, e)
-        _manage(db, user, e)
+        _manage(db, user, e)  # כולל נראות טיוטה (_visible)
         owner = e.owner
     else:
         owner, _ = _resolve_owner(db, user, body)
@@ -76,8 +75,7 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
             bad("רשימת משתתפות לא תקינה")
     elif event_id:
         e = _get_event(db, event_id)
-        _visible(db, user, e)
-        _manage(db, user, e)
+        _manage(db, user, e)  # כולל נראות טיוטה (_visible)
         ids = participant_ids(e)
         exclude_events = {e.id}
         if type is None:

@@ -7,17 +7,7 @@ import HealthStatus from '../components/HealthStatus'
 import { Field, Icon } from '../ui'
 
 // משתמשות הדמו (נוצרות ב-seed). הסיסמה של כולן: demo1234 אלא אם הוגדר אחרת בשרת.
-const DEMO: [string, string][] = [
-  ['miriam', 'מרים · מרכזת חינוך מיוחד'],
-  ['chana', 'חנה · מרכזת מחשבים וגרפיקה'],
-  ['bracha', 'ברכה · מרכזת קודש'],
-  ['esther', 'אסתר · מרכזת + מזכירה'],
-  ['sara', 'שרה · מזכירה'],
-  ['rivka', 'רבקה · מזכירה + תפקיד-על'],
-  ['leah', 'לאה · תפקיד-על'],
-  ['talmida', 'אסתי · תלמידה'],
-  ['student39', 'חוה · בוגרת (חסומה)'],
-]
+const DEMO: [string, string][] = T.login.demoUsers
 
 export default function Login() {
   const { login } = useAuth()
@@ -47,10 +37,10 @@ export default function Login() {
     <div className="login">
       <div className="login-art">
         <div>
-          <div className="stamp" style={{ color: 'var(--marker)', marginBottom: 26 }}>אב טיפוס</div>
-          <h1>לוח מבחנים,<br />השלמות ובקשות</h1>
+          <div className="stamp" style={{ color: 'var(--marker)', marginBottom: 26 }}>{T.login.prototype}</div>
+          <h1>{T.login.heroLine1}<br />{T.login.heroLine2}</h1>
           <p style={{ fontSize: 21, maxWidth: 520, marginTop: 18, opacity: 0.9 }}>
-            מרכזות קובעות מועדים בלי התנגשויות, המזכירות משבצות השלמות, והתלמידות רואות בדיוק מה מחכה להן השבוע.
+            {T.login.heroText}
           </p>
         </div>
         <svg viewBox="0 0 420 210" width="420" aria-hidden style={{ opacity: 0.95 }}>
@@ -68,13 +58,13 @@ export default function Login() {
       </div>
       <div className="login-form">
         <div className="card stack">
-          <h2>כניסה למערכת</h2>
+          <h2>{T.login.title}</h2>
           <HealthStatus />
           <form className="stack" onSubmit={submit}>
-            <Field label="תעודת זהות או מייל" hint="תלמידה: מספר תעודת הזהות. צוות: כתובת המייל">
+            <Field label={T.login.userLabel} hint={T.login.userHint}>
               <input type="text" value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" />
             </Field>
-            <Field label="סיסמה">
+            <Field label={T.login.password}>
               <input type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" />
             </Field>
             {err && (
@@ -82,14 +72,14 @@ export default function Login() {
                 <Icon name="lock" /> <span>{locked && <b>{T.auth.locked}. </b>}{err}</span>
               </div>
             )}
-            <button className="btn primary big" disabled={busy || !u || !p}>כניסה</button>
+            <button className="btn primary big" disabled={busy || !u || !p}>{T.login.submit}</button>
           </form>
           <div className="row spread">
             <Link to="/forgot-password">{T.auth.forgot}</Link>
             <span className="faint">{T.auth.studentForgot}</span>
           </div>
           <div>
-            <div className="faint" style={{ marginBottom: 6 }}>משתמשות דמו (סיסמה: demo1234) – לחיצה נכנסת מיד:</div>
+            <div className="faint" style={{ marginBottom: 6 }}>{T.login.demoHint}</div>
             <div className="demo-users">
               {DEMO.map(([name, label]) => (
                 <button key={name} type="button" onClick={() => { setU(name); setP('demo1234'); submit(undefined, name, 'demo1234') }}>

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Query, Session
 from .clock import today, utcnow
 from .config import settings
 from .db import get_db
-from .models import Availability, Event, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
+from .models import Availability, Event, EventStatus, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -238,6 +238,17 @@ def created_on_behalf(event: Event) -> bool:
     return event.typed_by_id is not None and event.typed_by_id != event.owner_id
 
 
+def is_hidden_draft(user: User, event: Event) -> bool:
+    """מועד לא סופי הוא טיוטה פרטית (עסקי §5.1.2): רק בעלת האירוע, ומי שהקלידה אותו בשמה (החלטה 405)."""
+    return event.status == EventStatus.draft and user.id not in (event.owner_id, event.typed_by_id)
+
+
+def require_visible_event(user: User, event: Event) -> None:
+    """טיוטה פרטית של אחרת: 404, גם בפעולה ולא רק בצפייה, כדי שלא יידעו שהיא קיימת (החלטה 985)."""
+    if is_hidden_draft(user, event):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "האירוע לא נמצא")
+
+
 def can_manage_event(db: Session, user: User, event: Event) -> bool:
     """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע."""
     if has_role(user, Role.coordinator):
@@ -279,16 +290,22 @@ def can_download_file(db: Session, user: User, f) -> bool:
 
     מזכירות ותפקיד-על: הכול. מי שהעלתה: את הקובץ שלה. קובץ מצורף לאירוע: מי שיש לה צפייה מלאה באירוע.
     טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו.
+    קובץ שמצורף רק לטיוטות פרטיות של אחרת: 404 לכולן, גם למזכירה ולתפקיד-על (require_visible_event, החלטה 985).
     """
     from .models import EventFile, MakeupForm
     if not has_role(user, *STAFF):
         return False
-    if sees_whole_institution(user) or f.uploaded_by_id == user.id:
+    if f.uploaded_by_id == user.id:
         return True
     if db.query(MakeupForm.event_id).filter(MakeupForm.file_id == f.id).first():
         return True
     events = db.query(Event).join(EventFile, EventFile.event_id == Event.id).filter(EventFile.file_id == f.id).all()
-    return any(full_event_view(db, user, e) for e in events)
+    visible = [e for e in events if not is_hidden_draft(user, e)]
+    if events and not visible:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "הקובץ לא נמצא")
+    if sees_whole_institution(user):
+        return True
+    return any(full_event_view(db, user, e) for e in visible)
 
 
 def allowed_groups(db: Session, user: User, event_type: EventType | None = None) -> set[tuple[str, int | None]]:
