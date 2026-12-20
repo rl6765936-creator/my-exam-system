@@ -46,6 +46,7 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
     for p in pq.all():
         p.status = PostponeStatus.cancelled
         out["postpone"] += 1
+        record(db, "postpone", p.id, f"הבקשה בוטלה: {what}", actor=actor, new={"status": p.status})
         notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
                body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me/events/{event.id}",
                ref_type="event", ref_id=event.id)
