@@ -424,11 +424,10 @@ def test_no_notification_when_nothing_queued(client, as_, db):
     assert db.query(Notification).filter(Notification.kind == "import_queue").count() == before
 
 
-def test_seed_queue_row_and_secretary_counter(client, as_):
+def test_seed_queue_row(client, as_):
+    # M8 (החלטה 851): שורות התור כבר לא מונה במסך "מה מחכה לי היום"; ההתראה והמסך /secretary/queue נשארו
     q = _queue(client, as_("sara"))
     assert any(x["raw"].get("ת\"ז") == "999999999" for x in q)
-    groups = client.get("/api/home/secretary", headers=as_("sara")).json()["groups"]
-    assert next(g for g in groups if g["key"] == "queue")["value"] == len(q)
 
 
 # ---------- הרשאות (011) ----------

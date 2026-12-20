@@ -588,12 +588,16 @@ def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(cli
         assert r.status_code == 403, r.text
         assert req.id not in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
         assert not client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()["can_vote"]
+        sec = next(x for x in client.get("/api/home/secretary", headers=as_("sara")).json()["sections"]
+                   if x["key"] == "overdue_requests")
+        assert req.id not in [i["id"] for i in sec["items"]]
     with clock.frozen(datetime.combine(sun + timedelta(days=1), time(9, 0))):  # עבר חצי הזמן ואין תשובה
         assert req.id in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
         out = client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()
         assert out["can_vote"] and out["approve_only"]
-        today_ = {c["key"]: c["value"] for c in client.get("/api/home/secretary", headers=as_("sara")).json()["groups"]}
-        assert today_["approvals_overdue"] >= 1
+        sec = next(x for x in client.get("/api/home/secretary", headers=as_("sara")).json()["sections"]
+                   if x["key"] == "overdue_requests")
+        assert req.id in [i["id"] for i in sec["items"]]
         # דחייה – רק המרכזת
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
                         json={"decision": "rejected", "note": "לא"})
