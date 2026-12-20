@@ -1,6 +1,6 @@
 """יום ההשלמה ואחריו (M5, #158): ערכת PDF, הזנת תוצאות, תיקון, ייבוא והתראות לתלמידה.
 
-עסקי §7.1.5, §7.1.7, §7.2.4; טכנולוגי §5.6, §6, §9, §10.2; UML §10.5, F10; החלטות 700–709.
+עסקי §7.1.5, §7.1.7, §7.2.4; טכנולוגי §5.6, §6, §9, §10.2; UML §10.5, F10; החלטות 710–719.
 """
 import io
 import json
@@ -352,7 +352,7 @@ def test_correction_sends_a_separate_notification(client, as_, db):
 
 
 def test_the_student_never_sees_a_grade(client, as_, db):
-    """אין ציון בשום מקום אצל התלמידה: לא בהודעה, לא בכרטיס, וגם לא כששרת קיבל ציון (החלטה 702)."""
+    """אין ציון בשום מקום אצל התלמידה: לא בהודעה, לא בכרטיס, וגם לא כששרת קיבל ציון (החלטה 712)."""
     s, (mr,) = _ready(db)
     st_user = db.query(User).filter(User.student_id == mr.debt.student_id).first()
     with _day_of(s):

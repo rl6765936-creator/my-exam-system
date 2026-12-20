@@ -108,7 +108,7 @@ class GroupMembershipChanged(SystemEvent):
 
 @dataclass(frozen=True)
 class MakeupResultEntered(SystemEvent):
-    """makeups → attendance: סימון "הושלם" בדוח החוסרים. result: passed / failed / no_show."""
+    """makeups → attendance: תוצאת ההשלמה. result: passed / failed / no_show."""
     request: MakeupRequest
     result: str
     actor: User | None = None

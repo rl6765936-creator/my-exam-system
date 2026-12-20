@@ -590,14 +590,17 @@ def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
 
 
 def cancel_by_requester(db: Session, req: ApprovalRequest, user: User) -> None:
-    """המבקשת (או מי שמנהלת את האירוע בשמה) מבטלת בקשה פתוחה (070). בלי commit."""
+    """המבקשת (או מי שמנהלת את האירוע בשמה) מבטלת בקשה פתוחה (070). בלי commit.
+    `user` היא מי שביטלה בפועל: ההיסטוריה נרשמת בשם המבקשת, ו-typed_by היא מי שהקלידה (FIX9)."""
     if not can_cancel(db, user, req):
         forbid("רק המבקשת יכולה לבטל את הבקשה")
+    owner = req.requester
     if req.status != RequestStatus.pending:
         _closed(req)
     _notify_open_voters(db, req, "approval_cancelled", f"הבקשה בוטלה על ידי המבקשת: {req.event.title}")
-    _close(db, req, RequestStatus.cancelled, CANCELLED, user)
-    record(db, "approval", req.id, CLOSE_TEXT[CANCELLED], actor=user)
+    _close(db, req, RequestStatus.cancelled, CANCELLED, owner)
+    record(db, "approval", req.id, CLOSE_TEXT[CANCELLED], actor=owner,
+           typed_by=user if user.id != owner.id else None)
 
 
 def cancel_for_edit(db: Session, event: Event, user: User) -> int:
@@ -662,6 +665,14 @@ def _person(u: User | None) -> dict | None:
     return {"id": u.id, "name": u.full_name, "phone": u.phone} if u else None
 
 
+def _recorded_by(db: Session, v) -> str | None:
+    """מי שרשמה את ההחלטה בשם המאשרת (מזכירה), או None. קול שעוד לא הוחלט – בלי שאילתה (FIX8 #208)."""
+    if v.recorded_by_id is None or v.recorded_by_id in (v.approver_id, v.acting_id):
+        return None
+    rec = db.get(User, v.recorded_by_id)
+    return rec.full_name if rec is not None else None
+
+
 def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -> dict:
     e = req.event
     approvers = []
@@ -672,8 +683,7 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
             "own_phone": v.approver.phone, "substitute": sub.full_name if sub else None,
             "substitute_phone": sub.phone if sub else None, "decision": v.decision, "note": v.note,
             "decided_at": v.decided_at.isoformat() if v.decided_at else None,
-            "decided_by": (rec.full_name if (rec := db.get(User, v.recorded_by_id)) is not None
-                           and v.recorded_by_id not in (v.approver_id, v.acting_id) else None),
+            "decided_by": _recorded_by(db, v),
         })
     clashes = [{"event_id": c.get("event_id"), "title": c.get("title"), "date": c.get("date"),
                 "owner_name": c.get("owner_name"), "count": len(c.get("student_ids") or []),

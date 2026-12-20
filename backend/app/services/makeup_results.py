@@ -2,7 +2,7 @@
 
 פונקציה אחת להזנה: `enter` משמשת את מסך התוצאות ואת ייבוא האקסל (`MakeupResultsTemplate`), כך שהם זהים.
 הזיהוי הוא לפי ת"ז בלבד (הצעת האפיון 18.12), או לפי מזהה בקשה כשהמזכירה לוחצת על שורה במסך.
-תיקון תוצאה שהוזנה בטעות (F10, החלטה 700): חזרה ל"שובצה" עם נימוק חובה, והזנה מחדש. הכול בהיסטוריה.
+תיקון תוצאה שהוזנה בטעות (F10, החלטה 710): חזרה ל"שובצה" עם נימוק חובה, והזנה מחדש. הכול בהיסטוריה.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def ensure_open_for_results(slot: MakeupSlot) -> None:
 
 
 def find_request(db: Session, slot: MakeupSlot, e: Entry) -> MakeupRequest:
-    """הנבחנת המשובצת במועד לפי מזהה בקשה או ת"ז. שורה שלא מתאימה: שגיאה (לא תור, החלטה 701)."""
+    """הנבחנת המשובצת במועד לפי מזהה בקשה או ת"ז. שורה שלא מתאימה: שגיאה (לא תור, החלטה 711)."""
     if e.request_id is not None:
         mr = db.get(MakeupRequest, e.request_id)
         if mr is None or mr.slot_id != slot.id or mr.status != MRStatus.placed:

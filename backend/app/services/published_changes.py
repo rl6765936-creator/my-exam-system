@@ -1,0 +1,212 @@
+"""שינויים במבחן שפורסם: מה קורה מסביב (Issue #163, C1; משימות 082–085).
+
+הליבה של השינויים (`apply_date_change`, `cancel_event`, `change_list`) נמצאת ב-`services/events.py`, ובקשות
+האישור ב-`services/approvals.py` (E4). כאן נמצא מה שהשינוי גורר אצל מודולים אחרים, כמאזינים ל-`bus` (אפיון
+טכנולוגי §2.3: מודול לא כותב לטבלאות של מודול אחר ישירות מהליבה):
+
+- `EventDateChanged`: בקשות דחייה ממתינות של תלמידות מתבטלות; חובת "דחייה מאושרת" של המבחן מתבטלת (F7);
+  תלמידה שמשובצת להשלמה ביום שאליו המבחן זז עוברת ליום השלמה אחר, עם צינתוק; מבחן חיצוני שהגוף החיצוני
+  הזיז – המרכזת של מבחן אחר באותו יום מקבלת הודעה שצריך להעביר אותו (הצעת האפיון 18.12 §6.1).
+- `EventCancelled`: אותו ביטול של בקשות דחייה וחובות "דחייה מאושרת".
+- `EventPublished` / `EventDateChanged` של טיול או מחנה: מרכזות של מבחנים שנפגעים מקבלות התראה, בלי הזזה
+  אוטומטית. כל מקרה לגופו (החלטה 20.12, #183 פרק ט; החלטה 765).
+
+רישום השינויים בהיסטוריה ובטבלת `event_changes` נעשה ב-`services/event_edit.record_change` (E6, החלטה 766).
+"""
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from ..models import (
+    EXAM_TYPES, Debt, DebtReason, Event, EventStatus, EventType, MakeupRequest, MakeupSlot, MRStatus, OPEN_DEBT,
+    PostponeRequest, PostponeStatus, User,
+)
+from . import app_settings, bus
+from . import clash as engine
+from .groups import participant_ids
+from .history import record
+from .notify import notify
+from .util import fmt_date, fmt_time
+
+
+# ---------------- בקשות של תלמידות על מבחן שזז או בוטל ----------------
+
+def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
+                          student_ids: set[int] | None = None) -> dict:
+    """בקשת דחייה ממתינה מתבטלת; חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
+    `what` – "המבחן הוזז ל-…", "המבחן בוטל" או "הוצאת מהרשימה"; `student_ids` – רק התלמידות האלה (הוצאה מהרשימה). התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
+    from . import makeup  # ייבוא מאוחר: makeup מייבא את events
+
+    out = {"postpone": 0, "duties": 0}
+    pq = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending)
+    if student_ids is not None:
+        pq = pq.filter(PostponeRequest.student_id.in_(student_ids))
+    for p in pq.all():
+        p.status = PostponeStatus.cancelled
+        out["postpone"] += 1
+        record(db, "postpone", p.id, f"הבקשה בוטלה: {what}", actor=actor, new={"status": p.status})
+        notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
+               body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me/events/{event.id}",
+               ref_type="event", ref_id=event.id)
+    if app_settings.get("changes.cancel_approved_postponement_duties", db):
+        dq = db.query(Debt).filter(Debt.event_id == event.id, Debt.reason == DebtReason.postponement_approved,
+                                   Debt.status.in_(OPEN_DEBT))
+        if student_ids is not None:
+            dq = dq.filter(Debt.student_id.in_(student_ids))
+        for d in dq.all():
+            makeup.cancel_debt(db, d, actor, what)  # התלמידה והמרכזת מקבלות הודעה
+            out["duties"] += 1
+    return out
+
+
+def count_student_requests(db: Session, event: Event) -> dict:
+    """לתצוגת ההשפעה: כמה בקשות דחייה ממתינות וכמה חובות "דחייה מאושרת" יתבטלו."""
+    pend = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending).count()
+    duties = 0
+    if app_settings.get("changes.cancel_approved_postponement_duties", db):
+        duties = db.query(Debt).filter(Debt.event_id == event.id, Debt.reason == DebtReason.postponement_approved,
+                                       Debt.status.in_(OPEN_DEBT)).count()
+    return {"postpone_requests": pend, "approved_postponement_duties": duties}
+
+
+# ---------------- תלמידה שמשובצת להשלמה ביום שאליו המבחן זז ----------------
+
+# משובצת, או ממתינה לאישור המרכזת עם יום שנבחר (מאז M4 אין שלבים נוספים)
+_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_eligibility)
+
+
+def _other_slot(db: Session, mr: MakeupRequest, avoid: date) -> MakeupSlot | None:
+    """יום השלמה אחר לאותה בקשה: מועד פתוח שמתאים לחובה, לא ביום `avoid`, ושאינו מלא לתלמידה (makeups.max_per_day).
+    מעדיפה את הקרוב ביותר אחרי המועד הקודם, ואם אין – את הקרוב לפניו."""
+    from . import makeup
+
+    old = mr.slot.date if mr.slot else avoid
+    options = [s for s in makeup.slots_for(db, mr.debt)
+               if s.date != avoid and s.id != mr.slot_id
+               and not makeup.day_is_full(db, mr.debt.student_id, s.date, exclude_mr=mr.id)]
+    after = sorted((s for s in options if s.date >= old), key=lambda s: (s.date, s.time))
+    before = sorted((s for s in options if s.date < old), key=lambda s: (s.date, s.time), reverse=True)
+    ordered = after or before
+    return ordered[0] if ordered else None
+
+
+def makeups_on_day_of(db: Session, event: Event, d: date) -> list[MakeupRequest]:
+    """השלמות של תלמידות המבחן (של מבחנים אחרים) שמשובצות ליום d."""
+    ids = participant_ids(event)
+    if not ids:
+        return []
+    return (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
+            .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
+            .filter(Debt.student_id.in_(ids), Debt.event_id != event.id, MakeupSlot.date == d,
+                    MakeupRequest.status.in_(_ON_SLOT)).all())
+
+
+def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User | None) -> list[MakeupRequest]:
+    """מבחן זז ליום שבו תלמידה שלו כבר משובצת להשלמה (של מבחן אחר): היא עוברת אוטומטית ליום השלמה אחר, עם
+    הודעה וצינתוק. אין יום מתאים – השיבוץ מתבטל והיא חוזרת לבחור יום. היא יכולה לבחור גם את יום המבחן."""
+    from . import makeup
+
+    if not app_settings.get("changes.auto_move_makeup", db):
+        return []
+    rows = makeups_on_day_of(db, event, new_date)
+    for mr in rows:
+        student, exam = mr.debt.student, mr.debt.event
+        alt = _other_slot(db, mr, new_date)
+        placed = mr.status == MRStatus.placed
+        makeup.cancel_calls_for(db, mr)
+        if alt is not None:
+            mr.slot_id = alt.id
+            db.flush()
+            db.refresh(mr, ["slot"])
+            if placed:
+                makeup.schedule_call(db, mr)
+            record(db, "makeup_request", mr.id, "הועברה ליום השלמה אחר (מבחן הוזז ליום ההשלמה)", actor=actor,
+                   new={"slot_id": alt.id, "date": alt.date})
+            notify(db, student, "makeup_auto_moved", f"יום ההשלמה שלך ב{exam.title} הוחלף",
+                   body=f"{event.title} הוזז ל-{fmt_date(new_date)}, יום ההשלמה שלך. עברת ל-{fmt_date(alt.date)} "
+                        f"בשעה {fmt_time(alt.time)}. אפשר לבחור יום אחר",
+                   link="/me/makeups", channels=("in_app", "call"), action_label="לבחירת יום אחר",
+                   ref_type="event", ref_id=event.id)
+        else:
+            if placed:
+                makeup.set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "המבחן הוזז ליום ההשלמה")
+            mr.slot_id = None
+            mr.placement_approved_by_id = None
+            mr.placement_approved_at = None
+            record(db, "makeup_request", mr.id, "היום הוסר: מבחן הוזז ליום ההשלמה", actor=actor)
+            notify(db, student, "makeup_auto_moved", f"יום ההשלמה שלך ב{exam.title} בוטל",
+                   body=f"{event.title} הוזז ל-{fmt_date(new_date)}, יום ההשלמה שלך, ואין יום השלמה אחר שמתאים. "
+                        "אפשר לבחור יום",
+                   link="/me/makeups", channels=("in_app", "call"), action_label="לבחירת יום",
+                   ref_type="event", ref_id=event.id)
+    return rows
+
+
+# ---------------- התראות למרכזות ----------------
+
+def alert_clashing_owners(db: Session, event: Event, *, kind: str, title: str, body: str, subkinds: set[str] | None = None,
+                          email: bool = False) -> list[Event]:
+    """התראה (עם "דורש טיפול") לבעלת כל מבחן אחר שהאירוע, בתאריכו הנוכחי, מתנגש איתו או נופל עליו. לא מזיזה כלום:
+    המרכזות מחליטות מה זז, בתהליך הרגיל של שינוי תאריך."""
+    from .events import event_link
+
+    seen: dict[int, tuple[Event, int]] = {}
+    for f in engine.check(db, engine.ProposedEvent.from_event(event)):
+        if f.event_id is None or EventType(f.type) not in EXAM_TYPES:
+            continue
+        if subkinds is not None and f.subkind not in subkinds:
+            continue
+        other = db.get(Event, f.event_id)
+        if other is None or other.status not in (EventStatus.published, EventStatus.pending_approval):
+            continue
+        seen[other.id] = (other, len(f.student_ids))
+    for other, n in seen.values():
+        notify(db, other.owner, kind, title.format(other=other.title, event=event.title),
+               body=body.format(other=other.title, event=event.title, date=fmt_date(event.date), n=n),
+               link=f"{event_link(other)}?change=1", channels=("in_app", "email") if email else ("in_app",),
+               needs_action=True, action_label="לשינוי תאריך", ref_type="event", ref_id=other.id,
+               group_key=f"{kind}-{other.id}-{event.id}")
+    return [o for o, _ in seen.values()]
+
+
+def _alert_external_move(db: Session, event: Event) -> None:
+    alert_clashing_owners(
+        db, event, kind="external_moved_clash", email=True, subkinds={"same_day"},
+        title="מבחן חיצוני הוזז ליום של {other}",
+        body="{event} הוזז על ידי הגוף החיצוני ל-{date}, ו-{n} תלמידות משותפות עם {other}. צריך להעביר את {other}")
+
+
+def _alert_late_trip(db: Session, event: Event) -> None:
+    if event.type != EventType.trip or event.status != EventStatus.published:
+        return
+    if not app_settings.get("changes.late_trip_alert", db):
+        return
+    alert_clashing_owners(
+        db, event, kind="trip_late_set", subkinds={"load_event"},
+        title="נקבע טיול או מחנה ביום של {other}",
+        body="{event} נקבע ל-{date}, ו-{n} תלמידות משותפות עם {other}. לא זז כלום אוטומטית: להחליט אם להעביר")
+
+
+# ---------------- מאזינים ----------------
+
+@bus.subscribe(bus.EventDateChanged)
+def on_date_changed(db: Session, ev: bus.EventDateChanged) -> None:
+    e = ev.event
+    drop_student_requests(db, e, ev.actor, f"המבחן הוזז ל-{fmt_date(ev.new_date)}")
+    if e.type in EXAM_TYPES:
+        move_makeups_off_day(db, e, ev.new_date, ev.actor)
+    if e.type == EventType.external_exam:
+        _alert_external_move(db, e)
+    _alert_late_trip(db, e)
+
+
+@bus.subscribe(bus.EventCancelled)
+def on_cancelled(db: Session, ev: bus.EventCancelled) -> None:
+    drop_student_requests(db, ev.event, ev.actor, "המבחן בוטל")
+
+
+@bus.subscribe(bus.EventPublished)
+def on_published(db: Session, ev: bus.EventPublished) -> None:
+    _alert_late_trip(db, ev.event)

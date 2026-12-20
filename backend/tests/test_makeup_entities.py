@@ -27,7 +27,7 @@ DUTY_ALLOWED = {  # UML §10.4
     None: {D.open},
     D.open: {D.in_progress, D.closed_manual, D.cancelled},
     D.in_progress: {D.open, D.closed_passed, D.closed_manual, D.cancelled},
-    D.closed_passed: {D.in_progress},  # M5 (החלטה 700): תיקון תוצאה שגויה פותח את החובה מחדש
+    D.closed_passed: {D.in_progress},  # M5 (החלטה 710): תיקון תוצאה שגויה פותח את החובה מחדש
     D.closed_manual: set(), D.cancelled: set(),
 }
 ACTIVE = {R.awaiting_eligibility, R.awaiting_session_choice, R.placed}
@@ -39,7 +39,7 @@ REQUEST_ALLOWED = {  # UML §10.5 אחרי M4 (החלטה 311): בקשה בשל�
     R.placed: {R.passed, R.failed, R.no_show, R.awaiting_session_choice, R.cancelled},
     R.no_show: {R.awaiting_session_choice},
     R.eligibility_rejected: set(), R.cancelled: set(), R.expired: set(),
-    R.passed: {R.placed}, R.failed: {R.placed},  # M5 (החלטה 700): חזרה לשובצה רק בתיקון תוצאה
+    R.passed: {R.placed}, R.failed: {R.placed},  # M5 (החלטה 710): חזרה לשובצה רק בתיקון תוצאה
 }
 SESSION_ALLOWED = {  # עסקי §10: פורסם / שונה / בוטל / התקיים – ממתין לתוצאות / הושלם
     None: {S.published},
