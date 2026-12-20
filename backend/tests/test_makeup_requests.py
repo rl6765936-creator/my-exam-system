@@ -230,6 +230,10 @@ def test_each_coordinator_gets_only_her_request(client, as_, db):
     rows = [row["id"] for it in home.action_items(db, _user(db, COORD)) if it["type"] == "eligibility"
             for row in it["data"]["rows"]]
     assert rid[mine.id] in rows and rid[theirs.id] not in rows
+    # #400: כותרת הפריט בעברית תקינה גם ב-1
+    item = next(it for it in home.action_items(db, _user(db, COORD)) if it["type"] == "eligibility")
+    n = len(item["data"]["rows"])
+    assert item["title"] == ("בקשת השלמה אחת" if n == 1 else f"{n} בקשות השלמה")
 
 
 # ---------------- 030: המזכירות פותחת בשם התלמידה (FIX7, #207: במסלול של M4) ----------------
