@@ -250,3 +250,22 @@ def on_cancelled(db: Session, ev: bus.EventCancelled) -> None:
 @bus.subscribe(bus.EventPublished)
 def on_published(db: Session, ev: bus.EventPublished) -> None:
     _alert_late_trip(db, ev.event)
+
+
+# התראות "דורש טיפול" על מבחן שצריך להזיז בגלל אירוע אחר: המבחן זז או בוטל, והטיפול הסתיים (החלטות 144, 1031)
+CLASH_ALERT_KINDS = ("external_moved_clash", "trip_late_set")
+
+
+def _close_clash_alerts(db: Session, event: Event, actor: User | None) -> None:
+    for kind in CLASH_ALERT_KINDS:
+        mark_handled(db, "event", event.id, actor, kind=kind)
+
+
+@bus.subscribe(bus.EventDateChanged)
+def close_clash_alerts_on_move(db: Session, ev: bus.EventDateChanged) -> None:
+    _close_clash_alerts(db, ev.event, ev.actor)
+
+
+@bus.subscribe(bus.EventCancelled)
+def close_clash_alerts_on_cancel(db: Session, ev: bus.EventCancelled) -> None:
+    _close_clash_alerts(db, ev.event, ev.actor)
