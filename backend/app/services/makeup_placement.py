@@ -230,9 +230,10 @@ def pick(db: Session, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -
         db.flush()
         record(db, "makeup_request", mr.id, "בקשה להחלפת יום", actor=actor, new={"new_session_id": slot.id})
         for coord in approvers(db, debt):
+            # לא דחופה: בפעמון בלבד. בסיכום היומי היא מופיעה פעם אחת, דרך הספק makeup_change (החלטות 205, 1160)
             notify(db, coord, "makeup_change_new", f"בקשה להחלפת יום השלמה: {debt.student.full_name}",
                    body=f"{debt.event.title} · מ-{_when(mr.slot)} ל-{_when(slot)}", link="/",
-                   channels=("in_app", "email") if is_urgent(db, slot) else ("digest",), urgent=is_urgent(db, slot))
+                   channels=("in_app", "email") if is_urgent(db, slot) else ("in_app",), urgent=is_urgent(db, slot))
         return {"result": "change_requested"}
     bad("אי אפשר לבחור יום לבקשה הזו")
     raise AssertionError  # bad זורקת
@@ -283,8 +284,9 @@ def withdraw(db: Session, mr: MakeupRequest, actor: User, reason: str | None) ->
         db.flush()
         record(db, "makeup_request", mr.id, "בקשה לביטול השיבוץ", actor=actor, reason=text)
         for coord in approvers(db, debt):
+            # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק makeup_change (החלטות 205, 1160)
             notify(db, coord, "makeup_change_new", f"בקשה לביטול שיבוץ להשלמה: {debt.student.full_name}",
-                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/", channels=("digest",))
+                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/", channels=("in_app",))
         return {"result": "change_requested"}
     _cancel_placed(db, mr, actor, (reason or "").strip() or "התלמידה ביטלה את השיבוץ")
     return {"result": "cancelled"}

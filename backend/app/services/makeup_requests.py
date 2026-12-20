@@ -129,8 +129,9 @@ def open_requests(db: Session, debts: Iterable[Debt], actor: User) -> list[Makeu
         record(db, "makeup_request", mr.id, "נפתחה בקשה" + (" על ידי המזכירות בשם התלמידה" if by_secretary else ""),
                actor=actor, new={"status": mr.status, "attempt_no": mr.attempt_no, "batch_id": batch})
         for coord in _approvers(db, debt):
+            # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק eligibility (החלטות 205, 1035, 1160)
             notify(db, coord, "eligibility_new", f"בקשת זכאות להשלמה: {student.full_name}", body=debt.event.title,
-                   link="/coordinator/eligibility", channels=("digest",),
+                   link="/coordinator/eligibility", channels=("in_app",),
                    group_key=f"elig-new-{coord.id}-{today().isoformat()}")
         out.append(mr)
     if by_secretary:
