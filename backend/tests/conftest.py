@@ -6,6 +6,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ["ENABLE_SCHEDULER"] = "0"
 # בבדיקות אף פעם לא נשלח מייל אמיתי, גם אם בסביבה מוגדר EMAIL_BACKEND=smtp
 os.environ["EMAIL_BACKEND"] = "console"
+# שבת וחג כבויים בבדיקות, כדי שריצה בשבת או משימה בשעון מזויף לא ייחסמו. test_rest_days מדליקה (החלטה 900)
+os.environ["REST_GUARD"] = "0"
 os.environ.setdefault("JWT_SECRET", "test-secret-key-that-is-long-enough-1234")
 
 import pytest  # noqa: E402
