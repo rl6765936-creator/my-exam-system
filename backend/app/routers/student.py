@@ -1,11 +1,11 @@
-"""צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי, החוסרים והתוצאות (089–103)."""
+"""צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי והתוצאות (089–103)."""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
+from ..clock import now
 from ..db import get_db
 from ..models import (
     CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, Role,
@@ -16,9 +16,8 @@ from ..services import coordinator_prefs
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import student_calendar as cal
-from ..services.after_exam import missing_for_student, my_results
+from ..services.after_exam import my_results
 from ..services.postponements import postpone_state
-from ..services.school_calendar import school_year_bounds
 
 router = APIRouter(prefix="/me")
 STUDENT = require_roles(Role.student, Role.secretary)
@@ -197,12 +196,6 @@ def call_pref(did: int, body: CallPrefIn, user: User = Depends(require_roles(Rol
     mk.set_call_pref(db, a, body.pref)
     db.commit()
     return {"ok": True}
-
-
-@router.get("/missing")
-def my_missing(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    ys, ye = school_year_bounds(today())
-    return missing_for_student(db, user.student_id, ys, ye)
 
 
 @router.get("/results")

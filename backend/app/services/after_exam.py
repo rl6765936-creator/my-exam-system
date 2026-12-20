@@ -1,4 +1,4 @@
-"""אחרי המבחן: נוכחות ותוצאות, אישור רשימה, בחנים וצפייה, חוסרים (בקשות דחייה – services/postponements.py).
+"""אחרי המבחן: נוכחות ותוצאות, אישור רשימה, בחנים וצפייה (בקשות דחייה: services/postponements.py).
 
 משימות 019–021, 052–056, 098–101.
 """
@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from ..clock import today
 from ..models import (
-    Attendance, AttendanceResult, Debt, DebtStatus, Event, ListStatus, MakeupRequest,
-    MRStatus, QuizRecord, ResultStatus, Subject, User,
+    Debt, MakeupRequest,
+    MRStatus, QuizRecord, Subject, User,
 )
 from ..security import in_scope
 from .importer import Template, normalize_nid, register, student_by_nid
@@ -155,39 +155,6 @@ class MakeupResultsTemplate(Template):
         return len(items)
 
 
-# ---------------- חוסרים (053) ----------------
-
-def missing_for_student(db: Session, student_id: int, start: date | None = None, end: date | None = None,
-                        subject_ids: set[int] | None = None) -> list[dict]:
-    """שירות אחד: מבחן שנעדרה בו (U1: מיד כשהוזנה נוכחות), בוחן או צפייה שחסרה. דחייה מאושרת לא נספרת."""
-    out = []
-    q = (db.query(AttendanceResult, Event).join(Event, Event.id == AttendanceResult.event_id)
-         .filter(AttendanceResult.student_id == student_id, AttendanceResult.status == ResultStatus.entered,
-                 AttendanceResult.attendance == Attendance.absent, Event.list_status != ListStatus.none))
-    if start:
-        q = q.filter(Event.date >= start)
-    if end:
-        q = q.filter(Event.date <= end)
-    for r, e in q.all():
-        if subject_ids is not None and e.subject_id not in subject_ids:
-            continue
-        done = db.query(Debt).filter(Debt.student_id == student_id, Debt.event_id == e.id,
-                                     Debt.status == DebtStatus.closed_passed).first() is not None
-        out.append({"kind": "exam", "kind_label": "מבחן", "item": e.title, "date": e.date.isoformat(),
-                    "subject": e.subject.name if e.subject else None, "subject_id": e.subject_id, "completed": done})
-    q2 = db.query(QuizRecord).filter(QuizRecord.student_id == student_id, QuizRecord.present.is_(False))
-    if start:
-        q2 = q2.filter(QuizRecord.date >= start)
-    if end:
-        q2 = q2.filter(QuizRecord.date <= end)
-    for qr in q2.all():
-        if subject_ids is not None and qr.subject_id not in subject_ids:
-            continue
-        out.append({"kind": qr.kind, "kind_label": QUIZ_KIND_LABEL.get(qr.kind, qr.kind), "item": qr.item_name,
-                    "date": qr.date.isoformat(), "subject": qr.subject.name if qr.subject else None,
-                    "subject_id": qr.subject_id, "completed": False})
-    out.sort(key=lambda x: x["date"])
-    return out
 
 
 def my_results(db: Session, student_id: int) -> list[dict]:

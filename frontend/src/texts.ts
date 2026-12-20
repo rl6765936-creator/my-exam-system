@@ -25,7 +25,6 @@ export const T = {
     student: {
       home: 'הלוח שלי',
       makeups: 'ההשלמות שלי',
-      missing: 'החוסרים שלי',
       requests: 'הבקשות שלי',
       results: 'התוצאות שלי',
     },
@@ -41,7 +40,6 @@ export const T = {
     coordinator: {
       events: 'אירועים ורשימות',
       debts: 'חובות השלמה',
-      missing: 'מה חסר',
       postpones: 'בקשות דחייה',
       mySettings: 'ההגדרות שלי',
     },
@@ -55,11 +53,9 @@ export const T = {
       students: 'תלמידות ושיוכים',
       graduates: 'בוגרות',
       calendar: 'לוח שנה מוסדי',
-      missingReport: 'דוח מה חסר',
       oldDebts: 'חובות ותיקות',
     },
     management: {
-      missingReport: 'דוח מה חסר',
       openDebts: 'חובות פתוחים',
     },
     admin: { users: 'משתמשות ומקצועות', systemSettings: 'הגדרות מערכת' },

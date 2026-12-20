@@ -13,7 +13,6 @@ from app.models import (
 from app.services import app_settings, bus, home, jobs
 from app.services import postponements as pp
 from app.services.attendance import set_attendance
-from app.services.after_exam import missing_for_student
 from app.services.groups import build_participants, participant_ids
 from app.services.history import entries
 from app.services.school_calendar import SchoolDays
@@ -372,7 +371,6 @@ def test_approval_marks_postponed_creates_duty_and_does_not_count_as_missing(cli
     d = db.query(Debt).filter_by(student_id=st.id, event_id=e.id).one()
     assert d.reason == DebtReason.postponement_approved and d.status == DebtStatus.in_progress
     assert [m.status for m in d.requests] == [MRStatus.awaiting_session_choice]
-    assert not any(m["item"] == e.title for m in missing_for_student(db, st.id))
     note = _notes(db, st, "postpone_decision")[-1]
     assert note.link == "/me/makeups"
     assert [h.action for h in entries(db, "postpone", r.id)][-1] == "אושרה"

@@ -5,21 +5,6 @@ import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Empty, Loading, PageHead, useAct } from '../../ui'
 
-export function StudentMissing() {
-  const { data, error } = useApi<any[]>('/me/missing')
-  return (
-    <div>
-      <PageHead title={T.nav.student.missing} sub="מבחנים, בחנים וצפייה בשיעורים שעוד לא השלמת השנה" />
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>לא חסר לך כלום</Empty> : (
-        <div className="t-wrap"><table className="t">
-          <thead><tr><th>סוג</th><th>פריט</th><th>מקצוע</th><th>תאריך</th><th /></tr></thead>
-          <tbody>{data.map((m, i) => <tr key={i}><td><span className="tag">{m.kind_label}</span></td><td>{m.item}</td><td>{m.subject}</td><td className="num">{short(m.date)}</td><td>{m.completed && <span className="tag ok">הושלם</span>}</td></tr>)}</tbody>
-        </table></div>
-      )}
-    </div>
-  )
-}
-
 /** הבקשות שלי (P1): כל בקשות הדחייה, עם סטטוס, נימוק הדחייה, ביטול כשהיא ממתינה והפניה להשלמה כשאושרה. */
 export function StudentRequests() {
   const X = T.postponements
