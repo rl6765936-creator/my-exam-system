@@ -23,25 +23,25 @@ export default function Students() {
   }
   return (
     <div>
-      <PageHead title="תלמידות ושיוכים" sub="שינוי כיתת אם או התמחות מעדכן אוטומטית את האירועים העתידיים של התלמידה">
-        <button className="btn primary" onClick={() => setEdit({})}>תלמידה חדשה</button>
+      <PageHead title={T.students.title} sub={T.students.sub}>
+        <button className="btn primary" onClick={() => setEdit({})}>{T.students.newStudent}</button>
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>
-        <input type="search" placeholder="שם או ת״ז" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={hc} onChange={(e) => setHc(e.target.value)}><option value="">כל הכיתות</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <span className="faint">{data?.length ?? ''} תלמידות</span>
+        <input type="search" placeholder={T.students.search} value={q} onChange={(e) => setQ(e.target.value)} />
+        <select value={hc} onChange={(e) => setHc(e.target.value)}><option value="">{T.students.allClasses}</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        <span className="faint">{data?.length ?? ''} {T.students.count}</span>
       </div>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>לא נמצאו תלמידות</Empty> : (
+      {!data ? <Loading error={error} /> : !data.length ? <Empty>{T.students.empty}</Empty> : (
         <div className="t-wrap">
           <table className="t">
-            <thead><tr><th>שם</th><th>ת"ז</th><th>כיתת אם</th><th>התמחויות</th><th>טלפון</th><th>מצב</th><th /></tr></thead>
+            <thead><tr><th>{T.students.colName}</th><th>{T.students.colId}</th><th>{T.students.colHomeClass}</th><th>{T.students.colSpecs}</th><th>{T.students.colPhone}</th><th>{T.students.colState}</th><th /></tr></thead>
             <tbody>{data.map((s) => (
               <tr key={s.id}>
                 <td><b>{s.full_name}</b></td><td className="num">{maskNationalId(s.national_id)}</td><td>{s.home_class}</td>
                 <td>{s.specializations.map((x: any) => x.name).join(', ')}</td><td className="num">{s.phone}</td>
-                <td>{s.status === 'graduate' ? <span className="tag mark">בוגרת</span> : ''}</td>
+                <td>{s.status === 'graduate' ? <span className="tag mark">{T.students.graduate}</span> : ''}</td>
                 <td className="row">
-                  <button className="btn sm" onClick={() => setEdit(s)}>עריכה</button>
+                  <button className="btn sm" onClick={() => setEdit(s)}>{T.students.edit}</button>
                   {s.status !== 'graduate' && <button className="btn sm" onClick={() => resetPassword(s)}>{T.auth.resetStudent}</button>}
                   <button className="btn sm" onClick={() => setOnBehalf({ id: s.id, name: s.full_name })}>{T.makeups.onBehalf}</button>
                 </td>
@@ -83,26 +83,26 @@ function StudentForm({ s, base, onClose }: { s: any; base: any; onClose: () => v
       if (r) setImpact(r)
       return
     }
-    if (await act(() => (s.id ? put(`/students/${s.id}`, body) : post('/students', body)), 'נשמר')) onClose()
+    if (await act(() => (s.id ? put(`/students/${s.id}`, body) : post('/students', body)), T.students.saved)) onClose()
   }
   const set = (k: string, v: any) => { setF({ ...f, [k]: v }); setImpact(null) }
   return (
-    <Modal title={s.id ? `עריכה: ${s.full_name}` : 'תלמידה חדשה'} onClose={onClose}>
+    <Modal title={s.id ? T.students.editTitle(s.full_name) : T.students.newStudent} onClose={onClose}>
       <div className="stack">
         <div className="form-grid">
-          <Field label="שם פרטי"><input type="text" value={f.first_name} onChange={(e) => set('first_name', e.target.value)} /></Field>
-          <Field label="שם משפחה"><input type="text" value={f.last_name} onChange={(e) => set('last_name', e.target.value)} /></Field>
-          <Field label="ת״ז"><input type="text" value={f.national_id} onChange={(e) => set('national_id', e.target.value)} /></Field>
-          <Field label="שנת סיום"><input type="number" value={f.graduation_year} onChange={(e) => set('graduation_year', e.target.value)} /></Field>
-          <Field label="טלפון"><input type="text" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
-          <Field label="מייל"><input type="text" value={f.email} onChange={(e) => set('email', e.target.value)} /></Field>
-          <Field label="כיתת אם" className="full">
+          <Field label={T.students.firstName}><input type="text" value={f.first_name} onChange={(e) => set('first_name', e.target.value)} /></Field>
+          <Field label={T.students.lastName}><input type="text" value={f.last_name} onChange={(e) => set('last_name', e.target.value)} /></Field>
+          <Field label={T.students.nationalId}><input type="text" value={f.national_id} onChange={(e) => set('national_id', e.target.value)} /></Field>
+          <Field label={T.students.graduationYear}><input type="number" value={f.graduation_year} onChange={(e) => set('graduation_year', e.target.value)} /></Field>
+          <Field label={T.students.phone}><input type="text" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
+          <Field label={T.students.email}><input type="text" value={f.email} onChange={(e) => set('email', e.target.value)} /></Field>
+          <Field label={T.students.homeClass} className="full">
             <select value={f.home_class_id} onChange={(e) => set('home_class_id', e.target.value ? Number(e.target.value) : '')}>
               <option value="">—</option>{base.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
         </div>
-        <Field label="התמחויות">
+        <Field label={T.students.specs}>
           <div className="row wrap">
             {base.specializations.map((sp: any) => (
               <label key={sp.id} className="check"><input type="checkbox" checked={f.specialization_ids.includes(sp.id)}
@@ -112,12 +112,12 @@ function StudentForm({ s, base, onClose }: { s: any; base: any; onClose: () => v
         </Field>
         {impact && (
           <div className="note">
-            <b>ההשפעה של השינוי:</b> התלמידה תצורף ל-<b className="num">{impact.events_added}</b> אירועים עתידיים ותוסר מ-<b className="num">{impact.events_removed}</b>.
-            {impact.clashes?.length > 0 && <div>נמצאו {impact.clashes.length} התנגשויות. המרכזות יקבלו התראה.</div>}
-            <div>התלמידה תקבל הודעה אחת מרוכזת.</div>
+            <b>{T.students.impactTitle}</b> {T.students.impactAdded}<b className="num">{impact.events_added}</b> {T.students.impactRemoved}<b className="num">{impact.events_removed}</b>.
+            {impact.clashes?.length > 0 && <div>{T.students.impactClashes(impact.clashes.length)}</div>}
+            <div>{T.students.impactNotice}</div>
           </div>
         )}
-        <button className="btn primary" onClick={save}>{changedMembership && !impact ? 'בדיקת ההשפעה' : 'שמירה'}</button>
+        <button className="btn primary" onClick={save}>{changedMembership && !impact ? T.students.checkImpact : T.students.save}</button>
       </div>
     </Modal>
   )

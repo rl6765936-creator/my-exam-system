@@ -1054,6 +1054,40 @@
         "title": "DayType",
         "type": "string"
       },
+      "DecideOut": {
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "rejected",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "DecideOut",
+        "type": "object"
+      },
       "DetailsIn": {
         "additionalProperties": true,
         "properties": {
@@ -9940,6 +9974,7 @@
     },
     "/api/super/requests/decide": {
       "post": {
+        "description": "200 גם כשהבקשה בוטלה בבדיקה החוזרת: הביטול נשמר (לא 409, שהיה מבטל את השמירה), והסטטוס אומר שלא אושרה.",
         "operationId": "decide_api_super_requests_decide_post",
         "requestBody": {
           "content": {
@@ -9955,7 +9990,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DecideOut"
+                }
               }
             },
             "description": "Successful Response"

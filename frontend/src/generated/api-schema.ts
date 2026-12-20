@@ -2622,7 +2622,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide */
+        /**
+         * Decide
+         * @description 200 גם כשהבקשה בוטלה בבדיקה החוזרת: הביטול נשמר (לא 409, שהיה מבטל את השמירה), והסטטוס אומר שלא אושרה.
+         */
         post: operations["decide_api_super_requests_decide_post"];
         delete?: never;
         options?: never;
@@ -3091,6 +3094,21 @@ export interface components {
          * @enum {string}
          */
         DayType: "holiday" | "vacation";
+        /** DecideOut */
+        DecideOut: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "approved" | "rejected" | "cancelled";
+        };
         /** DetailsIn */
         DetailsIn: {
             /** Description */
@@ -8609,7 +8627,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DecideOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */
