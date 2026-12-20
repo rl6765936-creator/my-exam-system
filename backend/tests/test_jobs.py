@@ -256,6 +256,23 @@ def test_demo_run_daily_failure_is_reported(client, as_, monkeypatch):
     assert r.status_code == 500 and "נכשלה" in r.json()["detail"]
 
 
+# ---------------- FIX32 (#284): כלי הדמו לא קיימים בסביבה פרוסה ----------------
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_demo_tools_are_404_when_deployed(client, as_, monkeypatch, env):
+    from app.config import settings
+    monkeypatch.setattr(settings, "app_env", env)
+    for u in ("miriam", "sara", "rivka"):
+        assert client.get("/api/demo/outbox", headers=as_(u)).status_code == 404
+        assert client.post("/api/demo/run-daily", headers=as_(u)).status_code == 404
+
+
+def test_demo_tools_unchanged_locally(client, as_):
+    """בסביבת הדמו ההרשאות לא משתנות (החלטה 15)."""
+    assert client.get("/api/demo/outbox", headers=as_("miriam")).status_code == 200
+    assert client.get("/api/demo/outbox", headers=as_("talmida")).status_code == 403
+
+
 # ---------------- מיגרציה ----------------
 
 def test_job_runs_migration_down_and_up():

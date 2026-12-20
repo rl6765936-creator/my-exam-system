@@ -31,10 +31,11 @@ CLOSED_DEBT = frozenset({DebtStatus.closed_passed, DebtStatus.closed_manual, Deb
 
 
 def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None, reason: str | None = None,
-                    details: dict | None = None) -> None:
+                    details: dict | None = None, typed_by: User | None = None) -> None:
     """המעבר היחיד של חובת השלמה (UML §10.4). סגירה וביטול שומרים מי סגרה ולמה.
 
-    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית)."""
+    details – שדות נוספים לרשומת ההיסטוריה (למשל סוג הסגירה הידנית).
+    typed_by – מזכירה שפעלה בשם המרכזת `actor` (R2, #241)."""
     old = debt.status
     debt.status = new  # @validates בודק את המעבר
     if new in CLOSED_DEBT:
@@ -42,19 +43,32 @@ def set_debt_status(db: Session, debt: Debt, new: DebtStatus, actor: User | None
         if reason:
             debt.close_reason = reason
     record(db, "debt", debt.id, f"סטטוס חובה: {DEBT_STATUS_LABEL[new.value]}", actor=actor, old={"status": old},
-           new={"status": new, **(details or {})}, reason=reason)
+           new={"status": new, **(details or {})}, reason=reason, typed_by=typed_by)
     db.flush()
+    if new == DebtStatus.in_progress or new in CLOSED_DEBT:
+        # נפתחה בקשה חדשה לחובה, או שהחובה נסגרה או בוטלה: "לא עברת" / "לא הגעת" טופלו (החלטה 1033)
+        close_result_alerts(db, debt.requests, actor)
     if new in CLOSED_DEBT:
         bus.publish(db, bus.DutyClosed(debt=debt, actor=actor))
 
 
-def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None) -> None:
-    """המעבר היחיד של בקשת השלמה (UML §10.5)."""
+def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | None, reason: str | None = None,
+                  typed_by: User | None = None) -> None:
+    """המעבר היחיד של בקשת השלמה (UML §10.5). typed_by – מזכירה שפעלה בשם המרכזת `actor` (R2, #241)."""
     old = mr.status
     mr.status = new  # @validates בודק את המעבר
     record(db, "makeup_request", mr.id, f"סטטוס בקשה: {MR_STATUS_LABEL[new.value]}", actor=actor,
-           old={"status": old}, new={"status": new}, reason=reason)
+           typed_by=typed_by, old={"status": old}, new={"status": new}, reason=reason)
     db.flush()  # autoflush כבוי: שאילתות אחרי המעבר (למשל ספירת מבחנים ביום) רואות את המצב החדש
+    if old == MRStatus.awaiting_session_choice and new != old:
+        # אחרי "לא הגעת": התלמידה בחרה יום (או שהבקשה בוטלה), וההתראה טופלה (החלטה 1033)
+        close_result_alerts(db, [mr], actor)
+
+
+def close_result_alerts(db: Session, mrs, actor: User | None) -> None:
+    """מסמנת "טופל" את ההתראות "לא עברת" / "לא הגעת" (דורשות טיפול) של הבקשות (החלטות 144, 1033)."""
+    for r in mrs:
+        mark_handled(db, "makeup_request", r.id, actor, kind="result")
 
 
 def set_session_status(db: Session, slot: MakeupSlot, new: SlotStatus, actor: User | None,
@@ -92,7 +106,10 @@ def subject_coordinator(db: Session, debt: Debt) -> User | None:
 
 # ---------------- יצירה וביטול אוטומטיים (023, 024, 100) ----------------
 
-def create_debt(db: Session, student: Student, event: Event, reason: DebtReason, actor: User | None) -> Debt | None:
+def create_debt(db: Session, student: Student, event: Event, reason: DebtReason, actor: User | None,
+                notify_student: bool = True) -> Debt | None:
+    """notify_student=False: מי שקוראת שולחת לתלמידה הודעה משלה על אותו דבר (למשל השלמת קודש בשרשרת,
+    החלטה 1034), ולכן לא נשלחת גם "נפתחה לך השלמה"."""
     # חובה אחת לא מבוטלת לכל תלמידה ומבחן (§4.6). גם חובה שנסגרה חוסמת חובה כפולה.
     exists = db.query(Debt).filter(Debt.student_id == student.id, Debt.event_id == event.id,
                                    Debt.status != DebtStatus.cancelled).first()
@@ -114,9 +131,10 @@ def create_debt(db: Session, student: Student, event: Event, reason: DebtReason,
         db.flush()
         record(db, "makeup_request", mr.id, "נפתחה בקשה (דחייה מאושרת)", actor=actor, new={"status": mr.status})
         set_debt_status(db, debt, DebtStatus.in_progress, actor)
-        notify(db, student, "debt_new", f"נפתחה לך השלמה ב{event.title} (דחייה מאושרת)",
-               body="אפשר לבחור מועד השלמה עכשיו", link="/me/makeups", action_label="לבחירת מועד")
-    elif reason != DebtReason.failed:
+        if notify_student:
+            notify(db, student, "debt_new", f"נפתחה לך השלמה ב{event.title} (דחייה מאושרת)",
+                   body="אפשר לבחור מועד השלמה עכשיו", link="/me/makeups", action_label="לבחירת מועד")
+    elif reason != DebtReason.failed and notify_student:
         # "לא עברה": ההודעה לתלמידה יוצאת מהשיבוץ האוטומטי (makeup_placement, החלטה 318)
         notify(db, student, "debt_new", f"נוצרה לך חובת השלמה: {event.title}",
                body=f"המבחן מ-{fmt_date(event.date)}", link="/me/makeups", action_label="לבקשת השלמה")

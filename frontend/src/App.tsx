@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { post, put } from './api'
 import { Landing, RequireRole } from './access'
+import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
 import { useAuth } from './auth'
 import { hebDate, long, todayIso } from './dates'
@@ -44,6 +45,7 @@ import { StudentRequests, StudentResults } from './pages/student/StudentLists'
 import { ApprovalPage, ApprovalsList } from './pages/Approvals'
 import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
+import OnBehalf from './pages/OnBehalf'
 import MySettings from './pages/MySettings'
 
 /** שבת וחג (החלטה 900): השרת סגור, ובמקום כל מסך מוצגת הודעה עם שעת הפתיחה. */
@@ -94,6 +96,7 @@ export default function App() {
             <Route path="/coordinator/makeup-lookup" element={<RequireRole pattern="/coordinator/makeup-lookup"><MakeupLookup /></RequireRole>} />
             <Route path="/coordinator/settings" element={<RequireRole pattern="/coordinator/settings"><MySettings /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
+            <Route path="/secretary/on-behalf" element={<RequireRole pattern="/secretary/on-behalf"><OnBehalf /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
             <Route path="/secretary/today" element={<RequireRole pattern="/secretary/today"><SecretaryToday /></RequireRole>} />
             <Route path="/makeup-sessions" element={<RequireRole pattern="/makeup-sessions"><Slots /></RequireRole>} />
@@ -169,6 +172,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
       <main className="main" id="main" tabIndex={-1} ref={mainRef}>
         <TopBar />
+        {has('coordinator') && <CoordinatorSetup />}
         {children}
       </main>
     </div>

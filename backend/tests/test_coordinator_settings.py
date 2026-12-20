@@ -118,6 +118,9 @@ def test_general_default_is_22(db):
 # ---------- שמירה ----------
 
 def test_save_and_read_back(client, as_, db):
+    m = _user(db, "miriam")
+    seen = {h.id for h in db.query(History).filter(History.entity_type == "user", History.entity_id == m.id).all()}
+    db.rollback()  # היסטוריה של בדיקות אחרות (למשל test_secretary_on_behalf) לא נספרת כאן
     body = {"values": {
         "digest.times": {"sun": "14:30", "mon": "15:00", "wed": "17:00", "tue": ""},
         "makeups.approval_mode": cp.APPROVAL_IN_PERSON,
@@ -133,7 +136,6 @@ def test_save_and_read_back(client, as_, db):
     assert s["subject.student_message"]["value"] == "לא לשכוח להביא מחשבון"
     assert _by_key(client.get(URL, headers=as_("miriam")).json())["subject.exam_count"]["value"] == 4
 
-    m = _user(db, "miriam")
     db.expire_all()
     assert cp.approval_mode(db, m) == cp.APPROVAL_IN_PERSON
     assert cp.voice_before_makeup(db, m) is False
@@ -141,7 +143,7 @@ def test_save_and_read_back(client, as_, db):
     assert cp.digest_time(db, m, (_BASE + timedelta(days=2)).date()).strftime("%H:%M") == "22:00"  # שלישי
     # היסטוריה: כל שינוי נרשם על המשתמשת, בשמה
     h = db.query(History).filter(History.entity_type == "user", History.entity_id == m.id,
-                                 History.action.like("שינוי הגדרה אישית%")).all()
+                                 History.action.like("שינוי הגדרה אישית%"), History.id.notin_(seen)).all()
     assert len(h) == 6 and all(x.actor_id == m.id for x in h)
 
 

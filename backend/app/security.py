@@ -151,19 +151,32 @@ def is_kodesh(user: User) -> bool:
 # ---------- מחליפה ----------
 
 def acting_ids(db: Session, user: User) -> set[int]:
-    """המרכזת עצמה, ועוד כל מרכזת שהיא מחליפה כרגע (עד התאריך שהוגדר)."""
+    """המרכזת עצמה, ועוד כל מרכזת שהבקשות שלה מגיעות אליה כרגע (עד התאריך שהוגדר) – גם דרך שרשרת מחליפות:
+    אם מרים מעבירה לדבורה ודבורה מעבירה אליי, אני פועלת גם בשם מרים (החלטות 510, 1045). עם זיהוי מעגל."""
     ids = {user.id}
-    if has_role(user, Role.coordinator):
-        for a in db.query(Availability).filter(Availability.substitute_id == user.id,
-                                               Availability.unavailable_until >= today()).all():
-            ids.add(a.user_id)
+    if not has_role(user, Role.coordinator):
+        return ids
+    frontier = {user.id}
+    while frontier:
+        rows = db.query(Availability.user_id).filter(Availability.substitute_id.in_(frontier),
+                                                     Availability.unavailable_until >= today()).all()
+        frontier = {uid for (uid,) in rows} - ids
+        ids |= frontier
     return ids
 
 
-def active_substitute(db: Session, user_id: int) -> User | None:
-    a = db.query(Availability).filter(Availability.user_id == user_id,
-                                      Availability.unavailable_until >= today()).first()
-    return a.substitute if a else None
+def substitute_chain(db: Session, user_id: int) -> list[User]:
+    """שרשרת המחליפות של user_id לפי הסדר: המחליפה, ואם גם היא לא זמינה – המחליפה שלה, וכן הלאה
+    (החלטות 510, 1045). נעצרת במי שזמינה, ובמעגל. ריקה = המרכזת זמינה."""
+    seen, out, cur = {user_id}, [], user_id
+    while True:
+        a = db.query(Availability).filter(Availability.user_id == cur,
+                                          Availability.unavailable_until >= today()).first()
+        if a is None or a.substitute_id in seen:
+            return out
+        seen.add(a.substitute_id)
+        out.append(a.substitute)
+        cur = a.substitute_id
 
 
 def my_subject_ids(db: Session, user: User) -> set[int]:
