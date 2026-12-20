@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { post } from '../api'
+import { useAuth } from '../auth'
 import { dateTime } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Loading, Modal, PageHead, useAct } from '../ui'
@@ -10,12 +11,16 @@ const CALL_STATUS: Record<string, string> = T.demo.callStatus
 
 export default function Demo() {
   const act = useAct()
+  const { has } = useAuth()
   const { data, error, reload } = useApi<any>('/demo/outbox')
   const [mail, setMail] = useState<any>(null)
   return (
     <div className="stack">
       <PageHead title={T.demo.title} sub={T.demo.sub}>
-        <button className="btn primary" onClick={async () => { if (await act(() => post('/demo/run-daily'), T.demo.dailyDone)) reload() }}>{T.demo.runDaily}</button>
+        {/* ההרצה בשרת פתוחה רק למרכזת ולמזכירה (WORKERS). תפקיד-על לבדו רואה את התיבה בלבד (FIX31, #282) */}
+        {(has('coordinator') || has('secretary')) && (
+          <button className="btn primary" onClick={async () => { if (await act(() => post('/demo/run-daily'), T.demo.dailyDone)) reload() }}>{T.demo.runDaily}</button>
+        )}
       </PageHead>
       {!data ? <Loading error={error} /> : (
         <div className="grid2" style={{ alignItems: 'start' }}>

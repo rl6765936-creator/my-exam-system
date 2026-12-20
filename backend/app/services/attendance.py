@@ -25,7 +25,8 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, Student, User,
+    EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, ResultStatus, Student,
+    User,
 )
 from ..security import bad
 from . import app_settings, bus
@@ -80,6 +81,25 @@ def list_counts(db: Session, event: Event) -> dict[str, int]:
     for r in results_for(db, event):
         c[r.outcome.value] += 1
     return c
+
+
+def all_postponed(db: Session, events: list[Event]) -> set[int]:
+    """מזהי המבחנים שכל המשתתפות בהם "נדחה באישור": אין להן מה להזין, ולכן הם לא מחכים לנוכחות
+    (הצעת האפיון §5, FIX34, החלטה 1041). מבחן בלי משתתפות לא נכלל. כשדחייה מתבטלת (`clear_postponed`)
+    השורה חוזרת ל"טרם הוזן", והמבחן חוזר להמתין לנוכחות בלי שום שינוי במבחן עצמו."""
+    if not events:
+        return set()
+    postponed: dict[int, set[int]] = {}
+    for eid, sid in (db.query(AttendanceResult.event_id, AttendanceResult.student_id)
+                     .filter(AttendanceResult.event_id.in_([e.id for e in events]),
+                             AttendanceResult.status == ResultStatus.postponed_approved)):
+        postponed.setdefault(eid, set()).add(sid)
+    out = set()
+    for e in events:
+        pids = participant_ids(e)
+        if pids and pids <= postponed.get(e.id, set()):
+            out.add(e.id)
+    return out
 
 
 def approver_for_list(db: Session, event: Event) -> User | None:

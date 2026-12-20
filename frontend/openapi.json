@@ -6906,7 +6906,7 @@
     },
     "/api/makeup-requests/changes/{cid}/decide": {
       "post": {
-        "description": "מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).",
+        "description": "מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.",
         "operationId": "change_decide_api_makeup_requests_changes__cid__decide_post",
         "parameters": [
           {
@@ -7085,7 +7085,7 @@
         "summary": "Eligibility Queue"
       },
       "post": {
-        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).",
+        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.",
         "operationId": "eligibility_decide_api_makeup_requests_eligibility_post",
         "requestBody": {
           "content": {
@@ -7123,6 +7123,38 @@
           }
         ],
         "summary": "Eligibility Decide"
+      }
+    },
+    "/api/makeup-requests/on-behalf": {
+      "get": {
+        "description": "מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,\nרק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.",
+        "operationId": "on_behalf_queue_api_makeup_requests_on_behalf_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "On Behalf Queue"
       }
     },
     "/api/makeup-requests/{rid}/see-me": {
@@ -8013,6 +8045,48 @@
           }
         ],
         "summary": "Save My Coordinator Settings"
+      }
+    },
+    "/api/me/coordinator-settings/onboarding": {
+      "post": {
+        "description": "הכניסה הראשונה (R2, #241): שומרת את הבחירות וסוגרת את המסך. פעם אחת בחיי החשבון (ט62).",
+        "operationId": "complete_my_onboarding_api_me_coordinator_settings_onboarding_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoordinatorPrefsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete My Onboarding"
       }
     },
     "/api/me/duties": {
@@ -9806,6 +9880,7 @@
     },
     "/api/students/{sid}/notes": {
       "get": {
+        "description": "מזכירות ותפקיד-על: כל ההערות. מרכזת: רק על תלמידה שיש לה חובה בתחום שלה (FIX32, החלטה 1025).",
         "operationId": "student_notes_api_students__sid__notes_get",
         "parameters": [
           {
