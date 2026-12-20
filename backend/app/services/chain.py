@@ -267,6 +267,23 @@ def preview(db: Session, event: Event, target: date) -> list[dict[str, Any]]:
     return search(db, event, target, avoid=avoided_after_rejections(db, event, target))
 
 
+def explain_none(db: Session, event: Event, target: date) -> str:
+    """למה אין שרשרת (כשל, עסקי §6.1.2 סעיף 5): ההסבר שמוצג למרכזת, לפני הצעת תאריכים פנויים."""
+    from . import events as ev_svc
+    if event.type == EventType.external_exam:
+        return "מבחן חיצוני לא זז ביוזמת המוסד"
+    if is_kodesh_exam(event):
+        return "מבחן קודש לא זז: התלמידה עוברת להשלמה"
+    if not movable(event):
+        return "המבחן מוגדר קבוע או לא ניתן לדחייה"
+    err = ev_svc.date_rules_error(db, event, target)
+    if err:
+        return err
+    ceiling = app_settings.get("chain.max_swaps", db)
+    return (f"לא נמצאה שרשרת של עד {ceiling} מבחנים שפותרת את ההתנגשות: היא גוררת שינויים רבים מדי, "
+            "או שיש מבחן שאי אפשר להזיז")
+
+
 # ======================= הצעה: בקשת האישור =======================
 
 def _locked_steps(db: Session, steps: list[dict]) -> Event | None:

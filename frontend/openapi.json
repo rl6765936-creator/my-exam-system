@@ -656,6 +656,20 @@
         "title": "ChainIn",
         "type": "object"
       },
+      "ChainPreviewIn": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "ChainPreviewIn",
+        "type": "object"
+      },
       "ChangeIn": {
         "properties": {
           "kind": {
@@ -4970,6 +4984,59 @@
         "summary": "Send Chain"
       }
     },
+    "/api/events/{eid}/chain/preview": {
+      "post": {
+        "description": "תחזית שרשרת החלפות להזזת המבחן ליום תפוס: השרשראות האפשריות (מבחנים, מרכזות, תלמידות, השלמות קודש), או\nהסבר ומועדים פנויים כשאין. לא משנה כלום (עסקי §6.1.2 סעיף 4).",
+        "operationId": "chain_preview_api_events__eid__chain_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChainPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chain Preview"
+      }
+    },
     "/api/events/{eid}/change-date": {
       "post": {
         "operationId": "change_date_api_events__eid__change_date_post",
@@ -7782,6 +7849,49 @@
           }
         ],
         "summary": "Pick"
+      }
+    },
+    "/api/me/makeups/{did}/return-to-original": {
+      "post": {
+        "description": "C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת\nליום המקורי. החובה מתבטלת.",
+        "operationId": "return_to_original_api_me_makeups__did__return_to_original_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Return To Original"
       }
     },
     "/api/me/makeups/{did}/slots": {

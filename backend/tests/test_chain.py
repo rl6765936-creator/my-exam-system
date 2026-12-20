@@ -16,7 +16,7 @@ from app.models import (
     ApprovalRequest, Availability, Chain, Debt, DebtReason, DebtStatus, Event, EventStatus, EventType,
     GroupType, History, HomeClass, Notification, RequestStatus, Specialization, Subject, User,
 )
-from app.services import app_settings, approvals, chain
+from app.services import app_settings, chain
 from app.services import events as ev_svc
 from app.services.groups import build_participants, participant_ids
 from app.services.school_calendar import SchoolDays
@@ -698,3 +698,29 @@ def test_student_returns_to_the_original_day_through_the_api(client, as_, db, no
     assert debt.id not in [c["id"] for c in cards]
     # פעם שנייה: אין חובה פתוחה
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_(login)).status_code == 400
+
+
+# ======================= כשל: הסבר ותאריכים פנויים =======================
+
+def test_no_chain_explains_why_per_case(client, as_, db):
+    d = _days(db, 8)
+    ext = _event(db, "miriam", d[1], type=EventType.external_exam, fixed=True, postponable=False, allow_advance=False)
+    assert "חיצוני" in _preview(client, as_, ext, d[3])["explanation"]
+    k = _kodesh(db, d[2])
+    r = client.post(f"/api/events/{k.id}/chain/preview", headers=as_("pessi"), json={"date": d[4].isoformat()})
+    assert r.status_code == 200 and "קודש" in r.json()["explanation"]
+    fixed = _event(db, "miriam", d[5], fixed=True)
+    assert "קבוע" in _preview(client, as_, fixed, d[6])["explanation"]
+    draft = _event(db, "miriam", d[5], status=EventStatus.draft)
+    r = client.post(f"/api/events/{draft.id}/chain/preview", headers=as_("miriam"), json={"date": d[6].isoformat()})
+    assert r.status_code == 400
+
+
+def test_change_date_preview_explains_when_no_chain_exists(client, as_, db):
+    d = _days(db, 8)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3], fixed=True)
+    r = client.post(f"/api/events/{a.id}/change-date/preview", headers=as_("miriam"), json={"date": d[3].isoformat()})
+    out = r.json()
+    assert out["chains"] == [] and out["chain_explanation"] and "שרשרת" in out["chain_explanation"]
+    assert out["alternatives"], "מועדים פנויים"

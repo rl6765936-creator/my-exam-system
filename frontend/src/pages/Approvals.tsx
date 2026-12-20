@@ -6,6 +6,8 @@ import { post } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, long, short } from '../dates'
 import { useApi } from '../hooks'
+import { ChainSummary } from '../components/ChainOptions'
+import { type ChainRequestView } from '../chain'
 import { Empty, Loading, PageHead, Phone, ReasonBox, useAct } from '../ui'
 import { T } from '../texts'
 
@@ -21,6 +23,7 @@ export type ApprovalRequestView = {
   requester: { id: number; name: string; phone?: string | null }; approvers: ApprovalVote[]
   clashes: { event_id: number; title: string; date: string; owner_name: string; count: number; subkind_label: string }[]
   can_vote: boolean; can_cancel: boolean; approve_only?: boolean
+  chain?: ChainRequestView | null
 }
 
 export function statusTag(r: Pick<ApprovalRequestView, 'status' | 'urgent'>): string {
@@ -80,6 +83,7 @@ export function ApprovalPage() {
           </div>
         ))}
       </div>
+      {r.chain && <ChainSummary chain={r.chain} />}
       {r.clashes.length > 0 && (
         <div className="card stack-sm">
           <h3>{T.approvals.clashes}</h3>

@@ -347,7 +347,9 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     findings = imp.pop("findings")
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
     chains = chain.preview(db, e, body.date) if a["has_clash"] and chain.movable(e) else []
+    explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
     return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
+            "chain_explanation": explanation,
             **published_changes.count_student_requests(db, e),
             "makeups_on_new_day": len(published_changes.makeups_on_day_of(db, e, body.date))}
 
@@ -402,20 +404,12 @@ def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_r
     ceiling = app_settings.get("chain.max_swaps", db)
     if e.status != EventStatus.published:
         bad("שרשרת החלפות רק למבחן שפורסם")
-    if not chain.movable(e):
-        why = ("מבחן חיצוני לא זז ביוזמת המוסד" if e.type == EventType.external_exam
-               else "מבחן קודש לא זז: התלמידה עוברת להשלמה" if chain.is_kodesh_exam(e)
-               else "המבחן מוגדר קבוע או לא ניתן לדחייה")
-        return {"chains": [], "ceiling": ceiling, "explanation": why, "alternatives": []}
-    err = svc.date_rules_error(db, e, body.date)
-    if err:
-        return {"chains": [], "ceiling": ceiling, "explanation": err, "alternatives": []}
     chains = chain.preview(db, e, body.date)
-    out = {"chains": chains, "ceiling": ceiling, "explanation": None, "alternatives": []}
+    out: dict = {"chains": chains, "ceiling": ceiling, "explanation": None, "alternatives": []}
     if not chains:
-        out["explanation"] = (f"לא נמצאה שרשרת של עד {ceiling} מבחנים שפותרת את ההתנגשות: גוררת שינויים רבים מדי, "
-                              "או שיש מבחן שאי אפשר להזיז")
-        out["alternatives"] = svc.alternatives_for(db, e, body.date, allowed=svc.date_rules_checker(db, e))
+        out["explanation"] = chain.explain_none(db, e, body.date)
+        if chain.movable(e) and not svc.date_rules_error(db, e, body.date):
+            out["alternatives"] = svc.alternatives_for(db, e, body.date, allowed=svc.date_rules_checker(db, e))
     return out
 
 

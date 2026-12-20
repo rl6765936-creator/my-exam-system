@@ -790,6 +790,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/{eid}/chain/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chain Preview
+         * @description תחזית שרשרת החלפות להזזת המבחן ליום תפוס: השרשראות האפשריות (מבחנים, מרכזות, תלמידות, השלמות קודש), או
+         *     הסבר ומועדים פנויים כשאין. לא משנה כלום (עסקי §6.1.2 סעיף 4).
+         */
+        post: operations["chain_preview_api_events__eid__chain_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/{eid}/change-date": {
         parameters: {
             query?: never;
@@ -1859,6 +1880,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/makeups/{did}/return-to-original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return To Original
+         * @description C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת
+         *     ליום המקורי. החובה מתבטלת.
+         */
+        post: operations["return_to_original_api_me_makeups__did__return_to_original_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/makeups/{did}/slots": {
         parameters: {
             query?: never;
@@ -2771,6 +2813,14 @@ export interface components {
              * @default false
              */
             urgent: boolean;
+        };
+        /** ChainPreviewIn */
+        ChainPreviewIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
         };
         /** ChangeIn */
         ChangeIn: {
@@ -5059,6 +5109,41 @@ export interface operations {
             };
         };
     };
+    chain_preview_api_events__eid__chain_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     change_date_api_events__eid__change_date_post: {
         parameters: {
             query?: never;
@@ -7038,6 +7123,37 @@ export interface operations {
                 "application/json": components["schemas"]["PickIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    return_to_original_api_me_makeups__did__return_to_original_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

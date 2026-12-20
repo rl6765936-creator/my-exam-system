@@ -39,6 +39,8 @@ MATRIX = [
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
     # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
     # ו-/api/me/results נבדקות לכל תפקיד ב-test_attendance.py (צריכות מבחן חדש ושורות)
+    # שרשרת החלפות (C2 #166): POST /api/events/{id}/chain[/preview] ו-POST /api/me/makeups/{id}/return-to-original
+    # נבדקות לכל תפקיד ב-test_chain.py (צריכות אירוע בעלות מרכזת, ושרשרת שבוצעה)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py

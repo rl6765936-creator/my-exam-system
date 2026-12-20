@@ -13,6 +13,7 @@ export type DutyCard = {
   status: string | null; status_label: string; next_action: 'request' | 'pick' | 'assigned' | null
   attempts: number; request_opened_at: string | null; request_id: number | null
   slot?: { date: string; time: string }; call_pref?: string; can_request_change?: boolean; change_request_pending?: boolean
+  can_return_to_original?: boolean
 }
 
 export default function StudentMakeups() {
@@ -53,6 +54,12 @@ export default function StudentMakeups() {
                 </div>
                 {c.slot && <div style={{ fontSize: 19 }}><Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span></div>}
                 {c.next_action === 'pick' && <button className="btn mark" onClick={() => setPick(c)}>{M.pick}</button>}
+                {c.can_return_to_original && (
+                  <div className="note plain stack-sm">
+                    <div>{M.returnNote}</div>
+                    <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
+                  </div>
+                )}
                 {c.next_action === 'assigned' && (
                   <div className="row wrap">
                     <Field label="צינתוק תזכורת">
