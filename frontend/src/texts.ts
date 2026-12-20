@@ -537,5 +537,6 @@ export const T = {
     createHintWeek: 'לחיצה על יום ריק פותחת אירוע חדש',
     createHintMonth: 'לחיצה כפולה על יום ריק פותחת אירוע חדש',
     minutes: (n: number) => `${n} דקות`,
+    partialClass: 'לחלק מהכיתה',
   },
 } as const

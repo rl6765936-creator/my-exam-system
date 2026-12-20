@@ -108,7 +108,7 @@ def _event_item(e: Event, homes: dict[int, str], specs: dict[int, Specialization
         "date": e.date.isoformat(), "time": fmt_time(e.time), "duration_minutes": e.duration_minutes,
         "group_type": e.group_type.value, "group_id": e.group_id, "group": group, "color": color,
         "status": e.status.value, "status_label": EVENT_STATUS_LABEL[e.status.value],
-        "students_count": len(participant_ids(e)),
+        "students_count": len(participant_ids(e)), "partial_class": e.partial_class,
         "owner": {"id": e.owner.id, "name": e.owner.full_name},
         "moved": e.moved, "fixed": e.fixed, "blocked_before": e.blocked_before, "blocked_after": e.blocked_after,
     }

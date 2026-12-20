@@ -21,7 +21,7 @@ const DAY = '2027-03-08' // יום שני
 const EVENT = {
   id: 7, type: 'internal_exam', type_label: 'מבחן פנימי', title: 'מבחן בלקויות למידה', subject: null, date: DAY, time: '09:00',
   duration_minutes: 90, group_type: 'specialization', group_id: 3, group: 'חינוך מיוחד', color: null, status: 'published',
-  status_label: 'מפורסם', students_count: 12, owner: { id: 5, name: 'מרים' }, moved: false, fixed: false, blocked_before: 0, blocked_after: 0,
+  status_label: 'מפורסם', students_count: 12, partial_class: true, owner: { id: 5, name: 'מרים' }, moved: false, fixed: false, blocked_before: 0, blocked_after: 0,
 }
 const BOARD = {
   events: [EVENT],
@@ -69,6 +69,7 @@ describe('הלוח המרכזי', () => {
     expect(url).toContain('start=2027-03-07')
     expect(url).toContain('with_load=true')
     expect(screen.getByText('12')).toBeTruthy()
+    expect(screen.getByText(/חינוך מיוחד \(לחלק מהכיתה\)/)).toBeTruthy()
     expect(screen.getByText(/מועד השלמה 14:00/)).toBeTruthy()
     expect(screen.getByText('פורים')).toBeTruthy()
     expect(screen.getByTitle('עומס כבד · ניקוד 8')).toBeTruthy()

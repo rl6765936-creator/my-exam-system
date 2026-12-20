@@ -38,6 +38,7 @@ class CentralEventOut(BaseModel):
     status: str
     status_label: str
     students_count: int
+    partial_class: bool  # U3: מבחן לחלק מהכיתה (החלטה 614)
     owner: OwnerOut
     moved: bool
     fixed: bool

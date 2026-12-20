@@ -73,6 +73,7 @@ def test_planning_fields_and_students_count(tx, sun):
     e = _event(tx, sun, group=sp, title="E5 מבחן")
     e.internal_notes = "סוד"
     e.duration_minutes = 90
+    e.partial_class = True
     e.participants[0].manually_excluded = True
     extra = _students(tx, 1)[0]
     e.participants.append(EventParticipant(student_id=extra.id, origin=ParticipantOrigin.manual, pending_add=True))
@@ -81,7 +82,7 @@ def test_planning_fields_and_students_count(tx, sun):
     assert item["students_count"] == len(sts) - 1
     assert item["group"] == sp.name and item["group_type"] == "specialization"
     assert item["title"] == "E5 מבחן" and item["owner"]["name"] == _user(tx, COORD).full_name
-    assert item["duration_minutes"] == 90 and item["type_label"] and item["status_label"]
+    assert item["duration_minutes"] == 90 and item["partial_class"] is True and item["type_label"] and item["status_label"]
     assert "internal_notes" not in item and "participants" not in item and "files" not in item
 
 

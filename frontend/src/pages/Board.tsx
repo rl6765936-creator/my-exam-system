@@ -148,13 +148,13 @@ export default function Board() {
 export function EvChip({ e, onClick, compact }: { e: BEvent; onClick: () => void; compact?: boolean }) {
   return (
     <button className={'ev ' + e.status} style={{ ['--c' as any]: EV_TYPES[e.type]?.color }} aria-label={`${e.title}, ${e.time}, ${B.students(e.students_count)}`} onClick={onClick}
-      title={[e.title, e.group, e.owner.name, e.duration_minutes ? B.minutes(e.duration_minutes) : null, B.students(e.students_count)].filter(Boolean).join(' · ')}>
+      title={[e.title, e.group, e.partial_class ? B.partialClass : null, e.owner.name, e.duration_minutes ? B.minutes(e.duration_minutes) : null, B.students(e.students_count)].filter(Boolean).join(' · ')}>
       <div className="ev-t">
         <Icon name={e.status === 'pending_approval' ? 'clock' : typeIcon(e.type)} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: compact ? 'nowrap' : undefined }}>{e.title}</span>
         {e.moved && <Icon name="moved" />}
       </div>
-      {!compact && <div className="ev-s">{e.time} · {e.group} · <span className="num">{e.students_count}</span> · {e.owner.name}</div>}
+      {!compact && <div className="ev-s">{e.time} · {e.group}{e.partial_class ? ` (${B.partialClass})` : ''} · <span className="num">{e.students_count}</span> · {e.owner.name}</div>}
     </button>
   )
 }

@@ -2631,6 +2631,8 @@ export interface components {
             /** Moved */
             moved: boolean;
             owner: components["schemas"]["OwnerOut"];
+            /** Partial Class */
+            partial_class: boolean;
             /** Status */
             status: string;
             /** Status Label */
