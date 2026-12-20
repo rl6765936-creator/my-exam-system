@@ -17,8 +17,7 @@ export function SecretaryTodayView({ data }: { data: TodayData }) {
       <PageHead title={t.title} sub={t.sub} />
       {data.empty && <Empty>{t.empty}</Empty>}
       {data.sections.map((s) => (
-        <section key={s.key} data-section={s.key} className={`card stack${s.count ? '' : ' quiet'}`}
-          style={s.count ? undefined : { opacity: 0.6 }}>
+        <section key={s.key} data-section={s.key} className={`card stack${s.count ? '' : ' quiet dimmed'}`}>
           <div className="row between">
             <h2 className="row">{s.title} <span className="tag ink">{s.count}</span></h2>
             <Link to={s.link} data-all>{t.all}</Link>

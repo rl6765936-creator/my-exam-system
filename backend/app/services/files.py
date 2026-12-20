@@ -16,7 +16,8 @@ from typing import Protocol
 from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile
-from sqlalchemy.orm import Session
+from sqlalchemy import event
+from sqlalchemy.orm import Session, SessionTransaction
 
 from ..config import settings
 from ..models import StoredFile, User
@@ -76,6 +77,7 @@ class Storage(Protocol):
     def put(self, data: bytes, ext: str) -> str: ...
     def get(self, key: str) -> bytes: ...
     def get_signed_url(self, key: str, expires_in: int) -> str: ...
+    def delete(self, key: str) -> None: ...
 
 
 def _sign(key: str, exp: int) -> str:
@@ -108,6 +110,12 @@ class LocalStorage:
     def get_signed_url(self, key: str, expires_in: int) -> str:
         exp = int(time.time()) + expires_in
         return f"{SIGNED_PATH}{quote(key)}?exp={exp}&sig={_sign(key, exp)}"
+
+    def delete(self, key: str) -> None:
+        try:
+            os.remove(os.path.join(self.root, key))
+        except FileNotFoundError:
+            pass
 
 
 def storage() -> Storage:
@@ -154,11 +162,35 @@ async def save_upload(db: Session, file: UploadFile, user: User, extensions: tup
 def store_bytes(db: Session, data: bytes, ext: str, filename: str, user: User) -> StoredFile:
     """שמירת תוכן שכבר נבדק (read_checked_upload) באחסון, ורישום ישות הקובץ. משמש גם את הייבוא (011)."""
     key = storage().put(data, ext)
+    db.info.setdefault(UNCOMMITTED, []).append(key)  # יימחק מהאחסון אם הטרנזקציה לא תגיע ל-commit
     f = StoredFile(name=os.path.basename(filename)[:300], mime=MIME[ext],
                    size=len(data), path=key, uploaded_by_id=user.id)
     db.add(f)
     db.flush()
     return f
+
+
+# קבצים שנשמרו באחסון בטרנזקציה שעוד לא הגיעה ל-commit (FIX61, החלטה 1311). השורה ב-files מתבטלת עם ה-rollback,
+# ולכן גם הקובץ עצמו נמחק מהאחסון – כדי שלא יישארו קבצים יתומים (החלטה 87): בקשה שנדחתה אחרי השמירה (400),
+# ייבוא שנכשל, או commit שנכשל. הבדיקה רצה כשהטרנזקציה הראשית מסתיימת: ב-rollback וגם ב-close בלי commit.
+UNCOMMITTED = "uncommitted_file_keys"
+
+
+@event.listens_for(Session, "after_commit")
+def _keep_committed_files(session: Session) -> None:
+    session.info.pop(UNCOMMITTED, None)
+
+
+@event.listens_for(Session, "after_transaction_end")
+def _discard_uncommitted_files(session: Session, transaction: SessionTransaction) -> None:
+    if transaction.parent is not None:  # savepoint או טרנזקציה פנימית: מחכים לטרנזקציה הראשית
+        return
+    keys = session.info.pop(UNCOMMITTED, None)
+    for key in keys or ():
+        try:
+            storage().delete(key)
+        except OSError:
+            pass
 
 
 def read_file(f: StoredFile) -> bytes:
