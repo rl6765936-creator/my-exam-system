@@ -1,6 +1,7 @@
 // שכבת תקשורת עם השרת. הטוקן נשמר ב-localStorage ונשלח בכותרת Authorization.
 // שגיאות מהשרת מגיעות בפורמט {code, message_he, details}, ומוצגות למשתמשת מתוך message_he.
 import type { components } from './generated/api-schema'
+import { setRestDay } from './restDay'
 import { T } from './texts'
 
 // ב-Render המשתנה מגיע כשם מארח בלבד (בלי https://), לכן משלימים את הפרוטוקול.
@@ -34,6 +35,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     body = await res.json()
   } catch {}
   if (body && typeof body.message_he === 'string' && body.message_he) {
+    if (body.code === 'rest_day') setRestDay(body.message_he)
     return new ApiError(res.status, body.message_he, body.code || 'error', body.details ?? null)
   }
   return new ApiError(res.status, fallback, res.status >= 500 ? 'server_error' : 'error')

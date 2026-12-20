@@ -1774,8 +1774,15 @@
             "type": "integer"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "reason_text": {
             "anyOf": [
@@ -1801,8 +1808,7 @@
           }
         },
         "required": [
-          "event_id",
-          "reason"
+          "event_id"
         ],
         "title": "PostponeIn",
         "type": "object"
@@ -2603,7 +2609,7 @@
         "title": "DecideIn",
         "type": "object"
       },
-      "app__routers__ops__DecideIn": {
+      "app__routers__postponements__DecideIn": {
         "properties": {
           "approve": {
             "title": "Approve",
@@ -8265,37 +8271,6 @@
         "summary": "Withdraw"
       }
     },
-    "/api/me/missing": {
-      "get": {
-        "operationId": "my_missing_api_me_missing_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "My Missing"
-      }
-    },
     "/api/me/notifications": {
       "get": {
         "description": "ההתראות שלי (רק של המשתמשת המחוברת) ומספר שלא נקראו.",
@@ -8468,7 +8443,7 @@
     },
     "/api/me/postpone": {
       "post": {
-        "operationId": "postpone_api_me_postpone_post",
+        "operationId": "submit_api_me_postpone_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -8504,12 +8479,12 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Postpone"
+        "summary": "Submit"
       }
     },
     "/api/me/postpone/{rid}/cancel": {
       "post": {
-        "operationId": "postpone_cancel_api_me_postpone__rid__cancel_post",
+        "operationId": "cancel_api_me_postpone__rid__cancel_post",
         "parameters": [
           {
             "in": "path",
@@ -8546,7 +8521,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Postpone Cancel"
+        "summary": "Cancel"
       }
     },
     "/api/me/requests": {
@@ -8902,7 +8877,7 @@
     },
     "/api/postpone/{rid}/decide": {
       "post": {
-        "operationId": "postpone_decide_api_postpone__rid__decide_post",
+        "operationId": "decide_api_postpone__rid__decide_post",
         "parameters": [
           {
             "in": "path",
@@ -8918,7 +8893,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__routers__ops__DecideIn"
+                "$ref": "#/components/schemas/app__routers__postponements__DecideIn"
               }
             }
           },
@@ -8949,7 +8924,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Postpone Decide"
+        "summary": "Decide"
       }
     },
     "/api/quiz-records": {
@@ -9108,116 +9083,6 @@
           }
         ],
         "summary": "Quiz Records"
-      }
-    },
-    "/api/reports/missing": {
-      "get": {
-        "description": "שורה לכל תלמידה עם מספר החוסרים לפי סוג. מרכזת – רק המקצוע שלה.",
-        "operationId": "missing_report_api_reports_missing_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "start",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Start"
-            }
-          },
-          {
-            "in": "query",
-            "name": "end",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "End"
-            }
-          },
-          {
-            "in": "query",
-            "name": "home_class_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Home Class Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "specialization_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Specialization Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "export",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Export",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Missing Report"
       }
     },
     "/api/reports/old-debts": {
@@ -9812,7 +9677,7 @@
         "summary": "Student Notes"
       },
       "post": {
-        "description": "מגיעה למרכזות של המקצועות שבהם יש לה חוסרים, בסיכום היומי.",
+        "description": "מגיעה למרכזות של המקצועות שבהם יש לה חובות, בסיכום היומי.",
         "operationId": "student_note_api_students__sid__notes_post",
         "parameters": [
           {

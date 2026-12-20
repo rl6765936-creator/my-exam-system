@@ -97,7 +97,7 @@ def held_slot(db):
 # ערכת המועד, רשימת הנבחנות ותבנית התוצאות (M5, #158): tests/test_makeup_day.py
 
 
-@pytest.mark.parametrize("path", ["/api/reports/missing?export=true", "/api/reports/old-debts?export=true"])
+@pytest.mark.parametrize("path", ["/api/reports/old-debts?export=true"])
 @pytest.mark.parametrize("user,code", [
     ("sara", 200), ("miriam", 200), ("hanhala", 200), ("talmida", 403),
 ])
@@ -113,4 +113,4 @@ def test_report_exports_permissions(client, as_, path, user, code):
 
 def test_exports_require_login(client, held_slot):
     assert client.get(f"/api/makeup-sessions/{held_slot}/examinees.xlsx").status_code == 401
-    assert client.get("/api/reports/missing?export=true").status_code == 401
+    assert client.get("/api/reports/old-debts?export=true").status_code == 401
