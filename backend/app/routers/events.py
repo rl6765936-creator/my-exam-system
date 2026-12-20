@@ -542,6 +542,7 @@ async def upload_event_file(eid: int, file: UploadFile = File(...), user: User =
                             db: Session = Depends(get_db)):
     e = _get_event(db, eid)
     _manage(db, user, e)
+    event_edit.require_files_editable(e)  # אירוע שבוטל: 400, לפני השמירה באחסון (FIX61)
     f = await save_upload(db, file, user)
     db.add(EventFile(event_id=e.id, file_id=f.id))
     event_edit.record_file(db, e, user, new={"file": f.name})

@@ -123,6 +123,13 @@ def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by:
     return {"old": old, "new": new}
 
 
+def require_files_editable(event: Event) -> None:
+    """קבצים הם חלק מתיקון הפרטים (החלטה 529), ואירוע שבוטל סגור לתיקון (fix_details). לכן אי אפשר לצרף אליו
+    קובץ או להסיר ממנו קובץ (FIX61, החלטה 1312). לפני הפרסום ובאירוע שפורסם – מותר כמו קודם."""
+    if event.status == EventStatus.cancelled:
+        bad("האירוע בוטל, ואי אפשר לצרף אליו קבצים או להסיר אותם")
+
+
 def record_file(db: Session, event: Event, user: User, *, old=None, new=None) -> None:
     """צירוף או הסרה של קובץ (קבצים הם חלק מתיקון הפרטים, עסקי §5.1.5). התלמידות לא רואות קבצים, ולכן אין להן
     עדכון. באירוע שפורסם – גם שורה ב-event_changes; לפני הפרסום – רק היסטוריה."""
