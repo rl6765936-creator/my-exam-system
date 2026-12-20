@@ -263,14 +263,16 @@ def require_visible_event(user: User, event: Event) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "האירוע לא נמצא")
 
 
-def can_manage_event(db: Session, user: User, event: Event) -> bool:
-    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע."""
+def can_manage_event(db: Session, user: User, event: Event, *,
+                     scope: tuple[set[int], set[int]] | None = None) -> bool:
+    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע.
+    scope = (acting_ids, my_subject_ids) שחושבו מראש, לבדיקה של רשימה שלמה בלי שאילתות לכל פריט (FIX75)."""
     if has_role(user, Role.coordinator):
-        if event.owner_id in acting_ids(db, user):
+        if event.owner_id in (scope[0] if scope is not None else acting_ids(db, user)):
             return True
         if is_kodesh(user) and is_kodesh_domain(event):
             return True  # אירועי כיתות אם וכל המוסד שייכים לברכה ופסי יחד
-        if event.subject_id and event.subject_id in my_subject_ids(db, user):
+        if event.subject_id and event.subject_id in (scope[1] if scope is not None else my_subject_ids(db, user)):
             return True  # מקצוע שהועבר אליה
     if is_secretary(user) and created_on_behalf(event):
         return True

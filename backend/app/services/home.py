@@ -13,15 +13,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from sqlalchemy import func
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
 from ..clock import now, today
 from . import app_settings
 from ..models import (
     EXAM_TYPES, OPEN_DEBT, ApprovalRequest, Availability, Clash, Debt, Event, EventStatus,
     GroupType, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
-    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
+    MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, Student, User,
 )
 from ..security import (
     acting_ids, has_role, is_kodesh, manageable_events, my_specialization_ids, my_subject_ids, scope_filter,
@@ -30,7 +30,7 @@ from . import clash as engine
 from .attendance import all_postponed
 from .events import can_decide
 from .groups import group_name, participant_ids
-from .makeup import old_duty_cutoff, slot_examinees
+from .makeup import old_duty_cutoff, slot_examinees, subject_coordinator
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date, fmt_time
 
@@ -82,10 +82,15 @@ def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
 def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
     subj = my_subject_ids(db, user)
     out = []
-    for r in db.query(PostponeRequest).filter(PostponeRequest.status == PostponeStatus.pending).all():
+    # FIX75 (החלטה 1470): התחום מסונן בשאילתה, והאירוע, המקצוע והתלמידה נטענים יחד
+    rows = (db.query(PostponeRequest).join(Event, Event.id == PostponeRequest.event_id)
+            .filter(PostponeRequest.status == PostponeStatus.pending,
+                    or_(Event.subject_id.in_(subj), and_(Event.subject_id.is_(None), Event.owner_id.in_(ids))))
+            .options(contains_eager(PostponeRequest.event).selectinload(Event.subject),
+                     selectinload(PostponeRequest.student).selectinload(Student.home_class))
+            .order_by(PostponeRequest.id).all())
+    for r in rows:
         e = r.event
-        if not ((e.subject_id and e.subject_id in subj) or (not e.subject_id and e.owner_id in ids)):
-            continue
         passed = e.date < today()
         st = r.student
         out.append(_item(
@@ -96,6 +101,10 @@ def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
             for_name=_for_name(db, user, (e.subject.coordinator_id if e.subject else e.owner_id)), created=r.created_at,
             data={"submitted_by_secretary": r.submitted_by_id is not None}))
     return out
+
+
+# מפתח ב-db.info: התור של בקשות ההשלמה ודרך האישור לכל מרכזת, בתוך action_items אחת (FIX75, החלטה 1470)
+_ELIG_CACHE = "home.eligibility_queue"
 
 
 def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
@@ -114,9 +123,24 @@ def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> lis
     from .makeup_placement import approval_mode
     from .makeup_requests import eligibility_queue, queue_row
     sd = SchoolDays(db)
-    mrs = eligibility_queue(db, my_subject_ids(db, user), ids)
+    # FIX75 (החלטה 1470): התור נבנה פעם אחת לשני הספקים בתוך action_items, ודרך האישור – פעם אחת לכל מרכזת
+    cache = db.info.get(_ELIG_CACHE)
+    key = (user.id, frozenset(ids))
+    if cache is not None and key in cache:
+        mrs, modes = cache[key]
+    else:
+        mrs, modes = eligibility_queue(db, my_subject_ids(db, user), ids), {}
+        if cache is not None:
+            cache[key] = (mrs, modes)
     out: list[dict] = []
-    group = [mr for mr in mrs if (approval_mode(db, mr.debt) == APPROVAL_IN_PERSON) == in_person]
+
+    def mode(mr: MakeupRequest) -> str:
+        coord = subject_coordinator(db, mr.debt)
+        cid = coord.id if coord is not None else None
+        if cid not in modes:
+            modes[cid] = approval_mode(db, mr.debt)
+        return modes[cid]
+    group = [mr for mr in mrs if (mode(mr) == APPROVAL_IN_PERSON) == in_person]
     if group:
         rows = [queue_row(db, mr, sd) for mr in group]
         oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
@@ -304,10 +328,14 @@ def action_items(db: Session, user: User) -> list[dict]:
         if not ids:
             return []
     items = []
-    for p in PROVIDERS:
-        if p.type == "draft" and user.id not in ids:
-            continue
-        items += p.fn(db, user, ids)
+    db.info[_ELIG_CACHE] = {}  # התור של בקשות ההשלמה משותף לשני הספקים, רק בתוך הקריאה הזו (FIX75)
+    try:
+        for p in PROVIDERS:
+            if p.type == "draft" and user.id not in ids:
+                continue
+            items += p.fn(db, user, ids)
+    finally:
+        db.info.pop(_ELIG_CACHE, None)
     return sort_items(items)
 
 
@@ -508,12 +536,14 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 def _s_overdue_requests(db: Session) -> list[dict]:
     """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
-    from .approvals import secretary_may_approve
+    from .approvals import open_requests_loaded, secretary_allowed_for, secretary_may_approve
     out = []
-    for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).order_by(ApprovalRequest.due_at).all():
-        if not secretary_may_approve(db, r):
+    reqs = open_requests_loaded(db)  # FIX75 (החלטה 1470): הקולות, המאשרות וההגדרות שלהן נטענים יחד
+    allowed = secretary_allowed_for(db, reqs)
+    for r in reqs:
+        if not secretary_may_approve(db, r, allowed):
             continue
-        waiting = [db.get(User, d.acting_id or d.approver_id) for d in r.decisions if d.decision is None]
+        waiting = [d.acting or d.approver for d in r.decisions if d.decision is None]
         names = [u.full_name for u in waiting if u is not None]
         out.append(_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
                          "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,
