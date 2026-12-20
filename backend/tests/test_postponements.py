@@ -630,3 +630,17 @@ def test_list_scope_is_applied_before_the_limit(client, as_, db, monkeypatch):
     rows = client.get("/api/postpone", headers=as_(COORD)).json()
     assert [x["id"] for x in rows] == [r.id]
     assert len(client.get("/api/postpone", headers=as_(SEC)).json()) == 1
+
+
+# ---------------- בקשת דחייה רגילה: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+def test_regular_postpone_request_is_once_in_the_daily_digest(db):
+    from app.services import digest
+    e = _exam(db)
+    r = _pending(db, e)
+    assert not r.urgent
+    coord = _user(db, COORD)
+    [n] = db.query(Notification).filter_by(kind="postpone_new", ref_type="postpone", ref_id=r.id, user_id=coord.id).all()
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    assert any(it["type"] == "postpone" and it["id"] == r.id for it in home.action_items(db, coord))
