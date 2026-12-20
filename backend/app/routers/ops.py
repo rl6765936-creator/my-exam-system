@@ -248,14 +248,13 @@ def home_count(user: User = Depends(require_roles(*STAFF)), db: Session = Depend
     if has_role(user, Role.coordinator):
         return {"count": len(hm.action_items(db, user))}
     if is_secretary(user):
-        return {"count": sum(x["value"] for x in hm.secretary_today(db))}
+        return {"count": hm.secretary_today(db)["total"]}
     return {"count": 0}
 
 
 @router.get("/home/secretary")
 def secretary_home(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    groups = hm.secretary_today(db)
-    return {"groups": groups, "empty": all(g["value"] == 0 for g in groups)}
+    return hm.secretary_today(db)
 
 
 # ---------------- קבצים ----------------
