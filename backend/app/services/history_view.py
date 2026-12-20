@@ -101,10 +101,18 @@ def _scalar(db: Session, entity_type: str, field: str, v, ctx: dict) -> str:
         return _status(entity_type, str(v))
     if field == "duration_minutes":
         return f"{v} דקות"
+    # טקסט חופשי (שם, תיאור, הערות) יכול להיראות כמו תאריך או שעה בלי להיות תקין, למשל "2027-02-30" או "99:99".
+    # במקרה כזה מציגים אותו כמו שהוא, כדי ששורה אחת לא תפיל את כל מסך ההיסטוריה.
     if isinstance(v, str) and _DATE.match(v):
-        return fmt_date(date.fromisoformat(v))
+        try:
+            return fmt_date(date.fromisoformat(v))
+        except ValueError:
+            return v
     if isinstance(v, str) and _TIME.match(v):
-        return time.fromisoformat(v).strftime("%H:%M")
+        try:
+            return time.fromisoformat(v).strftime("%H:%M")
+        except ValueError:
+            return v
     return str(v)
 
 

@@ -1,0 +1,112 @@
+import { useEffect, useState } from 'react'
+import { put } from '../api'
+import { useApi } from '../hooks'
+import { T } from '../texts'
+import { Field, Loading, PageHead, Seg, useAct } from '../ui'
+
+/** ההגדרות שלי – הגדרות אישיות של מרכזת (U2 #185, הצעת האפיון 18.12 §5).
+ *  המסך נבנה מהרשימה שהשרת מחזיר (services/coordinator_prefs.REGISTRY), כך שהגדרה חדשה מסוג קיים
+ *  מופיעה כאן בלי שינוי בקוד. ההרשאה בשרת: רק המרכזת עצמה. */
+
+const M = T.mySettings
+
+export type PrefItem = {
+  key: string
+  label: string
+  group: string
+  help: string
+  kind: 'weekday_times' | 'choice' | 'bool' | 'text' | 'int'
+  value: any
+  default: any
+  choices: { value: string; label: string }[]
+  weekdays?: { value: string; label: string }[]
+  max_length: number | null
+  min: number | null
+  max: number | null
+}
+
+function PrefInput({ it, v, set }: { it: PrefItem; v: any; set: (x: any) => void }) {
+  const id = `pref-${it.key}`
+  if (it.kind === 'weekday_times')
+    return (
+      <div className="stack-sm">
+        <div className="faint">{M.defaultTime(it.default)}</div>
+        {(it.weekdays ?? []).map((d) => (
+          <div className="row" key={d.value}>
+            <label htmlFor={`${id}-${d.value}`} style={{ width: 70 }}>{d.label}</label>
+            <input id={`${id}-${d.value}`} type="time" value={v?.[d.value] ?? ''}
+              onChange={(e) => set({ ...v, [d.value]: e.target.value })} />
+            {v?.[d.value] ? (
+              <button type="button" className="btn sm ghost" onClick={() => { const n = { ...v }; delete n[d.value]; set(n) }}>{M.useDefault}</button>
+            ) : <span className="faint">{it.default}</span>}
+          </div>
+        ))}
+      </div>
+    )
+  if (it.kind === 'choice')
+    return <Seg value={v} onChange={set} options={it.choices.map((c) => [c.value, c.label] as [string, string])} />
+  if (it.kind === 'bool') return <Seg value={v ? 1 : 0} onChange={(x) => set(x === 1)} options={[[1, M.on], [0, M.off]]} />
+  if (it.kind === 'int')
+    return (
+      <input id={id} type="number" className="num" style={{ width: 100 }} min={it.min ?? undefined} max={it.max ?? undefined}
+        value={v ?? ''} placeholder={M.notSet} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
+    )
+  return (
+    <div className="stack-sm">
+      <textarea id={id} rows={3} value={v ?? ''} maxLength={it.max_length ?? undefined} onChange={(e) => set(e.target.value)} />
+      {it.max_length && <div className="faint">{M.chars((v ?? '').length, it.max_length)}</div>}
+    </div>
+  )
+}
+
+export default function MySettings() {
+  const act = useAct()
+  const { data, error, setData } = useApi<PrefItem[]>('/me/coordinator-settings')
+  const [values, setValues] = useState<Record<string, any>>({})
+  useEffect(() => {
+    if (data) setValues(Object.fromEntries(data.map((x) => [x.key, x.value])))
+  }, [data])
+  if (!data) return <Loading error={error} />
+
+  const changed = data.filter((x) => JSON.stringify(values[x.key]) !== JSON.stringify(x.value))
+  const save = async () => {
+    const body = { values: Object.fromEntries(changed.map((x) => [x.key, values[x.key]])) }
+    const res = await act(() => put<PrefItem[]>('/me/coordinator-settings', body), M.saved)
+    if (res) setData(res)
+  }
+  const groups = [...new Set(data.map((x) => x.group))]
+  return (
+    <div className="stack">
+      <PageHead title={M.title} sub={M.sub} />
+      {groups.map((g) => (
+        <div className="card stack" key={g}>
+          <h2>{g}</h2>
+          {data.filter((x) => x.group === g).map((it) => {
+            const input = <PrefInput it={it} v={values[it.key]} set={(x) => setValues((s) => ({ ...s, [it.key]: x }))} />
+            // שעה לכל יום: כמה שדות, ולכן קבוצה ולא <label> אחת
+            if (it.kind === 'weekday_times')
+              return (
+                <div key={it.key} className="field" role="group" aria-label={it.label}>
+                  <span>{it.label}</span>
+                  {input}
+                  {it.help && <small>{it.help}</small>}
+                </div>
+              )
+            return (
+              <Field key={it.key} label={it.label} hint={it.help || undefined}>
+                {input}
+                {it.key === 'makeups.approval_mode' && values[it.key] === 'in_person' && <div className="faint">{M.inPersonHint}</div>}
+              </Field>
+            )
+          })}
+        </div>
+      ))}
+      <div className="row">
+        <button className="btn primary" disabled={!changed.length} onClick={save}>{M.save}</button>
+        {changed.length > 0 && (
+          <button className="btn ghost" onClick={() => setValues(Object.fromEntries(data.map((x) => [x.key, x.value])))}>{M.reset}</button>
+        )}
+      </div>
+    </div>
+  )
+}

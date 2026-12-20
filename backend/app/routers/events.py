@@ -11,7 +11,7 @@ from ..clock import today
 from ..db import get_db
 from ..models import (
     EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
-    InstitutionDay, MakeupSlot, MRStatus, Note, RequestStatus, Role, SlotStatus, Student, Subject, User,
+    InstitutionDay, MakeupSlot, MRStatus, Note, Role, SlotStatus, Student, Subject, User,
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_specialization_ids, my_subject_ids, require_roles, allowed_groups,
@@ -22,6 +22,7 @@ from ..services import create_flow
 from ..services import events as svc
 from ..services import event_edit
 from ..services.files import save_upload
+from ..services import approvals
 from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
@@ -54,6 +55,8 @@ class EventIn(BaseModel):
     postponable: bool = False
     max_postpone_days: int | None = None
     allow_advance: bool = False
+    max_advance_days: int | None = None  # U3: ריק = בלי הגבלה
+    partial_class: bool = False  # U3: מבחן לחלק מהכיתה
     exclude_ids: list[int] = []
     add_ids: list[int] = []
     on_behalf_of: int | None = None
@@ -65,7 +68,7 @@ class EventIn(BaseModel):
 
 FIELDS = ["type", "title", "subject_id", "group_type", "group_id", "date", "time", "prep_start", "duration_minutes",
           "teacher_name", "description", "internal_notes", "fixed", "blocked_before", "blocked_after", "postponable",
-          "max_postpone_days", "allow_advance"]
+          "max_postpone_days", "allow_advance", "max_advance_days", "partial_class"]
 
 
 def _my_students(db: Session, user: User) -> set[int]:
@@ -171,6 +174,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
         svc.notify_draft_owners(db, e)  # ממתין לאישור כבר נספר במנוע – "תופס את היום"
         db.commit()
         return {**a, "saved": True, "status": "pending_approval", "request_id": req.id, "event": event_out(db, user, e)}
+    approvals.record_self_approval(db, e, findings, owner, typed_by)  # התנגשות עם אירוע שלה – מאשרת במקום (E4)
     svc.publish(db, e, owner)
     db.commit()
     return {**a, "saved": True, "status": "published", "event": event_out(db, user, e)}
@@ -227,10 +231,7 @@ def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_ro
     _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.pending_approval, EventStatus.rejected, EventStatus.expired):
         bad("אחרי הפרסום משנים רק פרטים, או דרך שינוי תאריך / ביטול / רשימה")
-    for r in db.query(ApprovalRequest).filter_by(event_id=e.id, status=RequestStatus.pending).all():
-        r.status = RequestStatus.cancelled
-        record(db, "approval", r.id, "בוטלה בגלל עריכה", actor=user)
-    db.flush()
+    approvals.cancel_for_edit(db, e, user)  # הבקשה הישנה מתבטלת, והבדיקה רצה מחדש (E4)
     return _create_or_check(db, user, body, existing=e)
 
 
@@ -278,6 +279,7 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
         svc.notify_draft_owners(db, e)
         db.commit()
         return {**a, "saved": True, "status": "pending_approval", "request_id": req.id}
+    approvals.record_self_approval(db, e, findings, e.owner, user if user.id != e.owner_id else None)
     svc.publish(db, e, e.owner)
     db.commit()
     return {**a, "saved": True, "status": "published"}
@@ -333,6 +335,7 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
 def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
+    approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("שינוי תאריך רק לאירוע שפורסם. לפני הפרסום עורכים את האירוע")
     if not (body.reason or "").strip():
@@ -367,6 +370,7 @@ class ChainIn(BaseModel):
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
     _manage(db, user, e)
+    approvals.assert_unlocked(db, e)
     if not body.reason.strip():
         bad("סיבה היא שדה חובה")
     req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent)
@@ -391,6 +395,7 @@ def cancel_preview(eid: int, user: User = Depends(require_roles(*WORKERS)), db: 
 def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
+    approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("אפשר לבטל רק אירוע שפורסם")
     svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
@@ -409,6 +414,7 @@ class ListIn(BaseModel):
 def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
+    approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("לפני הפרסום משנים את הרשימה בעריכת האירוע")
     if body.add and set(body.add) - addable_ids(db, e.owner, e.type):
@@ -571,7 +577,7 @@ def board(start: date, end: date, group_type: str | None = None, group_id: int |
     for s in db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled).all():
         slots.append({"id": s.id, "date": s.date.isoformat(), "time": s.time.strftime("%H:%M"), "status": s.status.value,
                       "subjects": [x.name for x in s.subjects] + [x.title for x in s.events],
-                      "students": len(slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement)))})
+                      "students": len(slot_examinees(db, s, (MRStatus.placed,)))})
     holidays = [{"date": d.date.isoformat(), "name": d.name, "type": d.type.value}
                 for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()]
     load = None

@@ -25,10 +25,10 @@ from .makeup import create_debt, set_result
 from .notify import notify
 from .util import fmt_date
 
-# נוכחות ותוצאות של המבחן המקורי ואישור הרשימה עברו למודול attendance (services/attendance.py, #144).
+# נוכחות ותוצאות של המבחן המקורי עברו למודול attendance (services/attendance.py, #144; שני שלבים – U1).
 # השמות נשארים זמינים מכאן לקוד קיים (seed, בדיקות, דחיות).
 from .attendance import (  # noqa: E402,F401
-    approve_list, approver_for_list, list_counts, mark_list_pending, mark_postponed, results_for, set_attendance,
+    approver_for_list, enter_failed, list_counts, mark_list_pending, mark_postponed, results_for, set_attendance,
 )
 
 
@@ -249,11 +249,11 @@ def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool,
 
 def missing_for_student(db: Session, student_id: int, start: date | None = None, end: date | None = None,
                         subject_ids: set[int] | None = None) -> list[dict]:
-    """שירות אחד: מבחן שנעדרה בו ברשימה שאושרה, בוחן או צפייה שחסרה. דחייה מאושרת לא נספרת."""
+    """שירות אחד: מבחן שנעדרה בו (U1: מיד כשהוזנה נוכחות), בוחן או צפייה שחסרה. דחייה מאושרת לא נספרת."""
     out = []
     q = (db.query(AttendanceResult, Event).join(Event, Event.id == AttendanceResult.event_id)
          .filter(AttendanceResult.student_id == student_id, AttendanceResult.status == ResultStatus.entered,
-                 AttendanceResult.attendance == Attendance.absent, Event.list_status == ListStatus.approved))
+                 AttendanceResult.attendance == Attendance.absent, Event.list_status != ListStatus.none))
     if start:
         q = q.filter(Event.date >= start)
     if end:

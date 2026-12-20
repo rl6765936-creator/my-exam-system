@@ -21,8 +21,10 @@ from .models import (
 from .security import hash_password
 from .services import after_exam as ae
 from .services import app_settings
+from .services import approvals
 from .services import events as ev
 from .services import makeup as mk
+from .services import makeup_placement as placement
 from .services import makeup_requests as mr_svc
 from .services.groups import build_participants
 from .services.history import record
@@ -40,6 +42,11 @@ LAST = ["כהן", "לוי", "פרידמן", "גולדברג", "רוזנברג", 
 
 
 def reset():
+    # טבלאות ששמן שונה ב-E4 (החלטה 501): approval_decisions -> approval_votes,
+    # availability -> coordinator_availability. במסד שכבר נבנה לפני השינוי הן נשארות,
+    # ו-drop_all (שמכיר רק את השמות החדשים) נכשל על המפתח הזר שלהן. לכן מוחקים אותן קודם.
+    with engine.begin() as c:
+        c.execute(text("DROP TABLE IF EXISTS approval_decisions, availability CASCADE"))
     Base.metadata.drop_all(engine)
     with engine.begin() as c:
         c.execute(text("DROP TABLE IF EXISTS alembic_version"))
@@ -183,19 +190,23 @@ def run():
     past4 = mkevent(bracha, EventType.internal_exam, "תנ\"ך – ספר שמואל", sub["תנ\"ך"], HC, classes[0].id, sday(-12))
     past5 = mkevent(esther, EventType.internal_exam, "דקדוק אנגלי", sub["דקדוק אנגלי"], SP, S["הוראת אנגלית"].id, sday(-6))
 
-    # נוכחות ותוצאות: past1 ו-past2 – רשימה אושרה (נוצרות חובות); past3 – ממתינה לאישור; past5 – בלי רשימה
-    def fill(e, absent_every=5, fail_every=7):
+    # נוכחות ותוצאות (U1, שני שלבים): past1, past2 ו-past4 – נוכחות ורשימת מי שלא עברה (נוצרות חובות);
+    # past3 – רק נוכחות (ממתינה לרשימת מי שלא עברה); past5 – בלי נוכחות
+    def fill(e, absent_every=5, fail_every=7, absent_also=()):
+        failed = set()
+        who = miriam if e.owner_id == miriam.id else e.owner
         for j, sid in enumerate(sorted(ev.participant_ids(e))):
-            stt = AttStatus.absent if j % absent_every == 1 else AttStatus.failed if j % fail_every == 3 else AttStatus.passed
-            ae.set_attendance(db, e, sid, stt, miriam if e.owner_id == miriam.id else e.owner, "import")
+            absent = j % absent_every == 1 or sid in absent_also
+            ae.set_attendance(db, e, sid, AttStatus.absent if absent else AttStatus.present, who, "import")
+            if not absent and j % fail_every == 3:
+                failed.add(sid)
         ae.mark_list_pending(db, e)
+        return failed
 
     for e in (past1, past2, past4):
-        fill(e)
-        if e.id == past1.id:
-            # התלמידה הראשית נעדרה במבחן הזה
-            ae.set_attendance(db, e, talmida.id, AttStatus.absent, miriam, "import")
-        ae.approve_list(db, e, e.owner)
+        # התלמידה הראשית נעדרה ב-past1
+        failed = fill(e, absent_also=(talmida.id,) if e.id == past1.id else ())
+        ae.enter_failed(db, e, failed, e.owner)
     fill(past3, 4, 6)
     past3.list_pending_since = sday(-2)
     db.flush()
@@ -237,8 +248,8 @@ def run():
     clash_ev = mkevent(chana, EventType.internal_exam, "עיצוב גרפי – מבחן עיוני", sub["עיצוב גרפי"], SP, S["מחשבים"].id,
                        up["exam_ms"].date, status=EventStatus.pending_approval, teacher_name="הגב' אורן")
     findings = ev.check_event(db, clash_ev)
-    ev.create_request(db, event=clash_ev, kind=ev.RequestKind.create, findings=findings, requester=chana, reason=None,
-                      urgent_flag=False)
+    approvals.create_approval_request(db, event=clash_ev, kind=ev.RequestKind.create, findings=findings, requester=chana,
+                                      urgent=False)
 
     # ---------- התראות לתלמידות על המבחנים החדשים ----------
     from .services.notify import notify
@@ -263,7 +274,8 @@ def run():
     db.flush()
     mk.set_session_status(db, slot_past, mk.SlotStatus.held, None)  # המועד עבר – ממתין לתוצאות
 
-    debts = db.query(Debt).order_by(Debt.id).all()
+    # "לא עברה" כבר קיבלה בקשה אוטומטית (M4: שיבוץ ליום הבא בתור, וכאן עוד לא היה יום). כאן רק "נעדרה"
+    debts = [d for d in db.query(Debt).order_by(Debt.id).all() if mk.active_request(d) is None]
     # חלק מהחובות: בקשות בשלבים שונים
     by_event = {}
     for d in debts:
@@ -271,30 +283,28 @@ def run():
     cs_debts = by_event.get(past2.id, [])
     ms_debts = [d for d in by_event.get(past1.id, []) if d.student_id != talmida.id]
     kd_debts = by_event.get(past4.id, [])
-    # בקשות שממתינות לזכאות אצל מרים
-    for d in ms_debts[:3]:
-        mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
+    # בקשות השלמה (יום וסיבה) שממתינות לאישור של מרים – מוצגות לתלמידה באפור
+    for d in ms_debts[:1]:
+        if placement.slot_matches(slot1, d):
+            placement.request_makeup(db, d, slot1, "מחלה", None,
+                                     db.query(User).filter_by(student_id=d.student_id).one())
+        else:
+            mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
     # משובצות במועד שעבר (ממתין לתוצאות)
-    for d in cs_debts[:3]:
+    for d in cs_debts[:2]:
         r = mr_svc.open_requests(db, [d], sara)[0]
         mr_svc.decide_eligibility(db, [r], chana, True, None)
         r.slot_id = slot_past.id
-        mk.set_mr_status(db, r, MRStatus.awaiting_placement, sara)
         mk.set_mr_status(db, r, MRStatus.placed, sara)
-    # ממתינה לאישור שיבוץ אצל המזכירות
-    for d in cs_debts[3:5] + kd_debts[:1]:
-        r = mr_svc.open_requests(db, [d], sara)[0]
-        approver = chana if d in cs_debts else bracha
-        mr_svc.decide_eligibility(db, [r], approver, True, None)
-        mk.pick_slot(db, r, slot1, sara)
+    # ממתינות לאישור המרכזת עם יום קרוב
+    for d in cs_debts[2:3] + kd_debts[:1]:
+        placement.request_makeup(db, d, slot1, "אירוע משפחתי", None, sara)
     # משובצת במועד קרוב + צינתוק
-    for d in kd_debts[1:3]:
-        r = mr_svc.open_requests(db, [d], sara)[0]
+    for d in kd_debts[1:2]:
+        r = placement.request_makeup(db, d, slot2, "מחלה", None, sara)
         mr_svc.decide_eligibility(db, [r], bracha, True, None)
-        mk.pick_slot(db, r, slot2, sara)
-        mk.approve_assignment(db, r, sara)
     # חובות ותיקות (לדוח): מזיזים אחורה את תאריך היצירה של חלק
-    for d in cs_debts[5:]:
+    for d in cs_debts[3:]:
         d.created_at = datetime.now() - timedelta(days=120)
 
     # ---------- טופס השלמה לאחד המבחנים ----------

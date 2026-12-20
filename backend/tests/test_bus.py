@@ -1,5 +1,6 @@
 """אירועי מערכת בין מודולים (TECH-08, אפיון טכנולוגי §2.3)."""
 import dataclasses
+from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,8 @@ CONTRACTS = {
     "GroupMembershipChanged": {"student", "joined", "left", "actor"},
     "MakeupResultEntered": {"request", "result", "actor"},
     "DutyClosed": {"debt", "actor"},
+    "DutyCreated": {"debt", "actor"},  # M4: שיבוץ אוטומטי של מי שלא עברה
+    "MakeupSessionPublished": {"slot", "actor"},  # M4: שיבוץ אוטומטי ליום השלמה חדש
 }
 
 
@@ -63,7 +66,10 @@ def test_subscribe_and_publish_only_typed():
         bus.publish(None, "list_approved")
 
 
-def test_publish_calls_only_matching_listeners(temp_listener):
+def test_publish_calls_only_matching_listeners(monkeypatch, temp_listener):
+    # בלי המאזינים האמיתיים (למשל board_import מאזין לביטול ולהזזה, E8): כאן נבדק רק הניתוב לפי סוג.
+    # monkeypatch ראשון, כדי שיוחזר אחרון – אחרי ש-temp_listener הסיר את המאזינים הזמניים
+    monkeypatch.setattr(bus, "_subs", defaultdict(list))
     got = []
     temp_listener(bus.EventCancelled, lambda db, ev: got.append(("cancelled", ev.reason)))
     temp_listener(bus.EventDateChanged, lambda db, ev: got.append(("moved", ev.reason)))
@@ -78,10 +84,20 @@ def test_existing_modules_listen_to_their_events():
         assert bus.listeners(cls), cls.__name__
 
 
+def _present_student(db, e):
+    """משתתפת שנכחה – אותה מסמנים "לא עברה" ברשימת השלב השני (U1)."""
+    r = (db.query(AttendanceResult).filter_by(event_id=e.id, attendance=Attendance.present)
+         .order_by(AttendanceResult.id).first())
+    return r.student
+
+
 def _pending_list_event(db):
     return (db.query(Event).filter(Event.list_status != ListStatus.approved)
             .join(AttendanceResult, AttendanceResult.event_id == Event.id)
             .filter((AttendanceResult.attendance == Attendance.absent) | (AttendanceResult.result == ExamOutcome.fail))
+            # U1: בשלב השני מסמנים "לא עברה" רק למי שנכחה, ולכן צריך אירוע עם משתתפת אחת לפחות שנכחה
+            .filter(Event.id.in_(db.query(AttendanceResult.event_id)
+                                 .filter(AttendanceResult.attendance == Attendance.present)))
             .first())
 
 
@@ -100,7 +116,7 @@ def test_listeners_run_in_same_transaction(temp_listener):
             seen["debts"] = session.query(Debt).filter_by(event_id=ev.event.id).count()
         before = db.query(Debt).filter_by(event_id=e.id).count()
         temp_listener(bus.AttendanceListApproved, spy)
-        ae.approve_list(db, e, coord)
+        ae.enter_failed(db, e, {_present_student(db, e).id}, coord)  # U1: שלב 2, עם אחת שלא עברה
         assert seen["same_session"] is True
         assert seen["status"] == ListStatus.approved
         assert seen["debts"] > before
@@ -114,6 +130,7 @@ def test_failing_listener_rolls_back_whole_operation(temp_listener):
     e = _pending_list_event(db)
     eid, old_status = e.id, e.list_status
     coord = ae.approver_for_list(db, e)
+    failed_nid = _present_student(db, e).national_id
     debts = db.query(Debt).filter_by(event_id=eid).count()
     hist = db.query(History).filter_by(entity_type="event", entity_id=eid).count()
     db.close()
@@ -123,7 +140,8 @@ def test_failing_listener_rolls_back_whole_operation(temp_listener):
     temp_listener(bus.AttendanceListApproved, boom)
 
     c = TestClient(app, raise_server_exceptions=False)
-    r = c.post(f"/api/events/{eid}/results/approve", headers=login(c, coord.username))
+    r = c.post(f"/api/events/{eid}/results/failed", headers=login(c, coord.username),
+               json={"national_ids": [failed_nid]})
     assert r.status_code == 500
 
     db = SessionLocal()

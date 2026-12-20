@@ -2,16 +2,17 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, download, patch } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, short } from '../dates'
+import { dateTime } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
 import { T } from '../texts'
 import { ImportPreview } from '../components/ImportPreview'
 import { maskNationalId, maskRawCell } from '../nationalId'
+import { ClashTable } from './ImportClashes'
 
 const KINDS: [string, string, string][] = [
-  ['board', 'לוח המבחנים', 'ייבוא הלוח שנבנה ב-Google Sheets. כל שורה נבדקת מול הלוח, והתנגשויות נשלחות למרכזות'],
+  ['board', 'לוח המבחנים', 'ייבוא חד-פעמי של לוח השנה הנוכחית מ-Google Sheets. כל שורה משויכת למרכזת לפי המקצוע או ההתמחות ונבדקת כמו בטופס האירוע. האירועים נשמרים כ"גמיש" (חוץ ממבחן חיצוני) ובלי התראות לתלמידות; התנגשויות לא חוסמות, והמרכזות מקבלות הודעה'],
   ['quiz', 'בחנים', 'נוכחות בבחנים. שורה עם ת"ז לא מוכרת עוברת לתור הטיפול'],
   ['viewing', 'צפייה בשיעורים', 'נוכחות בצפייה בשיעורים לדוגמה'],
   ['students', T.imports.kinds.students.label, T.imports.kinds.students.description],
@@ -34,8 +35,8 @@ export function Imports() {
         <div className="muted">{KINDS.find((k) => k[0] === kind)![2]}</div>
         <div className="row wrap">
           <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, `תבנית-${kind}.xlsx`))}>הורדת תבנית</button>
-          <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={['.xlsx']}
-            label={T.imports.pick} hint={T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
+          <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={kind === 'board' ? ['.xlsx', '.csv'] : ['.xlsx']}
+            label={T.imports.pick} hint={kind === 'board' ? T.importClashes.boardHint : T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
             onUploaded={(p) => { setReport(null); setPreview(p) }} />
         </div>
       </div>
@@ -51,13 +52,12 @@ export function Imports() {
           </div>
           {report.report && (report.report.length ? (
             <>
-              <b>דוח התנגשויות (נשלח למרכזות, ומופיע אצלן ב"דורש טיפול ממך"):</b>
-              <table className="t">
-                <thead><tr><th>אירוע</th><th>מול</th><th>תאריך</th><th>סוג</th><th>תלמידות</th></tr></thead>
-                <tbody>{report.report.map((x: any, i: number) => <tr key={i}><td>{x.event}</td><td>{x.other}</td><td className="num">{short(x.date)}</td><td>{x.subkind}</td><td className="num">{x.students}</td></tr>)}</tbody>
-              </table>
+              <b>{T.importClashes.reportTitle}</b>
+              <div className="muted">{T.importClashes.reportNote}</div>
+              <ClashTable items={report.report} />
+              <Link to={`/import-clashes?import_id=${report.import_id}`}>{T.importClashes.openAll}</Link>
             </>
-          ) : <div className="note ok">לא נמצאו התנגשויות בלוח שיובא</div>)}
+          ) : <div className="note ok">{T.importClashes.none}</div>)}
         </div>
       )}
       {hasRecords && <Link to="/quiz-records">{T.quizzes.title}: {T.quizzes.subAll}</Link>}
@@ -117,7 +117,7 @@ export function ImportQueue() {
                 <td>{Object.entries(r.raw).map(([k, v]) => <div key={k}><span className="faint">{k}:</span> {maskRawCell(k, v)}</div>)}</td>
                 <td>{r.error}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
-                  {r.kind !== 'board' && <button className="btn sm primary" onClick={() => setRow(r)}>{Q.assign}</button>}{' '}
+                  <button className="btn sm primary" onClick={() => setRow(r)}>{r.kind === 'board' ? T.importClashes.assignCoordinator : Q.assign}</button>{' '}
                   <button className="btn sm" onClick={async () => { if (await resolve(r, { reject: true }, Q.rejected)) reload() }}>{Q.reject}</button>
                 </td>
               </tr>
@@ -125,7 +125,8 @@ export function ImportQueue() {
           </table>
         </div>
       )}
-      {row && <PickStudent onClose={() => setRow(null)} onPick={async (sid) => { if (await resolve(row, { target_id: sid }, Q.assigned)) { setRow(null); reload() } }} />}
+      {row && row.kind === 'board' && <PickCoordinator onClose={() => setRow(null)} onPick={async (cid) => { if (await resolve(row, { target_id: cid }, T.importClashes.assigned)) { setRow(null); reload() } }} />}
+      {row && row.kind !== 'board' && <PickStudent onClose={() => setRow(null)} onPick={async (sid) => { if (await resolve(row, { target_id: sid }, Q.assigned)) { setRow(null); reload() } }} />}
     </div>
   )
 }
@@ -144,6 +145,20 @@ export function PickStudent({ onClose, onPick }: { onClose: () => void; onPick: 
             </button>
           ))}
         </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** לוח המבחנים (E8): שורה שלא זוהתה משויכת למרכזת, והאירוע נוצר בשמה (אותה בדיקה כמו בטופס האירוע). */
+export function PickCoordinator({ onClose, onPick }: { onClose: () => void; onPick: (id: number) => void }) {
+  const { data } = useApi<{ coordinators: { id: number; name: string }[] }>('/basedata')
+  return (
+    <Modal title={T.importClashes.pickCoordinator} onClose={onClose}>
+      <div style={{ maxHeight: 320, overflow: 'auto' }}>
+        {!data ? <Loading /> : data.coordinators.map((c) => (
+          <button key={c.id} className="btn ghost" style={{ display: 'flex', width: '100%' }} onClick={() => onPick(c.id)}>{c.name}</button>
+        ))}
       </div>
     </Modal>
   )

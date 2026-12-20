@@ -27,7 +27,8 @@ MATRIX = [
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
-    ("/api/assignments", {SEC, SUPER}),
+    # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
+    ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
     ("/api/graduates", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
@@ -45,6 +46,9 @@ MATRIX = [
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
     ("/api/admin/users", {SUPER}),
+    # ההגדרות האישיות של המרכזת (U2): רק המרכזת עצמה; PUT לכל תפקיד – tests/test_coordinator_settings.py
+    ("/api/me/coordinator-settings", {COORD, KODESH}),
+    ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
     # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
     ("/api/home/coordinator", {COORD, KODESH}),
     ("/api/home/secretary", {SEC, SUPER}),
@@ -56,6 +60,14 @@ MATRIX = [
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
+    # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
+    ("/api/imports/templates/board.xlsx", {SEC, SUPER}),
+    ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
+    # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
+    ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),
+    # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
+    ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
+    ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
 ]
 
 

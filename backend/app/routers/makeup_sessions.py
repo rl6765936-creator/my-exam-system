@@ -32,8 +32,8 @@ FORM_EXTENSIONS = (".pdf", ".docx")
 
 # סטטוסי בקשה שמוצגים ברשימת הנבחנות של מועד. מי שלא הגיעה חזרה לבחירת מועד (§5.6), אבל נשארת ברשימת
 # המועד שהחמיצה עד שתבחר מועד חדש (החלטה 176)
-SHOWN = (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.awaiting_exception, MRStatus.passed,
-         MRStatus.failed, MRStatus.no_show, MRStatus.awaiting_session_choice)
+# M4: בקשה שממתינה לאישור המרכזת לא מופיעה ברשימת היום (הצעה §4)
+SHOWN = (MRStatus.placed, MRStatus.passed, MRStatus.failed, MRStatus.no_show, MRStatus.awaiting_session_choice)
 
 
 def _get(db: Session, sid: int) -> MakeupSlot:
@@ -61,7 +61,7 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
          "subjects": [{"id": x.id, "name": x.name} for x in s.subjects],
          "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
          "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
-         "pending": len(mk.slot_examinees(db, s, (MRStatus.awaiting_placement, MRStatus.awaiting_exception))),
+         "pending": 0,  # מאז M4 אין שיבוץ שממתין למזכירות (החלטה 311); השדה נשאר לתאימות הלקוח
          "editable": s.status in ms.OPEN_SESSION}
     if not full:
         return d

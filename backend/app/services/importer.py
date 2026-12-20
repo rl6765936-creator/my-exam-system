@@ -62,6 +62,7 @@ class Template:
     queue_unknown = True  # שורה שלא זוהתה עוברת לתור של המזכירות (אחרת – שגיאה)
     check_duplicate_file = True
     can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 90)
+    extensions: tuple[str, ...] = (".xlsx",)  # סוגי הקובץ שהתבנית מקבלת (לוח המבחנים: גם .csv, החלטה 555)
 
     def key(self, row: dict):
         """מפתח לזיהוי שורה כפולה בקובץ. ברירת מחדל: ת"ז בלי אפסים מובילים (החלטה 88)."""
@@ -90,6 +91,10 @@ class Template:
 
     def sample(self, db: Session, ctx: dict) -> list[list]:
         return []
+
+    def commit_report(self, db: Session, job: ImportJob) -> Any:
+        """דוח שמוחזר בתשובת השמירה (לוח המבחנים: דוח ההתנגשויות, E8). ברירת מחדל: אין."""
+        return None
 
 
 def cell(v) -> str:
@@ -128,6 +133,38 @@ def parse_xlsx_lines(content: bytes) -> list[tuple[int, dict]]:
     return out
 
 
+def parse_csv_lines(content: bytes) -> list[tuple[int, dict]]:
+    """כמו parse_xlsx_lines, לקובץ CSV (ייצוא של Google Sheets, E8). שורה ראשונה = כותרות."""
+    import csv
+
+    text_ = files.decode_text(content)
+    if text_ is None:
+        bad("הקובץ אינו קובץ CSV תקין")
+    assert text_ is not None
+    try:
+        dialect = csv.Sniffer().sniff(text_[:4096], delimiters=",;	")
+    except csv.Error:
+        dialect = csv.excel  # type: ignore[assignment]
+    rows = list(csv.reader(io.StringIO(text_), dialect))
+    if not rows:
+        return []
+    header = [cell(h) for h in rows[0]]
+    out = []
+    for line, r in enumerate(rows[1:], start=2):
+        vals = [cell(v) for v in r]
+        if not any(vals):
+            continue
+        out.append((line, {header[i]: vals[i] if i < len(vals) else "" for i in range(len(header)) if header[i]}))
+    return out
+
+
+def read_lines(content: bytes, filename: str | None = None) -> list[tuple[int, dict]]:
+    """פענוח לפי סוג הקובץ: .csv – CSV, כל השאר – xlsx."""
+    if os.path.splitext(filename or "")[1].lower() == ".csv":
+        return parse_csv_lines(content)
+    return parse_xlsx_lines(content)
+
+
 def normalize_nid(nid) -> str:
     """ת"ז בלי רווחים ובלי אפסים מובילים: 012345678 ו-12345678 הן אותה תלמידה."""
     return str(nid or "").strip().lstrip("0")
@@ -161,9 +198,9 @@ def template(kind: str) -> Template:
 
 # ---------------- 1. העלאה ----------------
 
-def _lines(t: Template, content: bytes) -> list[tuple[int, dict]]:
+def _lines(t: Template, content: bytes, filename: str | None = None) -> list[tuple[int, dict]]:
     """פענוח ובדיקת עמודות. קובץ לא תקין או עמודה חסרה – 400."""
-    lines = parse_xlsx_lines(content)
+    lines = read_lines(content, filename)
     missing = [c for c in t.columns if lines and c not in lines[0][1]]
     if missing:
         bad("חסרות עמודות בקובץ: " + ", ".join(missing))
@@ -178,7 +215,7 @@ def create(db: Session, kind: str, content: bytes, filename: str, user: User, ct
     t = template(kind)
     ctx = {k: v for k, v in (ctx or {}).items() if k not in SERVER_CTX_KEYS}  # הלקוח לא קובע אותם
     background = len(content) > settings.import_background_kb * 1024
-    lines = None if background else _lines(t, content)  # קובץ שגוי נדחה לפני שנשמר משהו
+    lines = None if background else _lines(t, content, filename)  # קובץ שגוי נדחה לפני שנשמר משהו
     ext = os.path.splitext(filename)[1].lower() or ".xlsx"
     f = files.store_bytes(db, content, ext, filename, user)
     job = ImportJob(kind=kind, filename=os.path.basename(filename)[:300], file_id=f.id,
@@ -199,7 +236,7 @@ def process(db: Session, import_id: int) -> dict:
         return {"skipped": True}  # אידמפוטנטית: כבר פוענח, בוטל או נמחק
     try:
         assert job.file is not None
-        parse_rows(db, job, _lines(template(job.kind), files.read_file(job.file)))
+        parse_rows(db, job, _lines(template(job.kind), files.read_file(job.file), job.filename))
     except HTTPException as e:
         job.status = ImportStatus.cancelled
         job.error = str(e.detail)[:500]
@@ -319,7 +356,7 @@ def commit(db: Session, import_id: int, user: User) -> dict:
     if queued:
         _notify_queue(db, job, queued, t)
     return {"import_id": job.id, "saved": saved, "queued": queued, "duplicates": job.counts[DUPLICATE],
-            "errors": job.counts[ERROR], "report": getattr(t, "last_report", None)}
+            "errors": job.counts[ERROR], "report": t.commit_report(db, job)}
 
 
 def cancel(db: Session, job: ImportJob) -> None:
