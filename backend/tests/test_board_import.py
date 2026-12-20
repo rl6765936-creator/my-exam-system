@@ -270,6 +270,12 @@ def test_unmatched_row_goes_to_queue_and_secretary_assigns_coordinator(client, a
     # שיוך למי שאינה מרכזת – 400; שיוך למרכזת שהקבוצה לא באחריותה – 400
     assert client.patch(f"/api/import-rows/{rid}", headers=as_(SEC), json={"target_id": _user(db, SEC).id}).status_code == 400
     assert client.patch(f"/api/import-rows/{rid}", headers=as_(SEC), json={"target_id": _user(db, "chana").id}).status_code == 400
+    # FIX57 (#325): שיוך למרכזת לא פעילה – 400
+    c2.active = False
+    db.commit()
+    assert client.patch(f"/api/import-rows/{rid}", headers=as_(SEC), json={"target_id": c2.id}).status_code == 400
+    c2.active = True
+    db.commit()
     r = client.patch(f"/api/import-rows/{rid}", headers=as_(SEC), json={"target_id": c2.id})
     assert r.status_code == 200, r.text
     e = _imported(db, "מפגש פתיחה", d)

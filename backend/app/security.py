@@ -7,6 +7,7 @@
 תחום אחריות: רשימה מסוננת ב-scope_filter (מחוץ לתחום = לא מופיע), ופעולה על פריט בודד
 מחוץ לתחום מחזירה 403 (can_manage_event / in_scope + forbid).
 """
+import secrets
 from datetime import timedelta
 
 import bcrypt
@@ -55,6 +56,19 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
+# גיבוב קבוע לבדיקה מדומה, כשאין משתמשת כזו: Argon2 רץ בכל מקרה, וזמן התגובה לא מגלה מי רשומה
+# (FIX58, החלטה 1280). נוצר פעם אחת, בהגדרות של _hasher, ולא מתאים לאף סיסמה.
+_DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(32))
+
+
+def verify_password_or_dummy(pw: str, hashed: str | None) -> bool:
+    """כמו verify_password. בלי גיבוב (אין משתמשת) – בודקת מול גיבוב קבוע ומחזירה False."""
+    if hashed is None:
+        verify_password(pw, _DUMMY_HASH)
+        return False
+    return verify_password(pw, hashed)
+
+
 def needs_rehash(hashed: str) -> bool:
     return is_legacy_hash(hashed) or _hasher.check_needs_rehash(hashed)
 
@@ -73,6 +87,7 @@ def find_login_user(db: Session, identifier: str) -> User | None:
     elif "@" in ident:
         rows = [u for u in db.query(User).filter(func.lower(User.email) == ident.lower()).all()
                 if not u.has(Role.student)]
+        rows = [u for u in rows if u.active] or rows  # חשבון ישן מושבת עם אותו מייל לא חוסם את הפעיל (החלטה 1170)
     else:
         rows = db.query(User).filter(User.username == ident).all()
     return rows[0] if len(rows) == 1 else None

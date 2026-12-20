@@ -66,7 +66,7 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
          "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
          "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
          "pending": 0,  # מאז M4 אין שיבוץ שממתין למזכירות (החלטה 311); השדה נשאר לתאימות הלקוח
-         "editable": s.status in ms.OPEN_SESSION}
+         "editable": ms.is_editable(db, s)}
     if not full:
         return d
     # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול
@@ -171,14 +171,16 @@ def _plan_out(plan: ms.ChangePlan) -> dict:
                 "status": mr.status.value, "status_label": MR_STATUS_LABEL[mr.status.value]}
     return {"date_changed": plan.date_changed, "targets_changed": plan.targets_changed,
             "notified": [who(m) for m in plan.keep] if plan.date_changed else [],
-            "released": [who(m) for m in plan.release], "over_limit": [who(m) for m in plan.over_limit]}
+            "released": [who(m) for m in plan.release], "over_limit": [who(m) for m in plan.over_limit],
+            "pending_released": [who(m) for m in plan.pending_release]}
 
 
 @router.post("/makeup-sessions/{sid}/preview")
 def preview_change(sid: int, body: SessionIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
     """תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,
-    ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום."""
+    אילו בקשות ממתינות יאבדו את היום, ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום."""
     s = _get(db, sid)
+    ms.ensure_not_started(db, s)
     subjects, events = ms._load_targets(db, body.subject_ids, body.event_ids)
     return _plan_out(ms.plan_change(db, s, body.date, body.time, subjects, events))
 

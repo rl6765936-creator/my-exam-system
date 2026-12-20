@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.clock import now, today
-from app.models import CallPref, History, Setting
+from app.models import CallPref, History, Setting, User
 from app.services import app_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -200,6 +200,12 @@ def test_unknown_key_is_404(client, as_):
     ("postponement.reasons", ["מחלה", "מחלה"]),
     ("graduates.reminder_dates", [[31, 2]]),
     ("graduates.reminder_dates", [[1, 13]]),
+    # FIX55 (#323): מחרוזות שנראות כמו מספר אבל int() לא ממיר – היו מפילות את השרת (500)
+    ("chain.max_swaps", "--5"),
+    ("chain.max_swaps", "²"),
+    ("chain.max_swaps", "9" * 5000),
+    ("jobs.daily_time", "07:00\n"),
+    ("jobs.daily_time", "0\u0667:00"),  # ספרה שאינה ASCII
 ])
 def test_invalid_values_are_rejected_in_hebrew(client, as_, key, value, restore):
     r = client.put(f"/api/settings/{key}", json={"value": value}, headers=as_("rivka"))
@@ -271,6 +277,117 @@ def test_on_change_listener_runs(client, as_, restore):
     finally:
         app_settings._listeners["digest.send_time"].remove(seen.append)
     assert seen == ["06:30"]
+
+
+def test_number_as_text_is_still_accepted(client, as_, restore):
+    h = as_("rivka")
+    assert client.put("/api/settings/chain.max_swaps", json={"value": " 4 "}, headers=h).json()["value"] == 4
+
+
+# ---------- FIX55 (#323): המטמון והמאזינים רק אחרי commit ----------
+
+def test_listener_runs_after_commit_and_sees_new_value(client, as_, restore):
+    seen = []
+
+    def fn(_v):  # כמו tasks.daily_jobs_time: קריאה בלי db, בחיבור חדש
+        seen.append(app_settings.get("jobs.daily_time"))
+
+    app_settings.on_change("jobs.daily_time", fn)
+    try:
+        r = client.put("/api/settings/jobs.daily_time", json={"value": "05:15"}, headers=as_("rivka"))
+        assert r.status_code == 200 and r.json()["value"] == "05:15"
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(fn)
+    assert seen == ["05:15"]
+    assert app_settings.get("jobs.daily_time") == "05:15"
+
+
+def test_read_between_flush_and_commit_does_not_poison_cache(db, restore):
+    root = db.query(User).filter_by(username="rivka").one()
+    app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+    assert app_settings.get("jobs.daily_time") == "07:00"  # חיבור אחר עוד לא רואה – והערך הישן נכנס למטמון
+    db.commit()
+    assert app_settings.get("jobs.daily_time") == "05:15"
+
+
+def test_savepoint_commit_does_not_run_listeners(db, restore):
+    seen = []
+
+    def fn(_v):
+        seen.append(app_settings.get("jobs.daily_time"))
+
+    app_settings.on_change("jobs.daily_time", fn)
+    try:
+        root = db.query(User).filter_by(username="rivka").one()
+        with db.begin_nested():
+            app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+        assert seen == []
+        db.commit()
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(fn)
+    assert seen == ["05:15"]
+
+
+def test_rollback_does_not_run_listeners(db, restore):
+    seen = []
+    app_settings.on_change("jobs.daily_time", seen.append)
+    try:
+        root = db.query(User).filter_by(username="rivka").one()
+        app_settings.set_value(db, "jobs.daily_time", "05:15", root)
+        assert app_settings.get("jobs.daily_time", db) == "05:15"  # באותה טרנזקציה
+        db.rollback()
+    finally:
+        app_settings._listeners["jobs.daily_time"].remove(seen.append)
+    assert seen == []
+    assert app_settings.get("jobs.daily_time") == "07:00"
+
+
+def test_failing_listener_does_not_fail_the_save(client, as_, restore):
+    def boom(_v):
+        raise RuntimeError("מאזין שנכשל")
+
+    app_settings.on_change("digest.send_time", boom)
+    try:
+        r = client.put("/api/settings/digest.send_time", json={"value": "06:30"}, headers=as_("rivka"))
+    finally:
+        app_settings._listeners["digest.send_time"].remove(boom)
+    assert r.status_code == 200
+    assert app_settings.get("digest.send_time") == "06:30"
+
+
+# ---------- FIX55 (#323): זוגות הגדרות שתלויות זו בזו ----------
+
+@pytest.mark.parametrize("first,second", [
+    (("voice.window_end", "06:00"), None),  # סוף לפני ההתחלה (07:00)
+    (("voice.window_start", "22:00"), None),  # התחלה אחרי הסוף (21:00)
+    (("voice.window_start", "21:00"), None),  # חלון ריק
+    (("voice.window_end", "10:00"), ("voice.window_start", "10:30")),
+    (("load.medium_from_percent", 300), None),  # בינוני מעל כבד (200)
+    (("load.heavy_from_percent", 40), None),  # כבד מתחת לבינוני (50)
+    (("load.medium_from_percent", 200), None),  # שווים: "בינוני" לא מופיע
+    (("load.heavy_from_percent", 100), ("load.medium_from_percent", 150)),
+])
+def test_inverted_pairs_are_rejected(client, as_, first, second, restore):
+    h = as_("rivka")
+    if second is not None:
+        assert client.put(f"/api/settings/{first[0]}", json={"value": first[1]}, headers=h).status_code == 200
+        first = second
+    key, value = first
+    before = app_settings.get(key)
+    r = client.put(f"/api/settings/{key}", json={"value": value}, headers=h)
+    assert r.status_code == 422
+    assert any("֐" <= ch <= "׿" for ch in r.json()["detail"])
+    assert app_settings.get(key) == before
+
+
+def test_valid_pairs_are_accepted(client, as_, restore):
+    from app.services.clash import load_level
+    h = as_("rivka")
+    assert client.put("/api/settings/voice.window_start", json={"value": "08:00"}, headers=h).status_code == 200
+    assert client.put("/api/settings/voice.window_end", json={"value": "08:30"}, headers=h).status_code == 200
+    assert client.put("/api/settings/load.heavy_from_percent", json={"value": 400}, headers=h).status_code == 200
+    assert client.put("/api/settings/load.medium_from_percent", json={"value": 300}, headers=h).status_code == 200
+    assert {load_level(s, 100) for s in range(1, 1000)} == {1, 2, 3}
 
 
 # ---------- מיגרציה קדימה ואחורה ----------

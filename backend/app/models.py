@@ -637,8 +637,10 @@ class ApprovalRequest(Base):
     reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
     close_reason: Mapped[str | None] = mapped_column(Text)
+    # FIX53 (#316): מי שהקלידה את הבקשה בשם המבקשת (מזכירה, מחליפה). None – המבקשת עצמה (החלטה 1221)
+    typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     event: Mapped[Event] = relationship()
-    requester: Mapped[User] = relationship()
+    requester: Mapped[User] = relationship(foreign_keys=[requester_id])
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
 
 
@@ -1124,7 +1126,8 @@ class SlotComment(Base):
 class MakeupForm(Base):
     """טופס מבחן השלמה: אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה (החלטה 255)."""
     __tablename__ = "makeup_forms"
-    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id"),
+    # מחיקת אירוע לפני פרסום מוחקת גם את הטופס שהועלה לו (החלטה 1290)
+    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id", ondelete="CASCADE"),
                                           primary_key=True)
     file_id: Mapped[int] = mapped_column(ForeignKey("files.id"))
     uploaded_by_id: Mapped[int] = mapped_column("uploaded_by", ForeignKey("users.id"))

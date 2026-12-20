@@ -101,6 +101,27 @@ export function useAct() {
   }
 }
 
+/**
+ * נעילה בזמן שליחה (FIX53, החלטה 1223): once(f) מריצה את f, ומתעלמת מלחיצה נוספת עד שהיא מסתיימת.
+ * ה-ref חוסם גם לחיצה שנייה שמגיעה לפני שהכפתור הספיק להינעל; busy משמש ל-disabled.
+ */
+export function useOnce(): [boolean, <T>(f: () => Promise<T>) => Promise<T | undefined>] {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const once = async <T,>(f: () => Promise<T>) => {
+    if (running.current) return undefined
+    running.current = true
+    setBusy(true)
+    try {
+      return await f()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  return [busy, once]
+}
+
 /* ---------- רכיבים ---------- */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -135,16 +156,22 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
   )
 }
 
-export function Field({ label, hint, children, className, required, error }: {
-  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string
+/** שדה עם שם. כשהתוכן הוא Seg או כמה תיבות סימון צריך as="group": בתוך <label> לחיצה על השם מפעילה את הפקד הראשון (החלטה 1211). */
+export function Field({ label, hint, children, className, required, error, as = 'label' }: {
+  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string; as?: 'label' | 'group'
 }) {
-  return (
-    <label className={'field ' + (className || '') + (error ? ' has-error' : '')}>
-      <span>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
+  const id = useId()
+  const cls = 'field ' + (className || '') + (error ? ' has-error' : '')
+  const body = (
+    <>
+      <span id={id}>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
       {children}
-      {error ? <small className="err" role="alert">{error}</small> : hint && <small>{hint}</small>}
-    </label>
+      {error ? <small className="err" role="alert">{error}</small> : hint && <small id={`${id}-hint`}>{hint}</small>}
+    </>
   )
+  if (as === 'group')
+    return <div className={cls} role="group" aria-labelledby={id} aria-describedby={hint && !error ? `${id}-hint` : undefined}>{body}</div>
+  return <label className={cls}>{body}</label>
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {

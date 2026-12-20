@@ -7,7 +7,7 @@ import { useAuth } from '../auth'
 import { dateTime, long } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
 import { KitButton, ResultActions, ResultsByIdCard } from '../components/SessionResults'
 import { ImportPreview } from '../components/ImportPreview'
@@ -17,7 +17,7 @@ const S = T.sessions
 type Status = 'upcoming' | 'past' | 'cancelled' | 'all'
 
 export type Who = { request_id: number; student: string; event: string; status_label: string }
-export type Impact = { date_changed: boolean; targets_changed: boolean; notified: Who[]; released: Who[]; over_limit: Who[] }
+export type Impact = { date_changed: boolean; targets_changed: boolean; notified: Who[]; released: Who[]; over_limit: Who[]; pending_released: Who[] }
 
 /** הכתובת של רשימת המועדים לפי הסינון (מיוצא לבדיקה). */
 export function sessionsQuery(f: { status: Status; subject: string; from: string; to: string }) {
@@ -33,6 +33,7 @@ export function impactLines(i: Impact): string[] {
   const out: string[] = []
   if (i.notified.length) out.push(S.impact.notified(i.notified.length))
   if (i.released.length) out.push(S.impact.released(i.released.length))
+  if (i.pending_released.length) out.push(S.impact.pendingReleased(i.pending_released.length))
   if (i.over_limit.length) out.push(S.impact.overLimit(i.over_limit.length))
   return out.length ? out : [S.impact.none]
 }
@@ -126,7 +127,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
           <Field label={S.date}><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setImpact(null) }} /></Field>
           <Field label={S.time}><input type="time" value={time} onChange={(e) => { setTime(e.target.value); setImpact(null) }} /></Field>
         </div>
-        <Field label={S.subjects} hint={S.examsHint}>
+        <Field as="group" label={S.subjects} hint={S.examsHint}>
           <div style={{ columns: 2 }}>
             {base.data?.subjects.map((s: any) => (
               <label key={s.id} className="check" style={{ display: 'flex' }}>
@@ -135,7 +136,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
             ))}
           </div>
         </Field>
-        <Field label={S.exams}>
+        <Field as="group" label={S.exams}>
           {!examRows.length ? <div className="faint">{S.noExams}</div> : (
             <div style={{ maxHeight: 180, overflow: 'auto' }}>
               {examRows.map((e: any) => (
@@ -157,7 +158,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
               <div className="note" role="status">
                 <b>{S.impact.title}</b>
                 <ul>{impactLines(impact).map((l) => <li key={l}>{l}</li>)}</ul>
-                {[...impact.released, ...impact.over_limit].map((w) => <div key={w.request_id} className="faint">{w.student} · {w.event}</div>)}
+                {[...impact.released, ...impact.pending_released, ...impact.over_limit].map((w) => <div key={w.request_id} className="faint">{w.student} · {w.event}</div>)}
               </div>
             )}
           </>
@@ -210,6 +211,7 @@ export function SlotPage() {
   const [comment, setComment] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<any>(null)
+  const [commenting, once] = useOnce()
   if (!s) return <Loading error={error} />
   const importResults = async () => {
     if (!file) return
@@ -276,7 +278,7 @@ export function SlotPage() {
             {has('coordinator', 'secretary') && (
               <>
                 <textarea placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />
-                <button className="btn sm primary" disabled={!comment.trim()} onClick={async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } }}>{S.addComment}</button>
+                <button className="btn sm primary" disabled={commenting || !comment.trim()} onClick={() => once(async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } })}>{S.addComment}</button>
               </>
             )}
           </div>
