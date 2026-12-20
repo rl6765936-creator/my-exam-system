@@ -24,7 +24,7 @@ from .event_edit import record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
 from .student_updates import NEW_DATE_PREFIX, merge_date_change
-from .util import EVENT_TYPE_LABEL, fmt_date, fmt_time
+from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time
 
 NOTIFY_ON_PUBLISH = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
 POSTPONE_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
@@ -97,6 +97,25 @@ def check_school_day(db: Session, event_type: EventType, d: date) -> None:
     err = school_day_error(db, event_type, d)
     if err:
         raise HTTPException(400, {"code": "not_school_day", "message_he": err, "details": {"date": d.isoformat()}})
+
+
+
+def exceptional_day(db: Session, event_type: EventType, d: date) -> dict | None:
+    """FIX36 (#289, החלטה 1060): מבחן ביום שבהגדרה `events.exam_exceptional_weekdays` (ברירת מחדל: שישי) נקבע רק
+    במקרה חריג. לא נחסם, אבל צריך אישור מפורש (`confirm_friday`). שאר סוגי האירועים לא משתנים. מחזיר את פרטי
+    האזהרה ללקוח, או None."""
+    if EventType(event_type) not in EXAM_TYPES:
+        return None
+    if app_settings.PY_WEEKDAY.get(d.weekday()) not in app_settings.get(app_settings.EXAM_EXCEPTIONAL_WEEKDAYS_KEY, db):
+        return None
+    return {"code": "exceptional_day", "date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()],
+            "message_he": f"{fmt_date(d)}: מבחן ביום {WEEKDAYS[d.weekday()]} נקבע רק במקרה חריג"}
+
+
+def record_exceptional_day(db: Session, e: Event, d: date, actor: User, typed_by: User | None) -> None:
+    """האישור המפורש של "מקרה חריג" נרשם בהיסטוריה של האירוע (החלטה 1060)."""
+    record(db, "event", e.id, f"אישור מקרה חריג: מבחן ביום {WEEKDAYS[d.weekday()]}", actor=actor, typed_by=typed_by,
+           new={"date": d})
 
 
 # ---------------- עזרים ----------------

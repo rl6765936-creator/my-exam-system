@@ -738,12 +738,12 @@ def test_pending_votes_serialize_without_null_lookup(client, as_, db, no_availab
     assert [a["decided_by"] for a in out["approvers"]] == [None, None]
 
 
-def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(client, as_, db, no_availability):
+def test_secretary_may_approve_only_when_coordinator_allowed_it(client, as_, db, no_availability):
     sun = _sd_free_week(db)
     d = _day(db)
     req, eid = _make_request_at(client, as_, db, datetime.combine(sun, time(8, 0)), d)
     assert req.reminder_at == datetime.combine(sun + timedelta(days=1), time(8, 0))
-    with clock.frozen(datetime.combine(sun, time(10, 0))):  # המרכזת עוד בזמן
+    with clock.frozen(datetime.combine(sun, time(10, 0))):  # המרכזת לא התירה (ט60, R2): גם מיד וגם אחר כך – לא
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"), json={"decision": "approved"})
         assert r.status_code == 403, r.text
         assert req.id not in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
@@ -751,7 +751,9 @@ def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(cli
         sec = next(x for x in client.get("/api/home/secretary", headers=as_("sara")).json()["sections"]
                    if x["key"] == "overdue_requests")
         assert req.id not in [i["id"] for i in sec["items"]]
-    with clock.frozen(datetime.combine(sun + timedelta(days=1), time(9, 0))):  # עבר חצי הזמן ואין תשובה
+    client.put("/api/me/coordinator-settings", headers=as_("miriam"),
+               json={"values": {"secretary.approve_on_behalf": ["conflict"]}})  # עכשיו היא התירה
+    with clock.frozen(datetime.combine(sun + timedelta(days=1), time(9, 0))):
         assert req.id in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
         out = client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()
         assert out["can_vote"] and out["approve_only"]
@@ -786,6 +788,8 @@ def test_secretary_may_approve_urgent_request_too(client, as_, db, no_availabili
     with clock.frozen(datetime.combine(sun, time(8, 0))):
         req, eid = _request(client, as_, db, d, urgent=True)
     assert req.urgent and req.reminder_at == datetime.combine(sun, time(14, 0))  # חצי מ-12 שעות
+    client.put("/api/me/coordinator-settings", headers=as_("miriam"),
+               json={"values": {"secretary.approve_on_behalf": ["conflict"]}})
     with clock.frozen(datetime.combine(sun, time(14, 30))):
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("rivka"), json={"decision": "approved"})
         assert r.status_code == 200, r.text

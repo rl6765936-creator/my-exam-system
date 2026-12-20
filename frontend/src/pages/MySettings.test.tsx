@@ -55,3 +55,23 @@ describe('ההגדרות שלי', () => {
     })
   })
 })
+
+describe('ההגדרה "אילו בקשות המזכירות רשאיות לאשר בשמי" (R2, #241)', () => {
+  const MULTI: PrefItem = { ...base, key: 'secretary.approve_on_behalf', label: 'אילו בקשות המזכירות רשאיות לאשר בשמי', group: 'המזכירות',
+    kind: 'multi', value: ['postpone'], default: [],
+    choices: [{ value: 'conflict', label: 'התנגשות' }, { value: 'postpone', label: 'בקשת דחייה' }, { value: 'eligibility', label: 'זכאות' }] }
+
+  it('מציג תיבת סימון לכל סוג, ושולח את הרשימה המעודכנת', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json([MULTI]))
+    vi.stubGlobal('fetch', fetchMock)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ToastProvider><MySettings /></ToastProvider></QueryClientProvider>)
+    expect(((await screen.findByLabelText('בקשת דחייה')) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('התנגשות') as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(screen.getByLabelText('התנגשות'))
+    fireEvent.click(screen.getByRole('button', { name: T.mySettings.save }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'PUT')).toBe(true))
+    const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'PUT')!
+    expect(JSON.parse(String(init!.body))).toEqual({ values: { 'secretary.approve_on_behalf': ['postpone', 'conflict'] } })
+  })
+})

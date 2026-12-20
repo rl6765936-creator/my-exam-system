@@ -43,6 +43,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
         <>
           <div className="nav-sec">{T.nav.sections.secretary}</div>
           {L('/secretary/today', T.nav.secretary.today)}
+          {L('/secretary/on-behalf', T.nav.secretary.onBehalf)}
           {L('/makeup-sessions', T.sessions.nav)}
           {L('/debts', T.nav.secretary.allDebts)}
           {L('/secretary/calls', T.nav.secretary.calls)}

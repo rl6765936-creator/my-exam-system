@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { canAccess } from '../access'
 import type { Me } from '../auth'
 import { T } from '../texts'
-import { CallsList, type VoiceCallOut } from './Calls'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { CallsList, YearEndSettings, type VoiceCallOut } from './Calls'
 
 afterEach(cleanup)
 
@@ -52,5 +53,40 @@ describe('הרשאות המסך', () => {
     expect(canAccess(me('secretary'), '/secretary/calls')).toBe(true)
     expect(canAccess(me('student'), '/coordinator/calls')).toBe(false)
     expect(canAccess(me('student'), '/secretary/calls')).toBe(false)
+  })
+})
+
+// FIX36 (#289, ט62): המזכירה קובעת מתי יוצא צינתוק סוף השנה
+describe('צינתוק סוף השנה – הגדרות למזכירה', () => {
+  const item = (key: string, kind: string, value: unknown, label: string) => ({
+    key, kind, value, label, default: value, group: 'צינתוק', source: 'החלטה 726', min: 0, max: 30, nullable: false,
+    choices: [], updated_at: null, updated_by: null,
+  })
+  const renderWith = (items: unknown[]) => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify(items), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><YearEndSettings /></QueryClientProvider>)
+    return fetchMock
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('מציגה את שתי ההגדרות של צינתוק סוף השנה, עם כפתור שמירה', async () => {
+    const f = renderWith([
+      item('voice.year_end_enabled', 'bool', true, 'צינתוק סוף שנה'),
+      item('voice.year_end_school_days_before', 'int', 3, 'כמה ימי לימודים לפני סוף השנה'),
+    ])
+    expect(await screen.findByText(T.voiceCalls.yearEndTitle)).toBeTruthy()
+    expect(screen.getByText('צינתוק סוף שנה')).toBeTruthy()
+    expect(screen.getByText('כמה ימי לימודים לפני סוף השנה')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: T.systemSettings.save })).toHaveLength(2)
+    expect(String(f.mock.calls[0][0])).toContain('/settings')
+  })
+
+  it('בלי ההגדרות (השרת לא החזיר) – לא מוצג כלום', async () => {
+    const f = renderWith([])
+    await vi.waitFor(() => expect(f).toHaveBeenCalled())
+    expect(screen.queryByText(T.voiceCalls.yearEndTitle)).toBeNull()
   })
 })
