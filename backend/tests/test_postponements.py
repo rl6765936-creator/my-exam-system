@@ -484,8 +484,7 @@ def test_my_requests_is_for_students_only(client, as_, who):
 
 # ---------------- מכונת המצבים ----------------
 
-@pytest.mark.parametrize("final", [PostponeStatus.approved, PostponeStatus.rejected, PostponeStatus.cancelled,
-                                   PostponeStatus.expired])
+@pytest.mark.parametrize("final", [PostponeStatus.rejected, PostponeStatus.cancelled, PostponeStatus.expired])
 def test_final_statuses_have_no_way_out(db, final):
     e = _exam(db)
     r = _pending(db, e)
@@ -494,6 +493,19 @@ def test_final_statuses_have_no_way_out(db, final):
         if new != final:
             with pytest.raises(InvalidMakeupTransition):
                 r.status = new
+    db.rollback()
+
+
+def test_approved_can_only_be_cancelled_when_the_exam_moves(db):
+    """FIX16 (החלטה 950): "אושרה" ← "בוטלה" היא היציאה היחידה."""
+    e = _exam(db)
+    r = _pending(db, e)
+    r.status = PostponeStatus.approved
+    for new in PostponeStatus:
+        if new not in (PostponeStatus.approved, PostponeStatus.cancelled):
+            with pytest.raises(InvalidMakeupTransition):
+                r.status = new
+    r.status = PostponeStatus.cancelled
     db.rollback()
 
 

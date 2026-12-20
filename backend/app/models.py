@@ -684,7 +684,8 @@ POSTPONE_TRANSITIONS: dict[PostponeStatus | None, frozenset[PostponeStatus]] = {
     None: frozenset({PostponeStatus.pending}),
     PostponeStatus.pending: frozenset({PostponeStatus.approved, PostponeStatus.rejected, PostponeStatus.cancelled,
                                        PostponeStatus.expired}),
-    PostponeStatus.approved: frozenset(),
+    # אושרה ← בוטלה: רק כשהמבחן זז לתאריך אחר (החלטה 950): החובה בוטלה ו"נדחה באישור" מתאפס
+    PostponeStatus.approved: frozenset({PostponeStatus.cancelled}),
     PostponeStatus.rejected: frozenset(),
     PostponeStatus.cancelled: frozenset(),
     PostponeStatus.expired: frozenset(),

@@ -65,6 +65,13 @@ class PostponementApproved(SystemEvent):
 
 
 @dataclass(frozen=True)
+class PostponementCancelled(SystemEvent):
+    """changes → attendance: בקשת דחייה שאושרה בוטלה כי המבחן זז לתאריך אחר; "נדחה באישור" חוזר ל"טרם הוזן"."""
+    request: PostponeRequest
+    actor: User | None = None
+
+
+@dataclass(frozen=True)
 class EventDateChanged(SystemEvent):
     """changes → conflicts, notifications, makeups."""
     event: Event
@@ -140,7 +147,7 @@ class MakeupSessionPublished(SystemEvent):
 ALL_EVENTS: tuple[type[SystemEvent], ...] = (
     EventPublished, AttendanceListApproved, AttendanceStatusCorrected, PostponementApproved, EventDateChanged,
     EventCancelled, InstitutionCalendarChanged, GroupMembershipChanged, MakeupResultEntered, DutyClosed,
-    DutyCreated, MakeupSessionPublished,
+    DutyCreated, MakeupSessionPublished, PostponementCancelled,
 )
 
 Handler = Callable[["Session", Any], None]
