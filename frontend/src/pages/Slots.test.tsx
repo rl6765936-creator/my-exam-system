@@ -6,7 +6,7 @@ import { T } from '../texts'
 import { impactLines, sessionsQuery, type Impact } from './Slots'
 
 const who = (id: number) => ({ request_id: id, student: 'א', event: 'ב', status_label: 'שובצה' })
-const none: Impact = { date_changed: true, targets_changed: false, notified: [], released: [], over_limit: [] }
+const none: Impact = { date_changed: true, targets_changed: false, notified: [], released: [], over_limit: [], pending_released: [] }
 
 describe('רשימת מועדי השלמה', () => {
   it('בונה את הסינון לשרת רק מהשדות שמולאו', () => {
@@ -29,6 +29,10 @@ describe('תצוגת ההשפעה לפני שינוי מועד', () => {
     expect(impactLines({ ...none, notified: [who(1), who(2)], released: [who(3)], over_limit: [who(1)] })).toEqual([
       T.sessions.impact.notified(2), T.sessions.impact.released(1), T.sessions.impact.overLimit(1),
     ])
+  })
+
+  it('מציגה גם בקשות ממתינות שיאבדו את היום (FIX50)', () => {
+    expect(impactLines({ ...none, pending_released: [who(4)] })).toEqual([T.sessions.impact.pendingReleased(1)])
   })
 
   it('בלי נבחנות מושפעות', () => {

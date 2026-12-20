@@ -1788,7 +1788,7 @@ export interface paths {
         /**
          * Preview Change
          * @description תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,
-         *     ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.
+         *     אילו בקשות ממתינות יאבדו את היום, ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום.
          */
         post: operations["preview_change_api_makeup_sessions__sid__preview_post"];
         delete?: never;

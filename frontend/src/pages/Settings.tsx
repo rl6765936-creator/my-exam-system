@@ -24,15 +24,15 @@ export default function Settings() {
         <PageHead title={T.settings.title} sub={T.settings.sub} />
         {has('coordinator') && (
           <>
-            <Field label={T.settings.landing}><Seg value={s.landing} onChange={(v) => setS({ ...s, landing: v })} options={[['home', T.settings.landingHome], ['board', T.settings.landingBoard]]} /></Field>
-            <Field label={T.settings.boardDays}><Seg value={Number(s.board_days)} onChange={(v) => setS({ ...s, board_days: v })} options={[[5, T.settings.days5], [10, T.settings.days10], [20, T.settings.days20]]} /></Field>
-            <Field label={T.settings.sort}><Seg value={s.sort} onChange={(v) => setS({ ...s, sort: v })} options={[['urgency', T.settings.sortUrgency], ['type', T.settings.sortType]]} /></Field>
-            <Field label={T.settings.zones}><div className="row wrap"><Z k="sent" l={T.settings.zoneSent} /><Z k="board" l={T.settings.zoneBoard} /><Z k="counters" l={T.settings.zoneCounters} /></div></Field>
-            <Field label={T.settings.approvalEmail} hint={T.approvals.emailHint}><Seg value={approvalEmailValue(s.approval_email)} onChange={(v) => setS({ ...s, approval_email: v })} options={[['immediate', T.settings.emailImmediate], ['digest', T.settings.emailDigest]]} /></Field>
-            <Field label={T.settings.boardFilter}><Seg value={s.board_filter} onChange={(v) => setS({ ...s, board_filter: v })} options={[['mine', T.settings.filterMine], ['my_students', T.settings.filterMyStudents], ['my_spec', T.settings.filterMySpec], ['all', T.settings.filterAll]]} /></Field>
+            <Field as="group" label={T.settings.landing}><Seg value={s.landing} onChange={(v) => setS({ ...s, landing: v })} options={[['home', T.settings.landingHome], ['board', T.settings.landingBoard]]} /></Field>
+            <Field as="group" label={T.settings.boardDays}><Seg value={Number(s.board_days)} onChange={(v) => setS({ ...s, board_days: v })} options={[[5, T.settings.days5], [10, T.settings.days10], [20, T.settings.days20]]} /></Field>
+            <Field as="group" label={T.settings.sort}><Seg value={s.sort} onChange={(v) => setS({ ...s, sort: v })} options={[['urgency', T.settings.sortUrgency], ['type', T.settings.sortType]]} /></Field>
+            <Field as="group" label={T.settings.zones}><div className="row wrap"><Z k="sent" l={T.settings.zoneSent} /><Z k="board" l={T.settings.zoneBoard} /><Z k="counters" l={T.settings.zoneCounters} /></div></Field>
+            <Field as="group" label={T.settings.approvalEmail} hint={T.approvals.emailHint}><Seg value={approvalEmailValue(s.approval_email)} onChange={(v) => setS({ ...s, approval_email: v })} options={[['immediate', T.settings.emailImmediate], ['digest', T.settings.emailDigest]]} /></Field>
+            <Field as="group" label={T.settings.boardFilter}><Seg value={s.board_filter} onChange={(v) => setS({ ...s, board_filter: v })} options={[['mine', T.settings.filterMine], ['my_students', T.settings.filterMyStudents], ['my_spec', T.settings.filterMySpec], ['all', T.settings.filterAll]]} /></Field>
           </>
         )}
-        <Field label={T.settings.boardView}><Seg value={s.board_view} onChange={(v) => setS({ ...s, board_view: v })} options={[['week', T.settings.viewWeek], ['month', T.settings.viewMonth]]} /></Field>
+        <Field as="group" label={T.settings.boardView}><Seg value={s.board_view} onChange={(v) => setS({ ...s, board_view: v })} options={[['week', T.settings.viewWeek], ['month', T.settings.viewMonth]]} /></Field>
         <button className="btn primary" onClick={save}>{T.settings.save}</button>
       </div>
       {has('coordinator') && (
