@@ -9,12 +9,14 @@
 
 - המפתחות, הסוגים וברירות המחדל רשומים כאן, ב-REGISTRY. ברירת המחדל משמשת כשאין שורה בטבלה
   (למשל במסד חדש לפני seed), והמיגרציה יוצרת שורה לכל מפתח.
-- הערכים נשמרים במטמון בזיכרון לכל היותר CACHE_SECONDS, ומתרעננים מיד בתהליך שבו נשמר שינוי.
-  תהליך אחר (למשל worker) רואה את השינוי אחרי פקיעת המטמון.
+- הערכים נשמרים במטמון בזיכרון לכל היותר CACHE_SECONDS, ומתרעננים מיד בתהליך שבו נשמר שינוי –
+  אחרי ה-commit, ושם גם רצים המאזינים (on_change). תהליך אחר (למשל worker) רואה את השינוי אחרי
+  פקיעת המטמון.
 - מפתח לא מוכר הוא שגיאה (KeyError), כדי שטעות הקלדה לא תחזיר בשקט ערך ריק.
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -22,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from ..clock import now
@@ -29,6 +32,8 @@ from ..models import Setting, User
 from .util import EVENT_TYPE_LABEL
 
 CACHE_SECONDS = 60
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -221,13 +226,48 @@ def invalidate() -> None:
 
 
 def on_change(key: str, fn: Callable[[Any], None]) -> None:
-    """פונקציה שתרוץ בתהליך הנוכחי אחרי שינוי של key (למשל תזמון מחדש של הסיכום היומי)."""
+    """פונקציה שתרוץ בתהליך הנוכחי אחרי שינוי של key (למשל תזמון מחדש של הסיכום היומי).
+
+    רצה רק אחרי שהשינוי נשמר (commit), כך שקריאה ל-get() בלי db כבר רואה את הערך החדש
+    (FIX55, החלטה 1250). מאזין שנכשל נרשם בלוג ולא מכשיל את השמירה, שכבר בוצעה."""
     _listeners.setdefault(key, []).append(fn)
+
+
+_PENDING = "app_settings.changed"  # מפתח ב-Session.info: ההגדרות שהשתנו בטרנזקציה ועוד לא נשמרו
+
+
+@event.listens_for(Session, "after_commit")
+def _after_commit(session: Session) -> None:
+    changed: dict[str, Any] | None = session.info.pop(_PENDING, None)
+    if not changed:
+        return
+    invalidate()  # מה שנכנס למטמון בין ה-flush ל-commit (מחיבור אחר) הוא הערך הישן
+    for key, value in changed.items():
+        for fn in list(_listeners.get(key, [])):
+            try:
+                fn(value)
+            except Exception:
+                log.exception("מאזין לשינוי ההגדרה %s נכשל", key)
+
+
+@event.listens_for(Session, "after_rollback")
+def _after_rollback(session: Session) -> None:
+    if session.info.pop(_PENDING, None):
+        invalidate()  # ייתכן שנקרא הערך שלא נשמר, דרך אותו session
 
 
 # ---------------- כתיבה ----------------
 
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+# מספר שלם בטקסט: ספרות ASCII בלבד ואורך מוגבל. isdigit() מאשרת גם "²" ו-"--5" (אחרי lstrip),
+# ו-int() נכשלת עליהן ב-ValueError שאינה SettingError – 500 במקום 422 (FIX55)
+_INT = re.compile(r"-?[0-9]{1,9}")
+
+# זוגות הגדרות שהראשונה חייבת להיות קטנה מהשנייה (FIX55, החלטה 1251): (קטנה, גדולה, הודעה)
+_ORDERED_PAIRS: list[tuple[str, str, str]] = [
+    ("voice.window_start", "voice.window_end", "תחילת חלון הצינתוק צריכה להיות לפני הסוף שלו"),
+    ("load.medium_from_percent", "load.heavy_from_percent", "סף העומס הבינוני צריך להיות נמוך מסף העומס הכבד"),
+]
 
 
 def validate(key: str, value: Any) -> Any:
@@ -240,9 +280,12 @@ def validate(key: str, value: Any) -> Any:
             if d.nullable:
                 return None
             raise SettingError("חובה למלא מספר")
-        if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).strip().lstrip("-").isdigit():
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
             raise SettingError("צריך להיות מספר שלם")
-        value = int(value)
+        if isinstance(value, str):
+            if not _INT.fullmatch(value.strip()):
+                raise SettingError("צריך להיות מספר שלם")
+            value = int(value.strip())
         if d.minimum is not None and value < d.minimum:
             raise SettingError(f"הערך המינימלי הוא {d.minimum}")
         if d.maximum is not None and value > d.maximum:
@@ -295,8 +338,24 @@ def validate(key: str, value: Any) -> Any:
     raise SettingError("סוג הגדרה לא מוכר")  # pragma: no cover
 
 
+def _current(db: Session, key: str) -> Any:
+    row = db.get(Setting, key)
+    return row.value if row is not None else REGISTRY[key].default
+
+
+def _check_pairs(db: Session, key: str, value: Any) -> None:
+    """הגדרות שתלויות זו בזו: חלון צינתוק הפוך או סף בינוני מעל הכבד נשמרו בלי שגיאה,
+    ואז שום צינתוק לא יצא / הצבע "בינוני" נעלם מהלוח (FIX55, החלטה 1251)."""
+    for low, high, msg in _ORDERED_PAIRS:
+        if key == low and not value < _current(db, high):
+            raise SettingError(msg)
+        if key == high and not _current(db, low) < value:
+            raise SettingError(msg)
+
+
 def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
-    """שומרת ערך חדש, רושמת בהיסטוריה, ומנקה את המטמון. ה-commit באחריות הקוראת."""
+    """שומרת ערך חדש ורושמת בהיסטוריה. ה-commit באחריות הקוראת; אחרי ה-commit המטמון מתנקה
+    והמאזינים רצים (_after_commit), וב-rollback הם לא רצים."""
     from .history import record
 
     value = validate(key, value)
@@ -304,6 +363,7 @@ def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
     old = row.value if row is not None else REGISTRY[key].default
     if old == value:
         return value
+    _check_pairs(db, key, value)
     if row is None:
         row = Setting(key=key)
         db.add(row)
@@ -313,9 +373,8 @@ def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
     record(db, "setting", 0, f"שינוי הגדרה: {REGISTRY[key].label}"[:100], actor=actor,
            old={"key": key, "value": old}, new={"key": key, "value": value})
     db.flush()
-    invalidate()
-    for fn in _listeners.get(key, []):
-        fn(value)
+    invalidate()  # קריאה עם אותו db רואה מיד את הערך החדש; אחרי commit המטמון מתנקה שוב
+    db.info.setdefault(_PENDING, {})[key] = value
     return value
 
 
