@@ -4,7 +4,7 @@ import { post } from '../api'
 import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Empty, Field, Loading, Modal, PageHead, useAct, useToast } from '../ui'
+import { Empty, Field, Loading, Modal, PageHead, useAct, useOnce, useToast } from '../ui'
 
 export type SuperRequest = {
   type: 'approval' | 'postpone' | 'eligibility' | 'makeup_change'
@@ -28,8 +28,9 @@ export default function SuperRequests() {
   const { data, error, reload } = useApi<SuperRequest[]>('/super/requests')
   const [open, setOpen] = useState<(SuperRequest & { approve: boolean }) | null>(null)
   const [reason, setReason] = useState('')
+  const [busy, once] = useOnce()
   const close = () => { setOpen(null); setReason('') }
-  const decide = async () => {
+  const decide = () => once(async () => {
     if (!open) return
     const r = await act(() => post<DecideOut>('/super/requests/decide', { type: open.type, id: open.id, approve: open.approve, reason }))
     if (r) {
@@ -39,7 +40,7 @@ export default function SuperRequests() {
       close()
       reload()
     }
-  }
+  })
   return (
     <div className="stack">
       <PageHead title={X.title} sub={X.sub} />
@@ -69,7 +70,7 @@ export default function SuperRequests() {
             <div><b>{open.title}</b><div className="muted">{open.subtitle}</div></div>
             <Field label={X.reason}><textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <div className="faint">{X.reasonHint}</div>
-            <button className="btn primary" disabled={!reason.trim()} onClick={decide}>{open.approve ? X.confirmApprove : X.confirmReject}</button>
+            <button className="btn primary" disabled={busy || !reason.trim()} onClick={decide}>{open.approve ? X.confirmApprove : X.confirmReject}</button>
           </div>
         </Modal>
       )}

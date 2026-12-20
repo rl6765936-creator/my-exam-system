@@ -2,7 +2,7 @@
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, selectinload
 
@@ -12,12 +12,12 @@ from ..services import app_settings, approvals, auth_security, coordinator_prefs
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
-    StudentSpecialization, StudentStatus, Subject, User, Debt, PostponeRequest,
+    GroupType, StudentSpecialization, StudentStatus, Subject, User, Debt, PostponeRequest,
 )
 from ..security import (
     STAFF, bad, create_token, forbid, get_current_user, has_role, hash_password,
     find_login_user, is_secretary, login_block_reason, needs_rehash, my_specialization_ids, my_subject_ids,
-    require_roles, verify_password,
+    require_roles, verify_password, verify_password_or_dummy,
     allowed_groups,
 )
 from ..serializers import student_out, user_out
@@ -39,6 +39,16 @@ class LoginIn(BaseModel):
 
 
 def _client_address(request: Request) -> str | None:
+    """מזהה הלקוחה להגבלת הקצב (FIX58, החלטה 1280).
+
+    ב-Render הכתובת נלקחת מהכותרת CLIENT_IP_HEADER (CF-Connecting-IP), ש-Cloudflare קובע ויש בה כתובת אחת.
+    X-Forwarded-For לא מתאים: את ראש הרשימה יכולה לכתוב מי ששולחת את הבקשה (וזו הכתובת ש-uvicorn שם
+    ב-request.client), ובסופה עלולה להיות כתובת של פרוקסי שמשותפת לכולן.
+    """
+    if settings.client_ip_header:
+        address = request.headers.get(settings.client_ip_header, "").strip()
+        if address:
+            return address
     return request.client.host if request.client else None
 
 
@@ -46,9 +56,13 @@ def _client_address(request: Request) -> str | None:
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     auth_security.check_rate("login", _client_address(request), db)
     u = find_login_user(db, body.username)
+    if u is not None:
+        u = auth_security.lock_row(db, u)  # בקשות מקבילות לאותו חשבון – אחת אחרי השנייה (FIX58)
     # נעילה (משימה 107): נבדקת לפני הסיסמה, ונראית אותו דבר גם למזהה שלא קיים
     auth_security.ensure_not_locked(db, u, body.username)
-    if u is None or not verify_password(body.password, u.password_hash):
+    # גם בלי משתמשת Argon2 רץ, כדי שזמן התגובה לא יגלה מי רשומה (החלטה 151, FIX58)
+    ok = verify_password_or_dummy(body.password, u.password_hash if u is not None else None)
+    if u is None or not ok:
         auth_security.register_failure(db, u, body.username)
         raise HTTPException(401, "פרטי הכניסה או הסיסמה שגויים")
     auth_security.register_success(u)
@@ -78,9 +92,17 @@ class ChangePasswordIn(BaseModel):
 
 
 @router.post("/auth/change-password")
-def change_password(body: ChangePasswordIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107)."""
+def change_password(body: ChangePasswordIn, request: Request, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).
+
+    ניחוש הסיסמה הנוכחית נספר כמו בהתחברות: הגבלת קצב, ונעילה אחרי auth.lockout_attempts (FIX58, החלטה 1281).
+    """
+    auth_security.check_rate("change-password", _client_address(request), db)
+    user = auth_security.lock_row(db, user)
+    auth_security.ensure_not_locked(db, user, user.username)
     if not verify_password(body.current_password, user.password_hash):
+        auth_security.register_failure(db, user, user.username)  # בסף: נעילה ו-423
         bad("הסיסמה הנוכחית שגויה")
     problem = auth_security.password_problem(db, body.new_password, body.current_password)
     if problem:
@@ -96,16 +118,30 @@ class ForgotPasswordIn(BaseModel):
 
 
 @router.post("/auth/reset-request")
-def forgot_password(body: ForgotPasswordIn, request: Request, db: Session = Depends(get_db)):
-    """שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107)."""
+def forgot_password(body: ForgotPasswordIn, request: Request, background: BackgroundTasks,
+                    db: Session = Depends(get_db)):
+    """שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).
+
+    הקישור והמייל נוצרים אחרי שהתשובה נשלחה, כדי שגם זמן התגובה לא יגלה מי רשומה (FIX58, החלטה 1280).
+    """
     auth_security.check_rate("forgot", _client_address(request), db)
     u = auth_security.staff_by_email(db, body.email)
     if u is not None:
+        background.add_task(_send_reset_link, u.id)
+    return {"ok": True, "message": auth_security.FORGOT_MESSAGE}
+
+
+def _send_reset_link(user_id: int) -> None:
+    """רצה אחרי התשובה, בחיבור משלה למסד."""
+    from ..db import SessionLocal
+    with SessionLocal() as db:
+        u = db.get(User, user_id)
+        if u is None or not u.active:
+            return
         raw = auth_security.create_reset_token(db, u)
         auth_security.send_reset_email(db, u, raw)
         record(db, "user", u.id, "בקשת קישור לאיפוס סיסמה", actor=None)
         db.commit()
-    return {"ok": True, "message": auth_security.FORGOT_MESSAGE}
 
 
 class ResetPasswordIn(BaseModel):
@@ -319,20 +355,20 @@ def basedata(user: User = Depends(get_current_user), db: Session = Depends(get_d
 
 
 @router.get("/groups/{group_type}/{group_id}/students")
-def group_students_api(group_type: str, group_id: int, user: User = Depends(require_roles(*STAFF)),
+def group_students_api(group_type: GroupType, group_id: int, user: User = Depends(require_roles(*STAFF)),
                        db: Session = Depends(get_db)):
-    from ..models import GroupType
+    # ערך לא מוכר בכתובת: 422 בפורמט האחיד, ולא 500 (FIX58)
     return [student_out(s, with_contact=False)
-            for s in group_students(db, GroupType(group_type), group_id or None, for_display=True)]
+            for s in group_students(db, group_type, group_id or None, for_display=True)]
 
 
 @router.get("/students")
-def list_students(q: str = "", status: str | None = None, home_class_id: int | None = None,
+def list_students(q: str = "", status: StudentStatus | None = None, home_class_id: int | None = None,
                   specialization_id: int | None = None,
                   user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     query = db.query(Student).options(*STUDENT_DISPLAY)
     if status:
-        query = query.filter(Student.status == StudentStatus(status))
+        query = query.filter(Student.status == status)
     if home_class_id:
         query = query.filter(Student.home_class_id == home_class_id)
     if specialization_id:
