@@ -7,7 +7,7 @@ import { useAuth } from '../auth'
 import { dateTime, long } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
 import { KitButton, ResultActions, ResultsByIdCard } from '../components/SessionResults'
 import { ImportPreview } from '../components/ImportPreview'
@@ -211,6 +211,7 @@ export function SlotPage() {
   const [comment, setComment] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<any>(null)
+  const [commenting, once] = useOnce()
   if (!s) return <Loading error={error} />
   const importResults = async () => {
     if (!file) return
@@ -273,7 +274,7 @@ export function SlotPage() {
             {has('coordinator', 'secretary') && (
               <>
                 <textarea placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />
-                <button className="btn sm primary" disabled={!comment.trim()} onClick={async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } }}>{S.addComment}</button>
+                <button className="btn sm primary" disabled={commenting || !comment.trim()} onClick={() => once(async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } })}>{S.addComment}</button>
               </>
             )}
           </div>
