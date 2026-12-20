@@ -142,6 +142,9 @@ def test_scope_my_students_and_my_spec(tx, sun):
     assert spec_event.id in ids and foreign.id not in ids
     # מזכירה: הטווח לא חל עליה
     assert foreign.id in _ids(_board(tx, SEC, sun, scope="my_students"))
+    # FIX2 (#197): מזכירה שבוחרת "ההתמחות שלי" לא מקבלת לוח ריק – הטווח לא חל עליה (החלטה 342). הוצע על ידי רות
+    sec_spec = _ids(_board(tx, SEC, sun, scope="my_spec"))
+    assert {shared.id, foreign.id, spec_event.id} <= sec_spec
 
 
 @pytest.mark.parametrize("kw", [{"scope": "bogus"}, {"group_type": "bogus"}])
@@ -162,11 +165,11 @@ def test_bad_range_is_400(tx, sun):
 # ---------------- מועדי השלמה ----------------
 
 def test_makeup_sessions_separate_with_students_count(tx, sun):
-    """מועדי השלמה בנפרד מהאירועים (עסקי §8.1). נספרות מי ששובצה ומי שממתינה לאישור שיבוץ."""
+    """מועדי השלמה בנפרד מהאירועים (עסקי §8.1). נספרות מי ששובצה ומי שממתינה לאישור המרכזת (מאז M4: awaiting_eligibility)."""
     a, b, c = _students(tx, 3)
     slot = _placed_makeup(tx, a, sun)
-    _placed_makeup(tx, b, sun, status=MRStatus.awaiting_placement)
-    # שתי בקשות נוספות לאותו מועד: אחת ממתינה לאישור שיבוץ, אחת בוטלה
+    _placed_makeup(tx, b, sun, status=MRStatus.awaiting_eligibility)
+    # שתי בקשות נוספות לאותו מועד: אחת ממתינה לאישור המרכזת, אחת בוטלה
     other_b = tx.query(MakeupRequest).join(MakeupRequest.debt).filter_by(student_id=b.id).one()
     other_b.slot_id = slot.id
     c_slot = _placed_makeup(tx, c, sun, status=MRStatus.cancelled)
@@ -244,3 +247,9 @@ def test_api_roles(client, as_, who):
 def test_api_bad_type_is_422(client, as_):
     r = client.get("/api/calendar/central?start=2026-12-01&end=2026-12-07&type=bogus", headers=as_(SEC))
     assert r.status_code in (400, 422)
+
+
+def test_old_board_endpoint_removed(client, as_):
+    """FIX2 (#197, החלטה 577): הלוח הישן GET /api/board הוסר. הלוח המרכזי לצוות הוא /api/calendar/central."""
+    r = client.get("/api/board?start=2026-01-01&end=2026-01-31", headers=as_("miriam"))
+    assert r.status_code in (404, 405)

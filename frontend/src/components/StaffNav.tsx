@@ -29,7 +29,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/coordinator/events', T.nav.coordinator.events)}
           {L('/coordinator/debts', T.nav.coordinator.debts)}
           {L('/coordinator/eligibility', T.makeups.eligTitle)}
-          {L('/coordinator/missing', T.nav.coordinator.missing)}
+          {L('/coordinator/makeup-lookup', T.makeups.lookupNav)}
           {L('/quiz-records', T.quizzes.nav)}
           {L('/postpone', T.nav.coordinator.postpones)}
           {!has('secretary') && L('/makeup-sessions', T.sessions.nav)}
@@ -42,7 +42,6 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
         <>
           <div className="nav-sec">{T.nav.sections.secretary}</div>
           {L('/secretary/today', T.nav.secretary.today)}
-          {L('/secretary/assignments', T.nav.secretary.assignments)}
           {L('/makeup-sessions', T.sessions.nav)}
           {L('/debts', T.nav.secretary.allDebts)}
           {L('/secretary/calls', T.nav.secretary.calls)}
@@ -53,7 +52,6 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/secretary/students', T.nav.secretary.students)}
           {L('/secretary/graduates', T.nav.secretary.graduates)}
           {L('/secretary/calendar', T.nav.secretary.calendar)}
-          {L('/reports/missing', T.nav.secretary.missingReport)}
           {L('/reports/old-debts', T.nav.secretary.oldDebts)}
           {!has('coordinator') && L('/approvals', T.approvals.nav)}
         </>
@@ -61,7 +59,6 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
       {has('management') && (
         <>
           <div className="nav-sec">{T.nav.sections.management}</div>
-          {L('/reports/missing', T.nav.management.missingReport)}
           {!has('coordinator', 'secretary') && L('/quiz-records', T.quizzes.nav)}
           {L('/debts', T.nav.management.openDebts)}
         </>

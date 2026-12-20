@@ -19,16 +19,18 @@ from ..models import (
 from ..security import bad
 from . import app_settings
 from .history import record
+from . import bus
 from .makeup import (
-    cancel_calls_for, makeups_on_day, pending_exception, schedule_call, set_mr_status, set_session_status,
-    slot_examinees,
+    cancel_calls_for, makeups_on_day, schedule_call, set_mr_status, set_session_status, slot_examinees,
 )
 from .notify import coordinators, notify, notify_many, secretaries
 from .school_calendar import SchoolDays
 from .util import fmt_date, fmt_time
 
-# מי "משובצת" למועד לצורך הודעות, שחרור בביטול וטופס חסר: כל מי שבחרה בו ועוד לא נבחנה (החלטה 253)
-ASSIGNED = (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.awaiting_exception)
+# מי "משובצת" למועד לצורך הודעות, שחרור בביטול וטופס חסר (החלטה 253). מאז M4 רק "שובצה": בקשה שממתינה
+# לאישור המרכזת לא מופיעה ברשימת היום (הצעה §4), ומטופלת ב-makeup_placement.release_pending (החלטה 319)
+ASSIGNED = (MRStatus.placed,)
+PENDING = (MRStatus.awaiting_eligibility,)
 # מועד שעוד אפשר לשנות או לבטל (SESSION_TRANSITIONS: רק מ"פורסם" או "שונה")
 OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
 
@@ -78,6 +80,7 @@ def create_session(db: Session, d: date, t: time, subject_ids: list[int], event_
                 "exams": [x.title for x in events]})
     notify_many(db, coordinators(db), kind="session_published", title=f"פורסם מועד השלמה: {_when(s)}",
                 body=_names(s), link=f"/slots/{s.id}", ref_type="slot", ref_id=s.id)
+    bus.publish(db, bus.MakeupSessionPublished(slot=s, actor=actor))  # M4: שיבוץ אוטומטי של מי שלא עברה
     return s
 
 
@@ -89,6 +92,7 @@ class ChangePlan:
     keep: list[MakeupRequest] = field(default_factory=list)       # נשארות משובצות ומקבלות הודעה
     release: list[MakeupRequest] = field(default_factory=list)    # המבחן שלהן הוצא מהמועד ← חזרה לבחירת מועד
     over_limit: list[MakeupRequest] = field(default_factory=list)  # בתאריך החדש יהיו לה יותר מ-max_per_day
+    pending_release: list[MakeupRequest] = field(default_factory=list)  # ממתינות לאישור שהמבחן שלהן הוצא (M4)
     date_changed: bool = False
     targets_changed: bool = False
 
@@ -107,14 +111,18 @@ def plan_change(db: Session, s: MakeupSlot, d: date, t: time, subjects: list[Sub
         plan.keep.append(mr)
         if d != s.date and len(makeups_on_day(db, mr.debt.student_id, d, exclude_mr=mr.id)) >= limit:
             plan.over_limit.append(mr)
+    for mr in slot_examinees(db, s, PENDING):
+        if mr.debt.event_id not in event_ids and mr.debt.subject_id not in subject_ids:
+            plan.pending_release.append(mr)
     return plan
 
 
 def _release(db: Session, mr: MakeupRequest, actor: User, reason: str, title: str) -> None:
-    """שיבוץ שמתבטל בגלל המועד: חזרה ל"אפשר לבחור מועד", הזכאות נשמרת (עסקי §7.1.1 #3)."""
-    ex = pending_exception(db, mr)
-    if ex and ex.status == "pending":
-        ex.status = "cancelled"
+    """שיבוץ שמתבטל בגלל המועד: חזרה ל"אפשר לבחור מועד", הזכאות נשמרת (עסקי §7.1.1 #3, הצעה §6.3).
+    בקשת החלפה שממתינה לשיבוץ הזה מתבטלת: אין יותר מה להחליף."""
+    from ..models import SlotChangeRequest
+    for cr in db.query(SlotChangeRequest).filter_by(request_id=mr.id, status="pending").all():
+        cr.status = "cancelled"
     cancel_calls_for(db, mr)
     set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, reason)
     mr.slot_id = None
@@ -147,8 +155,13 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
                 "exams": [x.title for x in events]})
     for mr in plan.release:
         _release(db, mr, actor, reason, f"המבחן ב{mr.debt.event.title} הוצא ממועד ההשלמה")
+    if plan.pending_release:
+        from .makeup_placement import release_pending
+        release_pending(db, s, actor, reason, only=plan.pending_release)
     if plan.date_changed:
-        for mr in plan.keep:
+        # גם מי שממתינה לאישור המרכזת עם היום הזה (M4): היום שלה זז
+        waiting = [m for m in slot_examinees(db, s, PENDING) if m not in plan.pending_release]
+        for mr in plan.keep + waiting:
             notify(db, mr.debt.student, "session_changed", f"מועד ההשלמה ב{mr.debt.event.title} שונה",
                    body=f"המועד החדש: {_when(s)}. {reason}", link="/me/makeups", group_key=f"session-change-{s.id}")
             if mr.status == MRStatus.placed:
@@ -163,7 +176,8 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
 # ---------------- ביטול (027) ----------------
 
 def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
-    """ביטול עם נימוק חובה. כל השיבוצים חוזרים ל"אפשר לבחור מועד" (הזכאות נשמרת). מחזיר כמה שוחררו."""
+    """ביטול עם נימוק חובה. כל השיבוצים חוזרים ל"אפשר לבחור מועד" (הזכאות נשמרת). בקשות שממתינות לאישור
+    נשארות ממתינות, בלי יום (החלטה 319). מחזיר כמה שוחררו (משובצות וממתינות)."""
     reason = (reason or "").strip()
     if not reason:
         bad("נימוק הוא שדה חובה")
@@ -173,9 +187,11 @@ def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
     set_session_status(db, s, SlotStatus.cancelled, actor, reason)  # 409 אם המועד כבר התקיים או בוטל
     for mr in released:
         _release(db, mr, actor, reason, f"מועד ההשלמה ב{mr.debt.event.title} בוטל")
+    from .makeup_placement import release_pending
+    pending = release_pending(db, s, actor, reason)
     notify_many(db, coordinators(db), kind="session_cancelled", title=f"מועד השלמה בוטל: {_when(s)}",
                 body=f"{_names(s)}. {reason}", link=f"/slots/{s.id}", ref_type="slot", ref_id=s.id)
-    return len(released)
+    return len(released) + pending
 
 
 # ---------------- הערות (026) ----------------

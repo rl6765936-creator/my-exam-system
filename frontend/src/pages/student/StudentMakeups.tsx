@@ -1,45 +1,49 @@
+// ההשלמות שלי (M3, ומאז M4 #153): כרטיס לכל חובה פתוחה. "השלמה" = יום וסיבה בשלב אחד.
+// עד שהמרכזת מאשרת, היום מוצג באפור. אחרי השיבוץ: צינתוק, החלפת יום וביטול.
 import { useState } from 'react'
 import { post } from '../../api'
 import { long, short } from '../../dates'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
-import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, useAct } from '../../ui'
+import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, useAct, useToast } from '../../ui'
 
 const M = T.makeups
 
 /** כרטיס חובה מ-GET /me/duties (השדות בשרת: services/makeup_requests.duty_card). */
 export type DutyCard = {
   id: number; subject: string; event: string; event_date: string; reason: string; reason_code: string
-  status: string | null; status_label: string; next_action: 'request' | 'pick' | 'assigned' | null
+  status: string | null; status_label: string; next_action: 'request' | 'pending' | 'pick' | 'assigned' | null
   attempts: number; request_opened_at: string | null; request_id: number | null
-  slot?: { date: string; time: string }; call_pref?: string; can_request_change?: boolean; change_request_pending?: boolean
+  needs_approval?: boolean; in_person?: boolean; request_reason?: string | null
+  slot?: { id?: number; date: string; time: string; pending?: boolean }; call_pref?: string
   can_return_to_original?: boolean
+  can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
 }
+type Duties = { cards: DutyCard[]; call_options: { value: string; label: string }[]; reasons?: string[]; other_reason?: string }
+type SlotOption = { id: number; date: string; time: string; full: boolean; current?: boolean }
+type Dialog = { card: DutyCard; mode: 'request' | 'pick' } | null
 
 export default function StudentMakeups() {
   const act = useAct()
-  const { data, error, reload } = useApi<{ cards: DutyCard[]; call_options: { value: string; label: string }[] }>('/me/duties')
-  const [sel, setSel] = useState<number[]>([])
-  const [pick, setPick] = useState<DutyCard | null>(null)
-  const [change, setChange] = useState<{ card: DutyCard; kind: string } | null>(null)
+  const { data, error, reload } = useApi<Duties>('/me/duties')
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [cancelOf, setCancelOf] = useState<DutyCard | null>(null)
   if (!data) return <Loading error={error} />
-  const requestable = data.cards.filter((c) => c.next_action === 'request')
+  const withdraw = async (c: DutyCard, reason?: string) => {
+    const r = await act(() => post<{ result: string }>(`/me/makeups/${c.id}/withdraw`, { reason }))
+    if (r) {
+      setCancelOf(null)
+      reload()
+    }
+    return r
+  }
   return (
     <div className="stack">
-      <PageHead title={M.mineTitle} sub={M.mineSub}>
-        {requestable.length > 0 && (
-          <button className="btn primary" disabled={!sel.length} onClick={async () => {
-            if (await act(() => post('/makeup-requests', { duty_ids: sel }), M.sent)) { setSel([]); reload() }
-          }}>{M.send(sel.length)}</button>
-        )}
-      </PageHead>
+      <PageHead title={M.mineTitle} sub={M.mineSub} />
       {!data.cards.length ? <Empty>{M.noDuties}</Empty> : (
         <div className="grid2">
           {data.cards.map((c) => (
             <div key={c.id} className="debt-card">
-              <div className="side-check">
-                {c.next_action === 'request' && <input type="checkbox" checked={sel.includes(c.id)} onChange={(e) => setSel(e.target.checked ? [...sel, c.id] : sel.filter((x) => x !== c.id))} aria-label={M.select(c.subject)} />}
-              </div>
               <div className="body stack-sm">
                 <div className="row spread top">
                   <div>
@@ -50,14 +54,28 @@ export default function StudentMakeups() {
                       {c.request_opened_at && <> · {M.openedAt} {short(c.request_opened_at.slice(0, 10))}</>}
                     </div>
                   </div>
-                  <span className={'stamp'} style={{ color: c.next_action === 'pick' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
+                  <span className={'stamp'} style={{ color: c.next_action === 'pick' || c.next_action === 'request' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
                 </div>
-                {c.slot && <div style={{ fontSize: 19 }}><Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span></div>}
-                {c.next_action === 'pick' && <button className="btn mark" onClick={() => setPick(c)}>{M.pick}</button>}
+                {c.slot && (
+                  <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19, opacity: c.slot.pending ? 0.6 : 1 }}>
+                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> בשעה <span className="num">{c.slot.time}</span>
+                    {c.slot.pending && <span className="tag" style={{ marginRight: 8 }}>{M.pendingNote}</span>}
+                  </div>
+                )}
+                {c.next_action === 'pending' && c.in_person && <div className="note plain">{M.inPersonNote}</div>}
+                {c.request_reason && c.next_action === 'pending' && <div className="faint">{M.yourReason}: {c.request_reason}</div>}
                 {c.can_return_to_original && (
                   <div className="note plain stack-sm">
                     <div>{M.returnNote}</div>
                     <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
+                  </div>
+                )}
+                {c.next_action === 'request' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
+                {c.next_action === 'pick' && <button className="btn mark" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
+                {c.next_action === 'pending' && (
+                  <div className="row wrap">
+                    <button className="btn sm" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
+                    <button className="btn sm ghost" onClick={() => withdraw(c)}>{M.withdrawRequest}</button>
                   </div>
                 )}
                 {c.next_action === 'assigned' && (
@@ -67,10 +85,15 @@ export default function StudentMakeups() {
                         {data.call_options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                       </select>
                     </Field>
-                    {c.change_request_pending ? <span className="tag mark">בקשת שינוי ממתינה למזכירות</span> : c.can_request_change && (
+                    {c.change_request_pending ? (
                       <>
-                        <button className="btn sm" onClick={() => setChange({ card: c, kind: 'change' })}>בקשת שינוי</button>
-                        <button className="btn sm ghost" onClick={() => setChange({ card: c, kind: 'cancel' })}>ביטול השיבוץ</button>
+                        <span className="tag mark">{c.change_to ? M.changePending(short(c.change_to.date)) : M.cancelPending}</span>
+                        <button className="btn sm ghost" onClick={() => withdraw(c)}>{M.withdrawChange}</button>
+                      </>
+                    ) : c.can_request_change && (
+                      <>
+                        <button className="btn sm" onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.changeDay}</button>
+                        <button className="btn sm ghost" onClick={() => (c.needs_approval ? setCancelOf(c) : withdraw(c))}>{M.cancelPlaced}</button>
                       </>
                     )}
                   </div>
@@ -80,32 +103,72 @@ export default function StudentMakeups() {
           ))}
         </div>
       )}
-      {pick && <PickSlot card={pick} onClose={() => { setPick(null); reload() }} />}
-      {change && (
-        <Modal title={change.kind === 'cancel' ? 'ביטול שיבוץ' : 'בקשת שינוי מועד'} onClose={() => setChange(null)}>
-          <ReasonBox label="סיבה" sendText="שליחה למזכירות" onCancel={() => setChange(null)}
-            onSend={async (t) => { if (await act(() => post(`/me/makeups/${change.card.id}/change`, { kind: change.kind, reason: t }), 'הבקשה נשלחה')) { setChange(null); reload() } }} />
+      {dialog && (
+        <DayDialog card={dialog.card} mode={dialog.mode} reasons={data.reasons ?? []} other={data.other_reason ?? 'אחר'}
+          onClose={() => { setDialog(null); reload() }} />
+      )}
+      {cancelOf && (
+        <Modal title={M.cancelTitle} onClose={() => setCancelOf(null)}>
+          <ReasonBox label={M.cancelReason} sendText={M.cancelSend} onCancel={() => setCancelOf(null)}
+            onSend={async (t) => { await withdraw(cancelOf, t) }} />
         </Modal>
       )}
     </div>
   )
 }
 
-function PickSlot({ card, onClose }: { card: DutyCard; onClose: () => void }) {
+/** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה. */
+export function DayDialog({ card, mode, reasons, other, onClose }: {
+  card: DutyCard; mode: 'request' | 'pick'; reasons: string[]; other: string; onClose: () => void
+}) {
   const act = useAct()
-  const { data } = useApi<any[]>(`/me/makeups/${card.id}/slots`)
+  const toast = useToast()
+  const { data } = useApi<SlotOption[]>(`/me/makeups/${card.id}/slots`)
+  const [slot, setSlot] = useState<number | null>(null)
+  const [reason, setReason] = useState('')
+  const [text, setText] = useState('')
+  const changing = card.next_action === 'assigned'
+  const reasonOk = mode === 'pick' || (reason && reason !== other) || text.trim()
+  const send = async () => {
+    if (slot == null) return
+    if (mode === 'request') {
+      const r = await act(() => post<{ status: string }>(`/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
+      if (r) { toast(r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
+    } else {
+      const r = await act(() => post<{ result: string }>(`/me/makeups/${card.id}/pick`, { slot_id: slot }))
+      if (r) { toast(r.result === 'change_requested' ? M.changeSent : r.result === 'pending' ? M.sentPending : M.changed); onClose() }
+    }
+  }
   return (
-    <Modal title={`בחירת מועד: ${card.subject}`} onClose={onClose}>
-      {!data ? <Loading /> : !data.length ? <Empty>אין כרגע מועד מתאים. נעדכן אותך כשיפורסם</Empty> : (
+    <Modal title={mode === 'request' ? M.requestTitle(card.subject) : changing || card.next_action === 'pending' ? M.changeTitle(card.subject) : `${M.pick}: ${card.subject}`} onClose={onClose}>
+      {!data ? <Loading /> : !data.length ? <Empty>{M.noDays}</Empty> : (
         <div className="stack-sm">
+          <div className="faint">{M.chooseDay}</div>
           {data.map((s) => (
-            <button key={s.id} className="btn" style={{ width: '100%', justifyContent: 'space-between' }} onClick={async () => {
-              if (await act(() => post(`/me/makeups/${card.id}/pick`, { slot_id: s.id }), s.needs_approval ? 'נשלח. היום הזה דורש אישור מרכזת' : 'נבחר. ממתין לאישור המזכירות')) onClose()
-            }}>
+            <button key={s.id} type="button" className={'btn' + (slot === s.id ? ' primary' : '')} disabled={s.full || s.current}
+              aria-pressed={slot === s.id} style={{ width: '100%', justifyContent: 'space-between' }} onClick={() => setSlot(s.id)}>
               <span>{long(s.date)} · <span className="num">{s.time}</span></span>
-              {s.needs_approval && <span className="tag mark">דורש אישור מרכזת</span>}
+              {s.current ? <span className="tag">{M.currentDay}</span> : s.full && <span className="tag mark">{M.dayFull}</span>}
             </button>
           ))}
+          {mode === 'request' && (
+            <>
+              <Field label={M.chooseReason}>
+                <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label={M.chooseReason}>
+                  <option value="">{M.reasonPlaceholder}</option>
+                  {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </Field>
+              <Field label={reason === other ? M.otherNeedsText : M.freeText}>
+                <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label={M.freeText} />
+              </Field>
+            </>
+          )}
+          {changing && card.needs_approval && <div className="note plain">{M.changeNeedsApproval}</div>}
+          <div className="row">
+            <button className="btn primary" disabled={slot == null || !reasonOk} onClick={send}>{M.sendRequest}</button>
+            <button className="btn ghost" onClick={onClose}>ביטול</button>
+          </div>
         </div>
       )}
     </Modal>

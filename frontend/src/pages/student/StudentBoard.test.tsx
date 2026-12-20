@@ -25,7 +25,7 @@ const TABS = [{ key: 'all', label: 'הכול' }, { key: HOME, label: 'כיתה 1
 
 const ev = (over: Partial<BoardItem>): BoardItem => ({
   id: 1, kind: 'event', type: 'internal_exam', type_label: 'מבחן פנימי', title: 'מבחן', date: TODAY, time: '09:00',
-  group: 'כיתה 1', group_type: 'home_class', group_id: 1, tab: HOME, is_new: false, moved: false, ...over,
+  group: 'כיתה 1', group_type: 'home_class', group_id: 1, tab: HOME, is_new: false, moved: false, pending: false, ...over,
 })
 const ITEMS: BoardItem[] = [
   ev({ id: 1, title: 'מבחן בתנ"ך' }),

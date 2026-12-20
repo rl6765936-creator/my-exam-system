@@ -9,6 +9,7 @@ import { useApi } from './hooks'
 import { T } from './texts'
 import { Icon, ToastProvider } from './ui'
 import { useIdleLogout } from './idle'
+import { useRestDay } from './restDay'
 import { STUDENT_NAV } from './studentNav'
 import Login from './pages/Login'
 import ChangePassword from './pages/auth/ChangePassword'
@@ -22,7 +23,7 @@ import EventPage from './pages/EventPage'
 import MyEvents from './pages/MyEvents'
 import Debts from './pages/Debts'
 import { SlotPage, Slots } from './pages/Slots'
-import Assignments from './pages/Assignments'
+import MakeupLookup from './pages/MakeupLookup'
 import Calls from './pages/Calls'
 import Graduates from './pages/Graduates'
 import { ImportQueue, Imports } from './pages/Imports'
@@ -32,20 +33,33 @@ import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
 import Admin from './pages/Admin'
 import SystemSettings from './pages/SystemSettings'
-import { MissingReport, OldDebts } from './pages/Reports'
+import { OldDebts } from './pages/Reports'
 import Settings from './pages/Settings'
 import Postpones from './pages/Postpones'
 import Demo from './pages/Demo'
 import StudentHome from './pages/student/StudentHome'
 import StudentMakeups from './pages/student/StudentMakeups'
-import { StudentMissing, StudentRequests, StudentResults } from './pages/student/StudentLists'
+import { StudentRequests, StudentResults } from './pages/student/StudentLists'
 import { ApprovalPage, ApprovalsList } from './pages/Approvals'
 import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
 import MySettings from './pages/MySettings'
 
+/** שבת וחג (החלטה 900): השרת סגור, ובמקום כל מסך מוצגת הודעה עם שעת הפתיחה. */
+function RestClosed({ message }: { message: string }) {
+  return (
+    <div className="card" style={{ maxWidth: 520, margin: '80px auto', textAlign: 'center' }}>
+      <h1>{T.app.restTitle}</h1>
+      <p>{message}</p>
+      <button className="btn" onClick={() => window.location.reload()}>{T.app.restRetry}</button>
+    </div>
+  )
+}
+
 export default function App() {
   const { me, loading } = useAuth()
+  const rest = useRestDay()
+  if (rest) return <RestClosed message={rest} />
   if (loading) return <div className="empty" style={{ margin: 60 }}>{T.app.loading}</div>
   return (
     <ToastProvider>
@@ -65,7 +79,6 @@ export default function App() {
             {/* תלמידה. ההרשאות לכל מסך: ROUTE_ROLES ב-access.tsx */}
             <Route path="/me" element={<RequireRole pattern="/me"><StudentHome /></RequireRole>} />
             <Route path="/me/makeups" element={<RequireRole pattern="/me/makeups"><StudentMakeups /></RequireRole>} />
-            <Route path="/me/missing" element={<RequireRole pattern="/me/missing"><StudentMissing /></RequireRole>} />
             <Route path="/me/requests" element={<RequireRole pattern="/me/requests"><StudentRequests /></RequireRole>} />
             <Route path="/me/results" element={<RequireRole pattern="/me/results"><StudentResults /></RequireRole>} />
             {/* צוות */}
@@ -77,12 +90,11 @@ export default function App() {
             <Route path="/coordinator/events" element={<RequireRole pattern="/coordinator/events"><MyEvents /></RequireRole>} />
             <Route path="/coordinator/debts" element={<RequireRole pattern="/coordinator/debts"><Debts mine /></RequireRole>} />
             <Route path="/coordinator/eligibility" element={<RequireRole pattern="/coordinator/eligibility"><Eligibility /></RequireRole>} />
+            <Route path="/coordinator/makeup-lookup" element={<RequireRole pattern="/coordinator/makeup-lookup"><MakeupLookup /></RequireRole>} />
             <Route path="/coordinator/settings" element={<RequireRole pattern="/coordinator/settings"><MySettings /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
-            <Route path="/coordinator/missing" element={<RequireRole pattern="/coordinator/missing"><MissingReport /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
             <Route path="/secretary/today" element={<RequireRole pattern="/secretary/today"><SecretaryToday /></RequireRole>} />
-            <Route path="/secretary/assignments" element={<RequireRole pattern="/secretary/assignments"><Assignments /></RequireRole>} />
             <Route path="/makeup-sessions" element={<RequireRole pattern="/makeup-sessions"><Slots /></RequireRole>} />
             <Route path="/slots/:id" element={<RequireRole pattern="/slots/:id"><SlotPage /></RequireRole>} />
             <Route path="/secretary/queue" element={<RequireRole pattern="/secretary/queue"><ImportQueue /></RequireRole>} />
@@ -93,7 +105,6 @@ export default function App() {
             <Route path="/secretary/calendar" element={<RequireRole pattern="/secretary/calendar"><InstitutionCalendar /></RequireRole>} />
             <Route path="/secretary/students" element={<RequireRole pattern="/secretary/students"><Students /></RequireRole>} />
             <Route path="/debts" element={<RequireRole pattern="/debts"><Debts /></RequireRole>} />
-            <Route path="/reports/missing" element={<RequireRole pattern="/reports/missing"><MissingReport /></RequireRole>} />
             <Route path="/reports/old-debts" element={<RequireRole pattern="/reports/old-debts"><OldDebts /></RequireRole>} />
             <Route path="/admin" element={<RequireRole pattern="/admin"><Admin /></RequireRole>} />
             <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />

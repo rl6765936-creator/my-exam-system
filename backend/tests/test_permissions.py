@@ -7,7 +7,7 @@ from app.clock import today
 from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Subject, User
 from app.security import in_coordinator_scope, in_scope, scope_filter
 
-BOARD = "/api/board?start=2026-01-01&end=2027-12-31"
+BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
 
 # תפקיד -> משתמשת דמו
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
@@ -27,7 +27,8 @@ MATRIX = [
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
-    ("/api/assignments", {SEC, SUPER}),
+    # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
+    ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
     ("/api/graduates", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
@@ -42,6 +43,8 @@ MATRIX = [
     # שרשרת החלפות (C2 #166): POST /api/events/{id}/chain[/preview] ו-POST /api/me/makeups/{id}/return-to-original
     # נבדקות לכל תפקיד ב-test_chain.py (צריכות אירוע בעלות מרכזת, ושרשרת שבוצעה)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
+    # E6 (#155): PATCH /api/events/{id}/details, DELETE /api/events/{id}/files/{fid} ו-GET /api/audit?entity=&entity_id=
+    # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
     ("/api/admin/users", {SUPER}),

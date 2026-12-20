@@ -570,9 +570,9 @@ def test_api_draft_private_not_counted_and_message(client, as_, db, fresh):
     assert client.get(f"/api/events/{eid}", headers=as_(COORD)).status_code == 200
     for who in ("chana", KODESH, SEC, MGMT):
         assert client.get(f"/api/events/{eid}", headers=as_(who)).status_code == 404, who
-    board = client.get(f"/api/board?start={d}&end={d}", headers=as_("chana")).json()
+    board = client.get(f"/api/calendar/central?start={d}&end={d}", headers=as_("chana")).json()
     assert eid not in {e["id"] for e in board["events"]}
-    mine = client.get(f"/api/board?start={d}&end={d}", headers=as_(COORD)).json()
+    mine = client.get(f"/api/calendar/central?start={d}&end={d}", headers=as_(COORD)).json()
     assert eid in {e["id"] for e in mine["events"]}
     assert client.get(f"/api/me/events?start={d}&end={d}", headers=as_(STUDENT)).status_code == 200
     me = client.get(f"/api/me/events?start={d}&end={d}", headers=as_(STUDENT)).json()

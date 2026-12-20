@@ -15,8 +15,10 @@ def test_approved_list_created_debts(db):
 
 def test_correction_cancels_debt(db):
     talmida = db.query(User).filter_by(username="talmida").one()
-    d = (db.query(Debt).filter_by(status=DebtStatus.open).filter(Debt.reason == mk.DebtReason.absent,
-                                                                  Debt.student_id != talmida.student_id).first())
+    # חובה שנוצרה מרשימת נוכחות (לא החובה של הבוגרת בנתוני הדמו, שאין לה שורת נוכחות)
+    d = next(x for x in db.query(Debt).filter_by(status=DebtStatus.open).filter(
+        Debt.reason == mk.DebtReason.absent, Debt.student_id != talmida.student_id).order_by(Debt.id)
+        if any(r.student_id == x.student_id for r in ae.results_for(db, x.event)))
     e = d.event
     coord = ae.approver_for_list(db, e)
     # U1: לפני רשימת מי שלא עברה התיקון הוא ל"נכחה", ואחריה ל"עברה"
@@ -40,21 +42,26 @@ def test_postpone_approved_makes_request_eligible(client, as_, db):
 def test_full_makeup_flow(client, as_, db):
     talmida = db.query(User).filter_by(username="talmida").one()
     cards = client.get("/api/me/duties", headers=as_("talmida")).json()["cards"]
-    card = next(c for c in cards if c["next_action"] == "request")
-    did = card["id"]
-    assert client.post("/api/makeup-requests", headers=as_("talmida"), json={"duty_ids": [did]}).status_code == 200
+    # M4: "השלמה" – יום וסיבה בשלב אחד, והמרכזת מאשרת (בלי אישור שיבוץ של המזכירות)
+    did = None
+    for c in cards:
+        if c["next_action"] != "request":
+            continue
+        slots = [s for s in client.get(f"/api/me/makeups/{c['id']}/slots", headers=as_("talmida")).json()
+                 if not s["full"]]
+        if slots:
+            did = c["id"]
+            break
+    assert did, "יש חובה עם יום השלמה מתאים"
+    r = client.post(f"/api/me/makeups/{did}/request", headers=as_("talmida"),
+                    json={"slot_id": slots[0]["id"], "reason": "מחלה"})
+    assert r.status_code == 200, r.text
     db.expire_all()
     mr = db.query(MakeupRequest).join(Debt).filter(Debt.id == did).order_by(MakeupRequest.id.desc()).first()
-    assert mr.status == MRStatus.awaiting_eligibility
+    assert mr.status == MRStatus.awaiting_eligibility and mr.slot_id == slots[0]["id"]
     coord = mr.debt.subject.coordinator.username
     r = client.post("/api/makeup-requests/eligibility", headers=as_(coord), json={"ids": [mr.id], "approve": True})
     assert r.status_code == 200, r.text
-    slots = client.get(f"/api/me/makeups/{did}/slots", headers=as_("talmida")).json()
-    assert slots, "יש מועד השלמה מתאים"
-    r = client.post(f"/api/me/makeups/{did}/pick", headers=as_("talmida"), json={"slot_id": slots[0]["id"]})
-    assert r.status_code == 200, r.text
-    r = client.post("/api/assignments/approve", headers=as_("sara"), json={"ids": [mr.id]})
-    assert r.status_code == 200
     db.expire_all()
     mr = db.get(MakeupRequest, mr.id)
     assert mr.status == MRStatus.placed
