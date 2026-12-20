@@ -49,7 +49,7 @@ BAD_CONTEXT = "הקשר הייבוא לא תקין"
 
 
 def _import_context(context: str) -> dict:
-    """השדה context של ההעלאה: אובייקט JSON. כל ערך אחר – 400 ולא 500 (FIX40, החלטה 1100)."""
+    """השדה context של ההעלאה: אובייקט JSON. כל ערך אחר – 400 ולא 500 (FIX40, החלטה 1140)."""
     import json
     try:
         ctx = json.loads(context or "{}")
