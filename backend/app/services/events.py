@@ -270,6 +270,8 @@ def expire_and_remind(db: Session) -> dict:
 # ---------------- שינוי תאריך (082, 083) ----------------
 
 def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
+    if new_date == event.date:  # FIX23 (#264): אחרת האירוע מסומן "הוזז" והתלמידות מקבלות "הוקדם" (עסקי §5.2.5)
+        return "התאריך החדש זהה לתאריך הנוכחי"
     # FIX11 (#228): לא מזיזים אירוע שכבר התקיים, ולא מזיזים אל היום או אל העבר (תלמידות היו מקבלות "הוקדם")
     if event.date < today():
         return "האירוע כבר התקיים ואי אפשר להזיז אותו"
