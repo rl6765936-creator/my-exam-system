@@ -457,6 +457,34 @@ def test_one_coordinator_rejects_nothing_moves_and_a_different_solution_is_found
     assert b.id
 
 
+def test_chain_again_handled_after_a_new_chain_is_sent(client, as_, db, no_availability):
+    """החלטה 1032: נשלחה שרשרת חדשה למבחן – "שרשרת ההחלפות לא יצאה לפועל" טופלה."""
+    d = _days(db, 10)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3], max_postpone_days=3)
+    rid = _send(client, as_, a, _preview(client, as_, a, d[3])["chains"][0]["steps"]).json()["request_id"]
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "rejected", "note": "לא"})
+    db.expire_all()
+    n = db.query(Notification).filter_by(user_id=_user(db, "miriam").id, kind="chain_again", ref_id=rid).one()
+    assert n.needs_action and n.handled_at is None
+    _send(client, as_, a, _preview(client, as_, a, d[3])["chains"][0]["steps"])
+    db.expire_all()
+    assert db.get(Notification, n.id).handled_at is not None
+
+
+def test_chain_again_handled_when_the_exam_is_cancelled(client, as_, db, no_availability):
+    d = _days(db, 10)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3], max_postpone_days=3)
+    rid = _send(client, as_, a, _preview(client, as_, a, d[3])["chains"][0]["steps"]).json()["request_id"]
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "rejected", "note": "לא"})
+    r = client.post(f"/api/events/{a.id}/cancel", headers=as_("miriam"), json={"reason": "בוטל"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    n = db.query(Notification).filter_by(user_id=_user(db, "miriam").id, kind="chain_again", ref_id=rid).one()
+    assert n.handled_at is not None
+
+
 def test_rejection_with_no_other_solution_says_so(client, as_, db, no_availability):
     d = _days(db, 8)
     a = _event(db, "miriam", d[1])
@@ -594,6 +622,11 @@ def test_kodesh_students_go_to_makeup_after_everyone_approved(client, as_, db, n
     assert db.query(Notification).filter_by(kind="chain_kodesh_makeup").count() >= len(shared)
     row = db.query(Chain).filter_by(request_id=rid).one()
     assert sorted(i for m in row.kodesh_makeups for i in m["debt_ids"]) == sorted(x.id for x in debts)
+    # הודעה אחת לתלמידה על המעבר להשלמה, בלי "נפתחה לך השלמה" נוספת (החלטה 1034)
+    for x in debts:
+        kinds = [n.kind for n in db.query(Notification).filter(Notification.student_id == x.student_id,
+                                                                Notification.title.contains(k.title))]
+        assert kinds.count("chain_kodesh_makeup") == 1 and "debt_new" not in kinds, kinds
 
 
 def _set_excluded(db, event_id: int, student_id: int, excluded: bool) -> None:
