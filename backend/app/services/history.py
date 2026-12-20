@@ -30,6 +30,7 @@ ENTITY_TYPES: dict[str, str] = {
     "call": "צינתוק",
     "student": "תלמידה",
     "subject": "מקצוע",
+    "specialization": "התמחות",
     "user": "משתמשת",
     "calendar": "לוח המוסד",
     "setting": "הגדרת מערכת",
