@@ -564,8 +564,7 @@ def cancel_my_request(rid: int, user: User = Depends(require_roles(*WORKERS)), d
         raise HTTPException(404, "לא נמצא")
     if req.requester_id != user.id and not can_manage_event(db, user, req.event):
         forbid()
-    req_user = req.requester if req.requester_id != user.id else user
-    svc.cancel_request(db, req, req_user)
+    svc.cancel_request(db, req, user)  # user = מי שביטלה בפועל; ההיסטוריה בשם המבקשת (FIX9)
     db.commit()
     return {"ok": True}
 
