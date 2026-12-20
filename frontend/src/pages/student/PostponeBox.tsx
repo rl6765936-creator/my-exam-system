@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { post } from '../../api'
 import { short } from '../../dates'
@@ -30,6 +30,15 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
+  // נגישות (FIX72): הכפתור שנלחץ נעלם כשהטופס מחליף אותו, ולכן מעבירים את הפוקוס ביד – לטופס, להודעה או לכפתור החוזר
+  const [focusTo, setFocusTo] = useState<'msg' | 'button' | null>(null)
+  const msgRef = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  // היעד עוד לא תמיד על המסך (למשל הכפתור חוזר רק אחרי טעינה מחדש של הסטטוס), ולכן מחכים לו עד שהוא מופיע
+  useEffect(() => {
+    const el = focusTo === 'msg' ? msgRef.current : focusTo === 'button' ? btnRef.current : null
+    if (el) { el.focus(); setFocusTo(null) }
+  }, [focusTo, msg, asking, state.request?.status])
   const r = state.request
   const tone = r?.status === 'approved' ? 'ok' : r?.status === 'rejected' ? 'bad' : ''
   const valid = (!!reason && reason !== X.other) || !!text.trim()
@@ -42,7 +51,7 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
           {r.status === 'pending' && (
             <div style={{ marginTop: 6 }}>
               <div>{X.waiting}</div>
-              <button className="btn sm" style={{ marginTop: 6 }} onClick={async () => { if (await act(() => post(`/me/postpone/${r.id}/cancel`), X.cancelled)) reload() }}>{X.cancelRequest}</button>
+              <button className="btn sm" style={{ marginTop: 6 }} onClick={async () => { if (await act(() => post(`/me/postpone/${r.id}/cancel`), X.cancelled)) { setFocusTo('button'); reload() } }}>{X.cancelRequest}</button>
             </div>
           )}
           {r.status === 'approved' && <div style={{ marginTop: 6 }}><Link to="/me/makeups">{X.toMakeup}</Link></div>}
@@ -55,13 +64,13 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
       ) : state.show_button && (
         !asking ? (
           <>
-            <button className="btn mark" disabled={!state.can_submit} onClick={() => setAsking(true)}>{X.button}</button>
+            <button ref={btnRef} className="btn mark" disabled={!state.can_submit} onClick={() => setAsking(true)}>{X.button}</button>
             {state.deadline_passed && state.deadline && <div className="faint">{X.deadline(short(state.deadline))}</div>}
           </>
         ) : (
           <div className="stack-sm">
             <Field label={X.reasonLabel}>
-              <select value={reason} onChange={(x) => setReason(x.target.value)}>
+              <select autoFocus value={reason} onChange={(x) => setReason(x.target.value)}>
                 <option value="">{X.pick}</option>
                 {reasons.map((o) => <option key={o}>{o}</option>)}
               </select>
@@ -70,14 +79,17 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
             <div className="row">
               <button className="btn primary" disabled={!valid} onClick={async () => {
                 const res = await act(() => post('/me/postpone', { event_id: eventId, reason: reason || null, reason_text: text.trim() || null }))
-                if (res) { setAsking(false); setMsg(res.message); reload() }
+                if (res) { setAsking(false); setMsg(res.message); setFocusTo('msg'); reload() }
               }}>{X.send}</button>
-              <button className="btn ghost" onClick={() => setAsking(false)}>{X.cancel}</button>
+              <button className="btn ghost" onClick={() => { setAsking(false); setFocusTo('button') }}>{X.cancel}</button>
             </div>
           </div>
         )
       )}
-      {msg && <div className="note" style={{ marginTop: 8 }}>{msg}</div>}
+      {/* אזור חי קבוע, כדי שקורא המסך יכריז על ההודעה מהשרת (FIX72) */}
+      <div role="status">
+        {msg && <div ref={msgRef} tabIndex={-1} className="note" style={{ marginTop: 8 }}>{msg}</div>}
+      </div>
     </div>
   )
 }
