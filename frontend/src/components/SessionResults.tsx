@@ -28,7 +28,7 @@ export type ByIdRow = { national_id: string; result: ResultCode; reason: string;
 
 /** תוצאה שנשלחת לשרת: שורה שמזוהה לפי ת"ז, ולפי הצורך גם לפי המבחן. סיבה רק ל"לא הגיעה". */
 export function entryBody(rows: ByIdRow[]) {
-  return { items: rows.map((r) => ({ national_id: r.national_id.trim(), result: r.result, reason: r.result === 'no_show' ? r.reason.trim() || null : null, event_id: r.event_id ?? null })) }
+  return { items: rows.map((r) => ({ national_id: r.national_id.trim(), result: r.result, reason: r.result === 'no_show' ? r.reason.trim() || null : null, ...(r.event_id ? { event_id: r.event_id } : {}) })) }
 }
 
 type Examinee = { request_id: number; student: string; status: string; result?: ResultCode | null; correctable?: boolean }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// סריקה 8: מסכי המרכזת והמזכירה מול מה שהשרת מחזיר ומתיר. כל בדיקה כאן נכשלת על הקוד הנוכחי.
+// FIX67 (#350, סריקה 8): מסכי המרכזת והמזכירה מול מה שהשרת מחזיר ומתיר. בדיקות S8 נכשלו על הקוד שלפני התיקון.
 import { act as rtlAct, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -10,7 +10,7 @@ import EventPage from './pages/EventPage'
 import EventForm from './pages/EventForm'
 import Debts, { CloseDuty } from './pages/Debts'
 import Postpones from './pages/Postpones'
-import { entryBody, ResultActions } from './components/SessionResults'
+import { entryBody, ResultActions, ResultsByIdCard } from './components/SessionResults'
 
 const auth = vi.hoisted(() => ({ current: {} as { me: any; has: (...r: string[]) => boolean } }))
 vi.mock('./auth', () => ({ useAuth: () => auth.current }))
@@ -181,5 +181,43 @@ describe('S8-8 טופס האירוע בעריכה: לוח העומס סופר א
     const urls = f.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('load-map'))
     // אירוע "ממתין לאישור" נספר בעומס (clash.ACTIVE), ובלי החרגה התאריך שלו עצמו נצבע כהתנגשות
     expect(urls.some((u) => /[?&](exclude_event_id|event_id)=7\b/.test(u))).toBe(true)
+  })
+})
+
+// ---------- הצד השני: מה שהשרת מתיר עדיין מוצג ----------
+describe('FIX67: מה שמותר מוצג', () => {
+  it('can_results ו-can_upload_form: הלשונית וכפתור ההעלאה מוצגים', async () => {
+    auth.current = { me: { id: 5, full_name: 'מרים', groups: [], subjects: [] }, has: roles('coordinator') }
+    stubFetch((url) => (url.includes('/makeup-form') ? json(null) : json({ ...EVENT, can_results: true, can_upload_form: true })))
+    const { container } = wrap(<EventPage />, '/events/7?tab=files', '/events/:id')
+    await screen.findByText(T.eventPage.makeupForm)
+    expect(screen.queryByRole('button', { name: T.eventPage.tabAttendance })).not.toBeNull()
+    expect(container.querySelector('input[type=file][accept=".pdf,.docx"]')).not.toBeNull()
+  })
+  it('בלי can_close אין "סגירה ידנית"', async () => {
+    auth.current = { me: { id: 5, full_name: 'ברכה', groups: [], subjects: [{ id: 1, name: 'לקויות למידה' }] }, has: roles('coordinator') }
+    const debt = { id: 3, student_id: 11, student: 'רחל לוי', national_id: '123456789', home_class: 'א1', student_status: 'active',
+      event_id: 7, event: 'מבחן', event_date: '2099-03-03', subject: 'לקויות למידה', reason: 'absent', reason_label: 'נעדרה',
+      status: 'open', status_label: 'פתוחה', close_reason: null, active_request: null, requests: [], can_close: false }
+    stubFetch((url) => (url.includes('/basedata') ? json({ subjects: [] }) : json([debt])))
+    wrap(<Debts mine />)
+    await screen.findByText('רחל לוי')
+    expect(screen.queryByText(T.debts.manualClose)).toBeNull()
+  })
+  it('הזנה לפי ת"ז במועד עם שני מבחנים: המבחן שנבחר נשלח כ-event_id', async () => {
+    const f = stubFetch(() => json({ ok: true }))
+    wrap(<ResultsByIdCard sessionId={4} open onDone={() => {}} events={[{ id: 5, title: 'מבחן א' }, { id: 6, title: 'מבחן ב' }]} />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '123456789' } })
+    const [, exam] = screen.getAllByRole('combobox')
+    fireEvent.change(exam, { target: { value: '6' } })
+    fireEvent.click(screen.getByText(T.sessions.results.add))
+    fireEvent.click(screen.getByText(T.sessions.results.saveAll(1)))
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(f.mock.calls[0][1]!.body)).items[0]).toMatchObject({ national_id: '123456789', event_id: 6 })
+  })
+  it('exclude_event_id נשלח רק כשיש אירוע נערך', async () => {
+    const { loadMapUrl } = await import('./loadMap')
+    expect(loadMapUrl('2099-03', { group: 'specialization:3' })).not.toContain('exclude_event_id')
+    expect(loadMapUrl('2099-03', { group: 'specialization:3', excludeEventId: 7 })).toContain('exclude_event_id=7')
   })
 })
