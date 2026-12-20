@@ -8,7 +8,7 @@ from sqlalchemy import event as sa_event
 
 from app.clock import today
 from app.db import engine
-from app.models import (Debt, DebtReason, Event, EventStatus, HomeClass, MakeupRequest, MakeupSlot, MRStatus,
+from app.models import (Debt, DebtReason, DebtStatus, Event, EventStatus, HomeClass, MakeupRequest, MakeupSlot, MRStatus,
                         SlotStatus, SlotSubject, Student, Subject, User)
 from app.services.school_calendar import SchoolDays
 
@@ -55,11 +55,14 @@ def _placed(db, e, slot) -> Debt:
 
 @pytest.fixture()
 def cleanup(db):
-    """בסוף הבדיקה: המבחנים והמועדים שנוצרו בה מבוטלים, כדי שלא ייספרו בבדיקות הבאות."""
+    """בסוף הבדיקה: המבחנים, המועדים, החובות והשיבוצים שנוצרו בה מבוטלים, כדי שלא ייספרו בבדיקות הבאות."""
     made: dict[str, list] = {"events": [], "slots": []}
     yield made
     db.rollback()
     if made["events"]:
+        debts = [i for (i,) in db.query(Debt.id).filter(Debt.event_id.in_(made["events"]))]
+        db.query(MakeupRequest).filter(MakeupRequest.debt_id.in_(debts)).update({MakeupRequest.status: MRStatus.cancelled})
+        db.query(Debt).filter(Debt.id.in_(debts)).update({Debt.status: DebtStatus.cancelled})
         db.query(Event).filter(Event.id.in_(made["events"])).update({Event.status: EventStatus.cancelled})
     if made["slots"]:
         db.query(MakeupSlot).filter(MakeupSlot.id.in_(made["slots"])).update({MakeupSlot.status: SlotStatus.cancelled})
@@ -158,6 +161,21 @@ def test_secretary_missing_form_list_unchanged(client, as_, db, cleanup):
     assert e.id in lst
 
 
+def test_missing_form_rule_only_in_mine_scope(client, as_, db, cleanup):
+    """scope=all: הסינון לפי מרכזת המבחן לא חל, והמבחן מופיע גם אצל מרכזת אחרת (כמו קודם)."""
+    miriam, subj = _u(db, "miriam"), _subj_of(db, "miriam")
+    e = _exam(db, miriam, subj, title="מבחן של מרים ברשימה הכללית")
+    s = _slot(db, SchoolDays(db).add(today(), 1), subj)
+    cleanup["events"].append(e.id)
+    cleanup["slots"].append(s.id)
+    _placed(db, e, s)
+    db.commit()
+    h = as_("chana")
+    ids = {sc: {x["id"] for x in client.get(f"/api/events?scope={sc}&filter=missing_form", headers=h).json()}
+           for sc in ("mine", "all")}
+    assert e.id in ids["all"] and e.id not in ids["mine"]
+
+
 def test_board_shows_slot_of_exam_without_subject(client, as_, db, cleanup):
     """מבחן בלי מקצוע של מרים: החובה בתחום שלה (החלטה 307), ולכן המועד מופיע בלוח השבועיים."""
     h = as_("miriam")
@@ -178,7 +196,7 @@ def test_board_shows_slot_of_exam_without_subject(client, as_, db, cleanup):
 
 
 def test_home_queries_do_not_grow_with_examinees(client, as_, db, cleanup):
-    """N+1: 15 מבחנים עם נבחנת משובצת לכל אחד לא מוסיפים שאילתה לכל נבחנת."""
+    """N+1: אחרי שיש מבחן אחד עם נבחנת משובצת, עוד 15 כאלה לא מוסיפים אף שאילתה."""
     h = as_("miriam")
     miriam, subj = _u(db, "miriam"), _subj_of(db, "miriam")
     sd = SchoolDays(db)
@@ -194,18 +212,21 @@ def test_home_queries_do_not_grow_with_examinees(client, as_, db, cleanup):
 
     sa_event.listen(engine, "before_cursor_execute", cnt)
     try:
-        measure("/api/home/coordinator")
-        before, before_count = measure("/api/home/coordinator"), measure("/api/home/count")
         s = _slot(db, sd.add(today(), 1), subj)
         cleanup["slots"].append(s.id)
-        for i in range(15):
-            ev = _exam(db, miriam, subj, title=f"מבחן עומס {i}")
-            cleanup["events"].append(ev.id)
-            _placed(db, ev, s)
-        db.commit()
-        measure("/api/home/coordinator")
-        after, after_count = measure("/api/home/coordinator"), measure("/api/home/count")
+
+        def add(count):
+            for i in range(count):
+                ev = _exam(db, miriam, subj, title=f"מבחן עומס {i}")
+                cleanup["events"].append(ev.id)
+                _placed(db, ev, s)
+            db.commit()
+            measure("/api/home/coordinator")
+            return measure("/api/home/coordinator"), measure("/api/home/count")
+
+        before, before_count = add(1)
+        after, after_count = add(15)
     finally:
         sa_event.remove(engine, "before_cursor_execute", cnt)
-    assert after - before < 10, (before, after)
-    assert after_count - before_count < 10, (before_count, after_count)
+    assert after <= before, (before, after)
+    assert after_count <= before_count, (before_count, after_count)
