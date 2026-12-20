@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
     Note, Role, Subject, User,
 )
 from ..security import (
@@ -236,6 +236,10 @@ def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)
         raise HTTPException(409, {"code": "event_published",
                                   "message_he": "אירוע שפורסם לא מוחקים. אפשר לבטל אותו",
                                   "details": {"status": e.status.value}})
+    if db.query(Debt.id).filter(Debt.event_id == e.id).first() is not None:
+        # מבחן קודש שממתין לאישור, ושרשרת העבירה ממנו תלמידות להשלמה: לא מוחקים חובות בשקט (החלטה 1291)
+        raise HTTPException(409, {"code": "event_has_duties",
+                                  "message_he": "אי אפשר למחוק: כבר נפתחו לתלמידות חובות השלמה על המבחן הזה"})
     record(db, "event", e.id, "מחיקה", actor=e.owner, typed_by=typed_by,
            old={**svc.creation_snapshot(e), "status": e.status})
     db.delete(e)

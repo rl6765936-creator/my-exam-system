@@ -772,3 +772,19 @@ def test_change_date_preview_explains_when_no_chain_exists(client, as_, db):
     out = r.json()
     assert out["chains"] == [] and out["chain_explanation"] and "שרשרת" in out["chain_explanation"]
     assert out["alternatives"], "מועדים פנויים"
+
+
+def test_delete_pending_kodesh_exam_with_duties_is_refused(client, as_, db, no_availability):
+    """מבחן קודש שעוד ממתין לאישור, ותלמידות שלו כבר עברו להשלמה בשרשרת: המחיקה נדחית בהודעה ברורה,
+    ולא נכשלת בשגיאת 500 על המפתח הזר של makeup_duties (FIX59, החלטה 1291)."""
+    d, a, b, k, rid = _kodesh_chain(client, as_, db, k={"status": EventStatus.pending_approval})
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "approved"})
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("pessi"), json={"decision": "approved"})
+    db.expire_all()
+    before = db.query(Debt).filter(Debt.event_id == k.id).count()
+    assert before > 0
+    r = client.delete(f"/api/events/{k.id}", headers=as_("pessi"))
+    assert r.status_code == 409 and r.json()["code"] == "event_has_duties", r.text
+    db.expire_all()
+    assert db.get(Event, k.id) is not None
+    assert db.query(Debt).filter(Debt.event_id == k.id).count() == before
