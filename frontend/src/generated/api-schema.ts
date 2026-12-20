@@ -2060,8 +2060,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Postpone */
-        post: operations["postpone_api_me_postpone_post"];
+        /** Submit */
+        post: operations["submit_api_me_postpone_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2077,8 +2077,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Postpone Cancel */
-        post: operations["postpone_cancel_api_me_postpone__rid__cancel_post"];
+        /** Cancel */
+        post: operations["cancel_api_me_postpone__rid__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2256,8 +2256,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Postpone Decide */
-        post: operations["postpone_decide_api_postpone__rid__decide_post"];
+        /** Decide */
+        post: operations["decide_api_postpone__rid__decide_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3266,7 +3266,7 @@ export interface components {
             /** Event Id */
             event_id: number;
             /** Reason */
-            reason: string;
+            reason?: string | null;
             /** Reason Text */
             reason_text?: string | null;
             /** Student Id */
@@ -3552,7 +3552,7 @@ export interface components {
             note?: string | null;
         };
         /** DecideIn */
-        app__routers__ops__DecideIn: {
+        app__routers__postponements__DecideIn: {
             /** Approve */
             approve: boolean;
             /** Note */
@@ -7414,7 +7414,7 @@ export interface operations {
             };
         };
     };
-    postpone_api_me_postpone_post: {
+    submit_api_me_postpone_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7447,7 +7447,7 @@ export interface operations {
             };
         };
     };
-    postpone_cancel_api_me_postpone__rid__cancel_post: {
+    cancel_api_me_postpone__rid__cancel_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7751,7 +7751,7 @@ export interface operations {
             };
         };
     };
-    postpone_decide_api_postpone__rid__decide_post: {
+    decide_api_postpone__rid__decide_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7762,7 +7762,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["app__routers__ops__DecideIn"];
+                "application/json": components["schemas"]["app__routers__postponements__DecideIn"];
             };
         };
         responses: {

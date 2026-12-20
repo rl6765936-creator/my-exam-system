@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..clock import now
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role,
+    CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, Role,
     Student, User,
 )
 from ..security import bad, forbid, require_roles
@@ -16,10 +16,8 @@ from ..services import chain, coordinator_prefs
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import student_calendar as cal
-from ..services.after_exam import (
-    cancel_postpone, my_results, postpone_state, submit_postpone,
-)
-from ..services.util import POSTPONE_STATUS_LABEL
+from ..services.after_exam import my_results
+from ..services.postponements import postpone_state
 
 router = APIRouter(prefix="/me")
 STUDENT = require_roles(Role.student, Role.secretary)
@@ -119,45 +117,6 @@ def my_event(eid: int, user: User = Depends(require_roles(Role.student)), db: Se
         db.commit()
     d["postpone"] = postpone_state(db, e, st.id)
     return d
-
-
-class PostponeIn(BaseModel):
-    event_id: int
-    reason: str
-    reason_text: str | None = None
-    student_id: int | None = None
-
-
-@router.post("/postpone")
-def postpone(body: PostponeIn, user: User = Depends(STUDENT), db: Session = Depends(get_db)):
-    st = _student(db, user, body.student_id)
-    e = db.get(Event, body.event_id)
-    if e is None:
-        raise HTTPException(404, "לא נמצא")
-    r = submit_postpone(db, e, st, body.reason, body.reason_text, user)
-    db.commit()
-    return {"id": r.id, "status": r.status.value, "message": "עד שתתקבל תשובה, המבחן מתקיים במועדו"}
-
-
-@router.post("/postpone/{rid}/cancel")
-def postpone_cancel(rid: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    r = db.get(PostponeRequest, rid)
-    if r is None or r.student_id != user.student_id:
-        forbid()
-    cancel_postpone(db, r, user)
-    db.commit()
-    return {"ok": True}
-
-
-@router.get("/requests")
-def my_requests(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    out = []
-    for r in db.query(PostponeRequest).filter_by(student_id=user.student_id).order_by(PostponeRequest.id.desc()).all():
-        out.append({"id": r.id, "event_id": r.event_id, "event": r.event.title, "event_date": r.event.date.isoformat(),
-                    "reason": r.reason, "status": r.status.value, "status_label": POSTPONE_STATUS_LABEL[r.status.value],
-                    "decision_note": r.decision_note if r.status == PostponeStatus.rejected else None,
-                    "created_at": r.created_at.isoformat(), "by_secretary": r.submitted_by_id is not None})
-    return out
 
 
 # ---------------- ההשלמות שלי (028–035, 040, 043) ----------------
