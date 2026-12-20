@@ -5,10 +5,12 @@
 הבדיקות יוצרות אירועים בתאריכים רחוקים ונפרדים (`_day()`), כדי שלא יתנגשו בנתוני הדמו או זו בזו.
 חנה (מחשבים) מתנגשת עם מרים (חינוך מיוחד), אסתר (הוראת אנגלית) ודבורה (גננות): יש תלמידות משותפות.
 """
+import warnings
 from datetime import date, datetime, time, timedelta
 from itertools import count
 
 import pytest
+from sqlalchemy.exc import SAWarning
 
 from app import clock
 from app.clock import today
@@ -272,6 +274,47 @@ def test_requester_can_cancel_her_request(client, as_, db, no_availability):
                                             ref_id=req.id).count() == 1
     assert req.id not in [p["id"] for p in client.get("/api/approvals/pending", headers=as_("miriam")).json()]
     assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("chana")).status_code == 409
+
+
+def test_cancel_on_behalf_records_the_real_canceller_as_typed_by(client, as_, db, no_availability):
+    """FIX9: מזכירה שמבטלת בקשה של מרכזת נרשמת כמקלידה (typed_by); ההיסטוריה בשם המבקשת."""
+    d = _day(db)
+    req, eid = _request(client, as_, db, d)
+    db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
+    db.commit()
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("sara")).status_code == 200
+    db.expire_all()
+    assert db.get(ApprovalRequest, req.id).status == RequestStatus.cancelled
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert h.actor_id == _user(db, "chana").id
+    assert h.typed_by_id == _user(db, "sara").id
+
+
+def test_cancel_permission_by_role_on_an_event_made_on_behalf(client, as_, db, no_availability):
+    d = _day(db)
+    req, eid = _request(client, as_, db, d)
+    db.query(Event).filter_by(id=eid).update({"typed_by_id": _user(db, "sara").id})
+    db.commit()
+    for who in ("talmida", "miriam", "dvora", "bracha", "leah"):
+        assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
+    assert client.post(f"/api/approvals/{req.id}/cancel").status_code == 401
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("rivka")).status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert (h.actor_id, h.typed_by_id) == (_user(db, "chana").id, _user(db, "rivka").id)
+
+
+def test_cancel_by_the_requester_herself_has_no_typed_by(client, as_, db, no_availability):
+    d = _day(db)
+    req, _ = _request(client, as_, db, d)
+    assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_("chana")).status_code == 200
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action=approvals.CLOSE_TEXT[approvals.CANCELLED]).one()
+    assert h.actor_id == _user(db, "chana").id
+    assert h.typed_by_id in (None, h.actor_id)
 
 
 # ======================= [071] זמני תגובה, דחיפות ופקיעה =======================
@@ -577,6 +620,18 @@ def test_auto_urgent_follows_setting(db):
 
 
 # ======================= מזכירה מאשרת כשהמרכזת לא עונה (הצעת 18.12 §6.2) =======================
+
+def test_pending_votes_serialize_without_null_lookup(client, as_, db, no_availability):
+    """FIX8 #208: קול שעוד לא הוחלט (recorded_by_id ריק) לא מריץ db.get(User, None), ו-decided_by ריק."""
+    req, _ = _request(client, as_, db, _day(db), others=("miriam", "esther"))
+    db.expire_all()
+    req = db.get(ApprovalRequest, req.id)
+    assert all(v.recorded_by_id is None for v in req.decisions)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SAWarning)
+        out = approvals.request_out(db, req, _user(db, "chana"))
+    assert [a["decided_by"] for a in out["approvers"]] == [None, None]
+
 
 def test_secretary_may_approve_only_after_coordinator_did_not_answer_in_time(client, as_, db, no_availability):
     sun = _sd_free_week(db)

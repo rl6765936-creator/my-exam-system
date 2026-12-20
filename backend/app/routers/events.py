@@ -21,7 +21,7 @@ from ..services import create_flow
 from ..services import events as svc
 from ..services import event_edit
 from ..services.files import save_upload
-from ..services import approvals
+from ..services import approvals, published_changes
 from ..services.groups import addable_ids, addable_students, build_participants, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
@@ -317,8 +317,10 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     imp = svc.change_date_impact(db, e, body.date)
     findings = imp.pop("findings")
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-    chains = svc.chain_search(db, e, body.date) if a["has_clash"] and e.type in EXAM_TYPES else []
-    return {**imp, **a, "chains": chains}
+    chains = (svc.chain_search(db, e, body.date)
+              if a["has_clash"] and e.type in EXAM_TYPES and e.type != EventType.external_exam else [])
+    return {**imp, **a, "chains": chains, **published_changes.count_student_requests(db, e),
+            "makeups_on_new_day": len(published_changes.makeups_on_day_of(db, e, body.date))}
 
 
 @router.post("/events/{eid}/change-date")
@@ -335,7 +337,8 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         bad(err)
     findings = svc.check_event(db, e, on_date=body.date)
     requester = e.owner
-    others = svc.approvers_needed(findings, requester)
+    # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
+    others = set() if e.type == EventType.external_exam else svc.approvers_needed(findings, requester)
     if others:
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
@@ -378,7 +381,8 @@ def cancel_preview(eid: int, user: User = Depends(require_roles(*WORKERS)), db: 
     _manage(db, user, e)
     adj = svc.adjacent_coordinators(db, e, [e.date])
     return {"students": len(participant_ids(e)),
-            "adjacent": [{"coordinator": u.full_name, "event": x.title, "date": x.date.isoformat(), "common": c} for u, x, c in adj]}
+            "adjacent": [{"coordinator": u.full_name, "event": x.title, "date": x.date.isoformat(), "common": c} for u, x, c in adj],
+            **published_changes.count_student_requests(db, e)}
 
 
 @router.post("/events/{eid}/cancel")
@@ -560,8 +564,7 @@ def cancel_my_request(rid: int, user: User = Depends(require_roles(*WORKERS)), d
         raise HTTPException(404, "לא נמצא")
     if req.requester_id != user.id and not can_manage_event(db, user, req.event):
         forbid()
-    req_user = req.requester if req.requester_id != user.id else user
-    svc.cancel_request(db, req, req_user)
+    svc.cancel_request(db, req, user)  # user = מי שביטלה בפועל; ההיסטוריה בשם המבקשת (FIX9)
     db.commit()
     return {"ok": True}
 

@@ -94,30 +94,7 @@ def held_slot(db):
     return db.query(MakeupSlot).order_by(MakeupSlot.date).first().id
 
 
-@pytest.mark.parametrize("user,code", [
-    ("sara", 200), ("chana", 200), ("rivka", 200),  # מזכירה, מרכזת, מזכירת-על
-    ("leah", 403), ("talmida", 403),
-])
-def test_slot_kit_pdf_permissions(client, as_, held_slot, user, code):
-    r = client.get(f"/api/slots/{held_slot}/kit.pdf", headers=as_(user))
-    assert r.status_code == code
-    if code == 200:
-        assert r.headers["content-type"] == "application/pdf"
-        reader = PdfReader(io.BytesIO(r.content))
-        assert "רשימת חתימות" in reader.pages[0].extract_text()
-
-
-@pytest.mark.parametrize("user,code", [
-    ("sara", 200), ("chana", 200), ("rivka", 200), ("leah", 403), ("talmida", 403),
-])
-def test_slot_examinees_xlsx_permissions(client, as_, held_slot, user, code):
-    r = client.get(f"/api/slots/{held_slot}/examinees.xlsx", headers=as_(user))
-    assert r.status_code == code
-    if code == 200:
-        assert r.headers["content-type"] == XLSX_MIME
-        ws = load_workbook(io.BytesIO(r.content)).active
-        assert [c.value for c in ws[1]] == ["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"]
-        assert ws.max_row >= 2
+# ערכת המועד, רשימת הנבחנות ותבנית התוצאות (M5, #158): tests/test_makeup_day.py
 
 
 @pytest.mark.parametrize("path", ["/api/reports/old-debts?export=true"])
@@ -135,5 +112,5 @@ def test_report_exports_permissions(client, as_, path, user, code):
 
 
 def test_exports_require_login(client, held_slot):
-    assert client.get(f"/api/slots/{held_slot}/kit.pdf").status_code == 401
+    assert client.get(f"/api/makeup-sessions/{held_slot}/examinees.xlsx").status_code == 401
     assert client.get("/api/reports/old-debts?export=true").status_code == 401
