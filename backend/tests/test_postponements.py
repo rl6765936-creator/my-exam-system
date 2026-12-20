@@ -18,7 +18,7 @@ from app.services.groups import build_participants, participant_ids
 from app.services.history import entries
 from app.services.school_calendar import SchoolDays
 
-COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "hanhala", "talmida"
+COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "leah", "talmida"  # leah: תפקיד-על בלבד (R1, במקום הנהלה)
 ALL_STAFF = (COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT)
 _n = count(1)
 

@@ -139,7 +139,9 @@ def cancel(db: Session, r: PostponeRequest, actor: User) -> None:
            body=r.event.title, channels=("digest",), ref_type="postpone", ref_id=r.id)
 
 
-def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None) -> None:
+def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None, *,
+           private: bool = False) -> None:
+    """private: הנימוק נשמר רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1)."""
     if r.status != PostponeStatus.pending:
         bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
     note = (note or "").strip() or None
@@ -149,13 +151,14 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
         _check_duty_allows_approval(db, r)  # לפני כל שינוי: אישור לא דורס חובה שכבר בטיפול או שנסגרה (החלטה 370)
     r.status = PostponeStatus.approved if approve else PostponeStatus.rejected
     r.decided_by_id = actor.id
-    r.decision_note = note
+    r.decision_note = None if private else note
     r.decided_at = now()
     mark_handled(db, "postpone", r.id, actor, kind="postpone_new")
     record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, reason=note, approver=actor,
            new={"status": r.status})
     if not approve:
-        notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה", body=f"נימוק: {note}",
+        notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
+               body=None if private else f"נימוק: {note}",
                link=student_event_link(r.event), ref_type="postpone", ref_id=r.id)
         return
     # "נדחה באישור" במבחן המקורי (הדרך היחידה לכתוב אותו), ולא נספר כחוסר

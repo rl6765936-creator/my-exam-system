@@ -8,10 +8,11 @@ import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
 import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
-import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
+import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useToast } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
+import { cancelNotes, dateChangeNotes, isExternal, listChangeMessage } from '../publishedChanges'
 import { T } from '../texts'
 import { EditDetails } from './EditDetails'
 import { History } from './EventHistory'
@@ -40,7 +41,7 @@ export default function EventPage() {
     if (isExam && published) tabs.push(['attendance', 'נוכחות ותוצאות'])
     tabs.push(['files', 'קבצים, טופס השלמה והערות'])
     tabs.push(['history', 'היסטוריה'])
-  } else if (has('management')) tabs.push(['files', 'הערות הנהלה'])
+  } else if (has('super_role')) tabs.push(['files', 'הערות תפקיד-על'])
 
   return (
     <div>
@@ -65,7 +66,7 @@ export default function EventPage() {
         {e.can_manage && published && (
           <>
             <button className="btn" onClick={() => setModal('details')}>תיקון פרטים</button>
-            {!e.fixed && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>שינוי תאריך</button>}
+            {(!e.fixed || isExternal(e)) && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? 'הגוף החיצוני הזיז' : 'שינוי תאריך'}</button>}
             <button className="btn danger" onClick={() => setModal('cancel')}>ביטול האירוע</button>
           </>
         )}
@@ -165,6 +166,7 @@ function Details({ e }: { e: any; reload: () => void }) {
 function Students({ e, reload }: { e: any; reload: () => void }) {
   const { has, me } = useAuth()
   const act = useAct()
+  const toast = useToast()
   const [remove, setRemove] = useState<number[]>([])
   const [adding, setAdding] = useState(false)
   const [pp, setPp] = useState<number | null>(null)
@@ -172,8 +174,8 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
   const canChange = e.can_manage && e.status === 'published'
   const active = e.participants.filter((p: any) => !p.manually_excluded)
   const send = async (add: number[], rem: number[], reason: string) => {
-    const r = await act(() => post(`/events/${e.id}/participants`, { add, remove: rem, reason }))
-    if (r) { setRemove([]); setAdding(false); reload() }
+    const r = await act(() => post<any>(`/events/${e.id}/participants`, { add, remove: rem, reason }))
+    if (r) { toast(listChangeMessage(r)); setRemove([]); setAdding(false); reload() }
   }
   return (
     <div className="stack">
@@ -285,12 +287,12 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         </div>
       )}
       <div className="card stack-sm">
-        <h3>הערות הנהלה</h3>
+        <h3>הערות תפקיד-על</h3>
         {!e.notes?.length && <div className="faint">אין הערות</div>}
         {e.notes?.map((n: any, i: number) => (
           <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint">{dateTime(n.created_at)}</span><div>{n.text}</div></div>
         ))}
-        {has('management') && (
+        {has('super_role') && (
           <div className="stack-sm">
             <textarea placeholder="הערה למרכזת (תגיע אליה בסיכום היומי, התלמידות לא רואות)" value={note} onChange={(x) => setNote(x.target.value)} />
             <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), 'ההערה נשמרה')) { setNote(''); reload() } }}>שמירת הערה</button>
@@ -338,6 +340,7 @@ function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
                 ההזזה תשפיע על <b className="num">{pv.students}</b> תלמידות, שיקבלו הודעה.
                 {pv.adjacent?.length > 0 && <div style={{ marginTop: 6 }}>מרכזות עם מבחנים צמודים שיקבלו עדכון: {pv.adjacent.map((a: any) => `${a.coordinator} (${a.event}, ${short(a.date)}, ${a.common} משותפות)`).join(' · ')}</div>}
               </div>
+              {dateChangeNotes(e, d, pv).map((n, i) => <div key={i} className={n.tone === 'plain' ? 'note plain' : 'note'}>{n.text}</div>)}
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
               <Alternatives a={pv} onPick={setD} />
               {pv.chains?.length > 0 && (
@@ -355,7 +358,7 @@ function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
                 </div>
               )}
               <div className="row">
-                {pv.has_clash ? (
+                {pv.has_clash && !isExternal(e) ? (
                   <>
                     <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(true)}>שליחת בקשה ל{pv.needs_approval_from.join(' ול')}</button>
                     <label className="check"><input type="checkbox" checked={urgent} onChange={(x) => setUrgent(x.target.checked)} /> דחוף</label>
@@ -383,6 +386,7 @@ function CancelEvent({ e, onClose }: { e: any; onClose: () => void }) {
           <div className="note">
             <b className="num">{data.students}</b> תלמידות יקבלו הודעה על הביטול.
             {data.adjacent?.length > 0 && <div>מרכזות עם מבחנים צמודים: {data.adjacent.map((a: any) => `${a.coordinator} (${a.event})`).join(', ')}</div>}
+            {cancelNotes(data).map((n, i) => <div key={i} style={{ marginTop: 6 }}>{n.text}</div>)}
           </div>
         )}
         <ReasonBox label="סיבת הביטול (חובה)" danger sendText="ביטול האירוע" onCancel={onClose}

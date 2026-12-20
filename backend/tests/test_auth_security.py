@@ -382,7 +382,7 @@ def test_unknown_student_reset_is_404(client, as_):
 
 
 @pytest.mark.parametrize("who,code", [
-    ("talmida", 403), ("miriam", 403), ("bracha", 403), ("hanhala", 403), ("sara", 200), ("rivka", 200),
+    ("talmida", 403), ("miriam", 403), ("bracha", 403), ("leah", 403), ("sara", 200), ("rivka", 200),
 ])
 def test_student_reset_permissions_per_role(client, as_, db, fresh, who, code):
     u = fresh("student37")
@@ -394,7 +394,7 @@ def test_temp_passwords_are_random():
     assert len({auth_security.temp_password() for _ in range(50)}) == 50
 
 
-@pytest.mark.parametrize("who", ["talmida", "miriam", "bracha", "sara", "rivka", "hanhala"])
+@pytest.mark.parametrize("who", ["talmida", "miriam", "bracha", "sara", "rivka", "leah"])
 def test_every_role_may_change_her_own_password(client, as_, who):
     """החלפת סיסמה פתוחה לכל משתמשת מחוברת (כאן עם סיסמה נוכחית שגויה, כדי לא לשנות את משתמשות הדמו)."""
     r = client.post("/api/auth/change-password", headers=as_(who),

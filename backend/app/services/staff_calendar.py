@@ -127,7 +127,7 @@ def _sessions(db: Session, start: date, end: date) -> list[dict]:
 
 def load_population(db: Session, user: User, f: Filters) -> set[int]:
     """על אילו תלמידות מחושב העומס (החלטה 344): קבוצה שנבחרה בסינון – התלמידות שלה;
-    אחרת מרכזת – התלמידות שלה; מזכירות והנהלה – כל התלמידות הפעילות."""
+    אחרת מרכזת – התלמידות שלה; מזכירות ותפקיד-על – כל התלמידות הפעילות."""
     if f.group_type:
         gt = GroupType(f.group_type)
         if gt == GroupType.institution or f.group_id:

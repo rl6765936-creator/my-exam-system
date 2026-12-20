@@ -17,9 +17,9 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 
 const ROWS: QuizRecordRow[] = [
   { id: 1, kind: 'quiz', kind_label: 'בוחן', item: 'בוחן 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
-    student_id: 5, student: 'דבורה כהן', national_id: '300000015', present: true, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
+    student_id: 5, student: 'דבורה כהן', national_id: '300000015', present: true, result: null, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
   { id: 2, kind: 'quiz', kind_label: 'בוחן', item: 'בוחן 3', date: '2026-12-08', subject_id: 3, subject: 'תכנות',
-    student_id: 6, student: 'רחל לוי', national_id: '300000023', present: false, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
+    student_id: 6, student: 'רחל לוי', national_id: '300000023', present: false, result: null, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
 ]
 
 function renderPage(roles: string[]) {
@@ -63,12 +63,12 @@ describe('בחנים ונוכחות בצפייה', () => {
     await waitFor(() => expect(calls().at(-1)).toContain('present=false'))
   })
 
-  it('מרכזת ומזכירה רואות את אזור הייבוא; הנהלה רק צופה', async () => {
+  it('מרכזת ומזכירה רואות את אזור הייבוא; תפקיד-על רק צופה', async () => {
     renderPage(['coordinator'])
     expect(await screen.findByText(T.imports.pick)).toBeTruthy()
     expect(screen.getByRole('button', { name: T.quizzes.template })).toBeTruthy()
     cleanup()
-    renderPage(['management'])
+    renderPage(['super_role'])
     await screen.findByText('דבורה כהן')
     expect(screen.queryByText(T.imports.pick)).toBeNull()
   })

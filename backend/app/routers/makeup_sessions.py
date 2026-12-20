@@ -6,21 +6,24 @@
 from datetime import date as Date, time as Time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EXAM_TYPES, Debt, Event, EventStatus, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, User,
+    EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
     STAFF, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles,
 )
 from ..services import makeup as mk
+from ..services import jobs
+from ..services import makeup_results as mkr
 from ..services import makeup_sessions as ms
 from ..services.files import save_upload
+from ..services.importer import template_xlsx
 from ..services.util import MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_time
 
 router = APIRouter()
@@ -29,6 +32,7 @@ VIEW = require_roles(*STAFF)
 WRITE_COMMENT = require_roles(Role.coordinator, Role.secretary)
 FORM_ROLES = require_roles(Role.coordinator, Role.secretary)
 FORM_EXTENSIONS = (".pdf", ".docx")
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 # סטטוסי בקשה שמוצגים ברשימת הנבחנות של מועד. מי שלא הגיעה חזרה לבחירת מועד (§5.6), אבל נשארת ברשימת
 # המועד שהחמיצה עד שתבחר מועד חדש (החלטה 176)
@@ -65,15 +69,17 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
          "editable": s.status in ms.OPEN_SESSION}
     if not full:
         return d
-    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות והנהלה – הכול
+    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול
     exs = [m for m in mk.slot_examinees(db, s, SHOWN)
            if user is None or in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
     forms = {f.event_id: f for f in db.query(MakeupForm).filter(MakeupForm.event_id.in_(ms.session_exam_ids(db, s)))}
+    d["results_open"] = s.status != SlotStatus.cancelled and s.date <= today()
     d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name,
                        "national_id": m.debt.student.national_id, "event": m.debt.event.title,
                        "event_id": m.debt.event_id, "status": mk.shown_status(m).value,
                        "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": m.debt.teacher_name,
-                       "result_note": m.no_show_reason, "has_form": m.debt.event_id in forms} for m in exs]
+                       "result_note": m.no_show_reason, "result": m.result.value if m.result else None,
+                       "correctable": mkr.correctable(m, s), "has_form": m.debt.event_id in forms} for m in exs]
     d["comments"] = [{"id": c.id, "user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()}
                      for c in sorted(s.comments, key=lambda c: c.id)]
     d["forms"] = []
@@ -189,6 +195,116 @@ def cancel_session(sid: int, body: ReasonIn, user: User = Depends(SEC), db: Sess
     n = ms.cancel_session(db, s, body.reason, user)
     db.commit()
     return {**session_out(db, s, user, full=True), "released": n}
+
+
+# ---------------- תוצאות, רשימת נבחנות וערכת PDF (M5, #158) ----------------
+
+class ResultItem(BaseModel):
+    """שורה אחת: מזהה בקשה (לחיצה על שורה), או ת"ז (ועם מבחן כשיש כמה). תוצאה: passed / failed / no_show."""
+    result: Literal["passed", "failed", "no_show"]
+    reason: str | None = None
+    request_id: int | None = None
+    national_id: str | None = None
+    event_id: int | None = None
+
+
+class ResultsIn(BaseModel):
+    items: list[ResultItem]
+
+
+class CorrectIn(BaseModel):
+    result: Literal["passed", "failed", "no_show"]
+    reason: str
+
+
+@router.post("/makeup-sessions/{sid}/results")
+def enter_results(sid: int, body: ResultsIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """הזנת תוצאות: רק מזכירה. הכול או כלום. הזיהוי לפי ת"ז (או מזהה בקשה). שגיאה בשורה: 400 עם `details.errors`."""
+    s = _get(db, sid)
+    entries = []
+    for it in body.items:
+        if it.request_id is None and not (it.national_id or "").strip():
+            raise HTTPException(400, "יש לציין ת\"ז לכל שורה")
+        entries.append(mkr.Entry(result=it.result, reason=it.reason, request_id=it.request_id,
+                                 national_id=it.national_id, event_id=it.event_id))
+    n = mkr.enter(db, s, entries, user)
+    db.commit()
+    db.refresh(s)
+    return {**session_out(db, s, user, full=True), "entered": n}
+
+
+@router.post("/makeup-sessions/{sid}/results/{rid}/correct")
+def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה."""
+    s = _get(db, sid)
+    mr = db.get(MakeupRequest, rid)
+    if mr is None or mr.slot_id != sid:
+        raise HTTPException(404, "הנבחנת לא נמצאה במועד הזה")
+    mkr.correct(db, s, mr, body.result, body.reason, user)
+    db.commit()
+    db.refresh(s)
+    return session_out(db, s, user, full=True)
+
+
+def _visible_examinees(db: Session, user: User, s: MakeupSlot) -> list[MakeupRequest]:
+    """מרכזת רואה ומקבלת רק את הנבחנות במקצועות שלה (BR-20); מזכירות – כולן."""
+    return [m for m in mk.slot_examinees(db, s, (MRStatus.placed,))
+            if in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
+
+
+@router.get("/makeup-sessions/{sid}/examinees.xlsx")
+def examinees_xlsx(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
+    """ייצוא רשימת הנבחנות לאקסל."""
+    s = _get(db, sid)
+    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.event.title, m.debt.teacher_name or "",
+             MR_STATUS_LABEL[m.status.value]] for m in _visible_examinees(db, user, s)]
+    data = template_xlsx(["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"], rows)
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename=examinees-{s.date.isoformat()}.xlsx"})
+
+
+@router.get("/makeup-sessions/{sid}/results-template.xlsx")
+def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """תבנית ייבוא התוצאות (kind=makeup_results), ממולאת בנבחנות המשובצות: ת"ז, שם, מבחן, תוצאה, סיבה."""
+    s = _get(db, sid)
+    rows = [[m.debt.student.national_id, m.debt.student.full_name, m.debt.event.title, "", ""]
+            for m in mk.slot_examinees(db, s, (MRStatus.placed,))]
+    data = template_xlsx(["ת\"ז", "שם", "מבחן", "תוצאה", "סיבה"], rows)
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename=results-template-{s.date.isoformat()}.xlsx"})
+
+
+def _kit_run(db: Session, sid: int, user: User):
+    """הריצה האחרונה של הפקת ערכה למועד הזה על ידי המשתמשת (המשימה רצה ברקע: pdf.session_kit)."""
+    for r in db.query(JobRun).filter(JobRun.name == "pdf.session_kit").order_by(JobRun.id.desc()).limit(200):
+        if (r.payload or {}).get("slot_id") == sid and (r.payload or {}).get("user_id") == user.id:
+            return r
+    return None
+
+
+def _kit_out(db: Session, run) -> dict:
+    if run is None:
+        return {"status": "none", "file": None}
+    res = run.result or {}
+    f = db.get(StoredFile, res.get("file_id")) if run.status == "ok" and res.get("file_id") else None
+    return {"status": run.status, "file": {"id": f.id, "name": f.name} if f else None,
+            "examinees": res.get("examinees"), "error": "ההפקה נכשלה, אפשר לנסות שוב" if run.status == "failed" else None}
+
+
+@router.post("/makeup-sessions/{sid}/kit")
+def request_kit(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
+    """הפקת ערכת PDF למועד (רשימת חתימות, טפסי המבחנים, רשימת נבחנות לכל מורה) כמשימת רקע `pdf.session_kit`.
+    הבקשה חוזרת מיד; `GET /makeup-sessions/{id}/kit` מראה מתי היא מוכנה, וההורדה דרך `/files/{id}/url`."""
+    _get(db, sid)
+    cur = _kit_run(db, sid, user)
+    if cur is None or cur.status not in ("queued", "running"):
+        cur = jobs.enqueue(db, "pdf.session_kit", slot_id=sid, user_id=user.id)
+    db.commit()
+    return _kit_out(db, cur)
+
+
+@router.get("/makeup-sessions/{sid}/kit")
+def kit_status(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
+    _get(db, sid)
+    return _kit_out(db, _kit_run(db, sid, user))
 
 
 # ---------------- הערות ----------------
