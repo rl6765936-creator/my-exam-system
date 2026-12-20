@@ -5,8 +5,9 @@ import { useAuth } from '../../auth'
 import { todayIso } from '../../dates'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
-import { Empty, Field, Loading, Modal, useAct } from '../../ui'
+import { Empty, Loading, Modal } from '../../ui'
 import type { BoardData, BoardItem } from './board'
+import { PostponeBox, type PostponeState } from './PostponeBox'
 import { EventDetails, StudentCalendar, UpcomingStrip } from './StudentBoard'
 import UpdatesPopup from './UpdatesPopup'
 
@@ -69,59 +70,13 @@ function SubjectMessages({ items }: { items: SubjectMessage[] }) {
 
 function EventModal({ id, onClose }: { id: number; onClose: () => void }) {
   const { me } = useAuth()
-  const act = useAct()
-  const { data: e, error, reload } = useApi<BoardItem & { postpone?: any }>(`/me/events/${id}`)
-  const [asking, setAsking] = useState(false)
-  const [reason, setReason] = useState('')
-  const [text, setText] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
-  const L: Record<string, string> = { pending: 'הבקשה ממתינה לתשובת המרכזת', approved: 'הבקשה אושרה', rejected: 'הבקשה נדחתה', cancelled: 'הבקשה בוטלה' }
+  const { data: e, error, reload } = useApi<BoardItem & { postpone?: PostponeState | null }>(`/me/events/${id}`)
   return (
     <Modal title={e ? e.title : B.loadingTitle} onClose={onClose}>
       {!e ? <Loading error={error} /> : (
         <div className="stack">
           <EventDetails e={e} />
-          {e.postpone && (
-            <div style={{ borderTop: '2px solid var(--ink)', paddingTop: 12 }}>
-              {e.postpone.request && e.postpone.request.status !== 'cancelled' ? (
-                <div className={'note ' + (e.postpone.request.status === 'approved' ? 'ok' : e.postpone.request.status === 'rejected' ? 'bad' : '')}>
-                  <b>{L[e.postpone.request.status]}</b> (עילה: {e.postpone.request.reason})
-                  {e.postpone.request.decision_note && <div>{e.postpone.request.decision_note}</div>}
-                  {e.postpone.request.status === 'pending' && (
-                    <div style={{ marginTop: 6 }}>
-                      <div>עד שתתקבל תשובה, המבחן מתקיים במועדו.</div>
-                      <button className="btn sm" style={{ marginTop: 6 }} onClick={async () => { if (await act(() => post(`/me/postpone/${e.postpone.request.id}/cancel`), 'הבקשה בוטלה')) reload() }}>ביטול הבקשה</button>
-                    </div>
-                  )}
-                </div>
-              ) : e.postpone.show_button && (
-                !asking ? (
-                  <>
-                    <button className="btn mark" disabled={!e.postpone.can_submit} onClick={() => setAsking(true)}>בקשת דחייה</button>
-                    {e.postpone.deadline_passed && <div className="faint">אפשר לבקש דחייה עד יום לפני המבחן</div>}
-                  </>
-                ) : (
-                  <div className="stack-sm">
-                    <Field label="עילה">
-                      <select value={reason} onChange={(x) => setReason(x.target.value)}>
-                        <option value="">בחרי</option>
-                        {me?.postpone_reasons.map((r) => <option key={r}>{r}</option>)}
-                      </select>
-                    </Field>
-                    {reason === 'אחר' && <Field label="פירוט"><textarea value={text} onChange={(x) => setText(x.target.value)} /></Field>}
-                    <div className="row">
-                      <button className="btn primary" disabled={!reason || (reason === 'אחר' && !text.trim())} onClick={async () => {
-                        const r = await act(() => post('/me/postpone', { event_id: e.id, reason, reason_text: text || null }))
-                        if (r) { setAsking(false); setMsg(r.message); reload() }
-                      }}>שליחה</button>
-                      <button className="btn ghost" onClick={() => setAsking(false)}>ביטול</button>
-                    </div>
-                  </div>
-                )
-              )}
-              {msg && <div className="note" style={{ marginTop: 8 }}>{msg}</div>}
-            </div>
-          )}
+          {e.postpone && <PostponeBox eventId={Number(e.id)} state={e.postpone} reasons={me?.postpone_reasons ?? []} reload={reload} />}
         </div>
       )}
     </Modal>
