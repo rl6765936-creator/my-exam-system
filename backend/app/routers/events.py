@@ -334,6 +334,21 @@ class DateIn(BaseModel):
     confirm_friday: bool = False  # FIX36: הזזה ליום שישי – רק באישור מפורש (החלטה 1060)
 
 
+def _kodesh_approvers(e: Event, kodesh: list[dict]) -> set[int]:
+    """מרכזות הקודש שצריכות לאשר הזזה רגילה (FIX69). מבחן חיצוני: אין בקשת אישור (הצעת 18.12 §6.1)."""
+    if e.type == EventType.external_exam or e.owner_id is None:
+        return set()
+    return chain.kodesh_approvers(kodesh, e.owner_id)
+
+
+def _kodesh_view(e: Event, a: dict, kodesh: list[dict]) -> dict:
+    """FIX69: מבחני הקודש ביום החדש, האם צריך בקשת אישור (גם בלי התנגשות של ממש), וממי."""
+    others = _kodesh_approvers(e, kodesh)
+    names = {k["coordinator"] or "" for k in kodesh if k["coordinator_id"] in others}
+    return {"kodesh_makeups": kodesh, "needs_request": bool(a["has_clash"] or others),
+            "needs_approval_from": sorted({*a["needs_approval_from"], *names})}
+
+
 @router.post("/events/{eid}/change-date/preview")
 def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
@@ -345,12 +360,8 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
     # FIX69: הזזה רגילה ליום של מבחן קודש – מי עוברת להשלמה, ומרכזת הקודש צריכה לאשר (החלטה 1390)
     kodesh = chain.kodesh_for_move(db, e, body.date)
-    kodesh_others = _kodesh_approvers(e, kodesh)
-    if kodesh_others:
-        a["needs_approval_from"] = sorted({*a["needs_approval_from"],
-                                           *(k["coordinator"] or "" for k in kodesh if k["coordinator_id"] in kodesh_others)})
+    a.update(_kodesh_view(e, a, kodesh))
     return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
-            "kodesh_makeups": kodesh, "needs_request": bool(a["has_clash"] or kodesh_others),
             "chain_explanation": explanation,
             "exceptional_day": svc.exceptional_day(db, e.type, body.date),
             **published_changes.count_student_requests(db, e),
@@ -382,7 +393,7 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
     if others:
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-            return {"saved": False, **a}
+            return {"saved": False, **a, **_kodesh_view(e, a, kodesh)}
         if exc:
             svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
@@ -404,13 +415,6 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         chain.move_now_with_kodesh(db, e, old_date, kodesh, requester)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
-
-
-def _kodesh_approvers(e: Event, kodesh: list[dict]) -> set[int]:
-    """מרכזות הקודש שצריכות לאשר הזזה רגילה (FIX69). מבחן חיצוני: אין בקשת אישור (הצעת 18.12 §6.1)."""
-    if e.type == EventType.external_exam or e.owner_id is None:
-        return set()
-    return chain.kodesh_approvers(kodesh, e.owner_id)
 
 
 class ChainIn(BaseModel):

@@ -20,6 +20,7 @@ from app.services.school_calendar import SchoolDays
 from tests.test_chain import _days, _event, _kodesh, _user, no_availability  # noqa: F401
 
 REASON = "הזזה לצורך בדיקה"
+pytestmark = pytest.mark.usefixtures("no_availability")
 
 
 def _preview(client, as_, e, d, who="miriam"):
@@ -43,7 +44,7 @@ def _vote(client, as_, rid, who):
 
 # ======================= פער 1: הזזה רגילה ליום של מבחן קודש =======================
 
-def test_regular_move_onto_kodesh_day_sends_shared_students_to_makeup(client, as_, db, no_availability):
+def test_regular_move_onto_kodesh_day_sends_shared_students_to_makeup(client, as_, db):
     d = _days(db, 8)
     a = _event(db, "miriam", d[1])
     k = _kodesh(db, d[3])  # אותה שעה: התנגשות של ממש (same_day)
@@ -75,7 +76,7 @@ def test_regular_move_onto_kodesh_day_sends_shared_students_to_makeup(client, as
 
 
 def test_regular_move_when_hours_allow_both_needs_kodesh_approval_and_student_may_return(
-        client, as_, db, no_availability):
+        client, as_, db):
     d = _days(db, 8)
     a = _event(db, "miriam", d[1], time=time(10, 0), duration_minutes=60)
     k = _kodesh(db, d[3], time=time(8, 0), duration_minutes=60)  # same_day_ok: רק אזהרת עומס
@@ -98,7 +99,7 @@ def test_regular_move_when_hours_allow_both_needs_kodesh_approval_and_student_ma
     db.commit()
 
 
-def test_external_exam_moved_onto_kodesh_day_moves_now_with_makeups(client, as_, db, no_availability):
+def test_external_exam_moved_onto_kodesh_day_moves_now_with_makeups(client, as_, db):
     """מבחן חיצוני שהגוף החיצוני הזיז: אין בקשת אישור, ולכן ההשלמות נפתחות מיד."""
     d = _days(db, 8)
     a = _event(db, "miriam", d[1], type=EventType.external_exam, fixed=True, postponable=False,
@@ -115,7 +116,7 @@ def test_external_exam_moved_onto_kodesh_day_moves_now_with_makeups(client, as_,
                                     History.action.contains("עברו להשלמה")).count() == 1
 
 
-def test_kodesh_appearing_while_waiting_cancels_the_request(client, as_, db, no_availability):
+def test_kodesh_appearing_while_waiting_cancels_the_request(client, as_, db):
     """F5: מבחן קודש חדש ביום היעד, שלא היה בבקשה – הבקשה מתבטלת כי המצב השתנה."""
     d = _days(db, 8)
     a = _event(db, "miriam", d[1], time=time(10, 0), duration_minutes=60)
@@ -128,7 +129,7 @@ def test_kodesh_appearing_while_waiting_cancels_the_request(client, as_, db, no_
     assert db.get(Event, a.id).date == d[1]
 
 
-def test_move_without_kodesh_is_unchanged(client, as_, db, no_availability):
+def test_move_without_kodesh_is_unchanged(client, as_, db):
     d = _days(db, 8)
     a = _event(db, "miriam", d[1])
     pv = _preview(client, as_, a, d[3])
@@ -143,7 +144,7 @@ def _at(day: date) -> datetime:
     return datetime.combine(day, time(9, 0))
 
 
-def test_postponing_tomorrows_exam_far_away_is_urgent(client, as_, db, no_availability):
+def test_postponing_tomorrows_exam_far_away_is_urgent(client, as_, db):
     d = _days(db, 40)
     a = _event(db, "miriam", d[1])
     _event(db, "chana", d[30])  # התנגשות ביום היעד: נשלחת בקשה
@@ -154,7 +155,7 @@ def test_postponing_tomorrows_exam_far_away_is_urgent(client, as_, db, no_availa
     assert req.urgent, "המבחן מחר: הבקשה דחופה גם כשהתאריך החדש רחוק"
 
 
-def test_tick_escalates_by_the_current_date_too(client, as_, db, no_availability):
+def test_tick_escalates_by_the_current_date_too(client, as_, db):
     d = _days(db, 40)
     a = _event(db, "miriam", d[10])
     _event(db, "chana", d[30])
@@ -172,7 +173,7 @@ def test_tick_escalates_by_the_current_date_too(client, as_, db, no_availability
     assert db.get(ApprovalRequest, rid).urgent
 
 
-def test_chain_urgency_by_the_earliest_step(client, as_, db, no_availability):
+def test_chain_urgency_by_the_earliest_step(client, as_, db):
     d = _days(db, 40)
     a = _event(db, "miriam", d[1])
     _event(db, "chana", d[30])

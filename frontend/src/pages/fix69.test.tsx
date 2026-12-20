@@ -50,7 +50,6 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-describe('לשונית מהקישור', () => {
 const KODESH = { event_id: 9, title: 'השקפה', date: '2099-03-10', coordinator: 'פסי', coordinator_id: 8, students: 4, can_return: true }
 const PREVIEW = {
   status: 'load', has_clash: false, load_only: true, needs_approval_from: ['פסי'], alternatives: [], findings: [],

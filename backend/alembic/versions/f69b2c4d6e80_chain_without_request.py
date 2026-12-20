@@ -1,7 +1,7 @@
 """chains.request_id מותר ריק: הזזה רגילה שנשמרה מיד וגררה השלמות של מבחן קודש (FIX69 #354, החלטה 1390)
 
 Revision ID: f69b2c4d6e80
-Revises: f53a1d7c2e60
+Revises: a3f8c54e1240
 Create Date: 2026-12-20 20:30:00
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 
 revision: str = 'f69b2c4d6e80'
-down_revision: Union[str, Sequence[str], None] = 'f53a1d7c2e60'
+down_revision: Union[str, Sequence[str], None] = 'a3f8c54e1240'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
