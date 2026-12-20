@@ -8,8 +8,8 @@ import pytest
 from app.models import Setting
 from app.services import app_settings
 
-STUDENT_AREA = ["/api/me/events", "/api/me/makeups", "/api/me/missing", "/api/me/requests", "/api/me/results"]
-OTHERS = {"coordinator": "miriam", "secretary": "sara", "super_secretary": "rivka", "management": "hanhala"}
+STUDENT_AREA = ["/api/me/events", "/api/me/makeups", "/api/me/requests", "/api/me/results"]
+OTHERS = {"coordinator": "miriam", "secretary": "sara", "secretary_super": "rivka", "super_role": "leah"}
 
 
 @pytest.mark.parametrize("path", STUDENT_AREA)

@@ -4,7 +4,7 @@ import { dayName, hebDate, long, MONTHS, parse, short, WD_SHORT, WEEKDAYS } from
 import { T } from '../../texts'
 import { EV_TYPES, Icon, Seg, typeIcon } from '../../ui'
 import {
-  type BoardItem, type BoardTab, canNext, canPrev, clampToYear, inTab, itemIcon, move, nextSevenDays, onDay,
+  type BoardData, type BoardItem, type BoardTab, canNext, canPrev, clampToYear, inTab, itemIcon, move, nextSevenDays, onDay,
   type View, viewDays, viewRange, type Year,
 } from './board'
 
@@ -26,9 +26,11 @@ export function BoardChip({ it, onOpen, full, showSpec }: { it: BoardItem; onOpe
     )
   }
   return (
-    <button className="ev" style={{ ['--c' as string]: it.pending ? '#9a9a9a' : color(it), opacity: it.pending ? 0.6 : 1 }}
+    <button className="ev" style={{ ['--c' as string]: it.pending ? '#6b6b6b' : color(it) }}
       onClick={() => onOpen(it)} data-kind={it.kind} data-pending={it.pending ? 'true' : undefined}>
-      <div className="ev-t"><Icon name={itemIcon(it)} /> <span>{it.title}</span></div>
+      <div className="ev-t"><Icon name={itemIcon(it)} /> <span>{it.title}</span>
+        {/* בהדפסה: מילת הסוג, כדי שהלוח יהיה קריא גם בשחור-לבן */}
+        <span className="print-only small-tag"> ({it.type_label})</span></div>
       <div className="ev-s">
         {it.time}{full && it.group ? ` · ${it.group}` : ''}
         {showSpec && it.specialization && <span className="tag spec-tag" data-testid="spec-tag">{it.specialization}</span>}
@@ -51,7 +53,7 @@ export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; to
       <div className="strip" data-testid="upcoming">
         {days.map((d) => (
           <div key={d} className={'sd' + (d === today ? ' today' : '') + (isSat(d) ? ' sat' : '')} data-date={d}>
-            <h4><span>{d === today ? B.today : dayName(d)}</span><span className="num faint">{short(d)}</span></h4>
+            <h3><span>{d === today ? B.today : dayName(d)}</span><span className="num faint">{short(d)}</span></h3>
             <div className="stack-sm" style={{ marginTop: 6 }}>
               {onDay(items, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} showSpec />)}
             </div>
@@ -63,8 +65,8 @@ export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; to
 }
 
 /** הלוח: לשוניות, שבוע (ברירת מחדל) או חודש, דפדוף בתוך שנת הלימודים, ומקרא. */
-export function StudentCalendar({ items, tabs, year, today, onOpen }: {
-  items: BoardItem[]; tabs: BoardTab[]; year: Year; today: string; onOpen: (it: BoardItem) => void
+export function StudentCalendar({ items, tabs, year, today, student, onOpen }: {
+  items: BoardItem[]; tabs: BoardTab[]; year: Year; today: string; student?: BoardData['student']; onOpen: (it: BoardItem) => void
 }) {
   const [tab, setTab] = useState('all')
   const [view, setView] = useState<View>('week')
@@ -74,14 +76,23 @@ export function StudentCalendar({ items, tabs, year, today, onOpen }: {
   const [from, to] = viewRange(view, anchor)
   const month = parse(anchor).getMonth()
   const title = view === 'week' ? `${short(from)}–${short(to)}` : `${MONTHS[month]} ${parse(anchor).getFullYear()}`
+  const printDate = `${parse(today).getDate()}.${parse(today).getMonth() + 1}.${parse(today).getFullYear()}`
+  const tabLabel = tabs.find((x) => x.key === tab)?.label
   const inYear = (d: string) => d >= year.start && d <= year.end
   return (
     <section className="stack-sm">
+      {student && (
+        <div className="print-only print-header" data-testid="print-header">
+          <h1>{student.name}</h1>
+          <div>{B.printClass}: {student.home_class ?? ''}{student.specializations.length > 0 && <> · {B.printSpecs}: {student.specializations.join(', ')}</>}</div>
+          <div>{B.printPeriod}: {title}{tab !== 'all' && tabLabel ? ` · ${B.printTab}: ${tabLabel}` : ''} · {B.printedOn(printDate)}</div>
+        </div>
+      )}
       <div className="row spread no-print">
         <div className="row wrap" role="tablist" aria-label={B.tabsLabel}>
           {tabs.map((x) => (
-            <button key={x.key} role="tab" aria-selected={tab === x.key} className={'btn sm' + (tab === x.key ? ' mark' : '')}
-              onClick={() => setTab(x.key)}>{x.label}</button>
+            <button key={x.key} role="tab" aria-selected={tab === x.key}
+              className={'btn sm' + (tab === x.key ? ' mark' : '')} onClick={() => setTab(x.key)}>{x.label}</button>
           ))}
         </div>
         <div className="row">
@@ -92,6 +103,8 @@ export function StudentCalendar({ items, tabs, year, today, onOpen }: {
           <button className="btn sm" onClick={() => window.print()}><Icon name="print" /> {B.print}</button>
         </div>
       </div>
+      <div className="board-wrap">
+      <div>
       {view === 'week' ? (
         <div className="week" data-testid="week" style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
           {days.map((d) => <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num">{short(d)} · {hebDate(d)}</span></div>)}
@@ -112,6 +125,12 @@ export function StudentCalendar({ items, tabs, year, today, onOpen }: {
           ))}
         </div>
       )}
+      </div>
+      <aside className="card not-final" data-testid="not-final" aria-label={B.notFinalTitle}>
+        <b>{B.notFinalTitle}</b>
+        <p style={{ margin: '6px 0 0' }}>{B.notFinal}</p>
+      </aside>
+      </div>
       <Legend />
     </section>
   )
@@ -120,7 +139,7 @@ export function StudentCalendar({ items, tabs, year, today, onOpen }: {
 /** מקרא: סמל ושם לכל סוג (קריא גם בשחור-לבן), ומועד השלמה כללי בעדינות. */
 export function Legend() {
   return (
-    <div className="legend" aria-label={B.legendTitle} data-testid="legend">
+    <div className="legend" role="group" aria-label={B.legendTitle} data-testid="legend">
       {Object.entries(EV_TYPES).map(([k, v]) => (
         <span key={k} style={{ color: v.color }}><Icon name={typeIcon(k)} /> {v.label}</span>
       ))}

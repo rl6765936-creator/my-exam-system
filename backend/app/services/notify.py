@@ -170,15 +170,17 @@ def _student_user(db: Session, student: Student) -> User | None:
     return db.query(User).filter(User.student_id == student.id).first()
 
 
-def _mergeable(db: Session, group_key: str | None, user: User | None, student: Student | None) -> Notification | None:
+def _mergeable(db: Session, group_key: str | None, user: User | None, student: Student | None,
+               any_day: bool = False) -> Notification | None:
     """התראה קיימת שאפשר לאחד אליה: אותה נמענת, אותו group_key, לא נקראה, מהיום."""
     if not group_key or (user is None and student is None):
         return None
     q = db.query(Notification).filter(
         Notification.group_key == group_key, Notification.read.is_(False),
         Notification.channel == Channel.in_app,
-        Notification.created_at >= datetime.combine(today(), time.min),
     )
+    if not any_day:
+        q = q.filter(Notification.created_at >= datetime.combine(today(), time.min))
     if user is not None:
         q = q.filter(Notification.user_id == user.id)
     elif student is not None:
@@ -189,7 +191,10 @@ def _mergeable(db: Session, group_key: str | None, user: User | None, student: S
 def notify(db: Session, to: User | Student | None, kind: str, title: str, body: str | None = None,
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
-           needs_action: bool = False, action_label: str | None = None) -> Notification | None:
+           needs_action: bool = False, action_label: str | None = None, replace: bool = False,
+           any_day: bool = False) -> Notification | None:
+    """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
+    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2)."""
     if to is None:
         return None
     user: User | None = None
@@ -215,13 +220,17 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             if in_app_done:
                 continue
             in_app_done = True
-            n = _mergeable(db, group_key, user, student)
+            n = _mergeable(db, group_key, user, student, any_day)
             if n is not None:
                 # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
                 line = body or title
-                if line not in (n.body or "").splitlines():
+                if replace:
+                    n.body = line
+                elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
-                n.title = title
+                n.title, n.kind = title, kind  # התווית בחלונית העדכונים לפי השינוי האחרון
+                if link is not None:
+                    n.link = link
                 n.created_at = now()
                 n.urgent = n.urgent or urgent
                 if delivery == Delivery.digest:
@@ -263,7 +272,7 @@ def users_with(db: Session, *roles: str) -> list[User]:
 
 
 def secretaries(db: Session) -> list[User]:
-    return users_with(db, Role.secretary, Role.super_secretary)
+    return users_with(db, Role.secretary)
 
 
 def coordinators(db: Session) -> list[User]:

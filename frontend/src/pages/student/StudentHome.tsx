@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, post } from '../../api'
+import { post } from '../../api'
 import { useAuth } from '../../auth'
 import { todayIso } from '../../dates'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
-import { Empty, Field, Loading, Modal, useAct } from '../../ui'
+import { Empty, Loading, Modal } from '../../ui'
 import type { BoardData, BoardItem } from './board'
+import { PostponeBox, type PostponeState } from './PostponeBox'
 import { EventDetails, StudentCalendar, UpcomingStrip } from './StudentBoard'
+import UpdatesPopup from './UpdatesPopup'
 
 const B = T.student.board
 
@@ -38,7 +40,7 @@ export default function StudentHome() {
       </div>
       {Array.isArray(messages) && messages.length > 0 && <SubjectMessages items={messages} />}
       <UpcomingStrip items={data.items} today={t} onOpen={open} />
-      <StudentCalendar items={data.items} tabs={data.tabs} year={data.year} today={t} onOpen={open} />
+      <StudentCalendar items={data.items} tabs={data.tabs} year={data.year} today={t} student={data.student} onOpen={open} />
       {/* אזור החובות: התוכן נבנה במשימה 028 (#29) */}
       <section className="stack-sm" aria-labelledby="my-debts">
         <h2 id="my-debts">{T.student.debtsTitle}</h2>
@@ -68,88 +70,15 @@ function SubjectMessages({ items }: { items: SubjectMessage[] }) {
 
 function EventModal({ id, onClose }: { id: number; onClose: () => void }) {
   const { me } = useAuth()
-  const act = useAct()
-  const { data: e, error, reload } = useApi<BoardItem & { postpone?: any }>(`/me/events/${id}`)
-  const [asking, setAsking] = useState(false)
-  const [reason, setReason] = useState('')
-  const [text, setText] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
-  const L: Record<string, string> = { pending: 'הבקשה ממתינה לתשובת המרכזת', approved: 'הבקשה אושרה', rejected: 'הבקשה נדחתה', cancelled: 'הבקשה בוטלה' }
+  const { data: e, error, reload } = useApi<BoardItem & { postpone?: PostponeState | null }>(`/me/events/${id}`)
   return (
     <Modal title={e ? e.title : B.loadingTitle} onClose={onClose}>
       {!e ? <Loading error={error} /> : (
         <div className="stack">
           <EventDetails e={e} />
-          {e.postpone && (
-            <div style={{ borderTop: '2px solid var(--ink)', paddingTop: 12 }}>
-              {e.postpone.request && e.postpone.request.status !== 'cancelled' ? (
-                <div className={'note ' + (e.postpone.request.status === 'approved' ? 'ok' : e.postpone.request.status === 'rejected' ? 'bad' : '')}>
-                  <b>{L[e.postpone.request.status]}</b> (עילה: {e.postpone.request.reason})
-                  {e.postpone.request.decision_note && <div>{e.postpone.request.decision_note}</div>}
-                  {e.postpone.request.status === 'pending' && (
-                    <div style={{ marginTop: 6 }}>
-                      <div>עד שתתקבל תשובה, המבחן מתקיים במועדו.</div>
-                      <button className="btn sm" style={{ marginTop: 6 }} onClick={async () => { if (await act(() => post(`/me/postpone/${e.postpone.request.id}/cancel`), 'הבקשה בוטלה')) reload() }}>ביטול הבקשה</button>
-                    </div>
-                  )}
-                </div>
-              ) : e.postpone.show_button && (
-                !asking ? (
-                  <>
-                    <button className="btn mark" disabled={!e.postpone.can_submit} onClick={() => setAsking(true)}>בקשת דחייה</button>
-                    {e.postpone.deadline_passed && <div className="faint">אפשר לבקש דחייה עד יום לפני המבחן</div>}
-                  </>
-                ) : (
-                  <div className="stack-sm">
-                    <Field label="עילה">
-                      <select value={reason} onChange={(x) => setReason(x.target.value)}>
-                        <option value="">בחרי</option>
-                        {me?.postpone_reasons.map((r) => <option key={r}>{r}</option>)}
-                      </select>
-                    </Field>
-                    {reason === 'אחר' && <Field label="פירוט"><textarea value={text} onChange={(x) => setText(x.target.value)} /></Field>}
-                    <div className="row">
-                      <button className="btn primary" disabled={!reason || (reason === 'אחר' && !text.trim())} onClick={async () => {
-                        const r = await act(() => post('/me/postpone', { event_id: e.id, reason, reason_text: text || null }))
-                        if (r) { setAsking(false); setMsg(r.message); reload() }
-                      }}>שליחה</button>
-                      <button className="btn ghost" onClick={() => setAsking(false)}>ביטול</button>
-                    </div>
-                  </div>
-                )
-              )}
-              {msg && <div className="note" style={{ marginTop: 8 }}>{msg}</div>}
-            </div>
-          )}
+          {e.postpone && <PostponeBox eventId={Number(e.id)} state={e.postpone} reasons={me?.postpone_reasons ?? []} reload={reload} />}
         </div>
       )}
-    </Modal>
-  )
-}
-
-/** חלונית עדכונים בכניסה: מה השתנה מאז הפעם הקודמת. */
-function UpdatesPopup() {
-  const [items, setItems] = useState<any[] | null>(null)
-  useEffect(() => {
-    if (sessionStorage.getItem('updates_seen')) return
-    api('/notifications').then((r) => {
-      const unread = r.items.filter((n: any) => !n.read)
-      if (unread.length) setItems(unread)
-    })
-  }, [])
-  if (!items) return null
-  const close = () => { sessionStorage.setItem('updates_seen', '1'); setItems(null) }
-  return (
-    <Modal title={`${items.length} עדכונים חדשים`} onClose={close}>
-      <div className="stack-sm">
-        {items.slice(0, 12).map((n) => (
-          <div key={n.id} className="note plain"><b>{n.title}</b>{n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}</div>
-        ))}
-        <div className="row">
-          <button className="btn primary" onClick={async () => { await post('/notifications/read-all'); close() }}>קיבלתי</button>
-          <span className="faint">סגירה ב-X תציג את העדכונים שוב בכניסה הבאה</span>
-        </div>
-      </div>
     </Modal>
   )
 }

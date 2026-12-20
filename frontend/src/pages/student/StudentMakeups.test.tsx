@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { T } from '../../texts'
 import { ToastProvider } from '../../ui'
-import StudentMakeups, { type DutyCard } from './StudentMakeups'
+import StudentMakeups, { renewDialog, type DutyCard } from './StudentMakeups'
 
 afterEach(() => {
   cleanup()
@@ -35,7 +35,7 @@ function setup() {
     if (init?.method === 'POST') return json({ status: 'awaiting_eligibility', result: 'pending' })
     if (String(url).includes('/slots')) return json(SLOTS)
     expect(String(url)).toContain('/me/duties')
-    return json({ cards: CARDS, call_options: [], reasons: ['מחלה', 'אחר'], other_reason: 'אחר' })
+    return json({ cards: CARDS, reasons: ['מחלה', 'אחר'], other_reason: 'אחר' })
   })
   vi.stubGlobal('fetch', fetchMock)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -54,7 +54,7 @@ describe('ההשלמות שלי', () => {
   it('יום שממתין לאישור מוצג באפור עם הסיבה שנבחרה', async () => {
     setup()
     const slot = await screen.findByTestId('slot-3')
-    expect(slot.style.opacity).toBe('0.6')
+    expect(slot.className).toContain('faint') // באפור (צבע טקסט עם ניגודיות תקינה, לא שקיפות)
     expect(within(slot).getByText(M.pendingNote)).toBeTruthy()
     expect(screen.getByText(new RegExp(`${M.yourReason}: מחלה`))).toBeTruthy()
     expect(screen.getByRole('button', { name: M.withdrawRequest })).toBeTruthy()
@@ -85,5 +85,53 @@ describe('ההשלמות שלי', () => {
     const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!
     expect(String(call[0])).toContain('/me/makeups/1/request')
     expect(JSON.parse(String(call[1]!.body))).toEqual({ slot_id: 7, reason: 'אחר', reason_text: 'חתונה של אחי' })
+  })
+})
+
+describe('הקישור מההתראה על תוצאת השלמה (M5, #158)', () => {
+  it('"לא עברה": ?renew פותח בקשה לאותה חובה', () => {
+    expect(renewDialog(CARDS, '?renew=1')).toEqual({ card: CARDS[0], mode: 'request' })
+  })
+
+  it('"לא הגיעה": ?renew פותח בחירת יום, כי הזכאות בתוקף', () => {
+    expect(renewDialog(CARDS, '?renew=4')).toEqual({ card: CARDS[2], mode: 'pick' })
+  })
+
+  it('חובה עם בקשה פעילה, חובה שנסגרה או בלי הפרמטר: לא נפתח כלום', () => {
+    expect(renewDialog(CARDS, '?renew=3')).toBeNull()
+    expect(renewDialog(CARDS, '?renew=99')).toBeNull()
+    expect(renewDialog(CARDS, '')).toBeNull()
+  })
+
+  it('המסך נפתח על בקשה חדשה כשמגיעים מההתראה', async () => {
+    window.history.pushState({}, '', '/me/makeups?renew=1')
+    setup()
+    expect(await screen.findByText(M.requestTitle('לקויות למידה'))).toBeTruthy()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('אין ציון בכרטיסי התלמידה', async () => {
+    setup()
+    await screen.findByText('ממתינה לאישור המרכזת')
+    expect(document.body.textContent).not.toMatch(/ציון|grade/)
+  })
+})
+
+describe('חזרה ליום המקורי של מבחן קודש (C2, #166)', () => {
+  it('הכפתור מופיע רק כשהשעות מאפשרות, ושולח לנקודה הנכונה', async () => {
+    const card: DutyCard = { ...base, id: 7, subject: 'השקפה', event: 'השקפה', reason: 'דחייה מאושרת', reason_code: 'postponement_approved',
+      status: 'awaiting_session_choice', status_label: 'אפשר לבחור מועד', next_action: 'pick', can_return_to_original: true }
+    const plain: DutyCard = { ...card, id: 8, subject: 'הלכה', event: 'הלכה', can_return_to_original: false }
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ ok: true })
+      return json({ cards: [card, plain], call_options: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ToastProvider><StudentMakeups /></ToastProvider></QueryClientProvider>)
+    const btns = await screen.findAllByRole('button', { name: T.makeups.returnToOriginal })
+    expect(btns).toHaveLength(1)
+    fireEvent.click(btns[0])
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/me/makeups/7/return-to-original') && (i as RequestInit)?.method === 'POST')).toBe(true))
   })
 })

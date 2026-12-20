@@ -1,26 +1,23 @@
-"""צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי, החוסרים והתוצאות (089–103)."""
+"""צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי והתוצאות (089–103)."""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
+from ..clock import now
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role,
+    Debt, Event, EventStatus, MakeupSlot, Role,
     Student, User,
 )
 from ..security import bad, forbid, require_roles
-from ..services import coordinator_prefs
+from ..services import chain, coordinator_prefs
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import student_calendar as cal
-from ..services.after_exam import (
-    cancel_postpone, missing_for_student, my_results, postpone_state, submit_postpone,
-)
-from ..services.school_calendar import school_year_bounds
-from ..services.util import POSTPONE_STATUS_LABEL
+from ..services.after_exam import my_results
+from ..services.postponements import postpone_state
 
 router = APIRouter(prefix="/me")
 STUDENT = require_roles(Role.student, Role.secretary)
@@ -117,48 +114,10 @@ def my_event(eid: int, user: User = Depends(require_roles(Role.student)), db: Se
     d = cal.event_view(db, e, p)
     if p.seen_at is None:
         p.seen_at = now()  # תגית "חדש" נעלמת בפתיחה
-        db.commit()
+    cal.mark_event_updates_read(db, st, e)  # וההתראות על האירוע נקראות (טכנולוגי §7.2: "חדש" = התראה שלא נקראה)
+    db.commit()
     d["postpone"] = postpone_state(db, e, st.id)
     return d
-
-
-class PostponeIn(BaseModel):
-    event_id: int
-    reason: str
-    reason_text: str | None = None
-    student_id: int | None = None
-
-
-@router.post("/postpone")
-def postpone(body: PostponeIn, user: User = Depends(STUDENT), db: Session = Depends(get_db)):
-    st = _student(db, user, body.student_id)
-    e = db.get(Event, body.event_id)
-    if e is None:
-        raise HTTPException(404, "לא נמצא")
-    r = submit_postpone(db, e, st, body.reason, body.reason_text, user)
-    db.commit()
-    return {"id": r.id, "status": r.status.value, "message": "עד שתתקבל תשובה, המבחן מתקיים במועדו"}
-
-
-@router.post("/postpone/{rid}/cancel")
-def postpone_cancel(rid: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    r = db.get(PostponeRequest, rid)
-    if r is None or r.student_id != user.student_id:
-        forbid()
-    cancel_postpone(db, r, user)
-    db.commit()
-    return {"ok": True}
-
-
-@router.get("/requests")
-def my_requests(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    out = []
-    for r in db.query(PostponeRequest).filter_by(student_id=user.student_id).order_by(PostponeRequest.id.desc()).all():
-        out.append({"id": r.id, "event_id": r.event_id, "event": r.event.title, "event_date": r.event.date.isoformat(),
-                    "reason": r.reason, "status": r.status.value, "status_label": POSTPONE_STATUS_LABEL[r.status.value],
-                    "decision_note": r.decision_note if r.status == PostponeStatus.rejected else None,
-                    "created_at": r.created_at.isoformat(), "by_secretary": r.submitted_by_id is not None})
-    return out
 
 
 # ---------------- ההשלמות שלי (028–035, 040, 043) ----------------
@@ -195,6 +154,19 @@ def request_makeup(did: int, body: MakeupRequestIn, user: User = Depends(require
     return {"request_id": mr.id, "status": mr.status.value}
 
 
+@router.post("/makeups/{did}/return-to-original")
+def return_to_original(did: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    """C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת
+    ליום המקורי. החובה מתבטלת."""
+    d = db.get(Debt, did)
+    if d is None or d.student_id != user.student_id:
+        forbid()
+    assert d is not None
+    chain.return_to_kodesh_day(db, d.student, d.event, user)
+    db.commit()
+    return {"ok": True}
+
+
 class PickIn(BaseModel):
     slot_id: int
 
@@ -226,24 +198,6 @@ def withdraw(did: int, body: WithdrawIn, user: User = Depends(require_roles(Role
     return res
 
 
-class CallPrefIn(BaseModel):
-    pref: CallPref
-
-
-@router.post("/makeups/{did}/call-pref")
-def call_pref(did: int, body: CallPrefIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    a = mk.active_request(_my_debt(db, user, did))
-    if a is None or a.status != MRStatus.placed:
-        bad("אפשר לבחור מועד צינתוק אחרי השיבוץ")
-    mk.set_call_pref(db, a, body.pref)
-    db.commit()
-    return {"ok": True}
-
-
-@router.get("/missing")
-def my_missing(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    ys, ye = school_year_bounds(today())
-    return missing_for_student(db, user.student_id, ys, ye)
 
 
 @router.get("/results")

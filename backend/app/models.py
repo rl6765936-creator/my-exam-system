@@ -25,8 +25,7 @@ class Role(str, enum.Enum):
     """תפקידים בסיסיים (אפיון הרשאות, 2.1). משתמשת יכולה להחזיק כמה תפקידים."""
     coordinator = "coordinator"  # מרכזת
     secretary = "secretary"  # מזכירה
-    super_secretary = "super_secretary"  # מזכירת-על
-    management = "management"  # הנהלה
+    super_role = "super_role"  # תפקיד-על (R1 #201): נוסף לכל תפקיד אחר, ואינו כולל את עבודת המזכירות
     student = "student"  # תלמידה
 
 
@@ -156,7 +155,7 @@ class CoordinatorSpecialization(Base):
 
 
 class Note(Base):
-    """הערת הנהלה על אירוע או על תלמידה. תלמידות לא רואות אותן."""
+    """הערת תפקיד-על על אירוע או על תלמידה. תלמידות לא רואות אותן."""
     __tablename__ = "notes"
     id: Mapped[int] = mapped_column(primary_key=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -665,19 +664,41 @@ class Chain(Base):
     request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     steps: Mapped[list] = mapped_column(JSON)  # [{event_id, from, to}]
     fail_reason: Mapped[str | None] = mapped_column(Text)
+    # C2 (#166): תלמידות שמבחן הקודש שלהן נופל ביום שאליו מבחן בשרשרת זז. הן עוברות להשלמה של מבחן הקודש
+    # (מבחני קודש לא זזים). [{event_id, student_ids, can_return, debt_ids (אחרי הביצוע)}]
+    kodesh_makeups: Mapped[list | None] = mapped_column(JSON)
 
 
 # ---------------- נושא 2: אחרי המבחן ----------------
 
 class PostponeStatus(str, enum.Enum):
-    pending = "pending"
-    approved = "approved"
-    rejected = "rejected"
-    cancelled = "cancelled"
+    pending = "pending"  # ממתינה
+    approved = "approved"  # אושרה
+    rejected = "rejected"  # נדחתה
+    cancelled = "cancelled"  # בוטלה (התלמידה, או המבחן בוטל)
+    expired = "expired"  # לא טופלה: ביום המבחן המרכזת עוד לא החליטה, והמבחן מתקיים במועדו (P1, F2)
+
+
+# מכונת המצבים של בקשת דחייה (UML §10.3). None = יצירה. כל מעבר אחר אסור (409), והבדיקה רצה בכל השמה ל-status.
+POSTPONE_TRANSITIONS: dict[PostponeStatus | None, frozenset[PostponeStatus]] = {
+    None: frozenset({PostponeStatus.pending}),
+    PostponeStatus.pending: frozenset({PostponeStatus.approved, PostponeStatus.rejected, PostponeStatus.cancelled,
+                                       PostponeStatus.expired}),
+    PostponeStatus.approved: frozenset(),
+    PostponeStatus.rejected: frozenset(),
+    PostponeStatus.cancelled: frozenset(),
+    PostponeStatus.expired: frozenset(),
+}
+# בקשה פעילה = ממתינה או שאושרה: אחת לכל מבחן ותלמידה (טכנולוגי §4.5). אחרי ביטול אפשר להגיש שוב, אחרי דחייה לא
+ACTIVE_POSTPONE_SQL = "status IN ('pending', 'approved')"
 
 
 class PostponeRequest(Base):
     __tablename__ = "postpone_requests"
+    __table_args__ = (
+        Index("uq_postpone_requests_active", "event_id", "student_id", unique=True,
+              postgresql_where=text(ACTIVE_POSTPONE_SQL)),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
@@ -685,12 +706,17 @@ class PostponeRequest(Base):
     reason_text: Mapped[str | None] = mapped_column(Text)
     submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מזכירה שהגישה בשם התלמידה
     status: Mapped[PostponeStatus] = mapped_column(E(PostponeStatus), default=PostponeStatus.pending)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # הוגשה קרוב למבחן (F2)
     decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     decision_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime)
     student: Mapped[Student] = relationship()
     event: Mapped[Event] = relationship()
+
+    @validates("status")
+    def _check_status(self, _key: str, new: PostponeStatus | str) -> PostponeStatus:
+        return _checked("postpone", PostponeStatus, POSTPONE_TRANSITIONS, self.status, new)
 
 
 class AttStatus(str, enum.Enum):
@@ -804,6 +830,7 @@ class QuizRecord(Base):
     __table_args__ = (
         UniqueConstraint("kind", "student_id", "subject_id", "item_name", "date", name="uq_quiz_records_fact"),
         CheckConstraint("kind IN ('quiz', 'viewing')", name="ck_quiz_records_kind"),
+        CheckConstraint("result IS NULL OR " + _in_values("result", ExamOutcome), name="ck_quiz_records_result"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # quiz / viewing
@@ -812,6 +839,8 @@ class QuizRecord(Base):
     subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
     present: Mapped[bool] = mapped_column(Boolean)
+    # בוחן (R1 #201, החלטה 804): נרשמת רק מי שלא עברה, בלי ציון. ציון בעתיד = עמודה נוספת לצד result
+    result: Mapped[ExamOutcome | None] = mapped_column(E(ExamOutcome))
     import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"), index=True)
     student: Mapped[Student] = relationship()
     subject: Mapped[Subject | None] = relationship()
@@ -889,7 +918,8 @@ DUTY_TRANSITIONS: dict[DebtStatus | None, frozenset[DebtStatus]] = {
     # בתהליך ← פתוחה: לא עברה, הזכאות נדחתה או בקשת ביטול אושרה – צריך בקשה חדשה (החלטה 173)
     DebtStatus.in_progress: frozenset({DebtStatus.open, DebtStatus.closed_passed, DebtStatus.closed_manual,
                                        DebtStatus.cancelled}),
-    DebtStatus.closed_passed: frozenset(),
+    # תיקון תוצאת השלמה שהוזנה בטעות (M5, החלטה 710): "עברה" שגויה פותחת את החובה מחדש, עם נימוק
+    DebtStatus.closed_passed: frozenset({DebtStatus.in_progress}),
     DebtStatus.closed_manual: frozenset(),
     DebtStatus.cancelled: frozenset(),
 }
@@ -910,8 +940,9 @@ REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
                                 MRStatus.awaiting_session_choice}) | _CANCEL,
     MRStatus.no_show: frozenset({MRStatus.awaiting_session_choice}),  # הזכאות בתוקף (BR-17)
     MRStatus.eligibility_rejected: frozenset(),
-    MRStatus.passed: frozenset(),
-    MRStatus.failed: frozenset(),  # ניסיון חדש = בקשה חדשה
+    # חזרה ל"שובצה" רק בתיקון תוצאה עם נימוק (M5, החלטה 710): הבקשה חוזרת לרשימת המועד והתוצאה מוזנת מחדש
+    MRStatus.passed: frozenset({MRStatus.placed}),
+    MRStatus.failed: frozenset({MRStatus.placed}),  # ניסיון חדש = בקשה חדשה (או תיקון תוצאה)
     MRStatus.cancelled: frozenset(),
     MRStatus.expired: frozenset(),  # ניסיון חדש = בקשה חדשה
 }
@@ -1127,28 +1158,77 @@ class SlotChangeRequest(Base):
     new_slot: Mapped["MakeupSlot | None"] = relationship()
 
 
-class Call(Base):
-    """צינתוק: תלמידה, תאריך שליחה, מבחנים (פריטים), סטטוס."""
-    __tablename__ = "calls"
+class VoiceCallStatus(str, enum.Enum):
+    """voice_calls.status (§4.6)."""
+    planned = "planned"
+    cancelled = "cancelled"
+    sent = "sent"
+    failed = "failed"
+
+
+class VoiceCallKind(str, enum.Enum):
+    reminder = "reminder"  # "מחר יש לך השלמת מבחן" (M6, הצעה §6.4)
+    year_end = "year_end"  # סוף השנה: כל המבחנים שעוד צריך להשלים
+
+
+class VoiceCall(Base):
+    """צינתוק (טבלה voice_calls, §4.6): שיחה אחת ביום לתלמידה. המבחנים בה הם הפריטים (voice_call_items).
+    שמות הפייתון נשארו כמו באב הטיפוס (send_date, items), כמו בהחלטה 170."""
+    __tablename__ = "voice_calls"
+    __table_args__ = (
+        CheckConstraint(_in_values("status", VoiceCallStatus), name="ck_voice_calls_status"),
+        CheckConstraint(_in_values("kind", VoiceCallKind), name="ck_voice_calls_kind"),
+        # שיחה אחת ביום לתלמידה: שני מבחנים באותו יום נכנסים לאותה שיחה (§5.7)
+        Index("uq_voice_calls_student_day_planned", "student_id", "call_date", "kind", unique=True,
+              postgresql_where=text("status = 'planned'")),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
-    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
-    send_date: Mapped[date] = mapped_column(Date, index=True)
-    send_morning: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled / sent / cancelled / failed
-    coordinator_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    send_date: Mapped[date] = mapped_column("call_date", Date, index=True)
+    send_morning: Mapped[bool] = mapped_column(Boolean, default=False)  # יוצאת בבוקר ולא אחר הצהריים
+    kind: Mapped[VoiceCallKind] = mapped_column(E(VoiceCallKind), default=VoiceCallKind.reminder)
+    status: Mapped[VoiceCallStatus] = mapped_column(E(VoiceCallStatus), default=VoiceCallStatus.planned)
+    cancelled_by_id: Mapped[int | None] = mapped_column("cancelled_by", ForeignKey("users.id"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    coordinator_notified_at: Mapped[datetime | None] = mapped_column(DateTime)  # מתי נשלחה למרכזת ההתראה "יוצא מחר"
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    provider_ref: Mapped[str | None] = mapped_column(String(100))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     student: Mapped[Student] = relationship()
-    items: Mapped[list["CallItem"]] = relationship(back_populates="call", cascade="all, delete-orphan")
+    items: Mapped[list["VoiceCallItem"]] = relationship(back_populates="call", cascade="all, delete-orphan")
+
+    def __init__(self, **kw: Any) -> None:
+        kw.setdefault("status", VoiceCallStatus.planned)
+        kw.setdefault("kind", VoiceCallKind.reminder)
+        super().__init__(**kw)
+
+    @property
+    def request_ids(self) -> list[int]:
+        """request_ids של §4.6: הבקשות שהשיחה מזכירה (בלי מה שבוטל)."""
+        return [i.request_id for i in self.items if i.request_id and not i.cancelled]
 
 
-class CallItem(Base):
-    __tablename__ = "call_items"
+class VoiceCallItem(Base):
+    """מבחן אחד בצינתוק: בקשת השלמה (תזכורת) או חובה שעוד לא הושלמה (סוף שנה). ביטול נעשה לפי פריט, כי
+    בשיחה אחת יכולים להיות מבחנים של שתי מרכזות (עסקי §7.1.6)."""
+    __tablename__ = "voice_call_items"
+    __table_args__ = (CheckConstraint("request_id IS NOT NULL OR duty_id IS NOT NULL", name="ck_voice_call_items_ref"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"))
-    request_id: Mapped[int] = mapped_column(ForeignKey("makeup_requests.id"))
+    call_id: Mapped[int] = mapped_column(ForeignKey("voice_calls.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("makeup_requests.id"), index=True)
+    debt_id: Mapped[int | None] = mapped_column("duty_id", ForeignKey("makeup_duties.id"))
     cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
-    cancelled_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    call: Mapped[Call] = relationship(back_populates="items")
-    request: Mapped[MakeupRequest] = relationship()
+    cancelled_by_id: Mapped[int | None] = mapped_column("cancelled_by", ForeignKey("users.id"))  # ריק = המערכת
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    cancel_reason: Mapped[str | None] = mapped_column(String(200))
+    call: Mapped[VoiceCall] = relationship(back_populates="items")
+    request: Mapped[MakeupRequest | None] = relationship()
+    duty: Mapped[Debt | None] = relationship()
+
+    @property
+    def debt_of(self) -> Debt:
+        return self.request.debt if self.request is not None else self.duty
 
 
 class GradReminder(Base):

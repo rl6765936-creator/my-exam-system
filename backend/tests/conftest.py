@@ -6,6 +6,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ["ENABLE_SCHEDULER"] = "0"
 # בבדיקות אף פעם לא נשלח מייל אמיתי, גם אם בסביבה מוגדר EMAIL_BACKEND=smtp
 os.environ["EMAIL_BACKEND"] = "console"
+# שבת וחג כבויים בבדיקות, כדי שריצה בשבת או משימה בשעון מזויף לא ייחסמו. test_rest_days מדליקה (החלטה 900)
+os.environ["REST_GUARD"] = "0"
 os.environ.setdefault("JWT_SECRET", "test-secret-key-that-is-long-enough-1234")
 
 import pytest  # noqa: E402
@@ -29,6 +31,19 @@ def _auth_limits():
     from app.services import auth_security
     auth_security.reset_state()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _demo_roles(seeded):
+    """בדיקות ההמרה מריצות downgrade ו-upgrade על מסד הדמו, ושם תפקיד-על חוזר עם תפקיד מזכירה (החלטה 800).
+    מחזירים את תפקידי הדמו, כדי שבדיקות ההרשאות הבאות לא יהיו תלויות בסדר ההרצה."""
+    from app.models import User
+    yield
+    with SessionLocal() as s:
+        leah = s.query(User).filter_by(username="leah").one()
+        if leah.roles != ["super_role"]:
+            leah.roles = ["super_role"]
+            s.commit()
 
 
 @pytest.fixture()

@@ -10,11 +10,13 @@ from . import errors
 from .config import settings
 from .db import get_db
 from .monitoring import HTTPSOnlyMiddleware, init_sentry
-from .routers import attendance, calendar, conflicts, core, events, makeup, makeup_requests, makeup_sessions, ops, student
+from .rest_guard import RestTimeMiddleware
+from .routers import attendance, calendar, conflicts, core, events, makeup, makeup_requests, makeup_sessions, ops, student, voice_calls
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 from .services import auto_sync as _sync  # noqa: F401  (E7: מאזיני הסנכרון האוטומטי)
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
 from .routers import staff_calendar  # E5: הלוח המרכזי לצוות
+from .routers import postponements  # P1: בקשות דחייה
 
 logging.basicConfig(level=logging.INFO)
 
@@ -39,6 +41,7 @@ init_sentry(settings)
 app = FastAPI(title="מערכת ניהול מבחנים", version="0.1.0")
 if settings.is_deployed:
     app.add_middleware(HTTPSOnlyMiddleware)
+app.add_middleware(RestTimeMiddleware)  # שבת וחג: ה-API סגור (החלטה 900). לפני CORS, כדי שגם ה-503 יקבל כותרות CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins(settings.cors_origins),
@@ -58,7 +61,10 @@ for r in (core.router, calendar.router, events.router, makeup.router, ops.router
           conflicts.router, makeup_sessions.router):
     app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(makeup_requests.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M3
+app.include_router(voice_calls.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M6
 app.include_router(staff_calendar.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # E5
+for r in (postponements.student_router, postponements.router):  # P1
+    app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 
 from .routers import event_edit  # noqa: E402  E6 (#155): תיקון פרטים, קבצים והיסטוריה לפי ישות
 app.include_router(event_edit.router, prefix="/api", responses=errors.ERROR_RESPONSES)
@@ -74,8 +80,10 @@ def _start_scheduler():
 
 # בקשות אישור על התנגשות (E4, #154)
 from .routers import approvals as _approvals_router  # noqa: E402
+from .routers import super_role as _super_router  # noqa: E402  R1 (#201): תפקיד-על
 
 app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 
 # בוגרות (G1, #164). הייבוא של השירות רושם גם את המאזין ל-DutyClosed
 from .routers import graduates as _graduates_router  # noqa: E402

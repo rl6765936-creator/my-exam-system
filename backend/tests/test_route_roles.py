@@ -20,16 +20,16 @@ USERS = {
     "student": "talmida",
     "coordinator": "miriam",
     "secretary": "sara",
-    "super_secretary": "rivka",
-    "management": "hanhala",
+    "secretary_super": "rivka",
+    "super_role": "leah",
 }
 
 
 def _client_roles(role_list: list[str]) -> set[str]:
-    """כמו hasRole בלקוח: מזכירת-על נחשבת גם מזכירה."""
+    """secretary_super = רבקה: מזכירה שיש לה גם תפקיד-על."""
     out = set(role_list)
-    if "secretary" in out:
-        out.add("super_secretary")
+    if out & {"secretary", "super_role"}:
+        out.add("secretary_super")
     return out
 
 
@@ -50,14 +50,12 @@ def parse_route_roles() -> dict[str, set[str]]:
 MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/me": ("/api/me/events", True),
     "/me/makeups": ("/api/me/duties", True),  # M3: הכרטיסים מ-/me/duties
-    "/me/missing": ("/api/me/missing", True),
     "/me/requests": ("/api/me/requests", True),
     "/me/results": ("/api/me/results", True),
     "/board": ("/api/calendar/central?start=2026-01-01&end=2026-01-31", True),  # E5: הלוח קורא ל-/calendar/central
     "/events/:id": ("/api/events/{event}", True),
     "/slots/:id": ("/api/makeup-sessions/{slot}", True),
     "/debts": ("/api/debts?status=open", True),
-    "/reports/missing": ("/api/reports/missing", True),
     "/reports/old-debts": ("/api/reports/old-debts", True),
     "/settings": ("/api/basedata", False),
     "/demo": ("/api/demo/outbox", True),
@@ -66,8 +64,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/home": ("/api/home/coordinator", True),
     "/coordinator/events": ("/api/events?scope=mine", False),
     "/coordinator/debts": ("/api/debts?status=open", False),
-    "/coordinator/calls": ("/api/calls", False),
-    "/coordinator/missing": ("/api/reports/missing", False),
+    "/coordinator/calls": ("/api/voice-calls", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
     "/coordinator/makeup-lookup": ("/api/makeup-requests/eligibility", True),  # M4: אותו תחום כמו התור
     "/coordinator/settings": ("/api/me/coordinator-settings", True),  # U2: ההגדרות שלי
@@ -77,13 +74,14 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/secretary/queue": ("/api/imports/queue", True),
     "/secretary/imports": ("/api/imports", True),
     "/secretary/graduates": ("/api/graduates", True),
-    "/secretary/calls": ("/api/calls", False),
+    "/secretary/calls": ("/api/voice-calls", False),
     "/secretary/calendar": ("/api/calendar", False),
     "/secretary/students": ("/api/students", False),
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
     "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
+    "/super/requests": ("/api/super/requests", True),  # R1 (#201)
     "/approvals": ("/api/approvals/mine", True),  # E4
     "/approvals/:id": ("/api/approvals/{approval}", True),
 }

@@ -82,19 +82,19 @@ def entries(db: Session, entity_type: str, entity_id: int) -> list[History]:
 def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
     """מי רואה את ההיסטוריה של ישות.
 
-    - מזכירה ומזכירת-על: לפי ההגדרה history.secretary_view (⏳ שאלה 9). ברירת המחדל "all" – הכול.
-    - הנהלה: אירועים וחובות (מה שהיא רשאית לראות לפי תוספת ההרשאות).
+    - מזכירה: לפי ההגדרה history.secretary_view (⏳ שאלה 9). ברירת המחדל "all" – הכול.
+    - תפקיד-על: הכול (ט32).
     - מרכזת: רק מה שבתחום האחריות שלה, כולל מה שהיא מטפלת בו כמחליפה (BR-20). מועדי השלמה – כולן.
     - תלמידה: לא.
     """
-    from ..models import ApprovalRequest, Call, Debt, Event, MakeupRequest, PostponeRequest
+    from ..models import ApprovalRequest, VoiceCall, Debt, Event, MakeupRequest, PostponeRequest
     from ..security import acting_ids, can_manage_event, has_role, is_secretary
     from . import app_settings
     from .makeup import subject_coordinator
 
     if is_secretary(user):
         return app_settings.get("history.secretary_view", db) == "all"
-    if has_role(user, Role.management) and entity_type in ("event", "debt"):
+    if has_role(user, Role.super_role):
         return True
     if not has_role(user, Role.coordinator):
         return False
@@ -125,8 +125,8 @@ def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
         mr = db.get(MakeupRequest, entity_id)
         return mr is not None and debt_is_mine(mr.debt)
     if entity_type == "call":
-        c = db.get(Call, entity_id)
-        return c is not None and any(debt_is_mine(it.request.debt) for it in c.items)
+        c = db.get(VoiceCall, entity_id)
+        return c is not None and any(debt_is_mine(it.debt_of) for it in c.items)
     if entity_type == "slot":
         return True  # מועדי השלמה משותפים לכל המרכזות (עסקי §7.1.1)
     return False

@@ -10,7 +10,7 @@ import { useIdleLogout } from './idle'
 import { STUDENT_NAV } from './studentNav'
 
 const user = (roles: string[]) => ({ roles, settings: {} }) as unknown as Me
-const OTHERS = ['coordinator', 'secretary', 'super_secretary', 'management']
+const OTHERS = ['coordinator', 'secretary', 'super_role']
 
 describe('תפריט התלמידה', () => {
   it('תלמידה נוחתת במסך הבית שלה, שהוא הפריט הראשון בתפריט', () => {
@@ -18,9 +18,10 @@ describe('תפריט התלמידה', () => {
     expect(STUDENT_NAV[0].to).toBe('/me')
   })
 
-  it('יש קישור ל"הלוח שלי", "ההשלמות שלי", "החוסרים שלי" ו"הבקשות שלי"', () => {
+  it('יש קישור ל"הלוח שלי", "ההשלמות שלי" ו"הבקשות שלי", ובלי "החוסרים שלי"', () => {
     const labels = STUDENT_NAV.map((n) => n.label)
-    for (const l of ['הלוח שלי', 'ההשלמות שלי', 'החוסרים שלי', 'הבקשות שלי']) expect(labels).toContain(l)
+    for (const l of ['הלוח שלי', 'ההשלמות שלי', 'הבקשות שלי']) expect(labels).toContain(l)
+    expect(labels).not.toContain('החוסרים שלי')
   })
 
   it('כל מסך בתפריט פתוח לתלמידה בלבד', () => {

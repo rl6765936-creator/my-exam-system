@@ -5,6 +5,7 @@ import { short } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
 import { maskNationalId } from '../nationalId'
+import { DayDialog, onBehalfApi } from './student/StudentMakeups'
 
 export default function Debts({ mine }: { mine?: boolean }) {
   const { has, me } = useAuth()
@@ -17,12 +18,13 @@ export default function Debts({ mine }: { mine?: boolean }) {
   const [closing, setClosing] = useState<any>(null)
   const [noteFor, setNoteFor] = useState<any>(null)
   const [assign, setAssign] = useState<any>(null)
+  const [onBehalf, setOnBehalf] = useState<any>(null)  // FIX7: בשם התלמידה – יום וסיבה, כמו אצל התלמידה
   const subjects = (base.data?.subjects || []).filter((s: any) => !mine || me?.subjects.some((m) => m.id === s.id))
   const rows = (data || []).filter((d) => !q || d.student.includes(q) || d.national_id.includes(q))
 
   return (
     <div>
-      <PageHead title={mine ? 'חובות השלמה במקצועות שלי' : has('management') && !has('secretary') ? 'חובות פתוחים' : 'כל חובות ההשלמה'}
+      <PageHead title={mine ? 'חובות השלמה במקצועות שלי' : has('super_role') && !has('secretary') ? 'חובות פתוחים' : 'כל חובות ההשלמה'}
         sub="חוב נוצר כשרשימת נוכחות מאושרת: נעדרה, לא עברה או דחייה מאושרת" >
         <Seg value={status} onChange={setStatus} options={[['open', 'פתוחות'], ['all', 'כולל סגורות']]} />
       </PageHead>
@@ -51,7 +53,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
-                      <button className="btn sm" onClick={async () => { if (await act(() => post('/makeup-requests', { duty_ids: [d.id], student_id: d.student_id }), 'נפתחה בקשה בשם התלמידה')) reload() }}>פתיחת בקשה בשמה</button>
+                      <button className="btn sm" onClick={() => setOnBehalf(d)}>פתיחת בקשה בשמה</button>
                     )}
                     {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
                       <button className="btn sm mark" onClick={() => setAssign(d)}>שיבוץ בוגרת</button>
@@ -59,7 +61,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
                     {has('coordinator') && me?.subjects.some((s) => s.name === d.subject) && ['open', 'in_progress'].includes(d.status) && (
                       <button className="btn sm ghost" onClick={() => setClosing(d)}>סגירה ידנית</button>
                     )}
-                    {has('management') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>הערה</button>}
+                    {has('super_role') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>הערה</button>}
                   </td>
                 </tr>
               ))}
@@ -67,9 +69,13 @@ export default function Debts({ mine }: { mine?: boolean }) {
           </table>
         </div>
       )}
+      {onBehalf && (
+        <DayDialog card={{ id: onBehalf.id, subject: onBehalf.subject || onBehalf.event, next_action: 'request' }} mode="request"
+          api={onBehalfApi(onBehalf.id)} onClose={() => { setOnBehalf(null); reload() }} />
+      )}
       {closing && <CloseDuty d={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); reload() }} />}
       {noteFor && (
-        <Modal title={`הערת הנהלה על ${noteFor.student}`} onClose={() => setNoteFor(null)}>
+        <Modal title={`הערת תפקיד-על על ${noteFor.student}`} onClose={() => setNoteFor(null)}>
           <div className="faint">ההערה מגיעה למרכזות המקצועות בסיכום היומי. התלמידה לא רואה אותה.</div>
           <ReasonBox label="הערה" sendText="שמירה" onCancel={() => setNoteFor(null)}
             onSend={async (t) => { if (await act(() => post(`/students/${noteFor.student_id}/notes`, { text: t }), 'ההערה נשלחה')) setNoteFor(null) }} />
