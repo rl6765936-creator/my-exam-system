@@ -147,7 +147,7 @@ def test_uncommitted_file_is_removed_from_storage(db, tmp_path):
 def _kit_inputs():
     st = SimpleNamespace(full_name="רחל כהן", national_id="000000018", last_name="כהן")
     ev = SimpleNamespace(id=1, title="מבחן בדיקה", teacher_name="המורה")
-    mr = SimpleNamespace(debt=SimpleNamespace(student=st, event=ev, teacher_name=None, event_id=1))
+    mr = SimpleNamespace(debt=SimpleNamespace(student=st, event=ev, subject=None, teacher_name=None, event_id=1))
     slot = SimpleNamespace(date=date(2026, 12, 21), time=dtime(9, 0))
     return slot, [mr]
 
