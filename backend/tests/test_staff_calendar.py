@@ -244,3 +244,9 @@ def test_api_roles(client, as_, who):
 def test_api_bad_type_is_422(client, as_):
     r = client.get("/api/calendar/central?start=2026-12-01&end=2026-12-07&type=bogus", headers=as_(SEC))
     assert r.status_code in (400, 422)
+
+
+def test_old_board_endpoint_removed(client, as_):
+    """FIX2 (#197, החלטה 577): הלוח הישן GET /api/board הוסר. הלוח המרכזי לצוות הוא /api/calendar/central."""
+    r = client.get("/api/board?start=2026-01-01&end=2026-01-31", headers=as_("miriam"))
+    assert r.status_code in (404, 405)
