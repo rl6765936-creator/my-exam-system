@@ -394,10 +394,6 @@ def test_bug_kodesh_makeup_student_gets_postpone_button_that_cannot_be_approved(
     assert not kd["postpone"]["show_button"] and not kd["postpone"]["can_submit"], kd["postpone"]
     r = client.post("/api/me/postpone", headers=hs, json={"event_id": K, "reason": "מחלה"})
     assert r.status_code == 400 and "השלמה" in r.text, r.text
-    if r.status_code == 200:
-        d = client.post(f"/api/postpone/{r.json()['id']}/decide", headers=as_("pessi"), json={"approve": True})
-        assert d.status_code == 200, (
-            f"הכפתור הוצג ({kd['postpone']['show_button']}), הבקשה התקבלה, והמרכזת לא יכולה לאשר: {d.status_code} {d.text}")
 
 
 # ================= תרחיש 3: מחליפה בזמן היעדרות =================
