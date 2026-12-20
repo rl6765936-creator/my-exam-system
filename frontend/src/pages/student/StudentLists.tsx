@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { short } from '../../dates'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
@@ -36,9 +37,12 @@ export function StudentRequests() {
   )
 }
 
-type MyResult = { event_id: number; title: string; date: string; subject: string | null; status: string; result: string }
+type MyResult = { event_id: number; title: string; date: string; subject: string | null; status: string; result: string; locked?: boolean }
 
-/** התוצאות שלי (056): רק מבחנים שהמרכזת אישרה את הרשימה שלהם. עברה / לא עברה / נעדרה, בלי ציון. */
+const MARK: Record<string, string> = { passed: '✅ ', absent: '❌ ' }
+
+/** התוצאות שלי (056, U1): "לא עשתה מבחן" מיד אחרי הזנת הנוכחות; עברה / לא עברה – כשהוזנה רשימת מי שלא
+ *  עברה. בלי ציון. מבחן שעברה – נעול, בלי פעולות. */
 export function StudentResults() {
   const X = T.attendance.me
   const { data, error } = useApi<MyResult[]>('/me/results')
@@ -51,7 +55,9 @@ export function StudentResults() {
           <thead><tr><th>{X.cols.exam}</th><th>{X.cols.subject}</th><th>{X.cols.date}</th><th>{X.cols.result}</th></tr></thead>
           <tbody>{data.map((r) => (
             <tr key={r.event_id}><td>{r.title}</td><td>{r.subject ?? ''}</td><td className="num">{short(r.date)}</td>
-              <td><span className={'tag ' + tone(r.status)}>{r.result}</span></td></tr>
+              <td><span className={'tag ' + tone(r.status)}>{MARK[r.status] ?? ''}{r.result}</span>
+                {r.locked && <div className="faint">{X.locked}</div>}
+                {r.status === 'absent' && <div><Link to="/me/makeups">{X.toMakeup}</Link></div>}</td></tr>
           ))}</tbody>
         </table></div>
       )}

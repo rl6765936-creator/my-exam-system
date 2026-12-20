@@ -1,7 +1,7 @@
-"""נוכחות ותוצאות של המבחן המקורי (טכנולוגי §10.2, מודול attendance; Issue #144).
+"""נוכחות ותוצאות של המבחן המקורי (טכנולוגי §10.2, מודול attendance; Issue #144, שני שלבים – U1 #184).
 
-מי מורשית (עסקי §4): ייבוא, צפייה ותיקון ידני – מרכזת (רק מבחנים שלה) ומזכירות; אישור הרשימה – רק מרכזת
-המקצוע (או מי שמחליפה אותה). תלמידה רואה את שלה ב-GET /api/me/results (routers/student.py).
+מי מורשית (עסקי §4): נוכחות (ייבוא ותיקון ידני), רשימת מי שלא עברה וצפייה – מרכזת (רק מבחנים שלה)
+ומזכירות. אין אישור רשימה של מרכזת (U1). תלמידה רואה את שלה ב-GET /api/me/results (routers/student.py).
 """
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -55,6 +55,7 @@ async def results_import(eid: int, file: UploadFile = File(...), user: User = De
     POST /api/imports/{id}/commit, כמו בכל ייבוא."""
     e = event_for_results(db, user, eid)
     att.check_results_event(e)
+    att.check_attendance_stage(e)
     _, content = await files.read_checked_upload(file, (".xlsx",), "קובץ Excel (xlsx)")
     job = importer.create(db, "attendance", content, file.filename or "results.xlsx", user, {"event_id": e.id})
     db.commit()
@@ -69,7 +70,7 @@ class ResultPatch(BaseModel):
 
 @router.patch("/results/{rid}")
 def patch_result(rid: int, body: ResultPatch, user: User = Depends(RESULTS_ROLES), db: Session = Depends(get_db)):
-    """תיקון ידני של שורה אחת (020). נרשם בהיסטוריה; אחרי אישור הרשימה – גם עדכון למודול ההשלמות."""
+    """נוכחות או תיקון ידני של שורה אחת (020). נרשם בהיסטוריה ונשלח מיד למודול ההשלמות (U1)."""
     r = db.get(AttendanceResult, rid)
     if r is None:
         raise HTTPException(404, "לא נמצא")
@@ -84,12 +85,19 @@ def patch_result(rid: int, body: ResultPatch, user: User = Depends(RESULTS_ROLES
     return att.row_view(r)
 
 
-@router.post("/events/{eid}/results/approve")
-def approve_results(eid: int, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
-    """אישור רשימת הנעדרות ומי שלא עברו (021): רק מרכזת המקצוע או המחליפה שלה."""
+class FailedIn(BaseModel):
+    national_ids: list[str] = []  # רק מי שלא עברה. ריק = כולן עברו
+
+
+@router.post("/events/{eid}/results/failed")
+def enter_failed(eid: int, body: FailedIn, user: User = Depends(RESULTS_ROLES), db: Session = Depends(get_db)):
+    """שלב 2 (U1): רשימת מי שלא עברה, לפי ת"ז. כל שאר מי שנכחו – "עברה", והתוצאות סופיות.
+    מי שמזינה: מזכירה, או מרכזת שהמבחן שלה (אותן הרשאות כמו בהזנת הנוכחות)."""
     e = event_for_results(db, user, eid)
-    if not att.can_approve(db, user, e):
-        forbid("רק מרכזת המקצוע מאשרת את הרשימה")
-    counts = att.approve_list(db, e, user)
+    att.check_results_event(e)
+    found, unknown = att.students_by_national_ids(db, e, body.national_ids)
+    if unknown:
+        bad("ת\"ז שאינן של משתתפות במבחן: " + ", ".join(unknown))
+    counts = att.enter_failed(db, e, {s.id for s in found}, user)
     db.commit()
-    return {"absent": counts["absent"], "failed": counts["failed"], "not_entered": counts["not_entered"]}
+    return {"absent": counts["absent"], "failed": counts["failed"], "passed": counts["passed"]}
