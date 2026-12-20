@@ -22,7 +22,8 @@
 ------------------
 `request` שולחת בקשת אישור אחת (kind=chain) עם ישות `Chain` (הצעדים לפי הסדר, והשלמות הקודש), לכל המרכזות
 שמבחן שלהן זז (ולמרכזת הקודש). כולן אישרו ← בדיקה חוזרת (F5, `stale_reason`: מבחן שהשתנה או התנגשות חדשה) ← ביצוע
-בטרנזקציה אחת (`apply`): כל ההזזות דרך `events.apply_date_change`, וההשלמות של מבחן הקודש. מרכזת אחת דחתה ←
+בטרנזקציה אחת (`apply`): כל ההזזות דרך `events.apply_date_change`, וההשלמות של מבחן הקודש (התלמידות מחושבות
+מחדש בביצוע, החלטה 1120). מרכזת אחת דחתה ←
 אף מבחן לא זז, והמבחנים שלה לא יוצעו שוב באותו יום יעד: מחשבים פתרון אחר ומציעים אותו למבקשת (`propose_again`).
 """
 from __future__ import annotations
@@ -376,6 +377,8 @@ def stale_reason(db: Session, req: ApprovalRequest) -> str | None:
         names = ", ".join(world.events[i].title for i in sorted(ev.blockers)) or "מבחן אחר"
         return f"נוצרה התנגשות חדשה בשרשרת: {names}"
     chain = db.query(Chain).filter_by(request_id=req.id).first()
+    # רק מבחן קודש חדש מבטל (מרכזת הקודש שלו לא אישרה). שינוי בתלמידות של מבחן קודש ידוע לא מבטל:
+    # הן מחושבות מחדש בביצוע (FIX41, החלטה 1120)
     known = {int(k["event_id"]) for k in (chain.kodesh_makeups if chain else None) or []}
     new_kodesh = [world.events[k].title for k in ev.kodesh if k not in known]
     if new_kodesh:
@@ -391,6 +394,7 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
     if chain is None:
         return
     steps = chain.steps
+    plans = _current_kodesh_makeups(db, chain)  # לפני ההזזות: התלמידות כפי שהן עכשיו (FIX41)
     for s in steps:
         e = db.get(Event, s["event_id"])
         assert e is not None
@@ -398,13 +402,33 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
                                  approver=approver, by_chain=True)
     db.flush()
     applied = []
-    for k in chain.kodesh_makeups or []:
+    for k in plans:
         debt_ids = _send_to_kodesh_makeup(db, req, k, approver)
         applied.append({**k, "debt_ids": debt_ids})
-    if applied:
-        chain.kodesh_makeups = applied
+    if applied or chain.kodesh_makeups:
+        chain.kodesh_makeups = applied or None
     record(db, "approval", req.id, "שרשרת בוצעה", actor=req.requester, approver=approver,
            new={"steps": [{"event_id": s["event_id"], "to": s["to"]} for s in steps]})
+
+
+def _current_kodesh_makeups(db: Session, chain: Chain) -> list[dict]:
+    """FIX41 (#294, החלטה 1120): התלמידות שעוברות להשלמת קודש מחושבות מחדש בביצוע, ולא נלקחות מהרשימה ששמורה
+    מזמן השליחה. תלמידה שנוספה בינתיים למבחן בשרשרת (או למבחן הקודש) עוברת להשלמה, ותלמידה שהוצאה לא עוברת.
+    גם "אפשר לחזור" מחושב מחדש. רק מבחני קודש שמרכזת הקודש שלהם כבר אישרה (השמורים): מבחן קודש חדש מבטל את
+    השרשרת עוד בבדיקה החוזרת (`stale_reason`), ומבחן קודש שכבר לא נופל באותו יום עם מבחן שהוזז – נשמט."""
+    known = [int(k["event_id"]) for k in chain.kodesh_makeups or []]
+    if not known or not chain.steps:
+        return []
+    moves = {int(s["event_id"]): date.fromisoformat(s["to"]) for s in chain.steps}
+    first = db.get(Event, int(chain.steps[0]["event_id"]))
+    assert first is not None
+    fresh = World(db, first, moves[first.id]).evaluate(moves).kodesh
+    out = []
+    for kid in known:
+        if kid in fresh and fresh[kid][0]:
+            stu, back = fresh[kid]
+            out.append({"event_id": kid, "student_ids": sorted(stu), "can_return": back})
+    return out
 
 
 def _send_to_kodesh_makeup(db: Session, req: ApprovalRequest, k: dict, approver: User | None) -> list[int]:
