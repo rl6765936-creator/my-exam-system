@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { download } from '../api'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { api, download } from '../api'
 import { useAuth } from '../auth'
 import { short } from '../dates'
 import { useApi } from '../hooks'
@@ -46,6 +47,19 @@ export function QuizRecords() {
   const [end, setEnd] = useState('')
   const [preview, setPreview] = useState<ImportView | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
+  // קישור מהתראת "התצוגה המקדימה מוכנה" (פענוח ברקע): פותחים את הייבוא בטאב של הסוג שלו (FIX60, החלטה 1300)
+  const [sp, setSp] = useSearchParams()
+  const importId = sp.get('import_id')
+  useEffect(() => {
+    if (!importId) return
+    setSp((p) => { p.delete('import_id'); return p }, { replace: true })
+    act(() => api<ImportView>(`/imports/${importId}`)).then((v) => {
+      if (!v) return
+      if (v.kind === 'quiz' || v.kind === 'viewing') setKind(v.kind)
+      setResult(null)
+      setPreview(v)
+    })
+  }, [importId]) // eslint-disable-line react-hooks/exhaustive-deps
   const base = useApi<{ subjects: { id: number; name: string }[] }>('/basedata')
   const q = new URLSearchParams({ kind })
   if (subject) q.set('subject_id', subject)
