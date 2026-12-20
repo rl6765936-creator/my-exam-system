@@ -390,3 +390,132 @@ def test_auto_move_can_be_turned_off(client, as_, db, calls, setting, no_availab
     _change(client, as_, "chana", e.id, target)
     db.expire_all()
     assert db.get(MakeupRequest, mr.id).slot_id == slot_a.id
+
+
+# ======================= [084] ביטול מבחן =======================
+
+def _cancel(client, as_, who, eid, reason="בוטל בהחלטת ההנהלה"):
+    return client.post(f"/api/events/{eid}/cancel", headers=as_(who), json={"reason": reason})
+
+
+def test_cancel_requires_a_reason(client, as_, db):
+    e = _event(db, "chana", _day(db))
+    assert _cancel(client, as_, "chana", e.id, reason=" ").status_code == 400
+    db.expire_all()
+    assert db.get(Event, e.id).status == EventStatus.published
+
+
+def test_cancel_preview_shows_the_impact(client, as_, db, no_availability):
+    d = _day(db)
+    e = _event(db, "chana", d)
+    _event(db, "miriam", SchoolDays(db).add(d, 1))
+    st = db.get(Student, next(iter(participant_ids(e))))
+    mk.create_debt(db, st, e, DebtReason.postponement_approved, _user(db, "sara"))
+    db.add(PostponeRequest(student_id=next(iter(participant_ids(e) - {st.id})), event_id=e.id, reason="מחלה"))
+    db.commit()
+    out = client.get(f"/api/events/{e.id}/cancel/preview", headers=as_("chana")).json()
+    assert out["students"] == len(participant_ids(e))
+    assert out["adjacent"] and out["approved_postponement_duties"] == 1 and out["postpone_requests"] == 1
+
+
+def test_cancel_sets_status_and_the_engine_no_longer_counts_the_exam(client, as_, db, no_availability):
+    d = _day(db)
+    e = _event(db, "chana", d)
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    assert db.get(Event, e.id).status == EventStatus.cancelled
+    h = db.query(History).filter_by(entity_type="event", entity_id=e.id, action="ביטול").one()
+    assert h.reason == "בוטל בהחלטת ההנהלה"
+    # אותו יום פנוי: מרים קובעת מבחן לאותן תלמידות, בלי התנגשות
+    other = _event(db, "miriam", d)
+    r = client.post(f"/api/events/{other.id}/change-date/preview", headers=as_("miriam"),
+                    json={"date": SchoolDays(db).add(d, 3).isoformat()})
+    assert r.status_code == 200
+    from app.services import events as svc
+    assert not [f for f in svc.check_event(db, other) if f.event_id == e.id]
+
+
+def test_cancel_frees_the_blocked_days(client, as_, db, no_availability):
+    d = _day(db)
+    e = _event(db, "chana", d, blocked_after=2)
+    inside = SchoolDays(db).add(d, 1)
+    other = _event(db, "miriam", SchoolDays(db).add(d, 6))
+    from app.services import events as svc
+    assert [f for f in svc.check_event(db, other, on_date=inside) if f.event_id == e.id]
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    assert not [f for f in svc.check_event(db, db.get(Event, other.id), on_date=inside) if f.event_id == e.id]
+
+
+def test_cancel_notifies_students_and_adjacent_coordinators(client, as_, db, no_availability):
+    d = _day(db)
+    e = _event(db, "chana", d)
+    _event(db, "miriam", SchoolDays(db).add(d, 1))
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    sid = next(iter(participant_ids(e)))
+    assert _notes(db, "event_cancelled", student_id=sid, ref_id=e.id)
+    assert _notes(db, "adjacent_change", user_id=_user(db, "miriam").id, ref_id=e.id)
+
+
+def test_cancel_cancels_approved_postponement_duties_and_tells_the_student(client, as_, db, no_availability):
+    e = _event(db, "chana", _day(db))
+    st = db.get(Student, next(iter(participant_ids(e))))
+    duty = mk.create_debt(db, st, e, DebtReason.postponement_approved, _user(db, "sara"))
+    db.commit()
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    duty = db.get(Debt, duty.id)
+    assert duty.status == DebtStatus.cancelled and "בוטל" in (duty.close_reason or "")
+    assert all(r.status == MRStatus.cancelled for r in duty.requests)
+    assert _notes(db, "debt_cancelled", student_id=st.id)
+
+
+def test_cancel_keeps_the_duties_when_the_setting_is_off(client, as_, db, setting, no_availability):
+    setting("changes.cancel_approved_postponement_duties", False)
+    e = _event(db, "chana", _day(db))
+    st = db.get(Student, next(iter(participant_ids(e))))
+    duty = mk.create_debt(db, st, e, DebtReason.postponement_approved, _user(db, "sara"))
+    db.commit()
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    assert db.get(Debt, duty.id).status != DebtStatus.cancelled
+
+
+def test_cancel_clears_pending_list_reminders(client, as_, db, no_availability):
+    from app.models import ListStatus
+    e = _event(db, "chana", _day(db), list_status=ListStatus.pending, list_pending_since=today())
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    e = db.get(Event, e.id)
+    assert e.list_status == ListStatus.none and e.list_pending_since is None
+
+
+def test_cancelled_exam_cannot_be_changed_again(client, as_, db, no_availability):
+    e = _event(db, "chana", _day(db))
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    assert _cancel(client, as_, "chana", e.id).status_code == 400
+    assert _change(client, as_, "chana", e.id, _day(db)).status_code == 400
+
+
+def test_cancel_closes_a_pending_approval_request_of_the_event(client, as_, db, no_availability):
+    d, target = _day(db), _day(db)
+    e = _event(db, "chana", d)
+    _event(db, "miriam", target)
+    req_id = _change(client, as_, "chana", e.id, target, send_request=True).json()["request_id"]
+    # בקשה פתוחה נועלת: קודם מבטלים אותה
+    assert client.post(f"/api/approvals/{req_id}/cancel", headers=as_("chana")).status_code == 200
+    assert _cancel(client, as_, "chana", e.id).status_code == 200
+    db.expire_all()
+    assert db.get(ApprovalRequest, req_id).status == RequestStatus.cancelled
+
+
+def test_date_preview_counts_requests_and_makeups_that_will_change(client, as_, db, clean_slots, no_availability):
+    d, target = _day(db), _day(db)
+    e = _event(db, "chana", d)
+    st = db.get(Student, next(iter(participant_ids(e))))
+    mk.create_debt(db, st, e, DebtReason.postponement_approved, _user(db, "sara"))
+    _placed_makeup(db, db.get(Student, next(iter(participant_ids(e) - {st.id}))), _slot(db, target))
+    r = client.post(f"/api/events/{e.id}/change-date/preview", headers=as_("chana"), json={"date": target.isoformat()})
+    out = r.json()
+    assert out["approved_postponement_duties"] == 1 and out["makeups_on_new_day"] == 1, out

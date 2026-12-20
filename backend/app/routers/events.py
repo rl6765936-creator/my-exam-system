@@ -21,7 +21,7 @@ from ..services import clash as engine
 from ..services import create_flow
 from ..services import events as svc
 from ..services.files import save_upload
-from ..services import approvals
+from ..services import approvals, published_changes
 from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
@@ -348,7 +348,8 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
     chains = (svc.chain_search(db, e, body.date)
               if a["has_clash"] and e.type in EXAM_TYPES and e.type != EventType.external_exam else [])
-    return {**imp, **a, "chains": chains}
+    return {**imp, **a, "chains": chains, **published_changes.count_student_requests(db, e),
+            "makeups_on_new_day": len(published_changes.makeups_on_day_of(db, e, body.date))}
 
 
 @router.post("/events/{eid}/change-date")
@@ -409,7 +410,8 @@ def cancel_preview(eid: int, user: User = Depends(require_roles(*WORKERS)), db: 
     _manage(db, user, e)
     adj = svc.adjacent_coordinators(db, e, [e.date])
     return {"students": len(participant_ids(e)),
-            "adjacent": [{"coordinator": u.full_name, "event": x.title, "date": x.date.isoformat(), "common": c} for u, x, c in adj]}
+            "adjacent": [{"coordinator": u.full_name, "event": x.title, "date": x.date.isoformat(), "common": c} for u, x, c in adj],
+            **published_changes.count_student_requests(db, e)}
 
 
 @router.post("/events/{eid}/cancel")

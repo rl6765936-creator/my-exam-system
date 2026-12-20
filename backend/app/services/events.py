@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
@@ -374,6 +374,10 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
                channels=("digest",), ref_type="event", ref_id=event.id)
     for r in db.query(ApprovalRequest).filter_by(event_id=event.id, status=RequestStatus.pending).all():
         r.status = RequestStatus.cancelled
+    # תזכורות שתלויות במבחן (רשימה שממתינה לאישור המרכזת) יורדות; הימים החסומים מחושבים מהסטטוס, ולכן משתחררים
+    event.list_status = ListStatus.none
+    event.list_pending_since = None
+    event.needs_attention = None
     notify_kodesh_partner(db, event, actor, "ביטלה")
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,

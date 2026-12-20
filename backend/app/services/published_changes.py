@@ -95,6 +95,17 @@ def _other_slot(db: Session, mr: MakeupRequest, avoid: date) -> MakeupSlot | Non
     return ordered[0] if ordered else None
 
 
+def makeups_on_day_of(db: Session, event: Event, d: date) -> list[MakeupRequest]:
+    """השלמות של תלמידות המבחן (של מבחנים אחרים) שמשובצות ליום d."""
+    ids = participant_ids(event)
+    if not ids:
+        return []
+    return (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
+            .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
+            .filter(Debt.student_id.in_(ids), Debt.event_id != event.id, MakeupSlot.date == d,
+                    MakeupRequest.status.in_(_PLACED_ON_SLOT)).all())
+
+
 def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User | None) -> list[MakeupRequest]:
     """מבחן זז ליום שבו תלמידה שלו כבר משובצת להשלמה (של מבחן אחר): היא עוברת אוטומטית ליום השלמה אחר, עם
     הודעה וצינתוק. אין יום מתאים – השיבוץ מתבטל והיא חוזרת לבחור יום. היא יכולה לבחור גם את יום המבחן."""
@@ -102,13 +113,7 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
 
     if not app_settings.get("changes.auto_move_makeup", db):
         return []
-    ids = participant_ids(event)
-    if not ids:
-        return []
-    rows = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
-            .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
-            .filter(Debt.student_id.in_(ids), Debt.event_id != event.id, MakeupSlot.date == new_date,
-                    MakeupRequest.status.in_(_PLACED_ON_SLOT)).all())
+    rows = makeups_on_day_of(db, event, new_date)
     for mr in rows:
         student, exam = mr.debt.student, mr.debt.event
         alt = _other_slot(db, mr, new_date)
