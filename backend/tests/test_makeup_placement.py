@@ -477,3 +477,22 @@ def test_change_decide_roles(client, as_, db, who, expected):
     if expected == 200:
         db.expire_all()
         assert db.get(SlotChangeRequest, cr.id).status == "rejected"
+
+
+def test_urgency_counts_school_days_not_calendar_days(db):
+    """FIX6 (#206): דחיפות בקשת השלמה נספרת בימי לימודים, באותו כלל כמו בקשת אישור ("יומיים או פחות")."""
+    from app.services.school_calendar import SchoolDays
+    sd = SchoolDays(db)
+    sun = today() + timedelta(days=60)
+    while not (sun.weekday() == 6 and all(sd.is_school_day(sun + timedelta(days=i)) for i in range(6))):
+        sun += timedelta(days=1)
+    mon, wed, fri = sun + timedelta(days=1), sun + timedelta(days=3), sun + timedelta(days=5)
+
+    def urgent(on, slot_day):
+        with frozen(datetime.combine(on, time(9))):
+            return pl._urgent(db, MakeupSlot(date=slot_day, time=time(14)))
+
+    assert urgent(mon, wed)  # שני לרביעי: בדיוק שני ימי לימודים, הגבול נחשב דחוף
+    assert urgent(fri, sun + timedelta(days=7))  # שישי לראשון: שבת לא נספרת, יום לימודים אחד
+    assert not urgent(sun, wed)  # ראשון לרביעי: שלושה ימי לימודים
+    assert not pl._urgent(db, None)
