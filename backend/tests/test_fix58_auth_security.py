@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app import errors, security, seed
+from app import clock, errors, security, seed
 from app.config import settings
 from app.main import app
 from app.models import User
@@ -44,6 +44,17 @@ def clean(db):
         _reset_user(db, name)
 
 
+@pytest.fixture()
+def frozen_clock():
+    """השעון עומד במקום בזמן שהבדיקה שולחת limit+1 בקשות (FIX81, החלטה 1530).
+
+    המגבלה היא 60 בקשות בדקה, וכל התחברות מחשבת גיבוב סיסמה. בהרצה המלאה, כשהמחשב עמוס, 60 הבקשות לקחו
+    יותר מדקה, הבקשות הראשונות יצאו מהחלון, ו-429 לא הגיע. השעון העומד שומר את כל הבקשות באותה דקה, כמו
+    שהבדיקה מתכוונת, ולא משנה מה נבדק: הספירה, המפתח לפי כתובת והחסימה הם אותו קוד."""
+    with clock.frozen(clock.now()):
+        yield
+
+
 # ---------------- 1. הגבלת קצב מאחורי הפרוקסי ----------------
 
 def _proxied():
@@ -56,7 +67,7 @@ def _login(c, i, headers):
                   headers=headers).status_code
 
 
-def test_rate_limit_not_bypassed_with_spoofed_xff(monkeypatch):
+def test_rate_limit_not_bypassed_with_spoofed_xff(monkeypatch, frozen_clock):
     """כתובת מזויפת בראש X-Forwarded-For לא משנה את המזהה: הוא נלקח מהכותרת של Cloudflare."""
     monkeypatch.setattr(settings, "client_ip_header", "CF-Connecting-IP")
     limit = int(app_settings.get("auth.login_rate_per_minute"))
@@ -67,7 +78,7 @@ def test_rate_limit_not_bypassed_with_spoofed_xff(monkeypatch):
     assert codes.index(429) == limit
 
 
-def test_rate_limit_separates_clients_behind_a_shared_proxy(monkeypatch):
+def test_rate_limit_separates_clients_behind_a_shared_proxy(monkeypatch, frozen_clock):
     """שתי לקוחות דרך אותו פרוקסי פנימי (סוף X-Forwarded-For זהה) נספרות כל אחת לחוד."""
     monkeypatch.setattr(settings, "client_ip_header", "CF-Connecting-IP")
     limit = int(app_settings.get("auth.login_rate_per_minute"))
@@ -81,7 +92,7 @@ def test_rate_limit_separates_clients_behind_a_shared_proxy(monkeypatch):
     assert _login(c, "b", headers("203.0.113.8")) == 401
 
 
-def test_without_configured_header_the_connection_address_counts(monkeypatch):
+def test_without_configured_header_the_connection_address_counts(monkeypatch, frozen_clock):
     """בלי הגדרה (פיתוח מקומי) אף כותרת לא נקראת, גם לא CF-Connecting-IP."""
     monkeypatch.setattr(settings, "client_ip_header", None)
     limit = int(app_settings.get("auth.login_rate_per_minute"))
@@ -243,7 +254,7 @@ def test_change_password_success_resets_failures(clean, db):
     db.commit()
 
 
-def test_change_password_is_rate_limited(clean, monkeypatch):
+def test_change_password_is_rate_limited(clean, monkeypatch, frozen_clock):
     clean("chana")
     monkeypatch.setattr(auth_security, "_limits", lambda db: (10_000, 15))  # בלי נעילה, רק הגבלת הקצב
     limit = int(app_settings.get("auth.login_rate_per_minute"))

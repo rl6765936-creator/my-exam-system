@@ -26,6 +26,15 @@ def _day(db, n=None):
     return SchoolDays(db).add(today(), n if n is not None else next(_off))
 
 
+def _free_day(db, student_id):
+    """יום שאין בו לתלמידה אף מבחן השלמה. ההיסט לבד לא מבטיח את זה: בדיקות מקבצים אחרים, שרצות קודם באותו
+    מסד, משבצות את אותה תלמידה מהדמו במועדים משלהן (FIX81)."""
+    while True:
+        d = _day(db)
+        if not mk.makeups_on_day(db, student_id, d):
+            return d
+
+
 def _subjects(db):
     return db.query(Subject).filter_by(coordinator_id=_user(db, COORD).id).order_by(Subject.id).all()
 
@@ -180,7 +189,8 @@ def test_preview_two_exams_moving_to_empty_day_is_within_limit(client, as_, db):
     _placed(db, st, subj, s)
     _placed(db, st, subj, s)
     r = client.post(f"/api/makeup-sessions/{s.id}/preview", headers=as_(SEC),
-                    json={"date": _day(db).isoformat(), "time": "09:00", "subject_ids": [subj.id], "event_ids": []})
+                    json={"date": _free_day(db, st.id).isoformat(), "time": "09:00", "subject_ids": [subj.id],
+                          "event_ids": []})
     assert r.json()["over_limit"] == [] and len(r.json()["notified"]) == 2
 
 
