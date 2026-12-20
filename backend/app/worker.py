@@ -40,11 +40,16 @@ def build_scheduler(scheduler_cls):
 
 
 def reschedule_daily(sched) -> None:
-    """תזמון מחדש של המשימות היומיות לפי השעה הנוכחית (למשל אחרי שינוי jobs.daily_time)."""
+    """תזמון מחדש של המשימות היומיות לפי השעה הנוכחית (למשל אחרי שינוי jobs.daily_time).
+
+    אם השעה החדשה כבר עברה היום, ה-cron קובע את הריצה הבאה למחר. לכן מריצים גם catch_up, שמשלים רק משימה
+    שעוד לא רצה היום (החלטה 1200). הוא רץ בתהליכון של המתזמן, כדי ששמירת ההגדרה במסך לא תחכה למשימות.
+    """
     for spec in jobs.registry().values():
         t = spec.daily_time
         if t is not None and sched.get_job(spec.name) is not None:
             sched.reschedule_job(spec.name, trigger="cron", hour=t.hour, minute=t.minute)
+    sched.add_job(jobs.catch_up, name="catch_up")
 
 
 def watch_settings(sched) -> None:

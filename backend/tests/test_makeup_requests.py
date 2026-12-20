@@ -18,6 +18,7 @@ from app.services import makeup_placement as pl
 from app.services import makeup_sessions as ms
 from app.services import makeup_requests as mr_svc
 from app.services.school_calendar import SchoolDays
+from app.services.util import fmt_date
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 OTHER_COORD = "esther"  # מרכזת (וגם מזכירה) של מקצועות אחרים
@@ -458,6 +459,32 @@ def test_reminder_after_x_school_days(db):
     with frozen(datetime.combine(due, time(7))):
         items = digest.collect(db, _user(db, COORD))
     assert any(it.notification_id == n.id and "תזכורת" in it.title for it in items)
+
+
+def test_reminder_title_shows_the_request_date_and_never_gets_stale(db):
+    """FIX51: התזכורת חוזרת בכל סיכום, ולכן הכותרת כוללת את תאריך הבקשה ולא מספר ימים שקפא."""
+    x = _open(db, _duty(db))[0]
+    created = x.created_at.date()
+    due = SchoolDays(db).add(SchoolDays(db).next_school_day(created),
+                             app_settings.get("makeups.eligibility_reminder_days", db) + 1)
+    with frozen(datetime.combine(due, time(7))):
+        mr_svc.run_eligibility_reminders(db)
+    [n] = _reminders(db, x.id)
+    assert f"ממתינה מ{fmt_date(created)}" in n.title and "ימי לימודים" not in n.title
+    # תזכורת פתוחה מלפני התיקון, עם מספר ימים בכותרת, מתעדכנת בריצה הבאה. תזכורת שטופלה לא משתנה
+    good, old = n.title, "תזכורת: בקשת זכאות ממתינה 5 ימי לימודים – ישן"
+    n.title = old
+    db.flush()
+    later = SchoolDays(db).add(due, 10)
+    with frozen(datetime.combine(later, time(7))):
+        assert mr_svc.run_eligibility_reminders(db)["reminded"] == 0
+        assert [r.title for r in _reminders(db, x.id)] == [good]
+        assert good in [it.title for it in digest.collect(db, _user(db, COORD))]
+        n.title, n.handled_at = old, datetime.combine(later, time(7))
+        db.flush()
+        mr_svc.run_eligibility_reminders(db)
+    assert [r.title for r in _reminders(db, x.id)] == [old]
+    db.rollback()
 
 
 def test_reminder_days_come_from_settings(db, monkeypatch):
