@@ -355,6 +355,7 @@ async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depen
     e = _exam(db, eid, user)
     if not can_upload_form(db, user, e):
         forbid("רק מרכזת המקצוע או מזכירה")
+    ms.require_exam(e)  # לפני השמירה באחסון, כדי שלא יישאר קובץ יתום (FIX61, החלטה 1311)
     f = await save_upload(db, file, user, FORM_EXTENSIONS, "PDF או Word (DOCX)")
     form, replaced = ms.save_form(db, e, f, user)
     db.commit()

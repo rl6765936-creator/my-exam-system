@@ -22,6 +22,7 @@ export const T = {
     skipToContent: 'דילוג לתוכן הראשי',
     mainNav: 'תפריט ראשי',
     unreadCount: (n: number) => `${n} התראות שלא נקראו`,
+    unreadItem: 'לא נקראה',
     noNotifications: 'אין התראות',
     markAllRead: 'סימון הכול כנקרא',
     urgent: 'דחוף',
