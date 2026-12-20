@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select
@@ -28,9 +29,11 @@ from ..models import (
 from . import app_settings, bus, coordinator_prefs, voice
 from .history import record
 from .notify import notify, secretaries
+from .rest_days import last_open_day_before
 from .school_calendar import SchoolDays, school_year_bounds
 from .util import fmt_date, fmt_time
 
+log_ = logging.getLogger("voice_calls")
 PLANNED, CANCELLED, SENT, FAILED = (VoiceCallStatus.planned, VoiceCallStatus.cancelled, VoiceCallStatus.sent,
                                     VoiceCallStatus.failed)
 SYSTEM_CANCEL_REASON = "השיבוץ או החובה בוטלו או שונו"
@@ -47,10 +50,8 @@ def default_call_pref() -> CallPref:
 
 
 def _open_day_hook(db: Session, d: date) -> date:
-    """נקודת חיבור לשכבת שבת וחג (ענף task/REST-shabbat-holiday-guard, עוד לא ב-main): צינתוק שנופל בשבת או
-    בחג יעבור ליום הפתוח שלפניו. כשהענף ימוזג – להחליף את גוף הפונקציה ב-`rest_days.last_open_day_before(db, d)`.
-    עד אז: ימי הלימודים (SchoolDays) כבר מדלגים על שבת ועל ימים מסומנים בלוח המוסד."""
-    return d
+    """צינתוק שנופל בשבת או בחג יוצא ביום הפתוח שלפניו (שכבת שבת וחג, החלטה 900)."""
+    return last_open_day_before(db, d)
 
 
 def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, bool]:
@@ -216,7 +217,7 @@ def plan_tomorrow(db: Session) -> dict:
         VoiceCall.status == PLANNED, VoiceCall.kind == VoiceCallKind.reminder,
         VoiceCall.coordinator_notified_at.is_(None), VoiceCall.send_date <= horizon).all()
     for call in calls:
-        _close_if_empty(db, call, None)
+        _drop_disabled(db, call)
         if call.status == PLANNED:
             _alert_coordinators(db, call)
     return {"alerted": sum(1 for c in calls if c.status == PLANNED)} | plan_year_end(db)
@@ -293,56 +294,99 @@ def _fail(db: Session, call: VoiceCall, why: str) -> None:
                channels=("in_app",), urgent=True, ref_type="voice_call", ref_id=call.id)
 
 
+def _in_window(t: datetime) -> bool:
+    """חלון שעות מותר לשליחה (`voice.window_start` עד `voice.window_end`): לא מתקשרים בלילה."""
+    return _hhmm("voice.window_start") <= t.time() <= _hhmm("voice.window_end")
+
+
+def _drop_disabled(db: Session, call: VoiceCall) -> None:
+    """מרכזת שכיבתה את הצינתוק (#185) אחרי התכנון: המבחנים שלה יוצאים מהשיחה (החלטה 733)."""
+    if call.kind != VoiceCallKind.reminder:
+        return
+    from .makeup import subject_coordinator
+    for it in call.items:
+        if it.cancelled:
+            continue
+        coord = subject_coordinator(db, it.debt_of)
+        if coord is not None and not coordinator_prefs.voice_before_makeup(db, coord):
+            _cancel_item(it, None, "המרכזת כיבתה צינתוק")
+    db.flush()
+    _close_if_empty(db, call, None)
+
+
+def _dispatch_one(db: Session, call: VoiceCall, t: datetime, lead: timedelta, limit: int | None,
+                  sent_today: int, out: dict) -> bool:
+    """מטפלת בשיחה אחת. מחזירה True אם נשלחה (לספירת המכסה)."""
+    _drop_disabled(db, call)
+    if call.status != PLANNED:
+        return False
+    if _expired(call):
+        call.status = CANCELLED
+        call.cancelled_at = t
+        record(db, "call", call.id, "צינתוק פג (מועד ההשלמה עבר)", new={"status": call.status})
+        out["expired"] += 1
+        return False
+    if t.time() < _due_time(call) and call.send_date == today():
+        return False
+    if not _in_window(t):
+        out["waiting"] += 1
+        return False
+    if call.kind == VoiceCallKind.reminder:
+        if call.coordinator_notified_at is None:
+            _alert_coordinators(db, call)  # נוצר אחרי התכנון היומי: קודם התראה, ושליחה רק אחרי זמן ההתראה
+        if t < call.coordinator_notified_at + lead:
+            out["waiting"] += 1
+            return False
+    if limit is not None and sent_today >= limit:
+        out["over_limit"] += 1
+        return False
+    phone = call.student.phone
+    if not phone:
+        _fail(db, call, "אין מספר טלפון לתלמידה")
+        out["failed"] += 1
+        return False
+    status = voice.place_call(db, phone, call_text(call), ref=f"call-{call.id}", student_id=call.student_id)
+    log = db.query(CallLog).filter_by(ref=f"call-{call.id}").order_by(CallLog.id.desc()).first()
+    call.provider_ref = log.provider_ref if log else None
+    if status == voice.FAILED:
+        call.status = FAILED  # המזכירות כבר קיבלו התראה מהספק (§5.7)
+        call.error = log.error if log else None
+        out["failed"] += 1
+    else:
+        call.status = SENT
+        call.sent_at = t
+        out["sent"] += 1
+    record(db, "call", call.id, "צינתוק נשלח" if call.status == SENT else "צינתוק נכשל",
+           new={"status": call.status})
+    return call.status == SENT
+
+
 def dispatch(db: Session) -> dict:
-    """voice.dispatch: שולחת צינתוקים שהגיע זמנם דרך הספק הפעיל. תזכורת נשלחת רק אחרי שהמרכזת הותרעה
-    (`voice.alert_lead_minutes` לפחות), וכשהמכסה היומית (`voice.daily_limit`) לא מלאה. אידמפוטנטית."""
+    """voice.dispatch: שולחת צינתוקים שהגיע זמנם דרך הספק הפעיל, בתוך חלון השעות המותר. תזכורת נשלחת רק אחרי
+    שהמרכזת הותרעה (`voice.alert_lead_minutes` לפחות), וכשהמכסה היומית (`voice.daily_limit`) לא מלאה.
+    כל שיחה נשמרת (commit) מיד אחרי השליחה: כישלון בשיחה מאוחרת לא מחזיר שיחות שכבר יצאו ל"מתוכננת"
+    ולא גורם לשליחה כפולה. שיחה שהטיפול בה זרק חריגה מסומנת `failed` והמזכירות מקבלות התראה. אידמפוטנטית."""
     t = now()
     out = {"sent": 0, "failed": 0, "expired": 0, "waiting": 0, "over_limit": 0}
     limit = app_settings.get("voice.daily_limit")
+    db.flush()
     sent_today = db.query(VoiceCall).filter(VoiceCall.status == SENT, VoiceCall.sent_at >= datetime.combine(
         today(), time.min)).count()
-    db.flush()
-    due = db.query(VoiceCall).filter(VoiceCall.status == PLANNED, VoiceCall.send_date <= today()) \
-        .order_by(VoiceCall.send_date, VoiceCall.id).all()
+    due_ids = [c.id for c in db.query(VoiceCall).filter(VoiceCall.status == PLANNED, VoiceCall.send_date <= today())
+               .order_by(VoiceCall.send_date, VoiceCall.id).all()]
     lead = timedelta(minutes=int(app_settings.get("voice.alert_lead_minutes")))
-    for call in due:
-        _close_if_empty(db, call, None)
-        if call.status != PLANNED:
-            continue
-        if _expired(call):
-            call.status = CANCELLED
-            call.cancelled_at = t
-            record(db, "call", call.id, "צינתוק פג (מועד ההשלמה עבר)", new={"status": call.status})
-            out["expired"] += 1
-            continue
-        if t.time() < _due_time(call) and call.send_date == today():
-            continue
-        if call.kind == VoiceCallKind.reminder:
-            if call.coordinator_notified_at is None:
-                _alert_coordinators(db, call)  # נוצר אחרי התכנון היומי: קודם התראה, ושליחה רק אחרי זמן ההתראה
-            if t < call.coordinator_notified_at + lead:
-                out["waiting"] += 1
-                continue
-        if limit is not None and sent_today >= limit:
-            out["over_limit"] += 1
-            continue
-        phone = call.student.phone
-        if not phone:
-            _fail(db, call, "אין מספר טלפון לתלמידה")
-            out["failed"] += 1
-            continue
-        status = voice.place_call(db, phone, call_text(call), ref=f"call-{call.id}", student_id=call.student_id)
-        log = db.query(CallLog).filter_by(ref=f"call-{call.id}").order_by(CallLog.id.desc()).first()
-        call.provider_ref = log.provider_ref if log else None
-        if status == voice.FAILED:
-            call.status = FAILED  # המזכירות כבר קיבלו התראה מהספק (§5.7)
-            call.error = log.error if log else None
-            out["failed"] += 1
-        else:
-            call.status = SENT
-            call.sent_at = t
-            sent_today += 1
-            out["sent"] += 1
-        record(db, "call", call.id, "צינתוק נשלח" if call.status == SENT else "צינתוק נכשל",
-               new={"status": call.status})
+    for cid in due_ids:
+        call = db.get(VoiceCall, cid)
+        try:
+            if call is not None and _dispatch_one(db, call, t, lead, limit, sent_today, out):
+                sent_today += 1
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 – שיחה אחת לא מפילה את השאר
+            db.rollback()
+            log_.exception("voice dispatch failed for call %s", cid)
+            call = db.get(VoiceCall, cid)
+            if call is not None and call.status == PLANNED:
+                _fail(db, call, f"שגיאה בשליחה: {type(exc).__name__}")
+                out["failed"] += 1
+            db.commit()
     return out

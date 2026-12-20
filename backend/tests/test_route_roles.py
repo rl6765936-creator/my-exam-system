@@ -50,14 +50,12 @@ def parse_route_roles() -> dict[str, set[str]]:
 MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/me": ("/api/me/events", True),
     "/me/makeups": ("/api/me/duties", True),  # M3: הכרטיסים מ-/me/duties
-    "/me/missing": ("/api/me/missing", True),
     "/me/requests": ("/api/me/requests", True),
     "/me/results": ("/api/me/results", True),
     "/board": ("/api/calendar/central?start=2026-01-01&end=2026-01-31", True),  # E5: הלוח קורא ל-/calendar/central
     "/events/:id": ("/api/events/{event}", True),
     "/slots/:id": ("/api/makeup-sessions/{slot}", True),
     "/debts": ("/api/debts?status=open", True),
-    "/reports/missing": ("/api/reports/missing", True),
     "/reports/old-debts": ("/api/reports/old-debts", True),
     "/settings": ("/api/basedata", False),
     "/demo": ("/api/demo/outbox", True),
@@ -67,7 +65,6 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/events": ("/api/events?scope=mine", False),
     "/coordinator/debts": ("/api/debts?status=open", False),
     "/coordinator/calls": ("/api/voice-calls", False),
-    "/coordinator/missing": ("/api/reports/missing", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
     "/coordinator/makeup-lookup": ("/api/makeup-requests/eligibility", True),  # M4: אותו תחום כמו התור
     "/coordinator/settings": ("/api/me/coordinator-settings", True),  # U2: ההגדרות שלי

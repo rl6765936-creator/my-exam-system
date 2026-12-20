@@ -7,7 +7,7 @@ from app.clock import today
 from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Subject, User
 from app.security import in_coordinator_scope, in_scope, scope_filter
 
-BOARD = "/api/board?start=2026-01-01&end=2027-12-31"
+BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
 
 # תפקיד -> משתמשת דמו
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"

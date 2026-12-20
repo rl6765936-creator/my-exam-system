@@ -68,8 +68,6 @@ _DEFS: list[SettingDef] = [
     SettingDef("attendance.list_reminder_school_days", 3, "int",
                "תזכורת למזכירות על רשימה שלא אושרה אחרי (ימי לימודים)", "עסקי §6.1.5", "אחרי המבחן",
                minimum=1, maximum=60),
-    SettingDef("absences.enabled", False, "bool", "תהליך סף חוסרים פעיל", "⏳ שאלה 13", "אחרי המבחן"),
-    SettingDef("summons.enabled", False, "bool", "זימון לשיחת בירור פעיל", "⏳ שאלה 13", "אחרי המבחן"),
     SettingDef("results.store_score", False, "bool", "שמירת ציון מספרי (ולא רק עבר / לא עבר)", "⏳ שאלה 11",
                "אחרי המבחן"),
     # ---- בקשות דחייה ----
@@ -101,6 +99,8 @@ _DEFS: list[SettingDef] = [
                "החלטה 721", "צינתוק"),
     SettingDef("voice.morning_send_time", "07:30", "time", "שעת שליחת צינתוק בבוקר המבחן",
                "החלטה 721", "צינתוק"),
+    SettingDef("voice.window_start", "07:00", "time", "תחילת חלון השעות המותר לשליחת צינתוק", "החלטה 734", "צינתוק"),
+    SettingDef("voice.window_end", "21:00", "time", "סוף חלון השעות המותר לשליחת צינתוק", "החלטה 734", "צינתוק"),
     SettingDef("voice.alert_lead_minutes", 60, "int",
                "זמן מינימלי בין ההתראה למרכזת לבין השליחה, כדי שתספיק לבטל (דקות)", "החלטה 722", "צינתוק",
                minimum=0, maximum=1440),
@@ -130,6 +130,11 @@ _DEFS: list[SettingDef] = [
     SettingDef("load.heavy_from_percent", 200, "int",
                "לוח עומס: עומס כבד מ- (ניקוד עומס באחוזים ממספר המשתתפות)", "עסקי §5.1.1; החלטה 5", "לוח עומס",
                minimum=1, maximum=2000),
+    # ---- שבת וחג (services/rest_days, החלטה 900) ----
+    SettingDef("rest.enabled", True, "bool", "המערכת סגורה בשבת ובחג (אתר, הודעות ומשימות רקע)",
+               "החלטת המשתמשת 20.12; החלטה 900", "שבת וחג"),
+    SettingDef("rest.start_time", "13:00", "time", "שעת הסגירה בערב שבת ובערב חג", "החלטה 900", "שבת וחג"),
+    SettingDef("rest.end_time", "21:00", "time", "שעת הפתיחה במוצאי שבת ובמוצאי חג", "החלטה 900", "שבת וחג"),
     # ---- אבטחה ----
     SettingDef("auth.student_idle_logout_minutes", 30, "int",
                "ניתוק תלמידה אחרי חוסר פעילות (דקות; 0 = בלי ניתוק)", "טכנולוגי §3.3 💬", "אבטחה",

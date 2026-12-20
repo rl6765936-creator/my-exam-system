@@ -62,6 +62,8 @@ class Settings:
     # משימות רקע (אפיון טכנולוגי §6). הן רצות בתהליך Worker נפרד: python -m app.worker
     # ENABLE_SCHEDULER=1 מריץ את המתזמן גם בתוך תהליך ה-API (רק כשאין Worker, למשל Render חינמי).
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "0") == "1")
+    # שבת וחג (services/rest_days, החלטה 900). REST_GUARD=0 רק בבדיקות, כדי שריצה בשבת לא תיחסם
+    rest_guard: bool = field(default_factory=lambda: _env("REST_GUARD", "1") == "1")
     # ⏳ שאלה טכנית 11: procrastinate או המתזמן הקיים. ברירת מחדל: המתזמן הקיים (APScheduler).
     job_runner: str = field(default_factory=lambda: _env("JOB_RUNNER", "apscheduler"))
     # שעת המשימות היומיות: ההגדרה jobs.daily_time בטבלת settings (services/app_settings).

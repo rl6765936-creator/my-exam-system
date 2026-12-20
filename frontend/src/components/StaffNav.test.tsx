@@ -52,7 +52,7 @@ describe('תפריט הצוות לפי תפקיד', () => {
 
   it('הנהלה רואה לוח ודוחות, בלי אירוע חדש', () => {
     const { hrefs } = links(user(['management']))
-    expect(hrefs).toEqual(expect.arrayContaining(['/board', '/reports/missing', '/debts']))
+    expect(hrefs).toEqual(expect.arrayContaining(['/board', '/debts']))
     expect(hrefs).not.toContain('/events/new')
     expect(hrefs.some((h) => h.startsWith('/secretary') || h.startsWith('/coordinator'))).toBe(false)
   })

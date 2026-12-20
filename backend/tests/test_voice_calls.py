@@ -55,6 +55,10 @@ def tx():
     conn = engine.connect()
     outer = conn.begin()
     s = Session(bind=conn, autoflush=False, expire_on_commit=False, join_transaction_mode="create_savepoint")
+    # בדיקות אחרות (שמבצעות commit) משאירות צינתוקים מתוכננים לתלמידות הדמו: מתחילות מטבלה ריקה, בתוך הטרנזקציה
+    s.query(VoiceCallItem).delete()
+    s.query(VoiceCall).delete()
+    s.flush()
     yield s
     s.close()
     outer.rollback()
@@ -530,3 +534,68 @@ def test_voice_call_cancel_is_recorded_in_history(client, as_, tx, api):
     h = tx.query(History).filter_by(entity_type="call", entity_id=call.id).order_by(History.id).all()
     assert [x.action for x in h][-2:] == ["ביטול צינתוק", "צינתוק בוטל"]
     assert h[-1].actor_id == _user(tx, COORD).id
+
+
+# ---------------- חוסן השליחה, חלון שעות והגדרת המרכזת ----------------
+
+def _two_due_calls(tx):
+    e, (st1, st2) = _approved_exam(tx, [AttStatus.failed, AttStatus.failed])
+    slot = _slot(tx, [e.subject])
+    calls = []
+    for st in (st1, st2):
+        st.phone = PHONE
+        mr = _place_debt(tx, _duties(tx, e, st)[0], slot)
+        c = _call_of(tx, mr)
+        _alerted(c, datetime.combine(c.send_date - timedelta(days=1), time(12, 0)))
+        calls.append(c)
+    tx.commit()
+    return calls
+
+
+def test_failure_in_a_later_call_does_not_resend_the_earlier_ones(tx, fake, monkeypatch):
+    """כל שיחה נשמרת מיד: חריגה בשיחה השנייה לא מחזירה את הראשונה ל"מתוכננת" (אחרת הייתה יוצאת שוב כל 5 דקות)."""
+    c1, c2 = _two_due_calls(tx)
+    real = voice_calls.call_text
+    monkeypatch.setattr(voice_calls, "call_text", lambda c: (_ for _ in ()).throw(RuntimeError("boom")) if c.id == c2.id else real(c))
+    with clock.frozen(datetime.combine(c1.send_date, time(18, 0))):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 1 and out["failed"] == 1
+        again = voice_calls.dispatch(tx)
+    assert again["sent"] == 0 and len(fake.sent) == 1
+    tx.expire_all()
+    assert tx.get(VoiceCall, c1.id).status == VoiceCallStatus.sent
+    assert tx.get(VoiceCall, c2.id).status == VoiceCallStatus.failed
+
+
+def test_dispatching_twice_calls_the_provider_once(tx, fake):
+    (c1, _c2) = _two_due_calls(tx)
+    with clock.frozen(datetime.combine(c1.send_date, time(18, 0))):
+        voice_calls.dispatch(tx)
+        voice_calls.dispatch(tx)
+    assert len(fake.sent) == 2
+
+
+def test_no_calls_outside_the_allowed_hours(tx, fake):
+    """צינתוק שנוצר ב-23:30 לא יוצא ב-00:30 אלא כשנפתח החלון (voice.window_start)."""
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    for hh in (time(21, 30), time(23, 59)):
+        with clock.frozen(datetime.combine(call.send_date, hh)):
+            assert voice_calls.dispatch(tx)["sent"] == 0
+    assert fake.sent == []
+    with clock.frozen(datetime.combine(call.send_date + timedelta(days=0), time(20, 59))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_coordinator_turning_the_setting_off_later_drops_her_exam(tx, fake):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    coord = _user(tx, COORD)
+    set_values(tx, coord, {"makeups.voice_reminder": False}, coord)
+    with clock.frozen(datetime.combine(SchoolDays(tx).add(call.send_date, -1), time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    assert call.status == VoiceCallStatus.cancelled and call.coordinator_notified_at is None
+    with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
+        assert voice_calls.dispatch(tx)["sent"] == 0
+    assert fake.sent == []

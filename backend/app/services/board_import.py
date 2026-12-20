@@ -41,7 +41,8 @@ from .notify import notify, users_with
 from .school_calendar import school_year_bounds
 from .util import EVENT_TYPE_LABEL, fmt_date
 
-COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה; "מורה" ו"ימים חסומים לפני" – רשות
+COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה
+OPTIONAL_COLUMNS = ["מורה", "ימים חסומים לפני", "משך משוער"]  # משך בשעות, כמו בטופס האירוע (R1 #201)
 TYPE_FROM_TEXT = {v: k for k, v in EVENT_TYPE_LABEL.items()} | {k: k for k in EVENT_TYPE_LABEL}
 INSTITUTION_NAMES = {"כל המוסד", "כל הסמינר"}
 DEFAULT_TIME = time(9, 0)  # שעה ריקה בגיליון (החלטה 557)
@@ -91,6 +92,20 @@ def parse_int(value: Any, default: int = 0) -> int | None:
         return int(float(s))
     except ValueError:
         return None
+
+
+def parse_hours(value: Any) -> int | None:
+    """משך בשעות (מספר חיובי, למשל 1.5), בדקות. ריק = None. ValueError אם הערך לא תקין."""
+    s = str(value if value is not None else "").strip()
+    if not s:
+        return None
+    hours = float(s)
+    if not 0 < hours * 60 < 2 ** 31:  # גם nan ו-inf; הגבול העליון הוא של העמודה במסד
+        raise ValueError(s)
+    minutes = round(hours * 60)
+    if minutes < 1:
+        raise ValueError(s)
+    return minutes
 
 
 def find_group(db: Session, name: str) -> tuple[GroupType, int | None] | None:
@@ -159,6 +174,10 @@ class BoardTemplate(Template):
         bb = parse_int(row.get("ימים חסומים לפני"))
         if bb is None:
             return "error", "ימים חסומים לפני צריך להיות מספר"
+        try:
+            duration = parse_hours(row.get("משך משוער"))
+        except ValueError:
+            return "error", "משך משוער צריך להיות מספר שעות חיובי (למשל 1.5)"
         title = (row.get("שם או מקצוע") or "").strip()
         gname = (row.get("קבוצה") or "").strip()
         grp = find_group(db, gname)
@@ -171,7 +190,7 @@ class BoardTemplate(Template):
             "group_type": grp[0].value, "group_id": grp[1], "group": gname, "date": d.isoformat(),
             "time": tm.strftime("%H:%M"), "teacher": (row.get("מורה") or "").strip() or None,
             "fixed": etype == EventType.external_exam,  # ברירת מחדל: גמיש, חוץ ממבחן חיצוני (עסקי §5.1.7.6)
-            "blocked_before": bb, "source": EventSource.import_.value,
+            "blocked_before": bb, "duration_minutes": duration, "source": EventSource.import_.value,
         }
 
     # שלב 2: בשם מרכזת – אותה בדיקה כמו טופס האירוע (E1), ואירוע שכבר בלוח
@@ -181,7 +200,8 @@ class BoardTemplate(Template):
             body = EventIn(type=data["type"], title=data["title"], subject_id=data["subject_id"],
                            group_type=data["group_type"], group_id=data["group_id"], date=data["date"],
                            time=data["time"], teacher_name=data["teacher"], fixed=data["fixed"],
-                           blocked_before=data["blocked_before"], blocked_after=0)
+                           blocked_before=data["blocked_before"], blocked_after=0,
+                           duration_minutes=data["duration_minutes"])
             fields = svc.normalize_fields(body.model_dump())
             _validate_scope(db, owner, body)
         except HTTPException as e:
@@ -243,7 +263,7 @@ class BoardTemplate(Template):
                   group_type=GroupType(it["group_type"]), group_id=it["group_id"],
                   date=date.fromisoformat(it["date"]), time=time.fromisoformat(it["time"]),
                   teacher_name=it.get("teacher"), fixed=bool(it["fixed"]), blocked_before=it.get("blocked_before", 0),
-                  blocked_after=0, postponable=False, status=EventStatus.draft, owner_id=owner.id,
+                  blocked_after=0, duration_minutes=it.get("duration_minutes"), postponable=False, status=EventStatus.draft, owner_id=owner.id,
                   typed_by_id=user.id, source=EventSource.import_)
         db.add(e)
         db.flush()

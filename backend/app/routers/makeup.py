@@ -275,12 +275,10 @@ class NoteIn(BaseModel):
 
 @router.post("/students/{sid}/notes")
 def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role.management)), db: Session = Depends(get_db)):
-    """מגיעה למרכזות של המקצועות שבהם יש לה חוסרים, בסיכום היומי."""
-    from ..services.after_exam import missing_for_student
+    """מגיעה למרכזות של המקצועות שבהם יש לה חובות, בסיכום היומי."""
     s = db.get(Student, sid)
     db.add(Note(author_id=user.id, target_type="student", target_id=sid, text=body.text))
-    subj_ids = {m["subject_id"] for m in missing_for_student(db, sid) if m["subject_id"]}
-    subj_ids |= {d.subject_id for d in db.query(Debt).filter(Debt.student_id == sid).all() if d.subject_id}
+    subj_ids = {d.subject_id for d in db.query(Debt).filter(Debt.student_id == sid).all() if d.subject_id}
     coords = {x.coordinator_id for x in db.query(Subject).filter(Subject.id.in_(subj_ids)).all() if x.coordinator_id}
     for cid in coords:
         notify(db, db.get(User, cid), "management_note", f"הערת הנהלה על {s.full_name}", body=body.text,

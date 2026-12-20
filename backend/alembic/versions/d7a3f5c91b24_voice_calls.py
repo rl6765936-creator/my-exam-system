@@ -11,7 +11,7 @@
   צינתוקי סוף שנה (בלי בקשה) לא חוזרים.
 
 Revision ID: d7a3f5c91b24
-Revises: 5f7070069dc8
+Revises: a600b5ab7e01
 Create Date: 2026-12-20 14:00:00
 
 """
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'd7a3f5c91b24'
-down_revision: Union[str, Sequence[str], None] = "5f7070069dc8"
+down_revision: Union[str, Sequence[str], None] = "a600b5ab7e01"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -30,6 +30,8 @@ NEW_SETTINGS = {
     "voice.plan_time": "12:00",
     "voice.send_time": "17:00",
     "voice.morning_send_time": "07:30",
+    "voice.window_start": "07:00",
+    "voice.window_end": "21:00",
     "voice.alert_lead_minutes": 60,
     "voice.daily_limit": None,
     "voice.year_end_enabled": True,
@@ -88,6 +90,17 @@ def upgrade() -> None:
     )
     op.create_index('ix_voice_call_items_call_id', 'voice_call_items', ['call_id'])
     op.create_index('ix_voice_call_items_request_id', 'voice_call_items', ['request_id'])
+    # האינדקס הייחודי מרשה שיחה מתוכננת אחת ביום לתלמידה: באב הטיפוס היו שתיים (בוקר ואחר הצהריים). ממזגים
+    # את הפריטים לשיחה בעלת המזהה הנמוך ומוחקים את השאר
+    op.execute("""
+        UPDATE call_items ci SET call_id = k.keep
+        FROM (SELECT id, min(id) OVER (PARTITION BY student_id, send_date) AS keep
+              FROM calls WHERE status = 'scheduled') k
+        WHERE ci.call_id = k.id AND k.id <> k.keep""")
+    op.execute("""
+        DELETE FROM calls WHERE id IN (
+            SELECT id FROM (SELECT id, min(id) OVER (PARTITION BY student_id, send_date) AS keep
+                            FROM calls WHERE status = 'scheduled') k WHERE id <> keep)""")
     op.execute("""
         INSERT INTO voice_calls (id, student_id, call_date, send_morning, kind, status, coordinator_notified_at)
         SELECT id, student_id, send_date, send_morning, 'reminder',
