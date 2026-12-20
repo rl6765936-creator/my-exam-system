@@ -47,15 +47,20 @@ def test_clash_needs_approval_then_approved(client, as_, db):
     assert db.get(Event, out["event"]["id"]).status.value == "published"
 
 
-def test_seeded_pending_request_can_be_rejected_with_reason(client, as_, db):
-    req = db.query(ApprovalRequest).filter_by(status="pending").first()
-    assert req is not None
-    miriam = db.query(User).filter_by(username="miriam").one()
+def test_pending_request_can_be_rejected_with_reason(client, as_, db):
+    # הבקשה נבנית כאן ולא נלקחת מנתוני הדמו: בהרצה מלאה בדיקות קודמות כבר מכריעות בה (FIX12)
+    d = SchoolDays(db).next_school_day(today() + timedelta(days=70))
+    r = client.post("/api/events", headers=as_("miriam"), json=_body(db, "miriam", "דידקטיקה בחינוך המיוחד", "חינוך מיוחד", d))
+    assert r.json()["status"] == "published"
+    body = _body(db, "chana", "מבני נתונים", "מחשבים", d)
+    out = client.post("/api/events", headers=as_("chana"), json={**body, "send_request": True}).json()
+    assert out["status"] == "pending_approval"
+    req = db.get(ApprovalRequest, out["request_id"])
+    assert req.status.value == "pending"
     r = client.post(f"/api/approvals/{req.id}/decide", headers=as_("miriam"), json={"decision": "rejected", "note": "יום עמוס"})
     assert r.status_code == 200, r.text
     db.expire_all()
     assert db.get(ApprovalRequest, req.id).status.value == "rejected"
-    assert miriam  # המאשרת
 
 
 def test_other_coordinator_sees_planning_only(client, as_, db):
