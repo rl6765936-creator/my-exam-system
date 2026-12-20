@@ -196,8 +196,9 @@ def test_board_shows_slot_of_exam_without_subject(client, as_, db, cleanup):
     assert not [x for d in other["board"]["days"] for x in d["makeup_slots"] if x["id"] == s.id]
 
 
-def test_home_queries_do_not_grow_with_examinees(client, as_, db, cleanup):
-    """N+1: אחרי שיש מבחן אחד עם נבחנת משובצת, עוד 15 כאלה לא מוסיפים אף שאילתה."""
+def test_home_queries_do_not_grow_with_examinees(client, as_, db, cleanup, settings_cache_pinned):
+    """N+1: אחרי שיש מבחן אחד עם נבחנת משובצת, עוד 15 כאלה לא מוסיפים אף שאילתה.
+    settings_cache_pinned: בלעדיו הבדיקה נכשלה לפעמים תחת עומס, כשמטמון ההגדרות פג בין החימום למדידה (FIX75)."""
     h = as_("miriam")
     miriam, subj = _u(db, "miriam"), _subj_of(db, "miriam")
     sd = SchoolDays(db)

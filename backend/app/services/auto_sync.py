@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..models import (
-    EXAM_TYPES, Clash, Event, EventParticipant, EventStatus, EventType, GroupType, ParticipantOrigin,
+    EXAM_TYPES, AttendanceResult, Clash, Event, EventParticipant, EventStatus, EventType, GroupType, ParticipantOrigin,
     Specialization, Student, StudentStatus, User,
 )
 from . import bus
@@ -57,7 +57,8 @@ def plan_membership(db: Session, student: Student, joined: Iterable[tuple[str, i
 
     הצטרפות: כל אירוע עתידי של הקבוצה שאין בו שורה שלה (שורה קיימת – כולל הוצאה ידנית – נשארת כמו שהיא),
     ובנוסף אירועים עתידיים של "כל המוסד" (החלטה 541). עזיבה: רק שורות שנכנסו מהקבוצה, בלי הוצאה ידנית
-    (סימון שלא תחזור) ובלי מי שנוספה ידנית (החלטה 542).
+    (סימון שלא תחזור) ובלי מי שנוספה ידנית (החלטה 542). אירוע של היום שכבר הוזנה בו נוכחות לתלמידה כבר
+    התקיים מבחינתה, ולכן השורה נשארת (FIX62, החלטה 1325).
     """
     joined, left = list(joined), list(left)
     add: list[Event] = []
@@ -71,8 +72,12 @@ def plan_membership(db: Session, student: Student, joined: Iterable[tuple[str, i
                 seen.add(e.id)
                 add.append(e)
     remove: list[EventParticipant] = []
+    attended = {eid for (eid,) in db.query(AttendanceResult.event_id).join(Event, Event.id == AttendanceResult.event_id)
+                .filter(AttendanceResult.student_id == student.id, Event.date == today())} if left else set()
     for gt, gid in left:
         for e in future_events(db, gt, gid).options(selectinload(Event.participants)):
+            if e.id in attended:
+                continue
             remove += [p for p in e.participants if p.student_id == student.id
                        and p.origin == ParticipantOrigin.group and not p.manually_excluded]
     return add, remove
@@ -124,6 +129,8 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
                old={"student_id": student.id, "student": student.full_name})
         db.delete(p)
     db.flush()
+    if removed:
+        _after_leaving(db, student, {p.event_id for p in removed}, ev.actor)
     if not added:
         return
     _join_clashes(db, student, added)
@@ -137,10 +144,32 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
     # עסקי §11: "תלמידה צורפה להתמחות באמצע השנה" – לתלמידה, התראה אחת (החלטה 543)
     names = [sp.name for gt, gid in ev.joined if gt == GroupType.specialization.value
              and (sp := db.get(Specialization, gid)) is not None]
-    pub = [e for e in added if e.status == EventStatus.published]
+    # רק אירועים של ההתמחויות שצורפה אליהן עכשיו: אירוע של כיתת האם או של כל המוסד לא נספר, ובלי אירוע
+    # כזה לא נשלחת הודעה (FIX62, החלטה 1326)
+    joined_specs = {(gt, gid) for gt, gid in ev.joined if gt == GroupType.specialization.value}
+    pub = [e for e in added if e.status == EventStatus.published
+           and (e.group_type.value, e.group_id) in joined_specs]
     if names and pub:
         notify(db, student, "joined_group", f"צורפת להתמחות {', '.join(names)}",
                body=f"{len(pub)} אירועים נוספו ללוח שלך", link="/me")
+
+
+def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: User | None) -> None:
+    """מה שנשאר פתוח על התלמידה באירועים שיצאה מהם (FIX62):
+    - בקשת דחייה ממתינה מתבטלת (וחובה בעילה "דחייה מאושרת" לפי ההגדרה), כמו בהוצאה ידנית מהרשימה
+      (`drop_student_requests`), כדי שהמרכזת לא תאשר בקשה של מי שכבר לא נבחנת (החלטה 1320).
+    - התנגשות "אחרי צירוף תלמידה" שנוצרה רק בגללה מסומנת פתורה: התלמידה כבר לא באירוע (החלטה 1321)."""
+    from .published_changes import drop_student_requests  # ייבוא מאוחר, כמו בשאר המאזינים
+
+    for e in db.query(Event).filter(Event.id.in_(event_ids)).order_by(Event.id):
+        drop_student_requests(db, e, actor, "עזבת את הקבוצה", {student.id})
+    clashes = db.query(Clash).filter(Clash.source == "join", Clash.resolved.is_(False),
+                                     Clash.event_id.in_(event_ids) | Clash.existing_event_id.in_(event_ids)).all()
+    for c in clashes:
+        if c.student_ids == [student.id]:
+            c.resolved = True
+            record(db, "event", c.event_id, "התנגשות אחרי צירוף תלמידה – נסגרה (התלמידה עזבה את הקבוצה)",
+                   actor=actor, old={"student_id": student.id, "student": student.full_name})
 
 
 def _join_clashes(db: Session, student: Student, added: list[Event]) -> None:
