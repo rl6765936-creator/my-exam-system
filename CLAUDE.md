@@ -115,6 +115,7 @@ def p_postpone(db, user, ids):                         # ids = המרכזת ומ
   ```
 
 - **משימה לפי דרישה (תור):** `@job("imports.process")` בלי תזמון, עם פרמטרים: `def process(db, import_id): ...`. מוסיפים לתור מתוך פעולה: `jobs.enqueue(db, "imports.process", import_id=imp.id)` – נכנסת לתור רק אם הפעולה עשתה commit, וה-Worker מריץ אותה תוך כמה שניות.
+- **משימה שמפיקה קובץ למשתמשת (דוגמה: `pdf.session_kit`, M5):** נקודת POST מכניסה לתור עם `user_id` ב-payload ומחזירה מיד; המשימה שומרת את הקובץ עם `files.store_bytes` על שם מי שביקשה ומחזירה `{"file_id": ...}`; נקודת GET קוראת את הריצה האחרונה מ-`job_runs` (`routers/makeup_sessions._kit_run`), והלקוח שואל עד שהיא מוכנה ומוריד דרך `/files/{id}/url` (`components/SessionResults.tsx`).
 - **אידמפוטנטיות:** משימה חייבת להיות בטוחה להרצה חוזרת (למשל לבדוק `group_key` לפני הודעה). בנוסף, משימה יומית מתוזמנת רצה בהצלחה פעם אחת ביום, שתי ריצות של אותה משימה לא רצות במקביל, וכשה-Worker עולה הוא משלים משימה יומית שהשעה שלה עברה היום (`catch_up`).
 - **הרצה ידנית:** `python -m app.worker list` · `python -m app.worker run digest.daily --at 2026-12-16T07:00` (שעון מזויף) · `python -m app.worker queue`.
 - **בבדיקות:** `jobs.run_job("name", at=datetime(...))` מריץ עם שעון מזויף ומחזיר את רשומת הריצה (`status`, `result`, `error`); `jobs.run_queued()` מריץ את התור. כדי לא להריץ משימות אמיתיות על נתוני הדמו: `monkeypatch.setattr(jobs, "_registry", {})` ורישום משימת בדיקה. דוגמאות: `tests/test_jobs.py`.

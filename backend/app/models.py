@@ -913,7 +913,8 @@ DUTY_TRANSITIONS: dict[DebtStatus | None, frozenset[DebtStatus]] = {
     # בתהליך ← פתוחה: לא עברה, הזכאות נדחתה או בקשת ביטול אושרה – צריך בקשה חדשה (החלטה 173)
     DebtStatus.in_progress: frozenset({DebtStatus.open, DebtStatus.closed_passed, DebtStatus.closed_manual,
                                        DebtStatus.cancelled}),
-    DebtStatus.closed_passed: frozenset(),
+    # תיקון תוצאת השלמה שהוזנה בטעות (M5, החלטה 710): "עברה" שגויה פותחת את החובה מחדש, עם נימוק
+    DebtStatus.closed_passed: frozenset({DebtStatus.in_progress}),
     DebtStatus.closed_manual: frozenset(),
     DebtStatus.cancelled: frozenset(),
 }
@@ -934,8 +935,9 @@ REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
                                 MRStatus.awaiting_session_choice}) | _CANCEL,
     MRStatus.no_show: frozenset({MRStatus.awaiting_session_choice}),  # הזכאות בתוקף (BR-17)
     MRStatus.eligibility_rejected: frozenset(),
-    MRStatus.passed: frozenset(),
-    MRStatus.failed: frozenset(),  # ניסיון חדש = בקשה חדשה
+    # חזרה ל"שובצה" רק בתיקון תוצאה עם נימוק (M5, החלטה 710): הבקשה חוזרת לרשימת המועד והתוצאה מוזנת מחדש
+    MRStatus.passed: frozenset({MRStatus.placed}),
+    MRStatus.failed: frozenset({MRStatus.placed}),  # ניסיון חדש = בקשה חדשה (או תיקון תוצאה)
     MRStatus.cancelled: frozenset(),
     MRStatus.expired: frozenset(),  # ניסיון חדש = בקשה חדשה
 }
