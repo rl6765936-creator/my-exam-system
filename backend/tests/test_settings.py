@@ -290,3 +290,34 @@ def test_migration_downgrade_and_upgrade(restore):
         keys = {k for (k,) in c.execute(text("SELECT key FROM settings"))}
     assert keys == set(app_settings.REGISTRY)
     app_settings.invalidate()
+
+
+def test_coordinator_answers_migration_keeps_changed_values(restore):
+    """FIX54 (#318): המיגרציה משנה את סף הדחיפות רק אם הוא עדיין 3, ומוסיפה "צרכי הסמינר" גם לרשימה שהשתנתה."""
+    import json
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from app.db import engine
+
+    cfg = Config(os.path.join(ROOT, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(ROOT, "alembic"))
+
+    def migrate(days, reasons):
+        command.downgrade(cfg, "c2b7d4e19a30")
+        with engine.begin() as c:
+            for k, v in (("postponement.urgent_days", days), ("postponement.reasons", reasons)):
+                c.execute(text("UPDATE settings SET value = CAST(:v AS json) WHERE key = :k"), {"k": k, "v": json.dumps(v)})
+        command.upgrade(cfg, "head")
+        with engine.connect() as c:
+            return [c.execute(text("SELECT value FROM settings WHERE key = :k"), {"k": k}).scalar_one()
+                    for k in ("postponement.urgent_days", "postponement.reasons")]
+
+    try:
+        assert migrate(5, ["מחלה", "חתונה"]) == [5, ["מחלה", "חתונה", "צרכי הסמינר"]]
+    finally:
+        default = ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"]
+        assert migrate(3, default) == [2, app_settings.REGISTRY["postponement.reasons"].default]
+        app_settings.invalidate()
