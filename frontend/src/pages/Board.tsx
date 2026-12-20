@@ -2,16 +2,15 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { addDays, hebDate, iso, MONTHS, monthStart, parse, short, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../dates'
+import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
+import { T } from '../texts'
 import { EV_TYPES, Icon, LoadBar, Loading, PageHead, Seg, typeIcon } from '../ui'
 
-type BEvent = { id: number; type: string; title: string; date: string; time: string; group: string; group_type: string; group_id: number | null; status: string; students_count: number; owner: { name: string }; color?: string; moved: boolean; blocked_before: number; fixed: boolean }
-type BoardData = {
-  events: BEvent[]
-  makeup_slots: { id: number; date: string; time: string; status: string; subjects: string[]; students: number }[]
-  holidays: { date: string; name: string; type: string }[]
-  load: Record<string, number> | null
-}
+// הלוח המרכזי לצוות (E5 #151): GET /api/calendar/central. התחום והסינון נעשים בשרת (החלטות 340–349)
+type BEvent = components['schemas']['CentralEventOut']
+type BoardData = components['schemas']['CentralOut']
+const B = T.staffBoard
 
 export default function Board() {
   const { me, has } = useAuth()
@@ -22,15 +21,18 @@ export default function Board() {
   const [scope, setScope] = useState<string>(has('coordinator') ? me?.settings?.board_filter || 'all' : 'all')
   const [type, setType] = useState('')
   const [group, setGroup] = useState('')
+  const [owner, setOwner] = useState('')
+  const [showLoad, setShowLoad] = useState(true)
   const base = useApi<any>('/basedata')
 
   const start = view === 'week' ? weekStart(anchor) : weekStart(monthStart(anchor))
   const end = view === 'week' ? addDays(start, 6) : addDays(start, 41)
   const [gt, gid] = group ? group.split(':') : ['', '']
-  const q = new URLSearchParams({ start, end, scope, with_load: 'true' })
+  const q = new URLSearchParams({ start, end, scope, with_load: String(showLoad) })
   if (type) q.set('type', type)
   if (gt) { q.set('group_type', gt); if (gid) q.set('group_id', gid) }
-  const { data, error } = useApi<BoardData>(`/board?${q}`)
+  if (owner) q.set('owner_id', owner)
+  const { data, error } = useApi<BoardData>(`/calendar/central?${q}`)
 
   const move = (n: number) => {
     if (view === 'week') setAnchor(addDays(anchor, 7 * n))
@@ -44,15 +46,18 @@ export default function Board() {
   const days = Array.from({ length: view === 'week' ? 7 : 42 }, (_, i) => addDays(start, i))
   const dayInfo = (d: string) => ({
     events: (data?.events || []).filter((e) => e.date === d).sort((a, b) => a.time.localeCompare(b.time)),
-    slots: (data?.makeup_slots || []).filter((s) => s.date === d),
+    slots: (data?.makeup_sessions || []).filter((s) => s.date === d),
     holiday: (data?.holidays || []).find((h) => h.date === d),
     sat: parse(d).getDay() === 6,
-    level: data?.load?.[d] ?? 0,
+    load: data?.load?.[d] ?? { score: 0, level: 0 },
   })
+  const loadCell = (x: ReturnType<typeof dayInfo>) => showLoad && (
+    <span title={B.loadOf(x.load.score, B.loadLevels[x.load.level])}><LoadBar level={x.load.level} /></span>
+  )
 
   return (
     <div>
-      <PageHead title="לוח מרכזי" sub={<>{title} · {hebDate(start)}</>}>
+      <PageHead title={B.title} sub={<>{title} · {hebDate(start)}</>}>
         <button className="btn" onClick={() => move(-1)}>הקודם</button>
         <button className="btn" onClick={() => setAnchor(todayIso())}>היום</button>
         <button className="btn" onClick={() => move(1)}>הבא</button>
@@ -62,28 +67,32 @@ export default function Board() {
 
       <div className="row wrap no-print" style={{ marginBottom: 14 }}>
         {has('coordinator') && (
-          <Seg value={scope} onChange={setScope} options={[['my_students', 'התלמידות שלי'], ['my_spec', 'ההתמחות שלי'], ['all', 'כל המוסד']]} />
+          <Seg value={scope} onChange={setScope} options={[['mine', B.scopeMine], ['my_students', B.scopeStudents], ['my_spec', B.scopeSpec], ['all', B.scopeAll]]} />
         )}
-        <select value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="">כל הסוגים</option>
+        <select aria-label="סוג" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="">{B.allTypes}</option>
           {Object.entries(EV_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <select value={group} onChange={(e) => setGroup(e.target.value)}>
-          <option value="">כל הקבוצות</option>
-          <option value="institution:">כל המוסד</option>
+        <select aria-label="קבוצה" value={group} onChange={(e) => setGroup(e.target.value)}>
+          <option value="">{B.allGroups}</option>
+          <option value="institution:">{B.scopeAll}</option>
           {base.data?.home_classes.map((c: any) => <option key={'h' + c.id} value={`home_class:${c.id}`}>{c.name}</option>)}
           {base.data?.specializations.map((c: any) => <option key={'s' + c.id} value={`specialization:${c.id}`}>{c.name}</option>)}
         </select>
+        <select aria-label="מרכזת" value={owner} onChange={(e) => setOwner(e.target.value)}>
+          <option value="">{B.allOwners}</option>
+          {base.data?.coordinators.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={showLoad} onChange={(e) => setShowLoad(e.target.checked)} /> {B.showLoad}
+        </label>
       </div>
 
       {!data ? <Loading error={error} /> : view === 'week' ? (
         <div className="week" style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
-          {days.map((d) => {
-            const x = dayInfo(d)
-            return (
-              <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num">{short(d)}</span></div>
-            )
-          })}
+          {days.map((d) => (
+            <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num">{short(d)}</span></div>
+          ))}
           {days.map((d) => {
             const x = dayInfo(d)
             const off = x.sat || !!x.holiday
@@ -96,10 +105,10 @@ export default function Board() {
                 {x.events.map((e) => <EvChip key={e.id} e={e} onClick={() => nav(`/events/${e.id}`)} />)}
                 {x.slots.map((s) => (
                   <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)} title={s.subjects.join(', ')}>
-                    <Icon name="makeup" /> מועד השלמה {s.time} · <span className="num">{s.students}</span>
+                    <Icon name="makeup" /> {B.makeup} {s.time} · <span className="num" title={B.students(s.students)}>{s.students}</span>
                   </div>
                 ))}
-                {!off && <LoadBar level={x.level} />}
+                {!off && loadCell(x)}
               </div>
             )
           })}
@@ -116,9 +125,9 @@ export default function Board() {
                 onDoubleClick={() => canCreate && !x.sat && !x.holiday && nav(`/events/new?date=${d}`)}>
                 <div className="dn"><span>{parse(d).getDate()}</span>{x.holiday && <span className="faint">{x.holiday.name}</span>}</div>
                 {x.events.slice(0, 4).map((e) => <EvChip key={e.id} e={e} compact onClick={() => nav(`/events/${e.id}`)} />)}
-                {x.events.length > 4 && <button className="btn sm ghost" onClick={() => { setAnchor(d); setView('week') }}>ועוד {x.events.length - 4}</button>}
-                {x.slots.map((s) => <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)}>השלמה {s.time}</div>)}
-                {!x.sat && !x.holiday && !out && <LoadBar level={x.level} />}
+                {x.events.length > 4 && <button className="btn sm ghost" onClick={() => { setAnchor(d); setView('week') }}>{B.more(x.events.length - 4)}</button>}
+                {x.slots.map((s) => <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)} title={`${s.subjects.join(', ')} · ${B.students(s.students)}`}>{B.makeupShort} {s.time} · <span className="num">{s.students}</span></div>)}
+                {!x.sat && !x.holiday && !out && loadCell(x)}
               </div>
             )
           })}
@@ -127,10 +136,10 @@ export default function Board() {
 
       <div className="legend" style={{ marginTop: 14 }}>
         {Object.entries(EV_TYPES).map(([k, v]) => <span key={k}><i style={{ background: v.color }} />{v.label}</span>)}
-        <span><i style={{ borderStyle: 'dashed' }} />מועד לא סופי (רק שלך)</span>
-        <span><i style={{ background: 'var(--marker-soft)' }} />ממתין לאישור</span>
-        <span><i style={{ background: 'var(--olive-soft)' }} />מועד השלמה</span>
-        {canCreate && <span>{view === 'week' ? 'לחיצה' : 'לחיצה כפולה'} על יום ריק פותחת אירוע חדש</span>}
+        <span><i style={{ borderStyle: 'dashed' }} />{B.legendDraft}</span>
+        <span><i style={{ background: 'var(--marker-soft)' }} />{B.legendPending}</span>
+        <span><i style={{ background: 'var(--olive-soft)' }} />{B.legendMakeup}</span>
+        {canCreate && <span>{view === 'week' ? B.createHintWeek : B.createHintMonth}</span>}
       </div>
     </div>
   )
@@ -138,14 +147,14 @@ export default function Board() {
 
 export function EvChip({ e, onClick, compact }: { e: BEvent; onClick: () => void; compact?: boolean }) {
   return (
-    <button className={'ev ' + e.status} style={{ ['--c' as any]: EV_TYPES[e.type]?.color }} onClick={onClick}
-      title={`${e.title} · ${e.group} · ${e.owner?.name}`}>
+    <button className={'ev ' + e.status} style={{ ['--c' as any]: EV_TYPES[e.type]?.color }} aria-label={`${e.title}, ${e.time}, ${B.students(e.students_count)}`} onClick={onClick}
+      title={[e.title, e.group, e.owner.name, e.duration_minutes ? B.minutes(e.duration_minutes) : null, B.students(e.students_count)].filter(Boolean).join(' · ')}>
       <div className="ev-t">
         <Icon name={e.status === 'pending_approval' ? 'clock' : typeIcon(e.type)} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: compact ? 'nowrap' : undefined }}>{e.title}</span>
         {e.moved && <Icon name="moved" />}
       </div>
-      {!compact && <div className="ev-s">{e.time} · {e.group} · <span className="num">{e.students_count}</span> · {e.owner?.name}</div>}
+      {!compact && <div className="ev-s">{e.time} · {e.group} · <span className="num">{e.students_count}</span> · {e.owner.name}</div>}
     </button>
   )
 }
