@@ -27,7 +27,7 @@ export default function Admin() {
           <table className="t">
             <thead><tr><th>{T.admin.colName}</th><th>{T.admin.colUser}</th><th>{T.admin.colRoles}</th><th>{T.admin.colSubjects}</th><th>{T.admin.colState}</th><th /></tr></thead>
             <tbody>{users.data.map((u) => (
-              <tr key={u.id} style={!u.active ? { opacity: 0.5 } : undefined}>
+              <tr key={u.id} className={!u.active ? 'dimmed' : undefined}>
                 <td><b>{u.full_name}</b><div className="faint num">{u.phone}</div></td>
                 <td className="num">{u.username}</td>
                 <td>{u.roles.map((r: string) => <span key={r} className="tag" style={{ marginLeft: 4 }}>{ROLES.find((x) => x[0] === r)?.[1] || r}</span>)}{u.perms.includes('kodesh') && <span className="tag mark">{T.admin.kodeshPerm}</span>}</td>
