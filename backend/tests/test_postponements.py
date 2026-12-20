@@ -335,6 +335,24 @@ def test_list_is_scoped_to_the_coordinators_subjects(client, as_, db):
     assert client.get("/api/postpone", headers=as_(STUDENT)).status_code == 403
 
 
+def test_can_decide_matches_the_decision_for_coordinator_who_is_also_secretary(client, as_, db):
+    """מרכזת שהיא גם מזכירה רואה את כל הבקשות, אבל can_decide אמת רק במה שמותר לה להחליט (FIX52, #315)."""
+    other, mine = _pending(db, _exam(db)), _pending(db, _exam(db, owner=OTHER_COORD))
+    chana = _user(db, OTHER_COORD)
+    old_roles = list(chana.roles)
+    chana.roles = ["coordinator", "secretary"]
+    db.commit()
+    try:
+        rows = {x["id"]: x for x in client.get("/api/postpone", headers=as_(OTHER_COORD)).json()}
+        assert rows[other.id]["can_decide"] is False and rows[other.id]["secretary_can_approve"] is False
+        assert _decide(client, as_, OTHER_COORD, other, approve=True).status_code == 403
+        assert rows[mine.id]["can_decide"] is True
+        assert _decide(client, as_, OTHER_COORD, mine, approve=True).status_code == 200
+    finally:
+        chana.roles = old_roles
+        db.commit()
+
+
 def test_pending_requests_provider_shows_only_pending_in_scope_with_urgent_flag(db):
     e = _exam(db)
     r = _pending(db, e)

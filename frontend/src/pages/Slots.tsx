@@ -127,7 +127,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
           <Field label={S.date}><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setImpact(null) }} /></Field>
           <Field label={S.time}><input type="time" value={time} onChange={(e) => { setTime(e.target.value); setImpact(null) }} /></Field>
         </div>
-        <Field label={S.subjects} hint={S.examsHint}>
+        <Field as="group" label={S.subjects} hint={S.examsHint}>
           <div style={{ columns: 2 }}>
             {base.data?.subjects.map((s: any) => (
               <label key={s.id} className="check" style={{ display: 'flex' }}>
@@ -136,7 +136,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
             ))}
           </div>
         </Field>
-        <Field label={S.exams}>
+        <Field as="group" label={S.exams}>
           {!examRows.length ? <div className="faint">{S.noExams}</div> : (
             <div style={{ maxHeight: 180, overflow: 'auto' }}>
               {examRows.map((e: any) => (
