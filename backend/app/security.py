@@ -7,6 +7,7 @@
 תחום אחריות: רשימה מסוננת ב-scope_filter (מחוץ לתחום = לא מופיע), ופעולה על פריט בודד
 מחוץ לתחום מחזירה 403 (can_manage_event / in_scope + forbid).
 """
+import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -54,6 +55,19 @@ def verify_password(pw: str, hashed: str) -> bool:
         return _hasher.verify(hashed, pw)
     except (VerificationError, InvalidHashError):
         return False
+
+
+# גיבוב קבוע לבדיקה מדומה, כשאין משתמשת כזו: Argon2 רץ בכל מקרה, וזמן התגובה לא מגלה מי רשומה
+# (FIX58, החלטה 1280). נוצר פעם אחת, בהגדרות של _hasher, ולא מתאים לאף סיסמה.
+_DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(32))
+
+
+def verify_password_or_dummy(pw: str, hashed: str | None) -> bool:
+    """כמו verify_password. בלי גיבוב (אין משתמשת) – בודקת מול גיבוב קבוע ומחזירה False."""
+    if hashed is None:
+        verify_password(pw, _DUMMY_HASH)
+        return False
+    return verify_password(pw, hashed)
 
 
 def needs_rehash(hashed: str) -> bool:
