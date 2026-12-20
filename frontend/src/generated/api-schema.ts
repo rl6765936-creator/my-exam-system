@@ -350,26 +350,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/board": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Board
-         * @description לוח מרכזי: אירועים מפורסמים וממתינים (טיוטות רק של המשתמשת), מועדי השלמה, חגים (074, 075).
-         */
-        get: operations["board_api_board_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/calendar": {
         parameters: {
             query?: never;
@@ -1955,23 +1935,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/me/missing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Missing */
-        get: operations["my_missing_api_me_missing_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/me/notifications": {
         parameters: {
             query?: never;
@@ -2280,26 +2243,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/reports/missing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Missing Report
-         * @description שורה לכל תלמידה עם מספר החוסרים לפי סוג. מרכזת – רק המקצוע שלה.
-         */
-        get: operations["missing_report_api_reports_missing_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/reports/old-debts": {
         parameters: {
             query?: never;
@@ -2550,7 +2493,7 @@ export interface paths {
         put?: never;
         /**
          * Student Note
-         * @description מגיעה למרכזות של המקצועות שבהם יש לה חוסרים, בסיכום היומי.
+         * @description מגיעה למרכזות של המקצועות שבהם יש לה חובות, בסיכום היומי.
          */
         post: operations["student_note_api_students__sid__notes_post"];
         delete?: never;
@@ -4195,44 +4138,6 @@ export interface operations {
     basedata_api_basedata_get: {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    board_api_board_get: {
-        parameters: {
-            query: {
-                start: string;
-                end: string;
-                group_type?: string | null;
-                group_id?: number | null;
-                type?: string | null;
-                owner_id?: number | null;
-                scope?: string;
-                with_load?: boolean;
-            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7270,35 +7175,6 @@ export interface operations {
             };
         };
     };
-    my_missing_api_me_missing_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     my_notifications_api_me_notifications_get: {
         parameters: {
             query?: {
@@ -7805,41 +7681,6 @@ export interface operations {
                 end?: string | null;
                 present?: boolean | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    missing_report_api_reports_missing_get: {
-        parameters: {
-            query?: {
-                start?: string | null;
-                end?: string | null;
-                home_class_id?: number | null;
-                specialization_id?: number | null;
-                export?: boolean;
             };
             header?: never;
             path?: never;

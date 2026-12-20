@@ -20,8 +20,6 @@ SPEC_14 = {
     "alternatives.window_school_days": 20,
     "chain.max_swaps": 2,
     "attendance.list_reminder_school_days": 3,
-    "absences.enabled": False,
-    "summons.enabled": False,
     "makeups.max_per_day": 2,
     "makeups.eligibility_reminder_days": 5,
     "makeups.old_duty_months": 3,
@@ -75,6 +73,10 @@ SETTINGS_MIGRATIONS = {
     "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
     "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
 }
+# מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
+REMOVED_SETTINGS = {
+    "a7c3d9e1f201_drop_absences_settings.py": "KEYS",  # 20.12: אין חוסרים וזימונים (ט5)
+}
 
 
 def test_migration_defaults_match_registry():
@@ -85,6 +87,12 @@ def test_migration_defaults_match_registry():
         mig = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mig)
         from_migrations.update(getattr(mig, var))
+    for name, var in REMOVED_SETTINGS.items():
+        spec = importlib.util.spec_from_file_location(name[:-3], os.path.join(ROOT, "alembic", "versions", name))
+        mig = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mig)
+        for k in getattr(mig, var):
+            from_migrations.pop(k)
     assert from_migrations == {k: d.default for k, d in app_settings.REGISTRY.items()}
 
 
@@ -177,7 +185,7 @@ def test_unknown_key_is_404(client, as_):
     ("chain.max_swaps", 99),  # מעל למקסימום
     ("chain.max_swaps", None),  # חובה
     ("chain.max_swaps", True),
-    ("absences.enabled", "כן"),
+    ("results.store_score", "כן"),
     ("digest.send_time", "7"),
     ("digest.send_time", "25:00"),
     ("voice.default_timing", "none"),  # "בלי תזכורת" נקבע ב-voice.enabled_by_default
