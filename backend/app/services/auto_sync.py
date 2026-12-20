@@ -337,7 +337,8 @@ def _affected(e: Event, changed: set[date], calendars: Iterable[SchoolDays]) -> 
 
 def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
     """גוף המשימה `calendar.recompute` אחרי שינוי בלוח: ההתנגשויות של האירועים המושפעים לפני ואחרי,
-    וכל זוג שהתחיל להתנגש נרשם (`clashes`, source="calendar") ומודיע לבעלות שני האירועים. אידמפוטנטית."""
+    וכל זוג שהתחיל להתנגש נרשם (`clashes`, source="calendar") ומודיע לבעלות שני האירועים. זוג שהפסיק להתנגש
+    (למשל חג שנמחק כי הוזן בטעות) נסגר, והפריט יורד ממסך הבית (החלטה 1500). אידמפוטנטית."""
     changed = {date.fromisoformat(x) for x in dates}
     if not changed:
         return {"checked": 0, "new_clashes": 0, "notified": 0}
@@ -381,12 +382,42 @@ def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
                         f"{len(f.student_ids)} תלמידות",
                    link=f"/events/{mine.id}", channels=("in_app", "digest"), group_key=f"calendar-clash-{lo}-{hi}")
             notified += 1
-    return {"checked": len(subjects), "new_clashes": new_clashes, "notified": notified}
+    resolved = 0
+    for pair in sorted(before.keys() - after.keys(), key=sorted):
+        resolved += _resolve(db, pair, by_id)
+    return {"checked": len(subjects), "new_clashes": new_clashes, "notified": notified, "resolved": resolved}
 
 
-def _recorded(db: Session, pair: frozenset[int]) -> bool:
+def _open_clashes(db: Session, pair: frozenset[int]) -> list[Clash]:
     a, b = sorted(pair)
     return db.query(Clash).filter(
         Clash.source == "calendar", Clash.resolved.is_(False),
         ((Clash.event_id == a) & (Clash.existing_event_id == b)) |
-        ((Clash.event_id == b) & (Clash.existing_event_id == a))).first() is not None
+        ((Clash.event_id == b) & (Clash.existing_event_id == a))).all()
+
+
+def _recorded(db: Session, pair: frozenset[int]) -> bool:
+    return bool(_open_clashes(db, pair))
+
+
+def _resolve(db: Session, pair: frozenset[int], by_id: dict[int, Event]) -> int:
+    """הזוג כבר לא מתנגש אחרי השינוי בלוח: ההתנגשות הפתוחה מסוג "calendar" נסגרת, נרשמת בהיסטוריה של שני
+    האירועים, ובעלות שני האירועים מקבלות הודעה (באותו group_key של ההודעה על ההתנגשות). התנגשות שכבר סומנה
+    "השאירי כך" לא פתוחה, ולא נוגעים בה."""
+    rows = _open_clashes(db, pair)
+    if not rows:
+        return 0
+    for c in rows:
+        c.resolved = True
+    lo, hi = sorted(pair)
+    e, other = by_id.get(lo), by_id.get(hi)
+    if e is None or other is None:
+        return len(rows)
+    for mine, theirs in ((e, other), (other, e)):
+        record(db, "event", mine.id, "התנגשות אחרי שינוי בלוח המוסד – נסגרה, הלוח השתנה שוב", actor=None,
+               new={"event_id": theirs.id})
+    for mine, theirs in ((e, other), (other, e)) if e.owner_id != other.owner_id else ((e, other),):
+        notify(db, mine.owner, "calendar_clash", f"ההתנגשות בוטלה אחרי שינוי בלוח המוסד: {mine.title}",
+               body=f"{mine.title} ({fmt_date(mine.date)}) כבר לא מתנגש עם {theirs.title} ({fmt_date(theirs.date)})",
+               link=f"/events/{mine.id}", channels=("in_app", "digest"), group_key=f"calendar-clash-{lo}-{hi}")
+    return len(rows)

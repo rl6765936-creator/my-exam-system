@@ -79,6 +79,13 @@ describe('בקשת דחייה בחלונית המבחן', () => {
     expect(screen.queryByRole('button', { name: X.cancelRequest })).toBeNull()
   })
 
+  it('עברה להשלמה בלי בקשה (השלמת קודש בשרשרת): "עבר להשלמה" וקישור, בלי כפתור', () => {
+    setup({ ...free, show_button: false, can_submit: false, moved_to_makeup: true })
+    expect(screen.getByText(X.movedToMakeup)).toBeTruthy()
+    expect(screen.getByRole('link', { name: X.toMakeup }).getAttribute('href')).toBe('/me/makeups')
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('אחרי ביטול הכפתור חוזר', () => {
     setup({ ...free, request: { id: 5, status: 'cancelled', reason: 'מחלה' } })
     expect(screen.getByRole('button', { name: X.button })).toBeTruthy()
