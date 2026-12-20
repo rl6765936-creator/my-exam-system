@@ -19,6 +19,7 @@ def remove_event_file(eid: int, fid: int, user: User = Depends(require_roles(*WO
     """הסרת קובץ מצורף מהאירוע. רק מי שמנהלת את האירוע (can_manage_event). הקובץ עצמו נשאר (החלטה 529)."""
     e = _get_event(db, eid)
     _manage(db, user, e)
+    event_edit.require_files_editable(e)  # אירוע שבוטל: 400 (FIX61, החלטה 1312)
     link = db.get(EventFile, (eid, fid))
     if link is None:
         raise HTTPException(404, "הקובץ לא מצורף לאירוע")
