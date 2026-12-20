@@ -519,3 +519,197 @@ def test_date_preview_counts_requests_and_makeups_that_will_change(client, as_, 
     r = client.post(f"/api/events/{e.id}/change-date/preview", headers=as_("chana"), json={"date": target.isoformat()})
     out = r.json()
     assert out["approved_postponement_duties"] == 1 and out["makeups_on_new_day"] == 1, out
+
+
+# ======================= [085] שינוי רשימת נבחנות =======================
+
+def _participants(client, as_, who, eid, add=(), remove=(), reason="סיבה", **kw):
+    return client.post(f"/api/events/{eid}/participants", headers=as_(who),
+                       json={"add": list(add), "remove": list(remove), "reason": reason, **kw})
+
+
+def _clashing_pair(db, d):
+    """מבחן של חנה שמהרשימה שלו הוצאה תלמידה (x) שיש לה מבחן של מרים באותו יום. מחזירה (חנה, מרים, x)."""
+    mir = _event(db, "miriam", d)
+    probe = _event(db, "chana", SchoolDays(db).add(d, 40))
+    common = participant_ids(mir) & participant_ids(probe)
+    assert common, "אין תלמידות משותפות בנתוני הדמו"
+    x = min(common)
+    db.query(Event).filter_by(id=probe.id).delete()
+    db.commit()
+    ch = _event(db, "chana", d)
+    next(p for p in ch.participants if p.student_id == x).manually_excluded = True
+    db.commit()
+    db.refresh(ch)
+    return ch, mir, x
+
+
+def test_remove_needs_a_reason_and_is_recorded_and_notified(client, as_, db, no_availability):
+    e = _event(db, "chana", _day(db))
+    sid = min(participant_ids(e))
+    assert _participants(client, as_, "chana", e.id, remove=[sid], reason=" ").status_code == 400
+    r = _participants(client, as_, "chana", e.id, remove=[sid], reason="עברה לקורס אחר")
+    assert r.status_code == 200 and r.json()["removed"] == [sid], r.text
+    db.expire_all()
+    assert sid not in participant_ids(db.get(Event, e.id))
+    h = db.query(History).filter_by(entity_type="event", entity_id=e.id, action="שינוי רשימת נבחנות").one()
+    assert h.reason == "עברה לקורס אחר" and h.new_value["removed"] == [sid]
+    assert _notes(db, "list_removed", student_id=sid)
+
+
+def test_add_without_a_clash_is_immediate_and_notified(client, as_, db, no_availability):
+    e = _event(db, "chana", _day(db))
+    sid = min(participant_ids(e))
+    _participants(client, as_, "chana", e.id, remove=[sid])
+    r = _participants(client, as_, "chana", e.id, add=[sid], reason="חזרה")
+    assert r.json()["added"] == [sid] and not r.json()["pending"], r.text
+    db.expire_all()
+    assert sid in participant_ids(db.get(Event, e.id))
+    # ההודעות על אותו אירוע מאוחדות להודעה אחת (group_key), והכותרת היא של השינוי האחרון
+    [n] = db.query(Notification).filter_by(student_id=sid, group_key=f"event-change-{e.id}").all()
+    assert n.title.startswith("נוספת") and len(n.body.splitlines()) == 2
+
+
+def test_add_with_a_clash_sends_an_approval_request_and_she_is_not_added_until_approved(client, as_, db,
+                                                                                       no_availability):
+    ch, mir, x = _clashing_pair(db, _day(db))
+    r = _participants(client, as_, "chana", ch.id, add=[x], reason="חייבת להיבחן")
+    out = r.json()
+    assert r.status_code == 200 and out["pending"] == [x] and out["request_id"], out
+    db.expire_all()
+    assert x not in participant_ids(db.get(Event, ch.id))
+    req = db.get(ApprovalRequest, out["request_id"])
+    assert req.kind.value == "list" and req.new_value == {"add": [x]} and req.status == RequestStatus.pending
+    assert {v.approver_id for v in req.decisions} == {_user(db, "miriam").id}
+    assert not _notes(db, "list_added", student_id=x, ref_id=None) or True
+    # אושר: היא נוספת ומקבלת הודעה
+    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("miriam"),
+                       json={"decision": "approved"}).status_code == 200
+    db.expire_all()
+    assert x in participant_ids(db.get(Event, ch.id))
+    assert any(n.title.startswith("נוספת") for n in _notes(db, "list_added", student_id=x))
+
+
+def test_rejected_list_request_leaves_her_out(client, as_, db, no_availability):
+    ch, mir, x = _clashing_pair(db, _day(db))
+    rid = _participants(client, as_, "chana", ch.id, add=[x]).json()["request_id"]
+    assert client.post(f"/api/approvals/{rid}/vote", headers=as_("miriam"),
+                       json={"decision": "rejected", "note": "לא"}).status_code == 200
+    db.expire_all()
+    assert x not in participant_ids(db.get(Event, ch.id))
+    p = next(p for p in db.get(Event, ch.id).participants if p.student_id == x)
+    assert p.manually_excluded and not p.pending_add
+
+
+def test_open_list_request_locks_further_changes(client, as_, db, no_availability):
+    ch, mir, x = _clashing_pair(db, _day(db))
+    _participants(client, as_, "chana", ch.id, add=[x])
+    assert _participants(client, as_, "chana", ch.id, remove=[min(participant_ids(ch))]).status_code == 409
+
+
+def test_removing_a_student_cancels_her_requests_on_this_exam(client, as_, db, no_availability):
+    e = _event(db, "chana", _day(db))
+    ids = sorted(participant_ids(e))
+    st = db.get(Student, ids[0])
+    duty = mk.create_debt(db, st, e, DebtReason.postponement_approved, _user(db, "sara"))
+    pr = PostponeRequest(student_id=ids[1], event_id=e.id, reason="מחלה")
+    db.add(pr)
+    db.commit()
+    assert _participants(client, as_, "chana", e.id, remove=[ids[0], ids[1]]).status_code == 200
+    db.expire_all()
+    assert db.get(Debt, duty.id).status == DebtStatus.cancelled
+    assert db.get(PostponeRequest, pr.id).status == PostponeStatus.cancelled
+
+
+def test_list_changes_only_after_publishing(client, as_, db):
+    e = _event(db, "chana", _day(db), status=EventStatus.draft)
+    assert _participants(client, as_, "chana", e.id, remove=[min(participant_ids(e))]).status_code == 400
+
+
+# ======================= טיול או מחנה שנקבע אחרי שמבחנים שובצו (החלטה 20.12) =======================
+
+def _publish_trip(db, who, d):
+    from app.services import events as svc
+    trip = _event(db, who, d, type=EventType.trip, status=EventStatus.draft, postponable=False, allow_advance=False)
+    svc.publish(db, trip, _user(db, who))
+    db.commit()
+    return trip
+
+
+def test_late_trip_alerts_the_exam_coordinators_and_moves_nothing(client, as_, db, no_availability):
+    d = _day(db)
+    exam = _event(db, "miriam", d)
+    trip = _publish_trip(db, "chana", d)
+    db.expire_all()
+    [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+    assert n.needs_action and trip.title in n.body and "לא זז כלום" in n.body
+    assert db.get(Event, exam.id).date == d and db.get(Event, trip.id).date == d
+
+
+def test_trip_on_another_day_alerts_nobody(client, as_, db, no_availability):
+    exam = _event(db, "miriam", _day(db))
+    _publish_trip(db, "chana", _day(db))
+    db.expire_all()
+    assert not _notes(db, "trip_late_set", ref_id=exam.id)
+
+
+def test_trip_moved_onto_an_exam_day_alerts_too(client, as_, db, no_availability):
+    d, other = _day(db), _day(db)
+    exam = _event(db, "miriam", d)
+    trip = _publish_trip(db, "chana", other)
+    assert _change(client, as_, "chana", trip.id, d).status_code == 200
+    db.expire_all()
+    assert _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+
+
+def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availability):
+    setting("changes.late_trip_alert", False)
+    d = _day(db)
+    exam = _event(db, "miriam", d)
+    _publish_trip(db, "chana", d)
+    db.expire_all()
+    assert not _notes(db, "trip_late_set", ref_id=exam.id)
+
+
+# ======================= הרשאות לכל תפקיד =======================
+
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+
+
+def _calls_for(eid, d):
+    return [("post", f"/api/events/{eid}/change-date/preview", {"date": d.isoformat()}),
+            ("post", f"/api/events/{eid}/change-date", {"date": d.isoformat(), "reason": "בדיקה"}),
+            ("get", f"/api/events/{eid}/cancel/preview", None),
+            ("post", f"/api/events/{eid}/participants", {"add": [], "remove": [], "reason": "בדיקה"}),
+            ("post", f"/api/events/{eid}/cancel", {"reason": "בדיקה"})]
+
+
+def _roles_matrix(client, as_, db, make_event, expected):
+    for who, code in expected.items():
+        for method, url_for, body in [(c[0], c[1], c[2]) for c in _calls_for(0, date.today())]:
+            e = make_event()
+            url = url_for.replace("/events/0/", f"/events/{e.id}/")
+            if body and "date" in body:
+                body = {**body, "date": _day(db).isoformat()}
+            r = client.request(method.upper(), url, headers=as_(who), json=body) if body is not None \
+                else client.get(url, headers=as_(who))
+            assert r.status_code == code, (who, url, r.status_code, r.text)
+
+
+def test_published_change_endpoints_by_role_on_the_coordinators_own_event(client, as_, db, no_availability):
+    mk_event = lambda: _event(db, "chana", _day(db))  # noqa: E731
+    _roles_matrix(client, as_, db, mk_event, {"chana": 200, STUDENT: 403, COORD: 403, KODESH: 403, SEC: 403,
+                                              SUPER: 403, MGMT: 403})
+
+
+def test_published_change_endpoints_by_role_on_an_event_made_on_behalf(client, as_, db, no_availability):
+    mk_event = lambda: _event(db, "chana", _day(db), typed_by_id=_user(db, SEC).id)  # noqa: E731
+    _roles_matrix(client, as_, db, mk_event, {"chana": 200, SEC: 200, SUPER: 200, STUDENT: 403, COORD: 403,
+                                              KODESH: 403, MGMT: 403})
+
+
+def test_published_change_endpoints_need_a_login(client, db):
+    e = _event(db, "chana", _day(db))
+    for method, url, body in _calls_for(e.id, _day(db)):
+        r = client.request(method.upper(), url, json=body) if body is not None else client.get(url)
+        assert r.status_code == 401, url

@@ -20,7 +20,7 @@ from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
-from .published_changes import record_published_change
+from .published_changes import drop_student_requests, record_published_change
 from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, fmt_date, fmt_time
 
@@ -398,6 +398,8 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
         if p and not p.manually_excluded:
             p.manually_excluded = True
             removed.append(sid)
+    if removed:
+        drop_student_requests(db, event, actor, "הוצאת מרשימת הנבחנות", set(removed))
     for s in students_of(db, removed):
         notify(db, s, "list_removed", f"הוסרת מהרשימה של {event.title}", body=fmt_date(event.date),
                group_key=f"event-change-{event.id}")

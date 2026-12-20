@@ -43,23 +43,29 @@ def record_published_change(db: Session, event: Event, action: str, *, actor: Us
 
 # ---------------- בקשות של תלמידות על מבחן שזז או בוטל ----------------
 
-def drop_student_requests(db: Session, event: Event, actor: User | None, what: str) -> dict:
+def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
+                          student_ids: set[int] | None = None) -> dict:
     """בקשת דחייה ממתינה מתבטלת; חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
-    `what` – "הוזז ל-…" או "בוטל". התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
+    `what` – "המבחן הוזז ל-…", "המבחן בוטל" או "הוצאת מהרשימה"; `student_ids` – רק התלמידות האלה (הוצאה מהרשימה). התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
     from . import makeup  # ייבוא מאוחר: makeup מייבא את events
 
     out = {"postpone": 0, "duties": 0}
-    for p in db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending).all():
+    pq = db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending)
+    if student_ids is not None:
+        pq = pq.filter(PostponeRequest.student_id.in_(student_ids))
+    for p in pq.all():
         p.status = PostponeStatus.cancelled
         out["postpone"] += 1
         notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
-               body=f"המבחן {what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me/events/{event.id}",
+               body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me/events/{event.id}",
                ref_type="event", ref_id=event.id)
     if app_settings.get("changes.cancel_approved_postponement_duties", db):
-        duties = db.query(Debt).filter(Debt.event_id == event.id, Debt.reason == DebtReason.postponement_approved,
-                                       Debt.status.in_(OPEN_DEBT)).all()
-        for d in duties:
-            makeup.cancel_debt(db, d, actor, f"המבחן {what}")  # התלמידה והמרכזת מקבלות הודעה
+        dq = db.query(Debt).filter(Debt.event_id == event.id, Debt.reason == DebtReason.postponement_approved,
+                                   Debt.status.in_(OPEN_DEBT))
+        if student_ids is not None:
+            dq = dq.filter(Debt.student_id.in_(student_ids))
+        for d in dq.all():
+            makeup.cancel_debt(db, d, actor, what)  # התלמידה והמרכזת מקבלות הודעה
             out["duties"] += 1
     return out
 
@@ -197,7 +203,7 @@ def _alert_late_trip(db: Session, event: Event) -> None:
 @bus.subscribe(bus.EventDateChanged)
 def on_date_changed(db: Session, ev: bus.EventDateChanged) -> None:
     e = ev.event
-    drop_student_requests(db, e, ev.actor, f"הוזז ל-{fmt_date(ev.new_date)}")
+    drop_student_requests(db, e, ev.actor, f"המבחן הוזז ל-{fmt_date(ev.new_date)}")
     if e.type in EXAM_TYPES:
         move_makeups_off_day(db, e, ev.new_date, ev.actor)
     if e.type == EventType.external_exam:
@@ -207,7 +213,7 @@ def on_date_changed(db: Session, ev: bus.EventDateChanged) -> None:
 
 @bus.subscribe(bus.EventCancelled)
 def on_cancelled(db: Session, ev: bus.EventCancelled) -> None:
-    drop_student_requests(db, ev.event, ev.actor, "בוטל")
+    drop_student_requests(db, ev.event, ev.actor, "המבחן בוטל")
 
 
 @bus.subscribe(bus.EventPublished)
