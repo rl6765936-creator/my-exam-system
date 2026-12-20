@@ -846,3 +846,63 @@ def test_slot_change_request_is_once_in_the_daily_digest(db, how):
     cr = pl.pending_change(db, mr)
     assert any(it["type"] == "makeup_change" and it["id"] == cr.id for it in home.action_items(db, coord))
     db.rollback()
+
+
+# ---------------- FIX65 (#348, ט110): בקשה דחופה מאושרת עד יום ההשלמה עצמו (החלטה 1351) ----------------
+
+def _urgent_request(db):
+    """בקשה שמוגשת ביום הלימודים שלפני ההשלמה: נשאר יום לימודים אחד, כלומר דחופה (פחות מיומיים)."""
+    st = _student(db)
+    d = _duty(db, st)
+    slot = _slot(db)
+    on = _day_before(db, slot.date)
+    with frozen(datetime.combine(on, time(8))):
+        mr = pl.request_makeup(db, d, slot, "מחלה", None, _user(db, SEC))
+    return mr, on
+
+
+def test_urgent_request_does_not_expire_the_day_before_and_can_be_approved(db):
+    mr, on = _urgent_request(db)
+    assert mr.urgent
+    with frozen(datetime.combine(on, time(9))):
+        assert pl.expire_pending(db)["expired"] == 0  # רגילה הייתה פגה כאן
+        assert mr.status == MRStatus.awaiting_eligibility
+        pl.decide(db, [mr], _user(db, COORD), True, None)  # אפשר לאשר עד יום ההשלמה
+    assert mr.status == MRStatus.placed
+    db.rollback()
+
+
+def test_urgent_request_expires_on_the_makeup_day(db):
+    mr, _ = _urgent_request(db)
+    with frozen(datetime.combine(mr.slot.date, time(8))):
+        with pytest.raises(HTTPException) as ei:
+            pl.decide(db, [mr], _user(db, COORD), True, None)
+        assert ei.value.status_code == 409
+        assert pl.expire_pending(db)["expired"] == 1
+    assert mr.status == MRStatus.expired
+    h = db.query(History).filter_by(entity_type="makeup_request", entity_id=mr.id).all()
+    assert any(x.reason == "המרכזת לא אישרה עד יום ההשלמה" for x in h)
+    db.rollback()
+
+
+def test_regular_request_stays_regular_and_expires_the_day_before(db):
+    """דחופה נקבע בהגשה: בקשה רגילה לא נהיית דחופה ביום שלפני ההשלמה, ולכן עדיין פגה בו (ט31)."""
+    mr = _pending(db)
+    assert not mr.urgent
+    with frozen(datetime.combine(_day_before(db, mr.slot.date), time(8))):
+        assert pl.expire_pending(db)["expired"] == 1
+    db.rollback()
+
+
+def test_changing_the_day_of_a_pending_request_sets_urgency_again(db):
+    mr = _pending(db)
+    near = _slot(db)
+    on = _day_before(db, near.date)
+    with frozen(datetime.combine(on, time(8))):
+        assert pl.pick(db, mr, near, _user(db, SEC))["result"] == "pending"
+    assert mr.urgent
+    far = _slot(db)
+    with frozen(datetime.combine(on, time(9))):
+        pl.pick(db, mr, far, _user(db, SEC))
+    assert not mr.urgent
+    db.rollback()
