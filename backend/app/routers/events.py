@@ -21,7 +21,7 @@ from ..services import create_flow
 from ..services import events as svc
 from ..services import event_edit
 from ..services.files import save_upload
-from ..services import approvals, published_changes
+from ..services import app_settings, approvals, chain, published_changes
 from ..services.groups import addable_ids, addable_students, build_participants, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
@@ -317,9 +317,11 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     imp = svc.change_date_impact(db, e, body.date)
     findings = imp.pop("findings")
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-    chains = (svc.chain_search(db, e, body.date)
-              if a["has_clash"] and e.type in EXAM_TYPES and e.type != EventType.external_exam else [])
-    return {**imp, **a, "chains": chains, **published_changes.count_student_requests(db, e),
+    chains = chain.preview(db, e, body.date) if a["has_clash"] and chain.movable(e) else []
+    explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
+    return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
+            "chain_explanation": explanation,
+            **published_changes.count_student_requests(db, e),
             "makeups_on_new_day": len(published_changes.makeups_on_day_of(db, e, body.date))}
 
 
@@ -359,14 +361,39 @@ class ChainIn(BaseModel):
     urgent: bool = False
 
 
+class ChainPreviewIn(BaseModel):
+    date: Date
+
+
+@router.post("/events/{eid}/chain/preview")
+def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_roles(*WORKERS)),
+                  db: Session = Depends(get_db)):
+    """תחזית שרשרת החלפות להזזת המבחן ליום תפוס: השרשראות האפשריות (מבחנים, מרכזות, תלמידות, השלמות קודש), או
+    הסבר ומועדים פנויים כשאין. לא משנה כלום (עסקי §6.1.2 סעיף 4)."""
+    e = _get_event(db, eid)
+    _manage(db, user, e)
+    ceiling = app_settings.get("chain.max_swaps", db)
+    if e.status != EventStatus.published:
+        bad("שרשרת החלפות רק למבחן שפורסם")
+    chains = chain.preview(db, e, body.date)
+    out: dict = {"chains": chains, "ceiling": ceiling, "explanation": None, "alternatives": []}
+    if not chains:
+        out["explanation"] = chain.explain_none(db, e, body.date)
+        if chain.movable(e) and not svc.date_rules_error(db, e, body.date):
+            out["alternatives"] = svc.alternatives_for(db, e, body.date, allowed=svc.date_rules_checker(db, e))
+    return out
+
+
 @router.post("/events/{eid}/chain")
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
-    _manage(db, user, e)
+    typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
+    if e.status != EventStatus.published:
+        bad("שרשרת החלפות רק למבחן שפורסם")
     if not body.reason.strip():
         bad("סיבה היא שדה חובה")
-    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent)
+    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent, typed_by=typed_by)
     db.commit()
     return {"request_id": req.id, "status": req.status.value}
 

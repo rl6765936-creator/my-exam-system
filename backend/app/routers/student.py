@@ -12,7 +12,7 @@ from ..models import (
     Student, User,
 )
 from ..security import bad, forbid, require_roles
-from ..services import coordinator_prefs
+from ..services import chain, coordinator_prefs
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import student_calendar as cal
@@ -151,6 +151,19 @@ def request_makeup(did: int, body: MakeupRequestIn, user: User = Depends(require
     mr = placement.request_makeup(db, d, db.get(MakeupSlot, body.slot_id), body.reason, body.reason_text, user)
     db.commit()
     return {"request_id": mr.id, "status": mr.status.value}
+
+
+@router.post("/makeups/{did}/return-to-original")
+def return_to_original(did: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    """C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת
+    ליום המקורי. החובה מתבטלת."""
+    d = db.get(Debt, did)
+    if d is None or d.student_id != user.student_id:
+        forbid()
+    assert d is not None
+    chain.return_to_kodesh_day(db, d.student, d.event, user)
+    db.commit()
+    return {"ok": True}
 
 
 class PickIn(BaseModel):
