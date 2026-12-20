@@ -157,7 +157,7 @@ def test_long_teacher_name_is_400(db, as_):
 
 
 def test_title_is_stripped(db, as_):
-    r = c.post("/api/events", headers=as_("miriam"), json=_body(db, _day(db, 174), title="  FIX57 רווחים  "))
+    r = c.post("/api/events", headers=as_("miriam"), json=_body(db, _day(db, 174), title="  FIX57 רווחים  ", draft=True))
     assert r.status_code == 200, r.text
     assert r.json()["event"]["title"] == "FIX57 רווחים"
 
