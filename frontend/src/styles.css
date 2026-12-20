@@ -303,9 +303,8 @@ table.t tr:hover td { background: #fbfbf3; }
 .strip .sd.sat, .month .md.sat { background: #d4d8cd; }
 .day.out { opacity: .35; }
 
-@media print {
-  .side, .topbar, .no-print, .btn { display: none !important; }
-  .shell { display: block; }
-  body { background: #fff; min-width: 0; }
-  .week, .month, .card, .zone { box-shadow: none; }
-}
+
+/* S3 (#169): אזור שמופיע רק בהדפסה, והודעת "כלום עוד לא סופי" בצד הלוח */
+.print-only { display: none; }
+.board-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 16px; align-items: start; }
+.not-final { font-size: 16px; line-height: 1.5; }
