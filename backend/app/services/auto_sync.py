@@ -186,15 +186,23 @@ def find_join_clashes(db: Session, student: Student, added: list[Event]) -> list
 @bus.subscribe(bus.InstitutionCalendarChanged)
 def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None:
     """מיד, באותה טרנזקציה: סימון אירועים שנפלו על חג (והסרת סימון). הבדיקה מחדש – במשימת רקע."""
+    from .events import NON_SCHOOL_DAY_TYPES_KEY
     from .jobs import enqueue
 
     off_now = {d: name for d, name in ev.added_off}
     freed = [d for d in ev.dates if d not in off_now]
     # לפי סדר התאריכים: כל הזזה נכתבת למסד לפני שבודקות את הבאה, כדי ששני מבחנים לא יזוזו לאותו יום (החלטה 552)
-    for e in sorted(_marked_candidates(db, list(off_now)), key=lambda x: (x.date, x.id)):
+    # סוג שמותר ביום שאינו יום לימודים (החלטה 182) לא מסומן ולא זז (החלטה 1151)
+    exempt = set(app_settings.get(NON_SCHOOL_DAY_TYPES_KEY, db))
+    todo = sorted((e for e in _marked_candidates(db, list(off_now)) if e.type.value not in exempt),
+                  key=lambda x: (x.date, x.id))
+    # מבחנים שעוד יזוזו בהמשך הלולאה יושבים על יום שכבר אינו יום לימודים, ולכן לא חוסמים את ההזזה (החלטה 1150)
+    pending = {e.id for e in todo if _auto_movable(e)} if ev.actor is not None else set()
+    for e in todo:
         name = off_now[e.date]
+        pending.discard(e.id)
         if _auto_movable(e) and ev.actor is not None:
-            new_date = next_free_day(db, e)
+            new_date = next_free_day(db, e, also_exclude=pending)
             if new_date is not None:
                 _auto_move(db, e, new_date, name, ev.actor)
                 continue
@@ -212,14 +220,16 @@ def _auto_movable(e: Event) -> bool:
     return e.type in AUTO_MOVE_TYPES and e.status == EventStatus.published
 
 
-def next_free_day(db: Session, e: Event) -> date | None:
+def next_free_day(db: Session, e: Event, also_exclude: Iterable[int] = ()) -> date | None:
     """יום הלימודים הקרוב **אחרי** התאריך המקורי שאין בו התנגשות לתלמידות (כולל ימים חסומים), בחלון
     `alternatives.window_school_days`. חג הוא כוח עליון, ולכן "לא ניתן לדחייה" ומקסימום ימי הדחייה
-    לא חוסמים את ההזזה (החלטה 551). None = אין יום פנוי בחלון."""
+    לא חוסמים את ההזזה (החלטה 551). None = אין יום פנוי בחלון.
+
+    also_exclude – אירועים שלא נספרים בבדיקה: מבחנים שגם הם על החופשה החדשה ועוד יזוזו (החלטה 1150)."""
     window = app_settings.get("alternatives.window_school_days", db)
     found = engine.alternatives(db, target=e.date, student_ids=participant_ids(e), event_type=e.type,
                                 blocked_before=e.blocked_before, blocked_after=e.blocked_after,
-                                exclude_event_ids={e.id}, allowed=lambda d: d > e.date,
+                                exclude_event_ids={e.id, *also_exclude}, allowed=lambda d: d > e.date,
                                 count=2 * window + 1, window=window, time=e.time,
                                 duration_minutes=e.duration_minutes)
     return min((date.fromisoformat(a["date"]) for a in found), default=None)
@@ -306,19 +316,24 @@ def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
     cache = (db.query(Event).options(selectinload(Event.participants), selectinload(Event.owner))
              .filter(Event.status.in_(engine.ACTIVE), Event.date.between(min(changed) - span, max(changed) + span))
              .all())
-    subjects = [e for e in cache if e.type in EXAM_TYPES and e.date >= today()
-                and _affected(e, changed, (before_sd, after_sd))]
+    # גם מבחן שכבר עבר: הימים החסומים שאחריו יכולים להגיע למבחן עתידי שלא חוסם ימים בעצמו.
+    # זוג ששני המבחנים בו כבר עברו לא נרשם (החלטה 1152)
+    subjects = [e for e in cache if e.type in EXAM_TYPES and _affected(e, changed, (before_sd, after_sd))]
+    by_id = {e.id: e for e in cache}
+    now = today()
 
     def pairs(sd: SchoolDays) -> dict[frozenset[int], tuple[Event, engine.Finding]]:
         out: dict[frozenset[int], tuple[Event, engine.Finding]] = {}
         for e in subjects:
             for f in engine.check(db, engine.ProposedEvent.from_event(e), sd=sd, events_cache=cache):
                 if f.kind == engine.CLASH and f.event_id is not None:
+                    other = by_id.get(f.event_id)
+                    if e.date < now and (other is None or other.date < now):
+                        continue
                     out.setdefault(frozenset((e.id, f.event_id)), (e, f))
         return out
 
     before, after = pairs(before_sd), pairs(after_sd)
-    by_id = {e.id: e for e in cache}
     new_clashes = notified = 0
     for pair in sorted(after.keys() - before.keys(), key=sorted):
         e, f = after[pair]
