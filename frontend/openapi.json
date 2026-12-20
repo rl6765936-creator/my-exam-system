@@ -1200,6 +1200,11 @@
               }
             ],
             "title": "Note"
+          },
+          "show_note_to_student": {
+            "default": false,
+            "title": "Show Note To Student",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7871,7 +7876,7 @@
     },
     "/api/makeup-sessions/{sid}/results/{rid}/correct": {
       "post": {
-        "description": "תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.",
+        "description": "תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.\nהמזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.",
         "operationId": "correct_result_api_makeup_sessions__sid__results__rid__correct_post",
         "parameters": [
           {
