@@ -170,7 +170,7 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     if other_approvers:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=owner,
-                                 reason=None, urgent_flag=body.urgent)
+                                 reason=None, urgent_flag=body.urgent, typed_by=typed_by)
         svc.notify_draft_owners(db, e)  # ממתין לאישור כבר נספר במנוע – "תופס את היום"
         db.commit()
         return {**a, "saved": True, "status": "pending_approval", "request_id": req.id, "event": event_out(db, user, e)}
@@ -228,6 +228,7 @@ def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session
 @router.put("/events/{eid}")
 def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """עריכה מלאה לפני הפרסום. עריכה של אירוע ממתין מבטלת את הבקשה הישנה ומריצה בדיקה מחדש (076)."""
+    approvals.lock_decisions(db)  # מאשרת אולי עונה באותו רגע: הסטטוס נבדק אחרי שההחלטה שלה נשמרה (החלטה 1220)
     e = _get_event(db, eid)
     _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.pending_approval, EventStatus.rejected, EventStatus.expired):
@@ -239,6 +240,7 @@ def edit_before_publish(eid: int, body: EventIn, user: User = Depends(require_ro
 @router.delete("/events/{eid}")
 def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """מחיקה רק לפני פרסום (טכנולוגי §4). אחרי פרסום – ביטול, שהוא שינוי סטטוס."""
+    approvals.lock_decisions(db)  # כמו בעריכה (החלטה 1220)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if e.status not in EVENT_DELETABLE:
@@ -267,7 +269,7 @@ class PublishDraftIn(BaseModel):
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
     e = _get_event(db, eid)
-    _manage(db, user, e)
+    typed_by = _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
     svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
@@ -286,11 +288,11 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
     if others:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=e.owner,
-                                 reason=None, urgent_flag=body.urgent)
+                                 reason=None, urgent_flag=body.urgent, typed_by=typed_by)
         svc.notify_draft_owners(db, e)
         db.commit()
         return {**a, "saved": True, "status": "pending_approval", "request_id": req.id}
-    approvals.record_self_approval(db, e, findings, e.owner, user if user.id != e.owner_id else None)
+    approvals.record_self_approval(db, e, findings, e.owner, typed_by)
     svc.publish(db, e, e.owner)
     db.commit()
     return {**a, "saved": True, "status": "published"}
@@ -375,7 +377,7 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
             svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
-                                 new={"date": body.date.isoformat()}, target_date=body.date)
+                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
@@ -577,6 +579,16 @@ def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.s
 def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
                 db: Session = Depends(get_db)):
     q = db.query(Event).options(selectinload(Event.participants))
+    missing_ids: set[int] | None = None
+    if filter == "missing_form":
+        from ..services.makeup_sessions import missing_forms, missing_forms_by_event
+        if scope == "mine" and has_role(user, Role.coordinator):
+            # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
+            missing_ids = set(missing_forms_by_event(db, acting_ids(db, user)))
+        else:
+            missing_ids = {e.id for _, e, _ in missing_forms(db)}
+        # מסננים לפני המגבלה של 500: אחרת מבחן קרוב נדחק החוצה על ידי מבחנים עתידיים (FIX53, החלטה 1224)
+        q = q.filter(Event.id.in_(missing_ids))
     if scope == "mine":
         q = manageable_events(db, user, q).filter(or_(Event.status != EventStatus.draft, Event.owner_id == user.id))
         evs = q.order_by(Event.date.desc(), Event.time.desc()).all()
@@ -592,14 +604,6 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
     elif filter == "pending_list":
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
-    elif filter == "missing_form":
-        from ..services.makeup_sessions import missing_forms, missing_forms_by_event
-        if scope == "mine" and has_role(user, Role.coordinator):
-            # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
-            ids = set(missing_forms_by_event(db, acting_ids(db, user)))
-        else:
-            ids = {e.id for _, e, _ in missing_forms(db)}
-        evs = [e for e in evs if e.id in ids]
     return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 

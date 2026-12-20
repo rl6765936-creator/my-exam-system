@@ -8,7 +8,7 @@ import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { ChainSummary } from '../components/ChainOptions'
 import { type ChainRequestView } from '../chain'
-import { Empty, Loading, PageHead, Phone, ReasonBox, useAct } from '../ui'
+import { Empty, Loading, PageHead, Phone, ReasonBox, useAct, useOnce } from '../ui'
 import { T } from '../texts'
 
 export type ApprovalVote = {
@@ -47,14 +47,15 @@ export function ApprovalPage() {
   const act = useAct()
   const { data: r, error, reload } = useApi<ApprovalRequestView>(`/approvals/${id}`)
   const [rejecting, setRejecting] = useState(false)
+  const [busy, once] = useOnce()
   if (!r) return <Loading error={error} />
-  const vote = async (decision: 'approved' | 'rejected', note?: string) => {
+  const vote = async (decision: 'approved' | 'rejected', note?: string) => once(async () => {
     if (await act(() => post(`/approvals/${r.id}/vote`, { decision, note }), decision === 'approved' ? T.approvals.approvedToast : T.approvals.rejectedToast)) {
       setRejecting(false)
-      reload()
+      await reload() // הכפתורים נעולים עד שהמסך מציג את המצב החדש
     }
-  }
-  const cancel = async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.approvals.cancelledToast)) reload() }
+  })
+  const cancel = () => once(async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.approvals.cancelledToast)) await reload() })
   return (
     <div className="stack">
       <PageHead
@@ -67,7 +68,7 @@ export function ApprovalPage() {
         </span>}
       >
         <Link className="btn" to={`/events/${r.event.id}`}>{T.approvals.toEvent}</Link>
-        {r.can_cancel && <button className="btn" onClick={cancel}>{T.approvals.cancel}</button>}
+        {r.can_cancel && <button className="btn" disabled={busy} onClick={cancel}>{T.approvals.cancel}</button>}
       </PageHead>
       {r.close_reason && <div className="note">{r.close_reason}</div>}
       {r.reason && <div className="faint">{T.approvals.reason} {r.reason}</div>}
@@ -95,8 +96,8 @@ export function ApprovalPage() {
       {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}</div>}
       {r.can_vote && (
         <div className="row wrap">
-          <button className="btn primary" onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>
-          {!rejecting && !r.approve_only && <button className="btn danger" onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
+          <button className="btn primary" disabled={busy} onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>
+          {!rejecting && !r.approve_only && <button className="btn danger" disabled={busy} onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
           {rejecting && <ReasonBox label={T.approvals.rejectReason} danger sendText={T.approvals.reject} onSend={(t) => vote('rejected', t)} onCancel={() => setRejecting(false)} />}
         </div>
       )}

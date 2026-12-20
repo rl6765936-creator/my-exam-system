@@ -275,11 +275,12 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
-                   approver_ids: set[int] | None = None, target_date: date | None = None) -> ApprovalRequest:
+                   approver_ids: set[int] | None = None, target_date: date | None = None,
+                   typed_by: User | None = None) -> ApprovalRequest:
     from . import approvals
     return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
                                              reason=reason, urgent=urgent_flag, old=old, new=new,
-                                             approver_ids=approver_ids, target_date=target_date)
+                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
@@ -476,7 +477,7 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     if pending:
         rel = [f for f in findings if set(f.student_ids) & set(pending)]
         req = create_request(db, event=event, kind=RequestKind.list, findings=rel, requester=actor, reason=reason,
-                             urgent_flag=urgent, new={"add": pending})
+                             urgent_flag=urgent, new={"add": pending}, typed_by=typed_by)
     return {"added": added, "removed": removed, "pending": pending, "request_id": req.id if req else None}
 
 

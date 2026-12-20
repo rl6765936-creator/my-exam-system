@@ -5,12 +5,12 @@
 3. בקשות שלא נענו בזמן (המזכירה רשאית לאשר במקום המרכזת, #154).
 """
 import itertools
-from datetime import time
+from datetime import datetime, time
 
 import pytest
 from sqlalchemy import inspect as sa_inspect
 
-from app.clock import today
+from app.clock import frozen, today
 from app.models import (
     Event, EventParticipant, EventStatus, EventType, ListStatus, MakeupForm, MakeupSlot, SlotStatus, Subject, User,
 )
@@ -146,7 +146,9 @@ def test_upcoming_makeup_day_with_examinees_and_missing_form(client, as_, db):
     st = ev.participants[0].student
     d = mk.create_debt(db, st, ev, mk.DebtReason.absent, _user(db, SEC))
     mr = placement.request_makeup(db, d, s, "מחלה", None, _user(db, SEC))
-    placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
+    # בקשה שלא אושרה פגה יום לימודים לפני ההשלמה (FIX54): המרכזת אישרה ביום הלימודים הקודם
+    with frozen(datetime.combine(SchoolDays(db).add(today(), -1), time(8))):
+        placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
     db.query(MakeupForm).filter_by(event_id=ev.id).delete()
     db.commit()
     days = _section(_get(client, as_), "makeup_days")
