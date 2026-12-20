@@ -420,6 +420,14 @@ def test_added_to_list_then_move_says_both(world, client, as_, details_between):
                                    f"המועד החדש: {fmt_date(new)} בשעה 09:00"]
 
 
+def test_new_exam_then_move_says_both(world, client, as_):
+    e = world.event()
+    new = world.day()
+    assert _change_date(client, as_, e, new).status_code == 200
+    (n,) = world.notes()
+    assert n.body == f"מבחן פנימי חדש\nהמועד החדש: {fmt_date(new)} בשעה 09:00"
+
+
 def test_move_after_the_first_message_was_read_is_a_separate_message(world, client, as_):
     e = world.event()
     _read_all(client, as_)
