@@ -258,6 +258,19 @@ def test_external_move_alerts_the_coordinator_of_the_clashing_exam(client, as_, 
     assert db.get(Event, other.id).date == target
 
 
+def test_external_move_alert_handled_when_the_other_exam_moves(client, as_, db, no_availability):
+    """החלטה 1031: המרכזת העבירה את המבחן שלה, כמו שההתראה ביקשה – ההתראה טופלה."""
+    d, target, later = _day(db), _day(db), _day(db)
+    ext = _external(db, "chana", d)
+    other = _event(db, "miriam", target)
+    assert _change(client, as_, "chana", ext.id, target).status_code == 200
+    assert _change(client, as_, "miriam", other.id, later, send_request=True).status_code == 200
+    db.expire_all()
+    assert db.get(Event, other.id).date == later
+    [n] = _notes(db, "external_moved_clash", user_id=_user(db, "miriam").id, ref_id=other.id)
+    assert n.handled_at is not None and n.handled_by_id == _user(db, "miriam").id
+
+
 def test_external_move_without_a_clash_alerts_nobody(client, as_, db, no_availability):
     ext = _external(db, "chana", _day(db))
     _event(db, "miriam", _day(db))
@@ -754,6 +767,16 @@ def test_trip_moved_onto_an_exam_day_alerts_too(client, as_, db, no_availability
     assert _change(client, as_, "chana", trip.id, d).status_code == 200
     db.expire_all()
     assert _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+
+
+def test_late_trip_alert_handled_when_the_exam_is_cancelled(client, as_, db, no_availability):
+    d = _day(db)
+    exam = _event(db, "miriam", d)
+    _publish_trip(db, "chana", d)
+    assert _cancel(client, as_, "miriam", exam.id).status_code == 200
+    db.expire_all()
+    [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+    assert n.handled_at is not None
 
 
 def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availability):

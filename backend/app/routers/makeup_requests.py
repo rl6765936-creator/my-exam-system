@@ -23,6 +23,8 @@ from ..db import get_db
 from ..models import Debt, MakeupRequest, MakeupSlot, Role, SlotChangeRequest, User
 from ..security import acting_ids, bad, forbid, in_coordinator_scope, my_subject_ids, require_roles
 from ..services import makeup_placement as placement
+from ..services import secretary_approval as sa
+from ..services.makeup import subject_coordinator
 from ..services import makeup_requests as svc
 from ..services.school_calendar import SchoolDays
 from ..services.util import MR_STATUS_LABEL
@@ -31,6 +33,7 @@ router = APIRouter()
 STUDENT = require_roles(Role.student)
 SECRETARY = require_roles(Role.secretary)  # מזכירת-על נחשבת מזכירה
 COORD = require_roles(Role.coordinator)
+COORD_OR_SECRETARY = require_roles(Role.coordinator, Role.secretary)  # מזכירה: רק אישור, ורק מה שהמרכזת התירה (R2)
 
 
 def _cards(db: Session, user: User) -> dict:
@@ -127,20 +130,44 @@ class EligibilityIn(BaseModel):
 
 
 @router.post("/makeup-requests/eligibility")
-def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה)."""
+def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SECRETARY), db: Session = Depends(get_db)):
+    """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
+    מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת."""
     ids = list(dict.fromkeys(body.ids))
     if not ids:
         bad("יש לסמן בקשות")
     mrs = db.query(MakeupRequest).filter(MakeupRequest.id.in_(ids)).all()
     if len(mrs) != len(ids):
         raise HTTPException(404, "בקשה לא נמצאה")
+    if sa.acts_as_secretary(user):
+        by_coord: dict[int, tuple[User, list[MakeupRequest]]] = {}
+        for mr in mrs:
+            coord = subject_coordinator(db, mr.debt)
+            sa.check(db, user, coord, "eligibility", approve=body.approve)
+            assert coord is not None
+            by_coord.setdefault(coord.id, (coord, []))[1].append(mr)
+        for coord, group in by_coord.values():
+            svc.decide_eligibility(db, group, coord, True, body.note, typed_by=user)
+            for mr in group:
+                sa.finish(db, user, coord, "makeup_request", mr.id,
+                          f"בקשת השלמה של {mr.debt.student.full_name}: {mr.debt.event.title}", "/coordinator/eligibility")
+        db.commit()
+        return {"ok": True, "count": len(mrs)}
     for mr in mrs:
         if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
             forbid("הבקשה אינה במקצוע שלך")
     svc.decide_eligibility(db, mrs, user, body.approve, body.note)
     db.commit()
     return {"ok": True, "count": len(mrs)}
+
+
+@router.get("/makeup-requests/on-behalf")
+def on_behalf_queue(user: User = Depends(SECRETARY), db: Session = Depends(get_db)):
+    """מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,
+    רק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide."""
+    sd = SchoolDays(db)
+    return {"eligibility": [svc.queue_row(db, mr, sd) for mr in svc.eligibility_queue_for_secretary(db)],
+            "changes": placement.changes_for_secretary(db)}
 
 
 # ---------------- M4: "תגשי אליי", החלפת יום, חיפוש לפי ת"ז ----------------
@@ -168,11 +195,23 @@ class ChangeDecideIn(BaseModel):
 
 
 @router.post("/makeup-requests/changes/{cid}/decide")
-def change_decide(cid: int, body: ChangeDecideIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    """מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317)."""
+def change_decide(cid: int, body: ChangeDecideIn, user: User = Depends(COORD_OR_SECRETARY),
+                  db: Session = Depends(get_db)):
+    """מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).
+    מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת."""
     cr = db.get(SlotChangeRequest, cid)
     if cr is None:
         raise HTTPException(404, "בקשה לא נמצאה")
+    if sa.acts_as_secretary(user):
+        coord = subject_coordinator(db, cr.request.debt)
+        sa.check(db, user, coord, "makeup_change", approve=body.approve)
+        assert coord is not None
+        placement.decide_change(db, cr, coord, True, body.note, typed_by=user)
+        sa.finish(db, user, coord, "makeup_request", cr.request_id,
+                  f"{'החלפת יום' if cr.kind == 'change' else 'ביטול יום'} השלמה: {cr.request.debt.event.title}",
+                  "/coordinator/eligibility")
+        db.commit()
+        return {"ok": True}
     _coord_request(db, user, cr.request_id)
     placement.decide_change(db, cr, user, body.approve, body.note)
     db.commit()
