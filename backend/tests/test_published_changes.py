@@ -6,7 +6,7 @@
 כל בדיקה יוצרת אירועים בתאריכים רחוקים ונפרדים (`_day()`), כדי שלא יתנגשו בנתוני הדמו או זו בזו.
 חנה (מחשבים) מתנגשת עם מרים (חינוך מיוחד), אסתר (הוראת אנגלית) ודבורה (גננות): יש תלמידות משותפות.
 """
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from itertools import count
 
 import pytest
@@ -828,17 +828,112 @@ def test_a_new_postponement_can_be_submitted_after_the_exam_moved(client, as_, d
     assert r2.status == PostponeStatus.pending
 
 
-def test_other_students_postponed_row_is_untouched_and_history_is_recorded(client, as_, db, no_availability):
+def test_history_and_student_notice_when_the_approved_postponement_is_cancelled(client, as_, db, no_availability):
     from app.models import AttStatus
     e = _event(db, "chana", _day(db))
     st, r = _approved_postponement(db, e)
     other = db.get(Student, sorted(participant_ids(e))[1])
-    assert _att(db, e, st).outcome == AttStatus.postponed
-    assert _change(client, as_, "chana", e.id, _day(db)).status_code == 200
+    target = _day(db)
+    assert _change(client, as_, "chana", e.id, target).status_code == 200
     db.expire_all()
     assert db.query(History).filter_by(entity_type="postpone", entity_id=r.id).filter(
         History.action.like("הדחייה המאושרת בוטלה%")).count() == 1
-    assert db.query(PostponeRequest).filter_by(event_id=e.id, student_id=other.id).count() == 0
+    assert db.query(History).filter_by(entity_type="event", entity_id=e.id).filter(
+        History.action.like("הדחייה המאושרת בוטלה%")).count() == 1
+    # התלמידה מקבלת הודעה שהדחייה בוטלה ושבמועד החדש היא נבחנת כרגיל
+    u = db.query(User).filter_by(student_id=st.id).one()
+    n = db.query(Notification).filter_by(user_id=u.id, kind="postpone_cancelled", ref_id=e.id).one()
+    assert "הדחייה שאושרה" in n.title and "במועד החדש" in (n.body or "")
+    # תלמידה אחרת בלי דחייה: הנוכחות שלה לא נוצרה ולא השתנתה
+    from app.models import AttendanceResult
+    row = db.query(AttendanceResult).filter_by(event_id=e.id, student_id=other.id).first()
+    assert row is None or row.outcome == AttStatus.not_entered
+
+
+def test_full_flow_decide_move_then_import_and_list_create_an_absence_duty(client, as_, db, no_availability):
+    """הזרימה מהאישו: postponements.decide ← change-date ← ייבוא נוכחות במועד החדש ← רשימת מי שלא עברה.
+    התלמידה שלא הגיעה במועד החדש מקבלת חובה בעילה "נעדרה", והחובה של הדחייה נשארת מבוטלת."""
+    import io as _io
+
+    from openpyxl import Workbook
+
+    from app.models import AttStatus
+    e = _event(db, "chana", _day(db))
+    st, _ = _approved_postponement(db, e)
+    old_duty = db.query(Debt).filter_by(event_id=e.id, student_id=st.id, reason=DebtReason.postponement_approved).one()
+    target = _day(db)
+    assert _change(client, as_, "chana", e.id, target).status_code == 200
+    after = SchoolDays(db).add(target, 1)
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["ת\"ז", "שם", "נוכחות"])
+    for s_ in db.query(Student).filter(Student.id.in_(participant_ids(e))).all():
+        ws.append([s_.national_id, s_.full_name, "נעדרה" if s_.id == st.id else "נכחה"])
+    buf = _io.BytesIO()
+    wb.save(buf)
+    with clock.frozen(datetime.combine(after, time(10, 0))):
+        r = client.post(f"/api/events/{e.id}/results/import", headers=as_("chana"),
+                        files={"file": ("results.xlsx", buf.getvalue())})
+        assert r.status_code == 200, r.text
+        assert len(r.json()["ok"]) == len(participant_ids(e)), r.json()
+        c = client.post(f"/api/imports/{r.json()['import_id']}/commit", headers=as_("chana"))
+        assert c.status_code == 200, c.text
+        db.expire_all()
+        assert _att(db, e, st).outcome == AttStatus.absent
+        f = client.post(f"/api/events/{e.id}/results/failed", headers=as_("chana"), json={"national_ids": []})
+        assert f.status_code == 200, f.text
+    db.expire_all()
+    assert db.get(Debt, old_duty.id).status == DebtStatus.cancelled
+    new = db.query(Debt).filter(Debt.event_id == e.id, Debt.student_id == st.id,
+                                Debt.status != DebtStatus.cancelled).one()
+    assert new.reason == DebtReason.absent
+
+
+def test_manual_attendance_at_the_new_date_is_allowed(client, as_, db, no_availability):
+    from app.models import AttStatus
+    e = _event(db, "chana", _day(db))
+    st, _ = _approved_postponement(db, e)
+    target = _day(db)
+    assert _change(client, as_, "chana", e.id, target).status_code == 200
+    db.expire_all()
+    rid = _att(db, e, st).id
+    with clock.frozen(datetime.combine(SchoolDays(db).add(target, 1), time(10, 0))):
+        r = client.patch(f"/api/results/{rid}", headers=as_("chana"), json={"status": "present"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert _att(db, e, st).outcome == AttStatus.present
+
+
+def test_a_new_postponement_after_the_move_can_be_approved_again(client, as_, db, no_availability):
+    """בקשה חדשה אחרי ההזזה: מאושרת שוב, "נדחה באישור" חוזר ונפתחת חובה חדשה (החובה הקודמת מבוטלת)."""
+    from app.models import AttStatus
+    from app.services import postponements as pp
+    e = _event(db, "chana", _day(db))
+    st, _ = _approved_postponement(db, e)
+    assert _change(client, as_, "chana", e.id, _day(db)).status_code == 200
+    db.expire_all()
+    r2 = pp.submit(db, db.get(Event, e.id), db.get(Student, st.id), "מחלה", None,
+                   db.query(User).filter_by(student_id=st.id).one())
+    db.commit()
+    pp.decide(db, r2, _user(db, "chana"), True, None)
+    db.commit()
+    db.expire_all()
+    assert db.get(PostponeRequest, r2.id).status == PostponeStatus.approved
+    assert _att(db, e, st).outcome == AttStatus.postponed
+    duties = db.query(Debt).filter_by(event_id=e.id, student_id=st.id, reason=DebtReason.postponement_approved).all()
+    assert sorted(d.status != DebtStatus.cancelled for d in duties) == [False, True]
+
+
+def test_removing_the_student_from_the_list_leaves_the_approved_postponement(client, as_, db, no_availability):
+    """הוצאה מרשימת הנבחנות: רק החובה מבוטלת (F7), הבקשה נשארת "אושרה" – היא כבר לא נבחנת במבחן הזה."""
+    e = _event(db, "chana", _day(db))
+    st, r = _approved_postponement(db, e)
+    res = _participants(client, as_, "chana", e.id, remove=[st.id], reason="עברה לקורס אחר")
+    assert res.status_code == 200, res.text
+    db.expire_all()
+    assert db.query(Debt).filter_by(event_id=e.id, student_id=st.id,
+                                    reason=DebtReason.postponement_approved).one().status == DebtStatus.cancelled
+    assert db.get(PostponeRequest, r.id).status == PostponeStatus.approved
 
 
 def test_approved_postponement_stays_when_the_setting_is_off(client, as_, db, setting, no_availability):

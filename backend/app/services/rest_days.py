@@ -5,6 +5,7 @@
 
     is_rest_time(db)           # עכשיו זמן מנוחה?
     reopens_at(db)             # מתי המערכת חוזרת לפעול (None = היא פועלת עכשיו)
+    closes_at(db, d)           # מתי המערכת נסגרת ביום d (ערב שבת או חג); None = לא נסגרת בו
     is_rest_day(db, d)         # שבת או חג (כל היום)
     last_open_day_before(db, d)  # היום האחרון לפני d שאינו שבת או חג
 
@@ -64,6 +65,17 @@ def reopens_at(db: Session, at: datetime | None = None) -> datetime | None:
             break
         last += timedelta(days=1)
     return datetime.combine(last, end)
+
+
+def closes_at(db: Session, d: date) -> datetime | None:
+    """השעה `rest.start_time` ביום d כשהוא ערב שבת או חג (d עצמו פתוח ולמחרת מנוחה). אחרת None.
+    משמש לספירת שעות פתוחות (approvals.deadline_after, החלטה 960)."""
+    if not enabled(db):
+        return None
+    hol = _holidays(db, d, d + timedelta(days=1))
+    if is_rest_day(db, d, hol) or not is_rest_day(db, d + timedelta(days=1), hol):
+        return None
+    return datetime.combine(d, _times(db)[0])
 
 
 def is_rest_time(db: Session, at: datetime | None = None) -> bool:
