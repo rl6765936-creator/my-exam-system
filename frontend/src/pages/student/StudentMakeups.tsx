@@ -1,6 +1,6 @@
 // ההשלמות שלי (M3, ומאז M4 #153): כרטיס לכל חובה פתוחה. "השלמה" = יום וסיבה בשלב אחד.
 // עד שהמרכזת מאשרת, היום מוצג באפור. אחרי השיבוץ: צינתוק, החלפת יום וביטול.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { post } from '../../api'
 import { long, short } from '../../dates'
 import { useApi } from '../../hooks'
@@ -22,11 +22,27 @@ type Duties = { cards: DutyCard[]; call_options: { value: string; label: string 
 type SlotOption = { id: number; date: string; time: string; full: boolean; current?: boolean }
 type Dialog = { card: DutyCard; mode: 'request' | 'pick' } | null
 
+/** הקישור מההתראה על תוצאה (`?renew=<מזהה חובה>`, M5 #158): פותח ישר את הבקשה לאותה חובה ("הגישי בקשה חדשה"),
+ * או את בחירת היום כשהזכאות בתוקף ("לא הגיעה"). חובה שכבר יש לה בקשה פעילה: לא פותח כלום. מיוצא לבדיקה. */
+export function renewDialog(cards: DutyCard[], search: string): Dialog {
+  const id = Number(new URLSearchParams(search).get('renew'))
+  const card = cards.find((c) => c.id === id)
+  if (!card || (card.next_action !== 'request' && card.next_action !== 'pick')) return null
+  return { card, mode: card.next_action }
+}
+
 export default function StudentMakeups() {
   const act = useAct()
   const { data, error, reload } = useApi<Duties>('/me/duties')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [cancelOf, setCancelOf] = useState<DutyCard | null>(null)
+  const [renewed, setRenewed] = useState(false)
+  useEffect(() => {
+    if (!data || renewed) return
+    setRenewed(true)
+    const d = renewDialog(data.cards, window.location.search)
+    if (d) setDialog(d)
+  }, [data, renewed])
   if (!data) return <Loading error={error} />
   const withdraw = async (c: DutyCard, reason?: string) => {
     const r = await act(() => post<{ result: string }>(`/me/makeups/${c.id}/withdraw`, { reason }))

@@ -85,3 +85,25 @@ def makeups_expire_requests(db):
     יום שלא אושרה עד היום החדש. אידמפוטנטית: רק בקשות שעדיין ממתינות (החלטה 316)."""
     from .services.makeup_placement import expire_pending
     return expire_pending(db)
+
+
+@job("pdf.session_kit")
+def pdf_session_kit(db, slot_id: int, user_id: int):
+    """ערכת PDF למועד השלמה (M5, #158; טכנולוגי §6): נשמרת כקובץ של מי שביקשה, וההורדה דרך /files/{id}/url."""
+    from .models import MakeupForm, MakeupSlot, MRStatus, User
+    from .security import in_scope
+    from .services import makeup as mk
+    from .services.files import store_bytes
+    from .services.kit import build_kit
+    slot, user = db.get(MakeupSlot, slot_id), db.get(User, user_id)
+    if slot is None or user is None:
+        return {"error": "missing"}
+    exs = [m for m in mk.slot_examinees(db, slot, (MRStatus.placed,))
+           if in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
+    forms = {}
+    for m in exs:
+        f = db.get(MakeupForm, m.debt.event_id)
+        if f:
+            forms[m.debt.event_id] = f
+    f = store_bytes(db, build_kit(slot, exs, forms), ".pdf", f"ערכת-השלמה-{slot.date.isoformat()}.pdf", user)
+    return {"file_id": f.id, "examinees": len(exs), "slot_id": slot_id}
