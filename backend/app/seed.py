@@ -41,6 +41,11 @@ LAST = ["כהן", "לוי", "פרידמן", "גולדברג", "רוזנברג", 
 
 
 def reset():
+    # טבלאות ששמן שונה ב-E4 (החלטה 501): approval_decisions -> approval_votes,
+    # availability -> coordinator_availability. במסד שכבר נבנה לפני השינוי הן נשארות,
+    # ו-drop_all (שמכיר רק את השמות החדשים) נכשל על המפתח הזר שלהן. לכן מוחקים אותן קודם.
+    with engine.begin() as c:
+        c.execute(text("DROP TABLE IF EXISTS approval_decisions, availability CASCADE"))
     Base.metadata.drop_all(engine)
     with engine.begin() as c:
         c.execute(text("DROP TABLE IF EXISTS alembic_version"))
