@@ -181,9 +181,13 @@ class Existing:
                    student_ids=frozenset(participant_ids(e)), time=e.time, duration_minutes=e.duration_minutes)
 
 
+MAX_ID = 2**31 - 1  # הערך הגבוה ביותר בעמודת integer של PostgreSQL
+
+
 def _among(col: Any, ids: Iterable[int]) -> Any:
-    """col = ANY(:מערך) – פרמטר אחד במקום אלף (IN עם 1,000 תלמידות מאט את השאילתה)."""
-    return col == any_(bindparam(None, sorted(ids), type_=ARRAY(Integer)))
+    """col = ANY(:מערך) – פרמטר אחד במקום אלף (IN עם 1,000 תלמידות מאט את השאילתה).
+    מזהה שלא נכנס ל-integer לא קיים ממילא, ולא נשלח (אחרת השאילתה נופלת, FIX68)."""
+    return col == any_(bindparam(None, sorted(i for i in ids if 0 < i <= MAX_ID), type_=ARRAY(Integer)))
 
 
 # ---------------- הסיווג (פונקציה טהורה) ----------------
