@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
+    Availability, Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus,
+    Student, User,
 )
 from ..security import bad, substitute_chain
 from . import app_settings, approvals, bus, coordinator_prefs
@@ -32,6 +33,7 @@ from .makeup import (
     slot_matches, slots_for, subject_coordinator,
 )
 from .notify import mark_handled, notify
+from .school_calendar import SchoolDays
 from .util import fmt_date, fmt_time
 
 OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
@@ -45,12 +47,13 @@ def needs_approval(debt: Debt) -> bool:
     return debt.reason == DebtReason.absent
 
 
-def approvers(db: Session, debt: Debt) -> list[User]:
-    """מרכזת המקצוע, ואם היא "לא זמינה" – גם כל שרשרת המחליפות (BR-04, החלטות 510, 1045)."""
+def approvers(db: Session, debt: Debt, active: dict[int, Availability] | None = None) -> list[User]:
+    """מרכזת המקצוע, ואם היא "לא זמינה" – גם כל שרשרת המחליפות (BR-04, החלטות 510, 1045).
+    active – ההיעדרויות שכבר נטענו לכל הרשימה (security.active_availabilities, FIX76)."""
     coord = subject_coordinator(db, debt)
     if coord is None:
         return []
-    return [coord] + substitute_chain(db, coord.id)
+    return [coord] + substitute_chain(db, coord.id, active)
 
 
 def approval_mode(db: Session, debt: Debt) -> str:
@@ -105,12 +108,12 @@ def _when(slot: MakeupSlot) -> str:
     return f"{fmt_date(slot.date)} בשעה {fmt_time(slot.time)}"
 
 
-def is_urgent(db: Session, slot: MakeupSlot | None) -> bool:
+def is_urgent(db: Session, slot: MakeupSlot | None, sd: SchoolDays | None = None) -> bool:
     """דחופה: יום ההשלמה בעוד approval.urgent_if_days_before ימי לימודים או פחות, באותו כלל כמו בקשת אישור
     (הצעה §5; החלטות 504, 572). ספירה בימי לימודים דרך SchoolDays, כך ששבת וחג לא נספרים (FIX6, #206)."""
     if slot is None:
         return False
-    return approvals.is_auto_urgent(db, slot.date)
+    return approvals.is_auto_urgent(db, slot.date, sd)
 
 
 def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:

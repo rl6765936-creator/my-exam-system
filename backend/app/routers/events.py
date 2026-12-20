@@ -10,10 +10,10 @@ from ..clock import today
 from ..db import get_db
 from ..models import (
     EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
-    Note, Role, Subject, User,
+    HomeClass, Note, Role, Specialization, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
+    STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
     require_visible_event,
 )
 from ..serializers import event_out
@@ -576,7 +576,10 @@ def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.s
 @router.get("/events")
 def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
                 db: Session = Depends(get_db)):
-    q = db.query(Event).options(selectinload(Event.participants))
+    # FIX76 (החלטה 1480): כל מה ש-event_out קורא נטען מראש בכמה שאילתות לכל הרשימה. את המשתתפות טוענים רק
+    # בשביל students_count, כי הרשימה לא מחזירה אותן (הן ב-GET /events/{id}).
+    q = db.query(Event).options(selectinload(Event.participants), selectinload(Event.files), selectinload(Event.owner),
+                                selectinload(Event.subject), selectinload(Event.typed_by))
     if scope == "mine":
         q = manageable_events(db, user, q).filter(or_(Event.status != EventStatus.draft, Event.owner_id == user.id))
         evs = q.order_by(Event.date.desc(), Event.time.desc()).all()
@@ -600,7 +603,12 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
         else:
             ids = {e.id for _, e, _ in missing_forms(db)}
         evs = [e for e in evs if e.id in ids]
-    return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
+    rights = manage_scope(db, user)
+    # כיתות האם וההתמחויות (טבלאות קטנות) נטענות פעם אחת, כדי ש-group_name ימצא אותן בזיכרון ולא ישאל לכל קבוצה.
+    # המשתנה מחזיק אותן עד סוף הבנייה (ה-identity map לא מחזיק אובייקטים בלי הפניה)
+    groups = db.query(HomeClass).all() + db.query(Specialization).all()  # noqa: F841
+    return [event_out(db, user, e, scope=rights, with_participants=False)
+            for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 
 # הלוח הישן GET /board הוסר: הלוח המרכזי לצוות הוא GET /calendar/central (E5, החלטה 340; FIX2 #197, החלטה 577).

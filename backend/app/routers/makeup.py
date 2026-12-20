@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..db import get_db
@@ -55,6 +55,15 @@ def debt_out(d: Debt, with_requests=True) -> dict:
 
 # ---------------- חובות ----------------
 
+# FIX76 (החלטה 1480): כל מה ש-debt_out קורא נטען מראש בכמה שאילתות לכל הרשימה, ולא שאילתה לכל חובה.
+DEBT_OUT_LOAD = (
+    selectinload(Debt.student).selectinload(Student.home_class),
+    selectinload(Debt.event),
+    selectinload(Debt.subject),
+    selectinload(Debt.requests).selectinload(MakeupRequest.slot),
+    selectinload(Debt.requests).selectinload(MakeupRequest.opened_by),
+)
+
 @router.get("/debts")
 def list_debts(status: str = "open", subject_id: int | None = None, home_class_id: int | None = None,
                user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
@@ -63,9 +72,10 @@ def list_debts(status: str = "open", subject_id: int | None = None, home_class_i
         q = q.filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]))
     if subject_id:
         q = q.filter(Debt.subject_id == subject_id)
-    rows = q.order_by(Debt.created_at.desc()).all()
     if home_class_id:
-        rows = [d for d in rows if d.student.home_class_id == home_class_id]
+        # הסינון לפי כיתה במסד ולא בפייתון (FIX76)
+        q = q.join(Debt.student).filter(Student.home_class_id == home_class_id)
+    rows = q.options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
     return [debt_out(d) for d in rows]
 
 
@@ -95,7 +105,8 @@ def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session
 
 @router.get("/students/{sid}/debts")
 def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [debt_out(d) for d in db.query(Debt).filter(Debt.student_id == sid).order_by(Debt.created_at.desc()).all()]
+    rows = db.query(Debt).filter(Debt.student_id == sid).options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
+    return [debt_out(d) for d in rows]
 
 
 # פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,
