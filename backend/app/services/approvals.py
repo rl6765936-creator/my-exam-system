@@ -22,7 +22,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -112,14 +112,20 @@ def _create_recheck(db, req):
 # --- שינוי תאריך ---
 
 def _date_apply(db, req, approver):
+    from . import chain
     _events().apply_date_change(db, req.event, _target_date(req), req.reason, req.requester, approver=approver)
+    db.flush()
+    # FIX69: המבחן זז ליום של מבחן קודש – התלמידות המשותפות עוברות להשלמה, כמו בשרשרת (החלטות 834, 1390)
+    chain.apply_single_move(db, req, approver)
 
 
 def _date_recheck(db, req):
     # FIX23 (#264): כללי התאריך נבדקים שוב לפני הביצוע, ובהם "יום לימודים" (היום החדש הפך בינתיים לחג)
+    from . import chain
     ev, target = _events(), _target_date(req)
     return (ev.date_rules_error(db, req.event, target)
-            or new_clash_reason(db, req, ev.check_event(db, req.event, on_date=target)))
+            or new_clash_reason(db, req, ev.check_event(db, req.event, on_date=target))
+            or chain.new_kodesh_reason(db, req))
 
 
 # --- שינוי רשימה ---
@@ -220,6 +226,17 @@ def deadline_after(db: Session, start: datetime, hours: float, sd: SchoolDays | 
             left -= span
         cur = seg_end
     return start + timedelta(hours=hours)
+
+
+def urgency_date(db: Session, req: ApprovalRequest) -> date:
+    """FIX69 (#354): התאריך שלפיו נקבעת הדחיפות – המוקדם מבין כל התאריכים שבבקשה: התאריך הנוכחי של המבחן
+    והתאריך החדש, ובשרשרת כל ה"מ-" וה"אל" של כל המבחנים (החלטה 1391). מבחן של מחר שמבקשים לדחות בשבועות
+    הוא דחוף, כי אחרת היעד לתשובה עובר אחרי המבחן."""
+    dates = {_target_date(req), req.event.date}
+    row = db.query(Chain).filter_by(request_id=req.id).first() if req.id else None
+    for s in (row.steps if row else None) or []:
+        dates |= {date.fromisoformat(s["from"]), date.fromisoformat(s["to"])}
+    return min(dates)
 
 
 def is_auto_urgent(db: Session, target: date, sd: SchoolDays | None = None) -> bool:
@@ -450,7 +467,7 @@ def _wants_email(user: User, urgent: bool) -> bool:
 def create_approval_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                             requester: User, reason: str | None = None, urgent: bool = False, old=None, new=None,
                             approver_ids: set[int] | None = None, target_date: date | None = None,
-                            typed_by: User | None = None) -> ApprovalRequest:
+                            typed_by: User | None = None, urgent_dates: Iterable[date] = ()) -> ApprovalRequest:
     """נקודת החיבור: שולחת בקשת אישור לכל המרכזות הנפגעות (או approver_ids), בלי commit.
     typed_by – מי שהקלידה בשם המבקשת (מזכירה או מחליפה). היא לא יכולה להכריע בבקשה כתפקיד-על (החלטה 1221).
 
@@ -458,7 +475,8 @@ def create_approval_request(db: Session, *, event: Event, kind: RequestKind, fin
     kind = RequestKind(kind)
     approvers = approver_ids if approver_ids is not None else approvers_needed(findings, requester)
     target = target_date or event.date
-    is_urgent, _ = response_due(db, target, urgent)
+    # FIX69: הדחיפות לפי התאריך המוקדם בבקשה (החלטה 1391). urgent_dates – תאריכים נוספים (הצעדים בשרשרת)
+    is_urgent, _ = response_due(db, min({target, event.date, *urgent_dates}), urgent)
     req = ApprovalRequest(event_id=event.id, kind=kind, old_value=old, new_value=new, reason=reason,
                           urgent=is_urgent, requester_id=requester.id, clashes=[f.as_dict() for f in findings],
                           typed_by_id=typed_by.id if typed_by and typed_by.id != requester.id else None,
@@ -806,7 +824,7 @@ def tick(db: Session) -> dict:
             execute(db, req, db.get(User, last.recorded_by_id or last.acting_id or last.approver_id))
             completed += 1
             continue
-        if not req.urgent and is_auto_urgent(db, _target_date(req), sd):
+        if not req.urgent and is_auto_urgent(db, urgency_date(db, req), sd):
             # UML §10.2: "ממתינה – דחופה". היעד מתקצר ל-12 שעות מעכשיו, אם זה מוקדם מהיעד הקיים
             hours = app_settings.get("approval.response_hours.urgent", db)
             req.urgent = True
@@ -891,6 +909,10 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
     if req.kind == RequestKind.chain:
         from . import chain
         out["chain"] = chain.request_view(db, req)
+    elif req.kind == RequestKind.date:
+        from . import chain
+        view = chain.request_view(db, req)  # FIX69: הזזה רגילה ליום של מבחן קודש – מי עוברת להשלמה
+        out["kodesh_makeups"] = view["kodesh_makeups"] if view else []
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
         out["can_cancel"] = can_cancel(db, viewer, req)

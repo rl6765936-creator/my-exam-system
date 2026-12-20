@@ -514,8 +514,11 @@ def alternatives(db: Session, *, target: date, student_ids: set[int], event_type
     ומחזירים count. רשימה ריקה = "אין תאריך פנוי בטווח".
 
     count / window – ברירת מחדל מההגדרות alternatives.count / alternatives.window_school_days.
-    לשימוש חוזר: יצירה, שינוי תאריך, בקשה שנדחתה או פקעה, ושרשרת שנכשלה (החלטה 402).
+    לשימוש חוזר: יצירה, שינוי תאריך, בקשה שנדחתה או פקעה, שרשרת שנכשלה (החלטה 402), וההזזה האוטומטית בגלל חג.
+    FIX69: במבחן לא מוצע יום "מקרה חריג" (`events.exam_exceptional_weekdays`, ברירת מחדל שישי – החלטות 1060,
+    1392). מבחן נקבע בו רק באישור מפורש של המרכזת, ולכן המערכת לא מציעה אותו ולא מזיזה אליו לבד.
     """
+    from . import events as ev_svc  # ייבוא מאוחר: services/events משתמש במודול הזה
     count = count or app_settings.get("alternatives.count", db)
     window = window or app_settings.get("alternatives.window_school_days", db)
     sd = SchoolDays(db)
@@ -528,7 +531,8 @@ def alternatives(db: Session, *, target: date, student_ids: set[int], event_type
     found: list[date] = []
     d = first
     while d <= last:
-        if d != target and sd.is_school_day(d) and (allowed is None or allowed(d)):
+        if (d != target and sd.is_school_day(d) and (allowed is None or allowed(d))
+                and ev_svc.exceptional_day(db, event_type, d) is None):
             p = ProposedEvent(date=d, student_ids=student_ids, type=event_type, blocked_before=blocked_before,
                               blocked_after=blocked_after, time=time, duration_minutes=duration_minutes)
             if not has_clash(check(db, p, exclude_event_ids=exclude, sd=sd, events_cache=events)):

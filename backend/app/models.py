@@ -663,7 +663,8 @@ class ApprovalDecision(Base):
 class Chain(Base):
     __tablename__ = "chains"
     id: Mapped[int] = mapped_column(primary_key=True)
-    request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
+    # FIX69: בלי בקשה – הזזה רגילה שנשמרה מיד וגררה השלמות של מבחן קודש (`chain.move_now_with_kodesh`)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     steps: Mapped[list] = mapped_column(JSON)  # [{event_id, from, to}]
     fail_reason: Mapped[str | None] = mapped_column(Text)
     # C2 (#166): תלמידות שמבחן הקודש שלהן נופל ביום שאליו מבחן בשרשרת זז. הן עוברות להשלמה של מבחן הקודש
