@@ -23,7 +23,7 @@ from . import voice_calls
 from .makeup import active_request, default_call_pref, set_debt_status, subject_coordinator
 from .notify import notify
 from .school_calendar import SchoolDays
-from .util import DEBT_REASON_LABEL, DEBT_REASON_STUDENT, MR_STATUS_LABEL, fmt_time
+from .util import DEBT_REASON_LABEL, DEBT_REASON_STUDENT, MR_STATUS_LABEL, fmt_date, fmt_time
 
 # ---------------- 028: הכרטיס של התלמידה ----------------
 
@@ -223,7 +223,7 @@ def run_eligibility_reminders(db: Session) -> dict:
     (makeups.eligibility_reminder_days) נכנסת שוב לסיכום היומי של המרכזת, כתזכורת שדורשת טיפול.
 
     רצה רק ביום לימודים. אידמפוטנטית: תזכורת אחת לכל בקשה ונמענת (ref_type/ref_id). התזכורת חוזרת בכל
-    סיכום עד שהמרכזת מחליטה (סימון "טופל" אוטומטי) או מסמנת "טופל" בעצמה (החלטה 144).
+    סיכום עד שהמרכזת מחליטה (סימון "טופל" אוטומטי) או מסמנת "טופל" בעצמה (החלטה 144). לכן בכותרת מופיע תאריך הבקשה, ולא מספר ימים שקופא (החלטה 1201).
     """
     sd = SchoolDays(db)
     if not sd.is_school_day(today()):
@@ -231,17 +231,19 @@ def run_eligibility_reminders(db: Session) -> dict:
     days = app_settings.get("makeups.eligibility_reminder_days", db)
     n = 0
     for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility).all():
-        waiting = sd.between(mr.created_at.date(), today())
-        if waiting < days:
+        since = mr.created_at.date()
+        if sd.between(since, today()) < days:
             continue
+        d = mr.debt
+        title = f"תזכורת: בקשת זכאות ממתינה מ{fmt_date(since)} – {d.student.full_name}"
         for coord in _approvers(db, mr.debt):
-            exists = db.query(Notification.id).filter_by(user_id=coord.id, kind="eligibility_reminder",
+            exists = db.query(Notification).filter_by(user_id=coord.id, kind="eligibility_reminder",
                                                          ref_type="makeup_request", ref_id=mr.id).first()
             if exists:
+                if exists.handled_at is None:
+                    exists.title = title  # תזכורת פתוחה מלפני החלטה 1201, עם מספר ימים בכותרת
                 continue
-            d = mr.debt
-            notify(db, coord, "eligibility_reminder",
-                   f"תזכורת: בקשת זכאות ממתינה {waiting} ימי לימודים – {d.student.full_name}",
+            notify(db, coord, "eligibility_reminder", title,
                    body=f"{d.event.title} · ניסיון {mr.attempt_no}", link="/coordinator/eligibility",
                    channels=("digest",), needs_action=True, ref_type="makeup_request", ref_id=mr.id,
                    action_label="לאישור זכאות")
