@@ -174,7 +174,7 @@ def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
             continue
         out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}",
                          f"מועד ההשלמה {fmt_date(slot.date)} · {cnt} נבחנות",
-                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=makeup",
+                         due=datetime.combine(slot.date, datetime.min.time()), link=f"/events/{e.id}?tab=files",
                          actions=["upload"], for_name=_for_name(db, user, coord_id)))
     return out
 
