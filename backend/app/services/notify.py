@@ -279,13 +279,17 @@ def coordinators(db: Session) -> list[User]:
     return users_with(db, Role.coordinator)
 
 
-def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None) -> int:
+def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None,
+                 user_id: int | None = None) -> int:
     """מסמנת "טופל" התראות שדורשות טיפול על פריט שהטיפול בו הסתיים (למשל תזכורת זכאות אחרי החלטה).
-    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו."""
+    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו.
+    user_id: רק ההתראה של נמענת אחת (למשל מרכזת שהמבחן שלה יצא מצינתוק משותף, החלטה 921)."""
     q = db.query(Notification).filter(Notification.ref_type == ref_type, Notification.ref_id == ref_id,
                                       Notification.needs_action.is_(True), Notification.handled_at.is_(None))
     if kind is not None:
         q = q.filter(Notification.kind == kind)
+    if user_id is not None:
+        q = q.filter(Notification.user_id == user_id)
     rows = q.all()
     for n in rows:
         n.handled_at = now()
