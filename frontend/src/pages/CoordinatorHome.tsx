@@ -35,19 +35,16 @@ type Day = {
 export const isUrgent = (it: Pick<Action, 'urgent' | 'due_at'>) =>
   it.urgent || (!!it.due_at && new Date(it.due_at).getTime() - Date.now() < 24 * 3600000)
 
-const TYPE_LABEL: Record<string, string> = {
-  approval: 'אישור התנגשות', postpone: 'בקשת דחייה', eligibility: 'בקשות השלמה',
-  eligibility_in_person: 'בקשות השלמה – להגיע אלייך', makeup_change: 'החלפת יום השלמה', draft: 'מועד לא סופי', missing_form: 'טופס השלמה', import_clash: 'התנגשות מהלוח המיובא',
-}
+const TYPE_LABEL: Record<string, string> = T.coordinatorHome.typeLabels
 const TYPE_ICON: Record<string, string> = {
   approval: 'approval', postpone: 'postpone', eligibility: 'eligibility', eligibility_in_person: 'eligibility', makeup_change: 'makeup',
   draft: 'draft', missing_form: 'form', import_clash: 'import_clash',
 }
 const INFO_GROUP: [string, string, (k: string) => boolean][] = [
-  ['decisions', 'החלטות על בקשות שלי', (k) => k.startsWith('request_') || k.startsWith('approval') || k === 'back'],
-  ['events', 'שינויים באירועים', (k) => k.startsWith('event_') || k.startsWith('draft') || k === 'on_behalf' || k.startsWith('kodesh')],
-  ['makeup', 'השלמות ותלמידות', (k) => k.includes('eligib') || k.includes('postpone') || k.includes('makeup') || k.includes('debt') || k.includes('membership')],
-  ['notes', 'הערות תפקיד-על', (k) => k.includes('note')],
+  ['decisions', T.coordinatorHome.infoDecisions, (k) => k.startsWith('request_') || k.startsWith('approval') || k === 'back'],
+  ['events', T.coordinatorHome.infoEvents, (k) => k.startsWith('event_') || k.startsWith('draft') || k === 'on_behalf' || k.startsWith('kodesh')],
+  ['makeup', T.coordinatorHome.infoMakeup, (k) => k.includes('eligib') || k.includes('postpone') || k.includes('makeup') || k.includes('debt') || k.includes('membership')],
+  ['notes', T.coordinatorHome.infoNotes, (k) => k.includes('note')],
 ]
 
 export default function CoordinatorHome() {
@@ -66,7 +63,7 @@ export default function CoordinatorHome() {
         {extra}
         {n >= 3 && (
           <button className="btn sm ghost" onClick={() => setCollapsed({ ...collapsed, [id]: !collapsed[id] })}>
-            {collapsed[id] ? 'פתיחה' : 'קיפול'}
+            {collapsed[id] ? T.coordinatorHome.expand : T.coordinatorHome.collapse}
           </button>
         )}
       </div>
@@ -76,12 +73,12 @@ export default function CoordinatorHome() {
 
   return (
     <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> ברוכה הבאה לשנת תשפ"ז</div>}
-      {noSpec && <div className="note">עדיין לא שויכת לך התמחות. פני למנהלת המערכת</div>}
+      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear}</div>}
+      {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
 
-      <Z n={1} id="actions" title="דורש טיפול ממך" extra={<span className="tag ink num">{data.actions.length}</span>}>
+      <Z n={1} id="actions" title={T.coordinatorHome.actionsTitle} extra={<span className="tag ink num">{data.actions.length}</span>}>
         {data.unavailable ? (
-          <Empty>את מסומנת כלא זמינה. כל הבקשות מגיעות כרגע למחליפה.</Empty>
+          <Empty>{T.coordinatorHome.unavailable}</Empty>
         ) : (
           <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
         )}
@@ -89,18 +86,18 @@ export default function CoordinatorHome() {
 
       <div className="grid2" style={{ alignItems: 'start' }}>
         <InfoZone data={data} reload={reload} />
-        <Z n={3} id="sent" title="בקשות ששלחתי">
-          {!data.sent.length && <Empty>אין בקשות פתוחות</Empty>}
+        <Z n={3} id="sent" title={T.coordinatorHome.sentTitle}>
+          {!data.sent.length && <Empty>{T.coordinatorHome.noSent}</Empty>}
           {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
         </Z>
       </div>
 
-      <Z n={4} id="board" title={`${(data.board.days.filter((d) => d.school_day).length)} ימי הלימודים הקרובים`}
-        extra={<Link to="/board" className="btn sm">ללוח המלא</Link>}>
+      <Z n={4} id="board" title={T.coordinatorHome.boardTitle(data.board.days.filter((d) => d.school_day).length)}
+        extra={<Link to="/board" className="btn sm">{T.coordinatorHome.fullBoard}</Link>}>
         <MiniBoard days={data.board.days} />
       </Z>
 
-      <Z n={5} id="counters" title="תמונת מצב">
+      <Z n={5} id="counters" title={T.coordinatorHome.countersTitle}>
         <div className="grid3" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
           {data.counters.map((c) => (
             <Link key={c.key} to={c.link} className={'counter' + (c.value ? '' : ' zero')}>
@@ -120,7 +117,7 @@ export function ActionList({ groups, sort, reload }: { groups: ActionGroup[]; so
   const [all, setAll] = useState(false)
   const ordered = useMemo(() => (sort === 'type' ? [...groups].sort((a, b) => a.order - b.order) : groups), [groups, sort])
   const total = groups.reduce((n, g) => n + g.count, 0)
-  if (!total) return <Empty>אין כרגע משימות שמחכות לך</Empty>
+  if (!total) return <Empty>{T.coordinatorHome.noTasks}</Empty>
   const shownGroups = filter ? ordered.filter((g) => g.type === filter) : ordered
   const shownTotal = shownGroups.reduce((n, g) => n + g.count, 0)
   // כל הדחופות מכל הקבוצות מוצגות תמיד; מגבלת ה-10 חלה רק על השאר, לפי סדר הקבוצות. הסדר בתוך קבוצה – כפי שהגיע מהשרת.
@@ -131,8 +128,8 @@ export function ActionList({ groups, sort, reload }: { groups: ActionGroup[]; so
     <>
       {groups.length > 1 && (
         <div className="row wrap" style={{ marginBottom: 6 }}>
-          <span className="faint">סינון:</span>
-          <button className={'btn sm' + (!filter ? ' mark' : '')} onClick={() => setFilter(null)}>הכול</button>
+          <span className="faint">{T.coordinatorHome.filter}</span>
+          <button className={'btn sm' + (!filter ? ' mark' : '')} onClick={() => setFilter(null)}>{T.coordinatorHome.all}</button>
           {ordered.map((g) => (
             <button key={g.type} className={'btn sm' + (filter === g.type ? ' mark' : '')} onClick={() => setFilter(g.type)}>
               <Icon name={TYPE_ICON[g.type] || 'list'} /> {TYPE_LABEL[g.type] || g.label} <span className="num">({g.count})</span>
@@ -156,7 +153,7 @@ export function ActionList({ groups, sort, reload }: { groups: ActionGroup[]; so
         )
       })}
       {!all && shownCount < shownTotal && (
-        <button className="btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>הצג הכול ({shownTotal})</button>
+        <button className="btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>{T.coordinatorHome.showAll(shownTotal)}</button>
       )}
     </>
   )
@@ -182,19 +179,19 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
     }
   }
   const approve = () => {
-    if (it.type === 'approval') return run(() => post(`/approvals/${it.id}/decide`, { decision: 'approved' }), 'אושר')
-    if (it.type === 'postpone') return run(() => post(`/postpone/${it.id}/decide`, { approve: true }), 'הדחייה אושרה')
-    if (it.type === 'makeup_change') return run(() => post(`/makeup-requests/changes/${it.id}/decide`, { approve: true }), 'אושר')
+    if (it.type === 'approval') return run(() => post(`/approvals/${it.id}/decide`, { decision: 'approved' }), T.coordinatorHome.approvedToast)
+    if (it.type === 'postpone') return run(() => post(`/postpone/${it.id}/decide`, { approve: true }), T.coordinatorHome.postponeApproved)
+    if (it.type === 'makeup_change') return run(() => post(`/makeup-requests/changes/${it.id}/decide`, { approve: true }), T.coordinatorHome.approvedToast)
   }
   const reject = (note: string) => {
-    if (it.type === 'approval') return run(() => post(`/approvals/${it.id}/decide`, { decision: 'rejected', note }), 'נדחה')
-    if (it.type === 'postpone') return run(() => post(`/postpone/${it.id}/decide`, { approve: false, note }), 'הבקשה נדחתה')
-    if (it.type === 'makeup_change') return run(() => post(`/makeup-requests/changes/${it.id}/decide`, { approve: false, note }), 'נדחה')
+    if (it.type === 'approval') return run(() => post(`/approvals/${it.id}/decide`, { decision: 'rejected', note }), T.coordinatorHome.rejectedToast)
+    if (it.type === 'postpone') return run(() => post(`/postpone/${it.id}/decide`, { approve: false, note }), T.coordinatorHome.requestRejected)
+    if (it.type === 'makeup_change') return run(() => post(`/makeup-requests/changes/${it.id}/decide`, { approve: false, note }), T.coordinatorHome.rejectedToast)
   }
   const publishDraft = async () => {
     const r = await act(() => post(`/events/${it.id}/publish`, {}))
     if (!r) return
-    if (r.saved) { setDone('פורסם'); setTimeout(reload, 900) } else nav(`/events/${it.id}?publish=1`)
+    if (r.saved) { setDone(T.coordinatorHome.published); setTimeout(reload, 900) } else nav(`/events/${it.id}?publish=1`)
   }
 
   return (
@@ -206,32 +203,32 @@ function ActionItem({ it, reload }: { it: Action; reload: () => void }) {
         </div>
         {it.subtitle && <div className="item-sub">{it.subtitle}</div>}
         <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>
-          {it.urgent && <span className="tag hot">דחוף</span>}
+          {it.urgent && <span className="tag hot">{T.coordinatorHome.urgent}</span>}
           {due && <span className={'tag' + (due.hot ? ' hot' : '')}><Icon name="clock" /> {due.text}</span>}
           {it.tag && <span className="tag mark">{it.tag}</span>}
-          {it.for_name && <span className="tag ink">בשם {it.for_name}</span>}
-          {it.data?.submitted_by_secretary && <span className="tag">הוגש על ידי המזכירות</span>}
+          {it.for_name && <span className="tag ink">{T.coordinatorHome.onBehalf} {it.for_name}</span>}
+          {it.data?.submitted_by_secretary && <span className="tag">{T.coordinatorHome.bySecretary}</span>}
           {it.data?.requester_phone && <Phone n={it.data.requester_phone} />}
         </div>
         {it.type === 'eligibility' && <EligibilityRows rows={it.data.rows} reload={reload} />}
-        {rejecting && <ReasonBox label="סיבת הדחייה (חובה)" sendText="דחייה" danger onCancel={() => setRejecting(false)} onSend={(t) => { setRejecting(false); reject(t) }} />}
+        {rejecting && <ReasonBox label={T.coordinatorHome.rejectReason} sendText={T.coordinatorHome.reject} danger onCancel={() => setRejecting(false)} onSend={(t) => { setRejecting(false); reject(t) }} />}
         {done && <div className="note plain" style={{ marginTop: 6 }}>{done}</div>}
       </div>
       <div className="item-actions">
         {!done && !rejecting && (
           <>
-            {it.actions.includes('approve') && it.type !== 'eligibility' && <button className="btn sm primary" onClick={approve}>אישור</button>}
-            {it.actions.includes('reject') && it.type !== 'eligibility' && <button className="btn sm" onClick={() => setRejecting(true)}>דחייה</button>}
-            {it.actions.includes('details') && <Link className="btn sm ghost" to={it.link!}>פרטים</Link>}
-            {it.actions.includes('open') && <Link className="btn sm" to={it.link!}>לרשימה</Link>}
-            {it.actions.includes('upload') && <Link className="btn sm" to={it.link!}>העלאת טופס</Link>}
-            {it.actions.includes('publish') && <button className="btn sm primary" onClick={publishDraft}>לאשר ולפרסם</button>}
+            {it.actions.includes('approve') && it.type !== 'eligibility' && <button className="btn sm primary" onClick={approve}>{T.coordinatorHome.approve}</button>}
+            {it.actions.includes('reject') && it.type !== 'eligibility' && <button className="btn sm" onClick={() => setRejecting(true)}>{T.coordinatorHome.reject}</button>}
+            {it.actions.includes('details') && <Link className="btn sm ghost" to={it.link!}>{T.coordinatorHome.details}</Link>}
+            {it.actions.includes('open') && <Link className="btn sm" to={it.link!}>{T.coordinatorHome.toList}</Link>}
+            {it.actions.includes('upload') && <Link className="btn sm" to={it.link!}>{T.coordinatorHome.uploadForm}</Link>}
+            {it.actions.includes('publish') && <button className="btn sm primary" onClick={publishDraft}>{T.coordinatorHome.publish}</button>}
             {it.actions.includes('cancel') && it.type === 'draft' && (
-              <button className="btn sm" onClick={() => run(() => del(`/events/${it.id}`), 'המועד הלא סופי בוטל')}>ביטול</button>
+              <button className="btn sm" onClick={() => run(() => del(`/events/${it.id}`), T.coordinatorHome.draftCancelled)}>{T.coordinatorHome.cancel}</button>
             )}
-            {it.actions.includes('move') && <Link className="btn sm" to={`${it.link}?change=1`}>הזז מבחן</Link>}
+            {it.actions.includes('move') && <Link className="btn sm" to={`${it.link}?change=1`}>{T.coordinatorHome.moveExam}</Link>}
             {it.actions.includes('keep') && (
-              <button className="btn sm" onClick={() => run(() => post(`/clashes/${it.id}/keep`), 'נשאר כך')}>השאר כך</button>
+              <button className="btn sm" onClick={() => run(() => post(`/clashes/${it.id}/keep`), T.coordinatorHome.keptToast)}>{T.coordinatorHome.keep}</button>
             )}
           </>
         )}
@@ -249,22 +246,22 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
   const act = useAct()
   const groups = INFO_GROUP.map(([k, label, f]) => [k, label, data.info.filter((n) => f(n.kind))] as const)
   const rest = data.info.filter((n) => !INFO_GROUP.some(([, , f]) => f(n.kind)))
-  const all = [...groups, ['other', 'עוד עדכונים', rest] as const].filter((g) => g[2].length)
+  const all = [...groups, ['other', T.coordinatorHome.infoOther, rest] as const].filter((g) => g[2].length)
   return (
     <section className="zone">
       <div className="zone-head">
         <span className="idx">2</span>
-        <h2 className="grow">לידיעתך</h2>
+        <h2 className="grow">{T.coordinatorHome.infoTitle}</h2>
         {data.info.length > 0 && (
-          <button className="btn sm" onClick={async () => { await act(() => post('/notifications/read-all')); reload() }}>קראתי הכול</button>
+          <button className="btn sm" onClick={async () => { await act(() => post('/notifications/read-all')); reload() }}>{T.coordinatorHome.readAll}</button>
         )}
       </div>
       <div className="zone-body">
         {data.info.length > 0 ? (
           <p className="muted" style={{ marginTop: 0 }}>
-            <span className="hl">{data.info.length} עדכונים</span> {data.info_since ? `מאז ${dateTime(data.info_since)}` : 'מאז הכניסה הראשונה'}
+            <span className="hl">{T.coordinatorHome.updatesCount(data.info.length)}</span> {data.info_since ? T.coordinatorHome.since(dateTime(data.info_since)) : T.coordinatorHome.sinceFirst}
           </p>
-        ) : <Empty>אין עדכונים חדשים</Empty>}
+        ) : <Empty>{T.coordinatorHome.noUpdates}</Empty>}
         {all.map(([k, label, items]) => (
           <div key={k} style={{ marginBottom: 12 }}>
             <h3 style={{ fontSize: 17 }}>{label} <span className="num faint">({items.length})</span></h3>
@@ -277,15 +274,15 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
                 {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
               </div>
             ))}
-            {items.length > 6 && <div className="faint">ועוד {items.length - 6}</div>}
+            {items.length > 6 && <div className="faint">{T.coordinatorHome.more(items.length - 6)}</div>}
           </div>
         ))}
         <button className="btn sm ghost" onClick={async () => setArchive(archive ? null : (await api('/notifications?archive=true')).items)}>
-          {archive ? 'הסתרת הארכיון' : 'ארכיון 30 יום'}
+          {archive ? T.coordinatorHome.hideArchive : T.coordinatorHome.showArchive}
         </button>
         {archive && (
           <div className="stack-sm" style={{ marginTop: 8 }}>
-            {!archive.length && <Empty>הארכיון ריק</Empty>}
+            {!archive.length && <Empty>{T.coordinatorHome.archiveEmpty}</Empty>}
             {archive.map((n) => (
               <div key={n.id} className="faint">{dateTime(n.created_at)} · {n.title}</div>
             ))}
@@ -304,25 +301,25 @@ function SentRow({ r, reload }: { r: Home['sent'][number]; reload: () => void })
       <div className="row spread top">
         <div>
           <b>{r.kind}: <Link to={`/events/${r.event_id}`}>{r.title}</Link></b>
-          <div className="faint">לתאריך {long(r.target)}</div>
+          <div className="faint">{T.coordinatorHome.forDate} {long(r.target)}</div>
         </div>
         <div className="row">
-          {r.urgent && <span className="tag hot">דחוף</span>}
+          {r.urgent && <span className="tag hot">{T.coordinatorHome.urgent}</span>}
           {due && <span className={'tag' + (due.hot ? ' hot' : '')}>{due.text}</span>}
         </div>
       </div>
       <div className="stack-sm" style={{ marginTop: 6 }}>
         {r.approvers.map((a) => (
           <div key={a.name} className="row" style={{ fontSize: 16 }}>
-            <span className={'tag ' + (a.status === 'אישרה' ? 'ok' : 'mark')}>{a.status}</span>
-            <span>{a.name}{a.substitute ? ` (מחליפה: ${a.substitute})` : ''}</span>
+            <span className={'tag ' + (a.status === T.coordinatorHome.approvedStatus ? 'ok' : 'mark')}>{a.status}</span>
+            <span>{a.name}{a.substitute ? T.coordinatorHome.substitute(a.substitute) : ''}</span>
             <Phone n={a.phone} />
           </div>
         ))}
       </div>
       <div className="row" style={{ marginTop: 6 }}>
-        <button className="btn sm" onClick={async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), 'הבקשה בוטלה')) reload() }}>ביטול הבקשה</button>
-        <Link className="btn sm ghost" to={`/events/${r.event_id}?change=1`}>תאריך חלופי</Link>
+        <button className="btn sm" onClick={async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.coordinatorHome.requestCancelled)) reload() }}>{T.coordinatorHome.cancelRequest}</button>
+        <Link className="btn sm ghost" to={`/events/${r.event_id}?change=1`}>{T.coordinatorHome.altDate}</Link>
       </div>
     </div>
   )
@@ -340,7 +337,7 @@ function MiniBoard({ days }: { days: Day[] }) {
             <div
               className={'day' + (d.blocked ? ' blocked' : '') + (d.holiday ? ' holiday' : '') + (d.date === t ? ' today' : '') + (!d.holiday ? ' clickable' : '')}
               onClick={(e) => { if (!d.holiday && e.target === e.currentTarget) nav(`/events/new?date=${d.date}`) }}
-              title={d.holiday ? d.holiday : 'לחיצה על יום ריק פותחת אירוע חדש'}
+              title={d.holiday ? d.holiday : T.coordinatorHome.emptyDayHint}
               style={{ minHeight: 170 }}
             >
               <div className="row spread" style={{ fontSize: 14, pointerEvents: 'none' }}>
@@ -359,7 +356,7 @@ function MiniBoard({ days }: { days: Day[] }) {
               ))}
               {d.makeup_slots.map((s) => (
                 <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)}>
-                  <Icon name="makeup" /> השלמה {s.time} · <span className="num">{s.count}</span> נבחנות
+                  <Icon name="makeup" /> {T.coordinatorHome.makeup} {s.time} · <span className="num">{s.count}</span> {T.coordinatorHome.examinees}
                 </div>
               ))}
               {!d.holiday && <LoadBar level={d.level} />}
@@ -368,12 +365,12 @@ function MiniBoard({ days }: { days: Day[] }) {
         ))}
       </div>
       <div className="legend" style={{ marginTop: 10 }}>
-        <span><i style={{ background: 'repeating-linear-gradient(135deg, transparent 0 3px, rgba(168,56,42,.4) 3px 5px)' }} />יום חסום</span>
-        <span><i style={{ background: '#d4d8cd' }} />חופשה / חג</span>
-        <span><i style={{ borderStyle: 'dashed' }} />מועד לא סופי</span>
-        <span><i style={{ background: 'var(--marker-soft)' }} />ממתין לאישור</span>
-        <span><i style={{ background: 'var(--olive-soft)', borderStyle: 'dashed' }} />מועד השלמה</span>
-        <span>פס תחתון = עומס היום</span>
+        <span><i style={{ background: 'repeating-linear-gradient(135deg, transparent 0 3px, rgba(168,56,42,.4) 3px 5px)' }} />{T.coordinatorHome.legendBlocked}</span>
+        <span><i style={{ background: '#d4d8cd' }} />{T.coordinatorHome.legendHoliday}</span>
+        <span><i style={{ borderStyle: 'dashed' }} />{T.coordinatorHome.legendDraft}</span>
+        <span><i style={{ background: 'var(--marker-soft)' }} />{T.coordinatorHome.legendPending}</span>
+        <span><i style={{ background: 'var(--olive-soft)', borderStyle: 'dashed' }} />{T.coordinatorHome.legendMakeup}</span>
+        <span>{T.coordinatorHome.legendLoad}</span>
       </div>
     </>
   )
