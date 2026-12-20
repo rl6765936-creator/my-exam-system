@@ -117,8 +117,8 @@ def mark_past_sessions(db: Session) -> None:
 
 def run_daily(db: Session) -> dict:
     from .events import expire_and_remind
-    from .makeup import run_calls
-    res = {"approvals": expire_and_remind(db), "calls": run_calls(db)}
+    # צינתוקים: משימות נפרדות voice.plan_tomorrow ו-voice.dispatch (app/tasks.py, services/voice_calls.py, M6)
+    res = {"approvals": expire_and_remind(db)}
     mark_past_sessions(db)
     # טופס חסר: משימה נפרדת makeups.missing_forms (app/tasks.py, services/makeup_sessions.py)
     # תזכורת על בקשת זכאות שממתינה: משימה נפרדת makeups.eligibility_reminders (tasks.py, M3)

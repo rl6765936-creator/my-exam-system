@@ -15,10 +15,10 @@ export type DutyCard = {
   status: string | null; status_label: string; next_action: 'request' | 'pending' | 'pick' | 'assigned' | null
   attempts: number; request_opened_at: string | null; request_id: number | null
   needs_approval?: boolean; in_person?: boolean; request_reason?: string | null
-  slot?: { id?: number; date: string; time: string; pending?: boolean }; call_pref?: string
+  slot?: { id?: number; date: string; time: string; pending?: boolean }; call_date?: string | null
   can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
 }
-type Duties = { cards: DutyCard[]; call_options: { value: string; label: string }[]; reasons?: string[]; other_reason?: string }
+type Duties = { cards: DutyCard[]; reasons?: string[]; other_reason?: string }
 type SlotOption = { id: number; date: string; time: string; full: boolean; current?: boolean }
 type Dialog = { card: DutyCard; mode: 'request' | 'pick' } | null
 
@@ -89,11 +89,7 @@ export default function StudentMakeups() {
                 )}
                 {c.next_action === 'assigned' && (
                   <div className="row wrap">
-                    <Field label="צינתוק תזכורת">
-                      <select value={c.call_pref} onChange={async (e) => { if (await act(() => post(`/me/makeups/${c.id}/call-pref`, { pref: e.target.value }), 'נשמר')) reload() }}>
-                        {data.call_options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </select>
-                    </Field>
+                    {c.call_date && <span className="tag">{M.callReminder(long(c.call_date))}</span>}
                     {c.change_request_pending ? (
                       <>
                         <span className="tag mark">{c.change_to ? M.changePending(short(c.change_to.date)) : M.cancelPending}</span>

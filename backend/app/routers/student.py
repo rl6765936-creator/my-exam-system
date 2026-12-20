@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..clock import now
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, Role,
+    Debt, Event, EventStatus, MakeupSlot, Role,
     Student, User,
 )
 from ..security import bad, forbid, require_roles
@@ -184,18 +184,6 @@ def withdraw(did: int, body: WithdrawIn, user: User = Depends(require_roles(Role
     return res
 
 
-class CallPrefIn(BaseModel):
-    pref: CallPref
-
-
-@router.post("/makeups/{did}/call-pref")
-def call_pref(did: int, body: CallPrefIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    a = mk.active_request(_my_debt(db, user, did))
-    if a is None or a.status != MRStatus.placed:
-        bad("אפשר לבחור מועד צינתוק אחרי השיבוץ")
-    mk.set_call_pref(db, a, body.pref)
-    db.commit()
-    return {"ok": True}
 
 
 @router.get("/results")

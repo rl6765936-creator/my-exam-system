@@ -383,29 +383,6 @@
         "title": "Body_upload_form_api_events__eid__makeup_form_post",
         "type": "object"
       },
-      "CallPref": {
-        "description": "voice_timing (§4.6): מתי יוצא הצינתוק.",
-        "enum": [
-          "2_days",
-          "1_day",
-          "morning",
-          "none"
-        ],
-        "title": "CallPref",
-        "type": "string"
-      },
-      "CallPrefIn": {
-        "properties": {
-          "pref": {
-            "$ref": "#/components/schemas/CallPref"
-          }
-        },
-        "required": [
-          "pref"
-        ],
-        "title": "CallPrefIn",
-        "type": "object"
-      },
       "CentralEventOut": {
         "properties": {
           "blocked_after": {
@@ -3941,79 +3918,6 @@
           }
         ],
         "summary": "Calendar Delete"
-      }
-    },
-    "/api/calls": {
-      "get": {
-        "operationId": "list_calls_api_calls_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Calls"
-      }
-    },
-    "/api/calls/items/{iid}/cancel": {
-      "post": {
-        "operationId": "cancel_call_api_calls_items__iid__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "iid",
-            "required": true,
-            "schema": {
-              "title": "Iid",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Cancel Call"
       }
     },
     "/api/clashes/{cid}/keep": {
@@ -8189,58 +8093,6 @@
         "summary": "My Makeups Legacy"
       }
     },
-    "/api/me/makeups/{did}/call-pref": {
-      "post": {
-        "operationId": "call_pref_api_me_makeups__did__call_pref_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "did",
-            "required": true,
-            "schema": {
-              "title": "Did",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CallPrefIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Call Pref"
-      }
-    },
     "/api/me/makeups/{did}/pick": {
       "post": {
         "description": "בחירת יום או החלפת יום לבקשה פעילה. שיבוץ שהמרכזת אישרה – ההחלפה עוברת לאישורה (החלטה 317).",
@@ -10014,6 +9866,103 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/api/voice-calls": {
+      "get": {
+        "description": "planned – הצינתוקים המתוכננים; recent – גם מה שנשלח, נכשל או בוטל ב-14 הימים האחרונים.\nמרכזת רואה רק מבחנים במקצועות שלה (גם כשהיא מחליפה), מזכירה רואה הכול.",
+        "operationId": "list_voice_calls_api_voice_calls_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "planned",
+              "enum": [
+                "planned",
+                "recent"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Voice Calls",
+        "tags": [
+          "voice-calls"
+        ]
+      }
+    },
+    "/api/voice-calls/{call_id}/cancel": {
+      "post": {
+        "description": "המרכזת מבטלת את הצינתוק של המבחנים שלה (042). לא נשלחת הודעה לתלמידה.",
+        "operationId": "cancel_voice_call_api_voice_calls__call_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Voice Call",
+        "tags": [
+          "voice-calls"
+        ]
       }
     },
     "/health": {
