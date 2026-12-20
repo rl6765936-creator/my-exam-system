@@ -21,7 +21,7 @@ from sqlalchemy.orm import Query, Session
 from .clock import today, utcnow
 from .config import settings
 from .db import get_db
-from .models import Availability, Event, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
+from .models import Availability, Event, EventStatus, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -236,6 +236,13 @@ def is_kodesh_domain(event: Event) -> bool:
 
 def created_on_behalf(event: Event) -> bool:
     return event.typed_by_id is not None and event.typed_by_id != event.owner_id
+
+
+def require_visible_event(user: User, event: Event) -> None:
+    """מועד לא סופי הוא טיוטה פרטית (עסקי §5.1.2): רק בעלת האירוע, ומי שהקלידה אותו בשמה (החלטה 405).
+    כל השאר מקבלות 404, גם בפעולה ולא רק בצפייה, כדי שלא יידעו שהטיוטה קיימת (החלטה 985)."""
+    if event.status == EventStatus.draft and user.id not in (event.owner_id, event.typed_by_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "האירוע לא נמצא")
 
 
 def can_manage_event(db: Session, user: User, event: Event) -> bool:
