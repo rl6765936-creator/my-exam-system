@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import os
 from datetime import date, datetime
 from typing import Any
@@ -42,6 +43,8 @@ from . import files
 from .excel import table_xlsx
 from .history import record
 from .notify import notify, secretaries
+
+log = logging.getLogger(__name__)
 
 TEMPLATES: dict[str, "Template"] = {}
 
@@ -114,14 +117,20 @@ def parse_xlsx(content: bytes) -> list[dict]:
     return [row for _, row in parse_xlsx_lines(content)]
 
 
-def parse_xlsx_lines(content: bytes) -> list[tuple[int, dict]]:
-    """(מספר השורה באקסל, השורה). שורות ריקות מדולגות, אבל המספור נשאר כמו בקובץ."""
+def _xlsx_rows(content: bytes) -> list[tuple]:
+    """שורות הגיליון הראשון. read_only קורא את הגיליון רק ב-iter_rows, ולכן גם הקריאה בתוך ה-try:
+    גיליון פגום (XML קטוע) הוא קובץ לא תקין (400), לא שגיאת שרת."""
     try:
         wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        return list(wb.worksheets[0].iter_rows(values_only=True))
     except Exception:
         bad("הקובץ אינו קובץ אקסל תקין (xlsx)")
-    ws = wb.worksheets[0]
-    rows = list(ws.iter_rows(values_only=True))
+        raise  # לא מגיעים לכאן: bad זורקת
+
+
+def parse_xlsx_lines(content: bytes) -> list[tuple[int, dict]]:
+    """(מספר השורה באקסל, השורה). שורות ריקות מדולגות, אבל המספור נשאר כמו בקובץ."""
+    rows = _xlsx_rows(content)
     if not rows:
         return []
     header = [cell(h) for h in rows[0]]
@@ -212,9 +221,9 @@ def keep_columns(content: bytes, allowed: list[str]) -> bytes:
     """עותק של הקובץ (הגיליון הראשון) רק עם העמודות המותרות. מספרי השורות לא משתנים."""
     try:
         wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        rows = list(wb.worksheets[0].iter_rows(values_only=True))
     except Exception:
         bad("הקובץ אינו קובץ אקסל תקין (xlsx)")
-    rows = list(wb.worksheets[0].iter_rows(values_only=True))
     if not rows:
         return content
     keep = [i for i, h in enumerate(rows[0]) if cell(h) in allowed]
@@ -262,16 +271,26 @@ def process(db: Session, import_id: int) -> dict:
         return {"skipped": True}  # אידמפוטנטית: כבר פוענח, בוטל או נמחק
     try:
         assert job.file is not None
-        parse_rows(db, job, _lines(template(job.kind), files.read_file(job.file), job.filename))
+        with db.begin_nested():  # כישלון באמצע הפענוח לא משאיר שורות חלקיות
+            parse_rows(db, job, _lines(template(job.kind), files.read_file(job.file), job.filename))
     except HTTPException as e:
-        job.status = ImportStatus.cancelled
-        job.error = str(e.detail)[:500]
-        notify(db, job.user, "import_ready", f"הייבוא של {job.filename} נכשל", body=job.error, link=_link(job),
-               ref_type="import", ref_id=job.id)
-        return {"error": job.error}
+        return _failed(db, job, str(e.detail))
+    except Exception:
+        # רשת ביטחון: שגיאה לא צפויה לא משאירה את הייבוא "בפענוח" לתמיד (החלטה 990)
+        log.exception("פענוח ייבוא %s נכשל", job.id)
+        return _failed(db, job, "שגיאה לא צפויה בפענוח הקובץ. אפשר לנסות להעלות אותו שוב")
     notify(db, job.user, "import_ready", f"התצוגה המקדימה של {job.filename} מוכנה", link=_link(job),
            ref_type="import", ref_id=job.id)
     return {"counts": job.counts}
+
+
+def _failed(db: Session, job: ImportJob, error: str) -> dict:
+    job.counts = None
+    job.status = ImportStatus.cancelled
+    job.error = error[:500]
+    notify(db, job.user, "import_ready", f"הייבוא של {job.filename} נכשל", body=job.error, link=_link(job),
+           ref_type="import", ref_id=job.id)
+    return {"error": job.error}
 
 
 def _link(job: ImportJob) -> str:

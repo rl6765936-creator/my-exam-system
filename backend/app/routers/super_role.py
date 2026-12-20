@@ -27,8 +27,16 @@ class DecideIn(BaseModel):
     reason: str | None = None
 
 
-@router.post("/requests/decide")
+class DecideOut(BaseModel):
+    ok: bool = True
+    # cancelled: ביקשת לאשר, אבל הבדיקה החוזרת מצאה שהמצב השתנה, והבקשה בוטלה במקום לאשר (החלטה 1001)
+    status: Literal["approved", "rejected", "cancelled"]
+    reason: str | None = None
+
+
+@router.post("/requests/decide", response_model=DecideOut)
 def decide(body: DecideIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
-    svc.decide(db, body.type, body.id, user, body.approve, body.reason)
+    """200 גם כשהבקשה בוטלה בבדיקה החוזרת: הביטול נשמר (לא 409, שהיה מבטל את השמירה), והסטטוס אומר שלא אושרה."""
+    out = svc.decide(db, body.type, body.id, user, body.approve, body.reason)
     db.commit()
-    return {"ok": True}
+    return DecideOut(**out)

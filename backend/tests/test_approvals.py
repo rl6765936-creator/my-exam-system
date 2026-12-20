@@ -503,6 +503,39 @@ def test_pending_votes_move_to_substitute_and_return_automatically(client, as_, 
     db.commit()
 
 
+def test_urgent_request_rerouted_to_substitute_is_mailed(client, as_, db, no_availability):
+    """FIX27 (החלטות 507, 1002): בקשה דחופה שעוברת למחליפה נשלחת אליה גם במייל מיד, כמו ביצירת הבקשה."""
+    dvora = _user(db, "dvora")
+    d = _day(db)
+    req, _ = _request(client, as_, db, d, urgent=True)
+    title = _body(db, "chana", d)["title"]
+    assert not _mails(db, "dvora", title)
+    assert client.put("/api/me/availability", headers=as_("miriam"),
+                      json={"until": (today() + timedelta(days=3)).isoformat(),
+                            "substitute_id": dvora.id}).status_code == 200
+    db.expire_all()
+    assert db.query(Notification).filter_by(user_id=dvora.id, kind="approval_request", ref_id=req.id).count() == 1
+    mails = _mails(db, "dvora", title)
+    assert mails and f"/approvals/{req.id}" in mails[0].html
+    db.query(ApprovalRequest).filter_by(id=req.id).update({"status": RequestStatus.cancelled})
+    db.commit()
+
+
+def test_regular_request_rerouted_to_substitute_is_not_mailed(client, as_, db, no_availability):
+    """בקשה רגילה שעוברת למחליפה: רק בפעמון, והמייל בסיכום היומי (החלטה 507)."""
+    dvora = _user(db, "dvora")
+    d = _day(db)
+    req, _ = _request(client, as_, db, d)
+    assert client.put("/api/me/availability", headers=as_("miriam"),
+                      json={"until": (today() + timedelta(days=3)).isoformat(),
+                            "substitute_id": dvora.id}).status_code == 200
+    db.expire_all()
+    assert db.query(Notification).filter_by(user_id=dvora.id, kind="approval_request", ref_id=req.id).count() == 1
+    assert not _mails(db, "dvora", _body(db, "chana", d)["title"])
+    db.query(ApprovalRequest).filter_by(id=req.id).update({"status": RequestStatus.cancelled})
+    db.commit()
+
+
 def test_substitute_of_substitute_follows_the_chain(db, no_availability):
     miriam, dvora, esther = (_user(db, u) for u in ("miriam", "dvora", "esther"))
     until = today() + timedelta(days=5)

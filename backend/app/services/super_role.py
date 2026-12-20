@@ -37,6 +37,7 @@ TOO_EARLY = "אפשר להחליט במקום המרכזת רק בקשה דחו�
 OWN_REQUEST = "אי אפשר להחליט בבקשה ששלחת בעצמך"
 
 HISTORY = {True: "אישור של תפקיד-על במקום המרכזת", False: "דחייה של תפקיד-על במקום המרכזת"}
+NOT_APPROVED = "ניסיון אישור של תפקיד-על במקום המרכזת: הבקשה לא אושרה, כי המצב השתנה והיא בוטלה"
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class Pending:
     submitters: set[int | None]
     history: tuple[str, int]
     link: str | None
-    run: Callable[[User, bool, str], None]
+    run: Callable[[User, bool, str], bool | None]  # False = ההחלטה לא בוצעה (בקשה שהתבטלה בבדיקה החוזרת)
 
 
 def answer_late(db: Session, created_at: datetime, sd: SchoolDays | None = None) -> bool:
@@ -143,8 +144,10 @@ def pending(db: Session, user: User) -> list[dict]:
     return sorted(out, key=lambda x: (not x["can_decide"], x["created_at"]))
 
 
-def decide(db: Session, type_: str, id_: int, actor: User, approve: bool, reason: str | None) -> None:
-    """אישור או דחייה במקום המרכזת. בלי commit."""
+def decide(db: Session, type_: str, id_: int, actor: User, approve: bool, reason: str | None) -> dict:
+    """אישור או דחייה במקום המרכזת. בלי commit.
+    מחזירה את התוצאה: approved, ‏rejected, או cancelled כשהבדיקה החוזרת (F5) ביטלה את הבקשה במקום לאשר.
+    בביטול אין "אישור" בהיסטוריה ואין "אישרה במקומך": כולן כבר קיבלו הודעה שהבקשה בוטלה (החלטות 502, 1001)."""
     p = _load(db, type_, id_)
     if actor.id in p.submitters:
         forbid(OWN_REQUEST)
@@ -154,10 +157,17 @@ def decide(db: Session, type_: str, id_: int, actor: User, approve: bool, reason
     if not reason:
         bad("סיבה היא שדה חובה")
     coordinators = p.coordinators  # לפני הביצוע: אחריו כבר אין קולות פתוחים
-    p.run(actor, approve, reason)
+    on_behalf = {"on_behalf_of": ", ".join(u.full_name for u in coordinators)}
+    if p.run(actor, approve, reason) is False:
+        req = db.get(ApprovalRequest, id_)
+        stale = req.close_reason if req else None
+        record(db, p.history[0], p.history[1], NOT_APPROVED, actor=actor, reason=reason,
+               new={**on_behalf, "stale": stale})
+        return {"status": "cancelled", "reason": stale}
     record(db, p.history[0], p.history[1], HISTORY[approve], actor=actor, approver=actor,
-           reason=reason, new={"on_behalf_of": ", ".join(u.full_name for u in coordinators)})
+           reason=reason, new=on_behalf)
     for u in coordinators:
         if u.id != actor.id:
             notify(db, u, "decided_by_super_role", f"{actor.full_name} {"אישרה" if approve else "דחתה"} במקומך: {p.title}",
                    body=f"{p.subtitle}\nסיבה: {reason}", link=p.link)
+    return {"status": "approved" if approve else "rejected", "reason": None}
