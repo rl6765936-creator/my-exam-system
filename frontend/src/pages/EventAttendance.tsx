@@ -3,6 +3,7 @@ import { api, download, patch, post } from '../api'
 import { ImportPreview, type ImportView } from '../components/ImportPreview'
 import { dateTime } from '../dates'
 import { useApi } from '../hooks'
+import { matchFailed, parseNationalIds } from '../failedList'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 import { Empty, Loading, Modal, useAct } from '../ui'
@@ -21,8 +22,9 @@ export type ResultRow = {
 export type ResultsView = {
   event_id: number
   list_status: 'none' | 'pending' | 'approved'
-  can_approve: boolean
-  approver: string | null
+  stage: 'attendance' | 'failed' | 'done'
+  can_enter_failed: boolean
+  allowed_statuses: string[]
   approved_by: string | null
   approved_at: string | null
   store_score: boolean
@@ -30,12 +32,12 @@ export type ResultsView = {
   rows: ResultRow[]
 }
 
-const EDITABLE = ['not_entered', 'present', 'absent', 'passed', 'failed']
 const tone = (s: string) => (s === 'absent' || s === 'failed' ? 'bad' : s === 'passed' ? 'ok' : s === 'postponed' ? 'mark' : '')
 
 /**
- * לשונית "נוכחות ותוצאות" בדף המבחן (Issue #144): ייבוא הקובץ של המורה (019), טבלת המשתתפות עם תיקון
- * ידני וסינון "טרם הוזן" (020), ואישור הרשימה בידי מרכזת המקצוע (021). ההרשאות נבדקות בשרת.
+ * לשונית "נוכחות ותוצאות" בדף המבחן, בשני שלבים (U1 #184; Issue #144): 1. נוכחות – ייבוא הקובץ או עדכון
+ * ידני (נכחה / נעדרה); 2. רשימת מי שלא עברה לפי ת"ז, וכל שאר מי שנכחו "עברה". אין אישור של מרכזת.
+ * ההרשאות נבדקות בשרת.
  */
 export function EventAttendance({ eventId }: { eventId: number }) {
   const X = T.attendance
@@ -44,6 +46,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ImportView | null>(null)
   const [onlyMissing, setOnlyMissing] = useState(false)
+  const [failedText, setFailedText] = useState('')
   const [confirm, setConfirm] = useState(false)
   if (!data) return <Loading error={error} />
 
@@ -57,9 +60,13 @@ export function EventAttendance({ eventId }: { eventId: number }) {
     const p = await act(() => api<ImportView>(`/events/${eventId}/results/import`, { form: fd }))
     if (p) setPreview(p)
   }
-  const approve = async () => {
-    if (await act(() => post(`/events/${eventId}/results/approve`), X.approved)) {
+  const ids = parseNationalIds(failedText)
+  const match = matchFailed(ids, data.rows)
+  const present = data.rows.filter((r) => r.status === 'present').length
+  const saveFailed = async () => {
+    if (await act(() => post(`/events/${eventId}/results/failed`, { national_ids: ids }), X.failedSaved)) {
       setConfirm(false)
+      setFailedText('')
       reload()
     }
   }
@@ -73,23 +80,39 @@ export function EventAttendance({ eventId }: { eventId: number }) {
           <span key={k} className={'tag ' + tone(k)}>{X.status[k]}: <b className="num">{c[k] ?? 0}</b></span>
         ))}
         <span className="grow" />
-        <span className={'tag ' + (data.list_status === 'approved' ? 'ok' : data.list_status === 'pending' ? 'mark' : '')}>
-          {X.listLabel} {X.list[data.list_status]}
+        <span className={'tag ' + (data.stage === 'done' ? 'ok' : data.stage === 'failed' ? 'mark' : '')} data-testid="stage">
+          {X.stage[data.stage]}
         </span>
-        {data.can_approve && (
-          <button className="btn primary" onClick={() => setConfirm(true)}>
-            {X.approve} ({X.approveSummary(c.absent ?? 0, c.failed ?? 0)})
-          </button>
-        )}
       </div>
-      {data.list_status === 'pending' && !data.can_approve && data.approver && (
-        <div className="note plain">{X.waitingFor(data.approver)}</div>
-      )}
-      {data.list_status === 'approved' && data.approved_by && (
-        <div className="note plain">{X.approvedBy(data.approved_by, dateTime(data.approved_at ?? ''))}</div>
+      <div className="note plain">{X.stageHelp[data.stage]}</div>
+      {data.stage === 'done' && data.approved_by && (
+        <div className="note plain">{X.doneBy(data.approved_by, dateTime(data.approved_at ?? ''))}</div>
       )}
 
-      <div className="card flat row wrap">
+      {data.stage === 'failed' && (
+        <div className="card flat stack-sm">
+          <b>{X.failedTitle}</b>
+          {!data.can_enter_failed ? (
+            <div className="note">{X.failedNeedsAttendance(c.not_entered ?? 0)}</div>
+          ) : (
+            <>
+              <span className="faint">{X.failedHint}</span>
+              <textarea aria-label={X.failedLabel} value={failedText} onChange={(x) => setFailedText(x.target.value)}
+                style={{ minHeight: 70 }} />
+              {match.unknown.length > 0 && <div className="err" role="alert">{X.failedUnknown(match.unknown.join(', '))}</div>}
+              {match.notPresent.length > 0 && (
+                <div className="err" role="alert">{X.failedNotPresent(match.notPresent.map((r) => r.name).join(', '))}</div>
+              )}
+              <div className="row">
+                <button className="btn primary" disabled={match.unknown.length > 0 || match.notPresent.length > 0}
+                  onClick={() => setConfirm(true)}>{X.failedCheck}</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {data.stage !== 'done' && <div className="card flat row wrap">
         <b>{X.importTitle}</b>
         <button className="btn sm" onClick={() => act(() => download(`/events/${eventId}/results/template.xlsx`, `נוכחות-${eventId}.xlsx`))}>
           {X.template}
@@ -97,7 +120,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
         <input type="file" accept=".xlsx" aria-label={X.importTitle}
           onChange={(x) => { setFile(x.target.files?.[0] || null); setPreview(null) }} />
         <button className="btn sm" disabled={!file} onClick={doPreview}>{X.preview}</button>
-      </div>
+      </div>}
       {preview && <ImportPreview p={preview} onDone={() => { setPreview(null); setFile(null); reload() }} />}
 
       <label className="row">
@@ -123,7 +146,8 @@ export function EventAttendance({ eventId }: { eventId: number }) {
                   <td>
                     {r.status !== 'postponed' && (
                       <select aria-label={`${X.cols.edit}: ${r.name}`} value={r.status} onChange={(x) => correct(r, x.target.value)}>
-                        {EDITABLE.map((s) => <option key={s} value={s}>{X.status[s]}</option>)}
+                        {!data.allowed_statuses.includes(r.status) && <option value={r.status} disabled>{X.status[r.status]}</option>}
+                        {data.allowed_statuses.map((s) => <option key={s} value={s}>{X.status[s]}</option>)}
                       </select>
                     )}
                   </td>
@@ -135,16 +159,17 @@ export function EventAttendance({ eventId }: { eventId: number }) {
       )}
 
       {confirm && (
-        <Modal title={X.approveTitle} onClose={() => setConfirm(false)}>
+        <Modal title={X.failedConfirmTitle} onClose={() => setConfirm(false)}>
           <div className="stack">
             <div className="row wrap">
-              <span className="tag bad">{X.status.absent}: <b className="num">{c.absent ?? 0}</b></span>
-              <span className="tag bad">{X.status.failed}: <b className="num">{c.failed ?? 0}</b></span>
+              <span className="tag bad">{X.failedSummary(match.matched.length, present - match.matched.length)}</span>
             </div>
-            {(c.not_entered ?? 0) > 0 && <div className="note">{X.approveNotEntered(c.not_entered)}</div>}
-            <div className="note plain">{X.approveNote}</div>
+            {match.matched.length ? (
+              <ul>{match.matched.map((r) => <li key={r.student_id}>{r.name} <span className="faint num">{maskNationalId(r.national_id)}</span></li>)}</ul>
+            ) : <div className="note">{X.failedNone}</div>}
+            <div className="note plain">{X.failedNote}</div>
             <div className="row">
-              <button className="btn primary" onClick={approve}>{X.approveConfirm}</button>
+              <button className="btn primary" onClick={saveFailed}>{X.failedConfirm}</button>
               <button className="btn ghost" onClick={() => setConfirm(false)}>{T.imports.cancel}</button>
             </div>
           </div>

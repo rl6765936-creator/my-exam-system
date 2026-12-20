@@ -19,7 +19,7 @@ from ..clock import now, today
 from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalRequest, Availability, Clash, Debt, DebtStatus, Event, EventStatus,
-    ExceptionRequest, GroupType, InstitutionDay, ListStatus, MakeupRequest, MakeupSlot,
+    GroupType, InstitutionDay, ListStatus, MakeupSlot,
     MRStatus, PostponeRequest, PostponeStatus, RequestStatus, SlotChangeRequest, SlotStatus, User,
     GradReminder,
 )
@@ -67,7 +67,7 @@ def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
                 "approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {ev.title}",
                 (f"מול {', '.join(c['title'] for c in my_events)} · " if my_events else "")
                 + f"{fmt_date(date.fromisoformat(target))} · {affected} תלמידות מושפעות",
-                urgent=r.urgent, due=r.due_at, link=f"/events/{ev.id}", actions=["approve", "reject", "details"],
+                urgent=r.urgent, due=r.due_at, link=f"/approvals/{r.id}", actions=["approve", "reject", "details"],
                 data={"kind": r.kind.value, "requester_phone": r.requester.phone},
                 for_name=_for_name(db, user, d.approver_id), created=r.created_at))
             break
@@ -92,52 +92,66 @@ def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
     return out
 
 
-def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
-    from .after_exam import approver_for_list, list_counts
-    out = []
+def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
+    return _eligibility(db, user, ids, in_person=False)
+
+
+def p_eligibility_in_person(db: Session, user: User, ids: set[int]) -> list[dict]:
+    return _eligibility(db, user, ids, in_person=True)
+
+
+def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> list[dict]:
+    """בקשות השלמה (M3, ומאז M4 עם יום וסיבה): פריט אחד מקובץ, עם שורה לכל בקשה, ופעולות מאושר / לא מאושר /
+    "תגשי אליי". בקשות של מרכזת שבחרה "חובה להגיע אליה" (U2) – בפריט נפרד, עם קישור לחיפוש לפי ת"ז.
+    היעד: יום לפני יום ההשלמה הקרוב שנבחר (אחרי זה הבקשה פגה), ואם אין – הוותיקה + makeups.eligibility_reminder_days."""
+    from .coordinator_prefs import APPROVAL_IN_PERSON
+    from .makeup_placement import approval_mode
+    from .makeup_requests import eligibility_queue, queue_row
     sd = SchoolDays(db)
-    for e in db.query(Event).filter(Event.list_status == ListStatus.pending).all():
-        appr = approver_for_list(db, e)
-        if not appr or appr.id not in ids:
-            continue
-        c = list_counts(db, e)
-        due = sd.add(e.list_pending_since, app_settings.get("attendance.list_reminder_school_days", db)) if e.list_pending_since else None
-        out.append(_item("list", e.id, f"רשימת נוכחות לאישור: {e.title}",
-                         f"{fmt_date(e.date)} · {c['absent']} נעדרו · {c['failed']} לא עברו · {c['not_entered']} טרם הוזן",
-                         due=datetime.combine(due, datetime.min.time()) if due else None,
-                         link=f"/events/{e.id}?tab=attendance", actions=["open"],
-                         for_name=_for_name(db, user, appr.id)))
+    mrs = eligibility_queue(db, my_subject_ids(db, user), ids)
+    out: list[dict] = []
+    group = [mr for mr in mrs if (approval_mode(db, mr.debt) == APPROVAL_IN_PERSON) == in_person]
+    if group:
+        rows = [queue_row(db, mr, sd) for mr in group]
+        oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
+        days = [mr.slot.date for mr in group if mr.slot is not None]
+        due = (min(days) - timedelta(days=1)) if days else sd.add(oldest.date(),
+                                                                  app_settings.get("makeups.eligibility_reminder_days", db))
+        overdue = sum(1 for r in rows if r["overdue"])
+        if in_person:
+            out.append(_item("eligibility_in_person", 0, f"{len(rows)} בקשות השלמה – התלמידות צריכות להגיע אלייך",
+                             ", ".join(r["student"] for r in rows), actions=["open"], data={"rows": rows},
+                             due=datetime.combine(due, datetime.min.time()), created=oldest,
+                             link="/coordinator/makeup-lookup"))
+        else:
+            out.append(_item("eligibility", 0, f"{len(rows)} בקשות השלמה", None,
+                             actions=["approve_all", "approve", "reject", "see_me"],
+                             due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest,
+                             link="/coordinator/eligibility", tag=f"תזכורת: {overdue} ממתינות זמן רב" if overdue else None))
     return out
 
 
-def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
-    """בקשות זכאות להשלמה (M3): פריט אחד מקובץ, עם שורה לכל בקשה (כולל ניסיונות קודמים ותוצאותיהם).
-    היעד: הבקשה הוותיקה + makeups.eligibility_reminder_days ימי לימודים. בקשה שעברה אותו מסומנת overdue."""
-    from .makeup_requests import eligibility_queue, queue_row
-    sd = SchoolDays(db)
-    rows = [queue_row(db, mr, sd) for mr in eligibility_queue(db, my_subject_ids(db, user), ids)]
-    if not rows:
-        return []
-    oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
-    due = sd.add(oldest.date(), app_settings.get("makeups.eligibility_reminder_days", db))
-    overdue = sum(1 for r in rows if r["overdue"])
-    return [_item("eligibility", 0, f"{len(rows)} בקשות זכאות להשלמה", None, actions=["approve_all", "approve", "reject"],
-                  due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest,
-                  link="/coordinator/eligibility", tag=f"תזכורת: {overdue} ממתינות זמן רב" if overdue else None)]
-
-
-def p_exceptions(db: Session, user: User, ids: set[int]) -> list[dict]:
+def p_makeup_changes(db: Session, user: User, ids: set[int]) -> list[dict]:
+    """בקשות להחלפת יום או לביטול של שיבוץ להשלמה שהמרכזת אישרה (M4, החלטה 317)."""
+    subj = my_subject_ids(db, user)
     out = []
-    for ex in db.query(ExceptionRequest).filter(ExceptionRequest.status == "pending").all():
-        if ex.approver_id not in ids:
+    for cr in db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").all():
+        mr = cr.request
+        d = mr.debt
+        if not ((d.subject_id is not None and d.subject_id in subj) or (d.subject_id is None and d.event.owner_id in ids)):
             continue
-        mr = ex.request
-        from .makeup import makeups_on_day
-        others = makeups_on_day(db, mr.debt.student_id, mr.slot.date, exclude_mr=mr.id)
-        out.append(_item("exception", ex.id, f"בקשת חריגה (מבחן שלישי ביום): {mr.debt.student.full_name}",
-                         f"{mr.debt.event.title} · {fmt_date(mr.slot.date)} · יחד עם: " + ", ".join(o.debt.event.title for o in others),
-                         due=datetime.combine(mr.slot.date, datetime.min.time()), actions=["approve", "reject"],
-                         for_name=_for_name(db, user, ex.approver_id), created=ex.created_at))
+        old = f"{fmt_date(mr.slot.date)} {fmt_time(mr.slot.time)}" if mr.slot else "—"
+        if cr.kind == "change" and cr.new_slot is not None:
+            title = f"החלפת יום השלמה: {d.student.full_name}"
+            sub = f"{d.event.title} · מ-{old} ל-{fmt_date(cr.new_slot.date)} {fmt_time(cr.new_slot.time)}"
+            due = cr.new_slot.date - timedelta(days=1)
+        else:
+            title = f"ביטול שיבוץ להשלמה: {d.student.full_name}"
+            sub = f"{d.event.title} · {old} · סיבה: {cr.reason}"
+            due = mr.slot.date - timedelta(days=1) if mr.slot else None
+        out.append(_item("makeup_change", cr.id, title, sub, actions=["approve", "reject"],
+                         due=datetime.combine(due, datetime.min.time()) if due else None, created=cr.created_at,
+                         for_name=_for_name(db, user, d.subject.coordinator_id if d.subject else d.event.owner_id)))
     return out
 
 
@@ -214,9 +228,9 @@ def unregister_provider(type_: str) -> None:
 for _t, _l, _f in [
     ("approval", "אישור התנגשות", p_approvals),
     ("postpone", "בקשת דחייה", p_postpone),
-    ("list", "רשימת נוכחות", p_lists),
-    ("eligibility", "זכאות להשלמה", p_eligibility),
-    ("exception", "חריגה", p_exceptions),
+    ("eligibility", "בקשות השלמה", p_eligibility),
+    ("eligibility_in_person", "בקשות השלמה – להגיע אלייך", p_eligibility_in_person),
+    ("makeup_change", "החלפת יום השלמה", p_makeup_changes),
     ("draft", "מועד לא סופי", p_drafts),
     ("missing_form", "טופס השלמה", p_missing_forms),
     ("import_clash", "התנגשות מהלוח המיובא", p_import_clashes),
@@ -351,7 +365,7 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
                     for e in day_evs if e.status == EventStatus.published)
         slots = []
         for s in db.query(MakeupSlot).filter(MakeupSlot.date == d, MakeupSlot.status != SlotStatus.cancelled).all():
-            cnt = len([m for m in slot_examinees(db, s, (MRStatus.placed, MRStatus.awaiting_placement))
+            cnt = len([m for m in slot_examinees(db, s, (MRStatus.placed,))
                        if m.debt.subject_id in subj])
             if cnt:
                 slots.append({"id": s.id, "time": fmt_time(s.time), "count": cnt})
@@ -398,18 +412,22 @@ def counters(db: Session, user: User) -> list[dict]:
 
 def secretary_today(db: Session) -> list[dict]:
     from .makeup_sessions import missing_forms
-    assign = db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_placement).count()
     past = db.query(MakeupSlot).filter(MakeupSlot.status == SlotStatus.held).count()
     rows = queue_query(db).count()
-    changes = db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").count()
     rem = db.query(GradReminder).filter(GradReminder.status == "prepared").count()
     lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
+    from .approvals import secretary_may_approve
+    overdue = sum(1 for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).all()
+                  if secretary_may_approve(db, r))
     return [
-        {"key": "assignments", "label": "שיבוצים לאישור", "value": assign, "link": "/secretary/assignments"},
         {"key": "missing_forms", "label": "מועדים קרובים בלי טופס", "value": len(missing_forms(db)), "link": "/makeup-sessions"},
         {"key": "no_results", "label": "מועדים שעברו ואין להם תוצאות", "value": past, "link": "/makeup-sessions"},
         {"key": "grad_reminder", "label": "תזכורת לבוגרות שמחכה", "value": rem, "link": "/secretary/graduates"},
         {"key": "queue", "label": "שורות ייבוא לטיפול", "value": rows, "link": "/secretary/queue"},
-        {"key": "slot_changes", "label": "בקשות שינוי וביטול שיבוץ", "value": changes, "link": "/secretary/assignments"},
-        {"key": "lists", "label": "רשימות שלא אושרו 3 ימי לימודים", "value": lists, "link": "/board"},
+        # U1: נוכחות שהוזנה ועוד אין רשימת מי שלא עברה, אחרי התזכורת (attendance.list_reminder_school_days)
+        {"key": "lists", "label": "מבחנים שעוד אין להם רשימת מי שלא עברה", "value": lists,
+         "link": "/board"},
+        # E4 (#154, החלטה 505): מרכזת שלא ענתה בזמן – המזכירה רשאית לאשר במקומה
+        {"key": "approvals_overdue", "label": "בקשות אישור שהמרכזת לא ענתה בזמן", "value": overdue,
+         "link": "/approvals"},
     ]

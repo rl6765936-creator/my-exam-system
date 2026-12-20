@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..config import settings
-from ..services import app_settings, auth_security
+from ..services import app_settings, auth_security, coordinator_prefs
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -175,6 +175,30 @@ def save_settings(body: SettingsIn, user: User = Depends(require_roles(*STAFF)),
     return user.settings
 
 
+# ---------------- ההגדרות האישיות של המרכזת (U2, #185) ----------------
+# כל מרכזת רואה ומשנה רק את שלה: אין מזהה משתמשת בכתובת, וכל תפקיד אחר מקבל 403 (החלטה 567).
+
+class CoordinatorPrefsIn(BaseModel):
+    values: dict[str, Any]
+
+
+@router.get("/me/coordinator-settings")
+def my_coordinator_settings(user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    return coordinator_prefs.listing(db, user)
+
+
+@router.put("/me/coordinator-settings")
+def save_my_coordinator_settings(body: CoordinatorPrefsIn, user: User = Depends(require_roles(Role.coordinator)),
+                                 db: Session = Depends(get_db)):
+    try:
+        coordinator_prefs.set_values(db, user, body.values, actor=user)
+    except coordinator_prefs.PrefError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return coordinator_prefs.listing(db, user)
+
+
 # ---------------- זמינות ומחליפה (072) ----------------
 
 class AvailabilityIn(BaseModel):
@@ -185,38 +209,16 @@ class AvailabilityIn(BaseModel):
 @router.put("/me/availability")
 def set_availability(body: AvailabilityIn, user: User = Depends(require_roles(Role.coordinator)),
                      db: Session = Depends(get_db)):
+    """"לא זמינה עד" ומחליפה (072). המימוש: services/approvals.set_availability (E4)."""
     from datetime import date
-    av = db.query(Availability).filter_by(user_id=user.id).first()
-    if body.until is None:
-        if av:
-            # "חזרתי מוקדם": הודעה חד-פעמית על מה שהמחליפה החליטה
-            decided = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
-                                                        ApprovalDecision.acting_id == av.substitute_id,
-                                                        ApprovalDecision.decided_at.isnot(None)).count()
-            if decided:
-                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/")
-            record(db, "user", user.id, "חזרה מהיעדרות", actor=user)
-            db.delete(av)
-        db.commit()
-        return {"ok": True}
-    if not body.substitute_id:
-        bad("אי אפשר לסמן \"לא זמינה\" בלי לבחור מרכזת מחליפה")
-    sub = db.get(User, body.substitute_id)
-    if sub is None or not sub.has(Role.coordinator) or sub.id == user.id or not sub.active:
-        bad("יש לבחור מרכזת מחליפה אחרת")
-    until = date.fromisoformat(body.until)
-    if av is None:
-        av = Availability(user_id=user.id, unavailable_until=until, substitute_id=sub.id)
-        db.add(av)
-    else:
-        av.unavailable_until, av.substitute_id = until, sub.id
-    # בקשות שכבר ממתינות – מנותבות למחליפה
-    for d in db.query(ApprovalDecision).join(ApprovalRequest).filter(
-            ApprovalDecision.approver_id == user.id, ApprovalDecision.decision.is_(None),
-            ApprovalRequest.status == RequestStatus.pending).all():
-        d.acting_id = sub.id
-    record(db, "user", user.id, "לא זמינה עד", actor=user, new={"until": until, "substitute": sub.full_name})
-    notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {until.strftime('%d.%m.%Y')}", link="/")
+    from ..services import approvals
+    until = None
+    if body.until:
+        try:
+            until = date.fromisoformat(body.until)
+        except ValueError:
+            bad("תאריך לא תקין")
+    approvals.set_availability(db, user, until, body.substitute_id)
     db.commit()
     return {"ok": True}
 

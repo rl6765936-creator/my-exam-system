@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC_14 = {
     "approval.response_hours.normal": 48,
     "approval.response_hours.urgent": 12,
-    "approval.urgent_if_days_before": 3,
+    "approval.urgent_if_days_before": 2,  # E4 (#154): הצעת האפיון 18.12 §3 (היה 3)
     "alternatives.count": 3,
     "alternatives.window_school_days": 20,
     "chain.max_swaps": 2,
@@ -30,7 +30,7 @@ SPEC_14 = {
     "voice.default_timing": "1_day",
     "results.store_score": False,
     "postponement.secretary_review": False,
-    "digest.send_time": "07:00",
+    "digest.send_time": "22:00",  # U2 (#185): הצעת האפיון 18.12 §5 (היה 07:00)
     "graduates.reminder_dates": [[1, 9], [1, 3]],  # 1.9 ו-1.3 (יום.חודש)
     "payments.enabled": False,
 }
@@ -71,6 +71,8 @@ SETTINGS_MIGRATIONS = {
     "c3a7f1e2d107_auth_security.py": "NEW_SETTINGS",
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
     "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
+    "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
+    "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
 }
 
 
@@ -199,16 +201,22 @@ def test_nullable_number_accepts_empty(client, as_, restore):
 # ---------- ההגדרות משפיעות על המערכת ----------
 
 def test_approval_due_follows_settings(db, as_, client, restore):
-    from app.services.events import request_due
+    from app.services.approvals import deadline_after, response_due
+    from app.clock import frozen
 
-    far = today() + timedelta(days=30)
-    urgent, due = request_due(far, False)
-    assert not urgent and abs((due - now()) - timedelta(hours=48)) < timedelta(minutes=1)
-    urgent, due = request_due(today() + timedelta(days=1), False)  # פחות מ-3 ימים ← דחופה
-    assert urgent and abs((due - now()) - timedelta(hours=12)) < timedelta(minutes=1)
-    client.put("/api/settings/approval.response_hours.normal", json={"value": 24}, headers=as_("rivka"))
-    _, due = request_due(far, False)
-    assert abs((due - now()) - timedelta(hours=24)) < timedelta(minutes=1)
+    with frozen(now()):
+        far = today() + timedelta(days=30)
+        urgent, due = response_due(db, far, False)
+        assert not urgent and due == deadline_after(db, now(), 48)  # בשעות של ימי לימודים (F4, החלטה 503)
+        urgent, due = response_due(db, today() + timedelta(days=1), False)  # יומיים או פחות ← דחופה
+        assert urgent and due == deadline_after(db, now(), 12)
+        client.put("/api/settings/approval.response_hours.normal", json={"value": 24}, headers=as_("rivka"))
+        db.expire_all()
+        _, due = response_due(db, far, False)
+        assert due == deadline_after(db, now(), 24)
+        client.put("/api/settings/approval.school_hours_only", json={"value": False}, headers=as_("rivka"))
+        _, due = response_due(db, far, False)
+        assert abs((due - now()) - timedelta(hours=24)) < timedelta(minutes=1)
 
 
 def test_default_call_pref_follows_voice_settings(client, as_, restore):

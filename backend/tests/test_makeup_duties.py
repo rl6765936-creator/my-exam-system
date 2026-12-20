@@ -9,12 +9,12 @@ from openpyxl import load_workbook
 from app.clock import now, today
 from app.models import (
     AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, EventParticipant, EventStatus,
-    ExceptionRequest, History, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotChangeRequest,
-    Student, Subject, User,
+    History, MakeupRequest, MakeupSlot, MRStatus, Notification, Student, Subject, User,
 )
 from app.services import after_exam as ae
 from app.services import app_settings, bus
 from app.services import makeup as mk
+from app.services import makeup_placement as placement
 
 COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "hanhala", "talmida"
 
@@ -53,15 +53,26 @@ def _new_exam(db, coordinator=COORD, n=5, days_ago=3) -> Event:
 
 
 def _approved_exam(db, statuses: list[AttStatus], coordinator=COORD) -> tuple[Event, list[Student]]:
+    """מבחן שהתוצאות שלו סופיות (U1): שלב 1 – נכחה / נעדרה, שלב 2 – רשימת מי שלא עברה.
+    "נכחה" ו"עברה" שניהן נכחו ולא ברשימה (אחרי שלב 2 – "עברה"). "טרם הוזן" – משתתפת שנוספה אחרי ההזנה."""
     e = _new_exam(db, coordinator, n=len(statuses))
     coord = _user(db, coordinator)
     sids = sorted(p.student_id for p in e.participants)
-    for sid, st in zip(sids, statuses):
-        if st != AttStatus.not_entered:
-            ae.set_attendance(db, e, sid, st, coord, "manual")
-    ae.mark_list_pending(db, e)  # כמו בייבוא או בהזנה ידנית: הרשימה ממתינה לאישור (A1)
-    ae.approve_list(db, e, coord)
+    late = {sid for sid, st in zip(sids, statuses) if st == AttStatus.not_entered}
+    for p in list(e.participants):
+        if p.student_id in late:
+            e.participants.remove(p)
     db.flush()
+    for sid, st in zip(sids, statuses):
+        if sid not in late:
+            ae.set_attendance(db, e, sid, AttStatus.absent if st == AttStatus.absent else AttStatus.present,
+                              coord, "manual")
+    ae.mark_list_pending(db, e)
+    ae.enter_failed(db, e, {sid for sid, st in zip(sids, statuses) if st == AttStatus.failed}, coord)
+    for sid in late:
+        db.add(EventParticipant(event_id=e.id, student_id=sid))
+    db.flush()
+    db.refresh(e)
     return e, [db.get(Student, sid) for sid in sids]
 
 
@@ -87,9 +98,11 @@ def test_list_approval_creates_open_duty_for_each_absent_and_failed(tx):
     assert set(by_student) == {absent.id, failed.id}
     assert by_student[absent.id].reason == DebtReason.absent
     assert by_student[failed.id].reason == DebtReason.failed
+    # "לא עברה" משובצת אוטומטית (M4, החלטה 318), ולכן כבר "בתהליך"
+    assert by_student[absent.id].status == DebtStatus.open
+    assert by_student[failed.id].status == DebtStatus.in_progress
     for d in by_student.values():
         # מקושרת לתלמידה ולמבחן, עם מקצוע, תאריך (של המבחן), מורה והתמחות (עסקי §7.1.2)
-        assert d.status == DebtStatus.open
         assert (d.subject_id, d.teacher_name, d.event.date) == (e.subject_id, "המורה לבדיקה", e.date)
         assert d.specialization_id == e.subject.specialization_id
 
@@ -97,7 +110,8 @@ def test_list_approval_creates_open_duty_for_each_absent_and_failed(tx):
 def test_list_approval_notifies_each_student_that_got_a_duty(tx):
     e, (absent, failed, present) = _approved_exam(tx, [AttStatus.absent, AttStatus.failed, AttStatus.present])
     for st in (absent, failed):
-        notes = [n for n in _notes(tx, "debt_new", student=st) if e.title in n.title]
+        # "לא עברה": ההודעה יוצאת מהשיבוץ האוטומטי – "שובצת" או "עוד אין יום" (M4, החלטה 318)
+        notes = [n for kind in ("debt_new", "assigned") for n in _notes(tx, kind, student=st) if e.title in n.title]
         assert len(notes) == 1 and notes[0].link == "/me/makeups"
     assert not [n for n in _notes(tx, "debt_new", student=present) if e.title in n.title]
 
@@ -110,15 +124,24 @@ def test_list_approval_again_does_not_duplicate_duties(tx):
     tx.flush()
     assert [d.id for d in _duties(tx, e)] == before
     with pytest.raises(Exception):
-        ae.approve_list(tx, e, _user(tx, COORD))  # אישור שני של אותה רשימה נחסם
+        ae.enter_failed(tx, e, set(), _user(tx, COORD))  # רשימת מי שלא עברה פעם שנייה נחסמת
 
 
-def test_no_duties_before_the_list_is_approved(tx):
+def test_absent_opens_a_duty_immediately_without_approval(tx):
+    """U1 (הצעת אפיון 18.12 §4): "לא עשתה מבחן" לא מחכה לאישור – החובה נפתחת כשהמזכירה מזינה נוכחות,
+    ותיקון ל"נכחה" מבטל אותה. הזנה ראשונה היא לא תיקון: המרכזת לא מקבלת עליה הודעה."""
     e = _new_exam(tx, n=2)
+    coord = _user(tx, COORD)
     sid = sorted(p.student_id for p in e.participants)[0]
-    ae.set_attendance(tx, e, sid, AttStatus.absent, _user(tx, COORD), "manual")
+    ae.set_attendance(tx, e, sid, AttStatus.absent, coord, "manual")
     tx.flush()
-    assert _duties(tx, e) == []  # BR-14: רק אחרי אישור המרכזת
+    (d,) = _duties(tx, e)
+    assert (d.status, d.reason) == (DebtStatus.open, DebtReason.absent)
+    assert not [n for n in _notes(tx, "debt_new", user=coord) if e.title in n.title]
+    ae.set_attendance(tx, e, sid, AttStatus.present, coord, "manual")
+    tx.flush()
+    tx.refresh(d)
+    assert d.status == DebtStatus.cancelled
 
 
 # ---------------- 024: ביטול בתיקון סטטוס ----------------
@@ -147,18 +170,16 @@ def test_correction_cancels_duty_with_reason_and_notifies_student_and_coordinato
 
 def test_correction_cancels_placement_and_call(tx):
     """BR-15: ביטול מדורג – בקשה פעילה, שיבוץ וצינתוק."""
-    e, (st,) = _approved_exam(tx, [AttStatus.failed])
+    e, (st,) = _approved_exam(tx, [AttStatus.absent])
     (d,) = _duties(tx, e)
     coord, sara = _user(tx, COORD), _user(tx, SEC)
-    mr = mk.open_requests(tx, [d], sara)[0]
-    mr.call_pref = CallPref.one_day
-    mk.decide_eligibility(tx, [mr], coord, True, None)
     slot = MakeupSlot(date=today() + timedelta(days=10), time=time(10, 0), created_by_id=sara.id)
     slot.subjects = [e.subject]
     tx.add(slot)
     tx.flush()
-    mk.pick_slot(tx, mr, slot, sara)
-    mk.approve_assignment(tx, mr, sara)
+    mr = placement.request_makeup(tx, d, slot, "מחלה", None, sara)
+    mr.call_pref = CallPref.one_day
+    placement.decide(tx, [mr], coord, True, None)
     tx.flush()  # SessionLocal בלי autoflush
     assert mr.status == MRStatus.placed
     assert tx.query(CallItem).filter_by(request_id=mr.id).count() == 1
@@ -167,38 +188,36 @@ def test_correction_cancels_placement_and_call(tx):
     tx.flush()
     assert (d.status, mr.status) == (DebtStatus.cancelled, MRStatus.cancelled)
     assert tx.query(CallItem).filter_by(request_id=mr.id).count() == 0
-    assert mr not in mk.slot_examinees(tx, slot, (MRStatus.placed, MRStatus.awaiting_placement))
+    assert mr not in mk.slot_examinees(tx, slot)
     tx.flush()
     assert tx.get(Call, call_id) is None  # הצינתוק נשאר בלי פריטים – נמחק
 
 
-def test_correction_cancels_pending_exception_and_slot_change(tx):
+def test_correction_cancels_pending_request_and_slot_change(tx):
+    """בקשה שממתינה לאישור המרכזת (M4), ובקשת החלפת יום שממתינה – מתבטלות עם החובה."""
     sara, coord = _user(tx, SEC), _user(tx, COORD)
     e1, (st1,) = _approved_exam(tx, [AttStatus.absent])
     (d1,) = _duties(tx, e1)
-    mr1 = mk.open_requests(tx, [d1], sara)[0]
-    mk.decide_eligibility(tx, [mr1], coord, True, None)
-    mk.set_mr_status(tx, mr1, MRStatus.awaiting_exception, sara)
-    ex = ExceptionRequest(request_id=mr1.id, approver_id=coord.id)
-    tx.add(ex)
+    slot = MakeupSlot(date=today() + timedelta(days=12), time=time(10, 0), created_by_id=sara.id)
+    slot.subjects = [e1.subject]
+    tx.add(slot)
     tx.flush()
-    ae.set_attendance(tx, e1, st1.id, AttStatus.present, coord, "manual")
+    mr1 = placement.request_makeup(tx, d1, slot, "מחלה", None, sara)
+    ae.set_attendance(tx, e1, st1.id, AttStatus.passed, coord, "manual")
     tx.flush()
-    assert (mr1.status, ex.status) == (MRStatus.cancelled, "cancelled")
+    assert mr1.status == MRStatus.cancelled
 
     e2, (st2,) = _approved_exam(tx, [AttStatus.absent])
     (d2,) = _duties(tx, e2)
-    mr2 = mk.open_requests(tx, [d2], sara)[0]
-    mk.decide_eligibility(tx, [mr2], coord, True, None)
-    slot = MakeupSlot(date=today() + timedelta(days=12), time=time(10, 0), created_by_id=sara.id)
-    slot.subjects = [e2.subject]
-    tx.add(slot)
+    slot.subjects = [e1.subject, e2.subject]
+    other = MakeupSlot(date=today() + timedelta(days=13), time=time(10, 0), created_by_id=sara.id)
+    other.subjects = [e2.subject]
+    tx.add(other)
     tx.flush()
-    mk.pick_slot(tx, mr2, slot, sara)
-    mk.approve_assignment(tx, mr2, sara)
-    sc = SlotChangeRequest(request_id=mr2.id, kind="change", reason="בדיקה")
-    tx.add(sc)
-    tx.flush()
+    mr2 = placement.request_makeup(tx, d2, slot, "מחלה", None, sara)
+    placement.decide(tx, [mr2], coord, True, None)
+    placement.pick(tx, mr2, other, sara)
+    sc = placement.pending_change(tx, mr2)
     ae.set_attendance(tx, e2, st2.id, AttStatus.passed, coord, "manual")
     tx.flush()
     assert (mr2.status, sc.status) == (MRStatus.cancelled, "cancelled")
@@ -211,8 +230,8 @@ def test_reverse_correction_creates_a_new_duty_and_notifies(tx):
     ae.set_attendance(tx, e, st.id, AttStatus.failed, coord, "manual")
     tx.flush()
     (d,) = _duties(tx, e)
-    assert (d.status, d.reason) == (DebtStatus.open, DebtReason.failed)
-    assert [n for n in _notes(tx, "debt_new", student=st) if e.title in n.title]
+    assert (d.status, d.reason) == (DebtStatus.in_progress, DebtReason.failed)  # שיבוץ אוטומטי (M4)
+    assert [n for kind in ("debt_new", "assigned") for n in _notes(tx, kind, student=st) if e.title in n.title]
     assert [n for n in _notes(tx, "debt_new", user=coord) if e.title in n.title]
 
 
@@ -223,7 +242,7 @@ def test_cancel_then_reverse_correction_gives_a_fresh_duty(tx):
     ae.set_attendance(tx, e, st.id, AttStatus.failed, coord, "manual")
     tx.flush()
     first, second = _duties(tx, e)
-    assert (first.status, second.status, second.reason) == (DebtStatus.cancelled, DebtStatus.open, DebtReason.failed)
+    assert (first.status, second.status, second.reason) == (DebtStatus.cancelled, DebtStatus.in_progress, DebtReason.failed)
 
 
 def test_absent_to_failed_keeps_the_duty_and_updates_reason(tx):
@@ -260,7 +279,7 @@ def test_cancellation_publishes_duty_closed_extension_point(tx):
     try:
         e, (st,) = _approved_exam(tx, [AttStatus.absent])
         (d,) = _duties(tx, e)
-        ae.set_attendance(tx, e, st.id, AttStatus.present, _user(tx, COORD), "manual")
+        ae.set_attendance(tx, e, st.id, AttStatus.passed, _user(tx, COORD), "manual")
     finally:
         bus._subs[bus.DutyClosed].remove(listener)
     assert seen == [(d.id, DebtStatus.cancelled)]

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from app.models import Event, MakeupSlot
+from app.models import ApprovalRequest, Event, MakeupSlot
 
 ACCESS_TSX = Path(__file__).resolve().parents[2] / "frontend" / "src" / "access.tsx"
 
@@ -53,7 +53,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/me/missing": ("/api/me/missing", True),
     "/me/requests": ("/api/me/requests", True),
     "/me/results": ("/api/me/results", True),
-    "/board": ("/api/board?start=2026-01-01&end=2026-01-31", True),
+    "/board": ("/api/calendar/central?start=2026-01-01&end=2026-01-31", True),  # E5: הלוח קורא ל-/calendar/central
     "/events/:id": ("/api/events/{event}", True),
     "/slots/:id": ("/api/makeup-sessions/{slot}", True),
     "/debts": ("/api/debts?status=open", True),
@@ -69,9 +69,10 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/calls": ("/api/calls", False),
     "/coordinator/missing": ("/api/reports/missing", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
+    "/coordinator/makeup-lookup": ("/api/makeup-requests/eligibility", True),  # M4: אותו תחום כמו התור
+    "/coordinator/settings": ("/api/me/coordinator-settings", True),  # U2: ההגדרות שלי
     "/postpone": ("/api/postpone", False),
     "/secretary/today": ("/api/home/secretary", True),
-    "/secretary/assignments": ("/api/assignments", True),
     "/makeup-sessions": ("/api/makeup-sessions", True),
     "/secretary/queue": ("/api/imports/queue", True),
     "/secretary/imports": ("/api/imports", True),
@@ -82,6 +83,9 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
+    "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
+    "/approvals": ("/api/approvals/mine", True),  # E4
+    "/approvals/:id": ("/api/approvals/{approval}", True),
 }
 
 ROUTES = parse_route_roles()
@@ -94,7 +98,8 @@ def test_every_route_has_a_main_call():
 @pytest.fixture()
 def ids(db):
     return {"event": db.query(Event.id).order_by(Event.id).first()[0],
-            "slot": db.query(MakeupSlot.id).order_by(MakeupSlot.id).first()[0]}
+            "slot": db.query(MakeupSlot.id).order_by(MakeupSlot.id).first()[0],
+            "approval": db.query(ApprovalRequest.id).order_by(ApprovalRequest.id).first()[0]}  # מהדמו: מרים מאשרת
 
 
 @pytest.mark.parametrize("route", sorted(MAIN_CALL))

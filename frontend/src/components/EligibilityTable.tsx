@@ -1,5 +1,6 @@
-// תור אישור הזכאות של המרכזת (M3, #148 חלק 031): אישור מרוכז של המסומנות, דחייה אחת-אחת עם נימוק חובה,
-// וניסיונות קודמים ותוצאותיהם. משמש גם את המסך /coordinator/eligibility וגם את "בקשות ממתינות" במסך הבית.
+// תור בקשות ההשלמה של המרכזת (M3, ומאז M4 #153 עם יום וסיבה): אישור מרוכז של המסומנות, דחייה אחת-אחת עם
+// נימוק חובה, "תגשי אליי", וניסיונות קודמים. משמש את /coordinator/eligibility, את "בקשות ממתינות" במסך הבית
+// ואת החיפוש לפי ת"ז (/coordinator/makeup-lookup).
 import { useState } from 'react'
 import { post } from '../api'
 import { short } from '../dates'
@@ -21,6 +22,9 @@ export type EligibilityRow = {
   by_secretary?: boolean
   waiting_school_days?: number
   overdue?: boolean
+  slot?: { id: number; date: string; time: string } | null
+  request_reason?: string | null
+  see_me?: boolean
 }
 
 const M = T.makeups
@@ -30,12 +34,19 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
   const [sel, setSel] = useState<number[]>([])
   const [rej, setRej] = useState<number | null>(null)
   const [gone, setGone] = useState<number[]>([])
+  const [asked, setAsked] = useState<number[]>([])
   const left = rows.filter((r) => !gone.includes(r.id))
   const decide = async (ids: number[], approve: boolean, note?: string) => {
     const ok = await act(() => post('/makeup-requests/eligibility', { ids, approve, note }), approve ? M.approved : M.rejected)
     if (ok) {
       setGone([...gone, ...ids])
       setSel(sel.filter((x) => !ids.includes(x)))
+      onDone()
+    }
+  }
+  const seeMe = async (id: number) => {
+    if (await act(() => post(`/makeup-requests/${id}/see-me`), M.seeMeSent)) {
+      setAsked([...asked, id])
       onDone()
     }
   }
@@ -47,7 +58,7 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
         <thead>
           <tr>
             <th><input type="checkbox" aria-label={M.selectAll} checked={allOn} onChange={(e) => setSel(e.target.checked ? left.map((r) => r.id) : [])} /></th>
-            <th>{M.cols.student}</th><th>{M.cols.exam}</th><th>{M.cols.reason}</th><th>{M.cols.attempt}</th>
+            <th>{M.cols.student}</th><th>{M.cols.exam}</th><th>{M.cols2.day}</th><th>{M.cols2.studentReason}</th><th>{M.cols.reason}</th><th>{M.cols.attempt}</th>
             <th>{M.cols.previous}</th><th>{M.cols.waiting}</th><th />
           </tr>
         </thead>
@@ -57,6 +68,8 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
               <td><input type="checkbox" aria-label={M.select(r.student)} checked={sel.includes(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} /></td>
               <td>{r.student}{r.home_class && <div className="faint">{r.home_class}</div>}{r.by_secretary && <div className="faint">{M.bySecretary}</div>}</td>
               <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}{short(r.event_date)}</div></td>
+              <td>{r.slot ? <>{short(r.slot.date)} <span className="num">{r.slot.time}</span></> : <span className="faint">{M.noDay}</span>}</td>
+              <td>{r.request_reason || <span className="faint">—</span>}{(r.see_me || asked.includes(r.id)) && <div><span className="tag">{M.seeMeTag}</span></div>}</td>
               <td>{r.reason_label}</td>
               <td className="num">{r.attempt}</td>
               <td>{r.previous.length ? r.previous.map((p) => <div key={p.attempt}>{M.attemptOf(p.attempt)}: {p.result_label}</div>) : <span className="faint">{M.noPrevious}</span>}</td>
@@ -71,7 +84,8 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
                 ) : (
                   <>
                     <button className="btn sm primary" onClick={() => decide([r.id], true)}>{M.approve}</button>{' '}
-                    <button className="btn sm" onClick={() => setRej(r.id)}>{M.reject}</button>
+                    <button className="btn sm" onClick={() => setRej(r.id)}>{M.reject}</button>{' '}
+                    {!r.see_me && !asked.includes(r.id) && <button className="btn sm ghost" onClick={() => seeMe(r.id)}>{M.seeMe}</button>}
                   </>
                 )}
               </td>

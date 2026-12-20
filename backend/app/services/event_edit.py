@@ -88,8 +88,20 @@ def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by:
             old[f], new[f] = getattr(event, f), v
     if not new:
         return {"old": old, "new": new}
+    hours_change = bool({"time", "duration_minutes"} & set(new))
+    if hours_change:
+        from . import events as events_svc
+        from .clash import CLASH
+        clashes_before = {f.event_id for f in events_svc.check_event(db, event) if f.kind == CLASH}
     for f, v in new.items():
         setattr(event, f, v)
+    if hours_change:
+        # U3: שני מבחנים באותו יום מותרים רק כשהשעות לא חופפות. שינוי שעה או משך שיוצר חפיפה חדשה – לא נשמר
+        new_clash = [f for f in events_svc.check_event(db, event) if f.kind == CLASH and f.event_id not in clashes_before]
+        if new_clash:
+            db.rollback()
+            bad(f"בשעות האלה המבחן חופף ל{new_clash[0].title} של אותן תלמידות באותו יום. "
+                "אפשר לבחור שעה אחרת או לשנות את התאריך")
     event.notify_students_on_edit = notify_students
     record_change(db, event, ChangeType.details, "תיקון פרטים", actor=actor, typed_by=typed_by, old=old, new=new,
                   notify_students=notify_students)

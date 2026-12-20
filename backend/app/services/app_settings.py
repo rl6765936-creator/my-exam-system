@@ -51,8 +51,12 @@ _DEFS: list[SettingDef] = [
                "עסקי §8.2", "בקשות אישור", minimum=1, maximum=720),
     SettingDef("approval.response_hours.urgent", 12, "int", "זמן תגובה לבקשת אישור דחופה (שעות)",
                "עסקי §8.2", "בקשות אישור", minimum=1, maximum=720),
-    SettingDef("approval.urgent_if_days_before", 3, "int",
-               "בקשה דחופה אוטומטית כשהמבחן בעוד פחות מ- (ימים)", "עסקי §8.2", "בקשות אישור", minimum=0, maximum=60),
+    SettingDef("approval.urgent_if_days_before", 2, "int",
+               "בקשה דחופה אוטומטית כשהמבחן בעוד X ימי לימודים או פחות", "הצעת האפיון 18.12 §3 (היה 3); החלטה 504",
+               "בקשות אישור", minimum=0, maximum=60),
+    SettingDef("approval.school_hours_only", True, "bool",
+               "זמן התגובה נספר רק בשעות של ימי לימודים (שבת וחג לא נספרים)", "UML F4; החלטה 503",
+               "בקשות אישור"),
     # ---- מועדים חלופיים ושרשרת ----
     SettingDef("alternatives.count", 3, "int", "כמה מועדים חלופיים מציעים", "עסקי §8.1", "מועדים חלופיים ושרשרת",
                minimum=1, maximum=10),
@@ -92,7 +96,11 @@ _DEFS: list[SettingDef] = [
     SettingDef("voice.default_timing", "1_day", "choice", "מועד ברירת המחדל לצינתוק", "עסקי §7.2.3", "צינתוק",
                choices=(("2_days", "יומיים לפני"), ("1_day", "יום לפני"), ("morning", "בבוקר המבחן"))),
     # ---- התראות ובוגרות ----
-    SettingDef("digest.send_time", "07:00", "time", "שעת הסיכום היומי במייל", "💬", "התראות ובוגרות"),
+    # U2 (#185): ברירת המחדל לכל המרכזות; כל מרכזת יכולה לקבוע שעה לכל יום (services/coordinator_prefs)
+    SettingDef("digest.send_time", "22:00", "time", "שעת הסיכום היומי במייל (ברירת מחדל, כשמרכזת לא קבעה שעה משלה)",
+               "הצעת האפיון 18.12 §5", "התראות ובוגרות"),
+    SettingDef("jobs.daily_time", "07:00", "time",
+               "שעת המשימות היומיות (תזכורות, צינתוקים, בדיקות יומיות)", "טכנולוגי §6; החלטה 566", "התראות ובוגרות"),
     SettingDef("graduates.reminder_dates", [[1, 9], [1, 3]], "day_month_list",
                "תאריכי התזכורת החצי-שנתית לבוגרות (יום.חודש)", "💬; ⏳ שאלה 20", "התראות ובוגרות"),
     # ---- אירועים ----

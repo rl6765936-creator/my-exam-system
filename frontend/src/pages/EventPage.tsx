@@ -6,6 +6,7 @@ import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
+import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
@@ -117,15 +118,16 @@ function Details({ e }: { e: any; reload: () => void }) {
         <Row k="מספר תלמידות" v={<span className="num">{e.students_count}</span>} />
         <Row k="ימים חסומים" v={(e.blocked_before || e.blocked_after) ? `${e.blocked_before} לפני · ${e.blocked_after} אחרי` : 'אין'} />
         <Row k="קבוע או גמיש" v={e.fixed ? 'קבוע' : 'גמיש'} />
+        {e.partial_class && <Row k="חלק מהכיתה" v="מבחן לחלק מהכיתה בלבד" />}
         <Row k="מרכזת" v={<span className="row">{e.owner.name} <Phone n={e.owner.phone} /></span>} />
         {e.full && (
           <>
             <Row k="תחילת עבודה" v={e.prep_start && long(e.prep_start)} />
-            <Row k="משך" v={e.duration_minutes && `${e.duration_minutes} דקות`} />
+            <Row k="משך משוער" v={durationText(e.duration_minutes)} />
             <Row k="מורה" v={e.teacher_name} />
             <Row k="תיאור" v={e.description && <span style={{ whiteSpace: 'pre-line' }}>{e.description}</span>} />
             <Row k="הערות פנימיות" v={e.internal_notes} />
-            <Row k="דחייה" v={e.postponable ? `אפשר לבקש${e.max_postpone_days ? `, עד ${e.max_postpone_days} ימי לימודים` : ''}${e.allow_advance ? ' · מותר להקדים' : ''}` : 'לא ניתן לבקש דחייה'} />
+            <Row k="דחייה והקדמה" v={moveRulesText(e)} />
           </>
         )}
         {!e.full && <div className="faint" style={{ marginTop: 10 }}>זה אירוע של מרכזת אחרת. מוצגים פרטי התכנון בלבד.</div>}
@@ -143,6 +145,7 @@ function Details({ e }: { e: any; reload: () => void }) {
                 </span>
               </div>
               {r.reason && <div className="faint">סיבה: {r.reason}</div>}
+              <Link to={`/approvals/${r.id}`}>לדף הבקשה</Link>
               {r.approvers.map((a: any) => (
                 <div key={a.name} className="row" style={{ fontSize: 16 }}>
                   <span>{a.name}{a.substitute ? ` (מחליפה: ${a.substitute})` : ''}:</span>

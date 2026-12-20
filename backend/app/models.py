@@ -168,12 +168,12 @@ class Note(Base):
 
 
 class Availability(Base):
-    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה)."""
-    __tablename__ = "availability"
+    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה). טכנולוגי §4.1 – הטבלה coordinator_availability (E4, החלטה 501)."""
+    __tablename__ = "coordinator_availability"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
     unavailable_until: Mapped[date] = mapped_column(Date)
-    substitute_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    substitute_id: Mapped[int] = mapped_column("substitute_user_id", ForeignKey("users.id"), nullable=False)
     substitute: Mapped[User] = relationship(foreign_keys=[substitute_id])
 
 
@@ -214,6 +214,19 @@ class Setting(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     updated_by: Mapped[User | None] = relationship()
+
+
+class CoordinatorPreference(Base):
+    """הגדרה אישית של מרכזת (U2, הצעת האפיון 18.12 §5): שורה לכל מרכזת ומפתח.
+
+    המפתחות, הסוגים וברירות המחדל: services/coordinator_prefs.REGISTRY. אין שורה = ברירת המחדל.
+    """
+    __tablename__ = "coordinator_preferences"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[object | None] = mapped_column(JSON(none_as_null=False))
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Channel(str, enum.Enum):
@@ -478,7 +491,7 @@ def _in_values(column: str, enum_cls) -> str:
 
 
 EXTERNAL_FIXED_SQL = ("type <> 'external_exam' OR (fixed AND NOT postponable AND NOT allow_advance "
-                      "AND max_postpone_days IS NULL)")
+                      "AND max_postpone_days IS NULL AND max_advance_days IS NULL)")
 
 
 class Event(Base):
@@ -499,7 +512,7 @@ class Event(Base):
     date: Mapped[date] = mapped_column(Date, index=True)
     time: Mapped[time] = mapped_column(Time)
     prep_start: Mapped[date | None] = mapped_column(Date)
-    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)  # משך משוער (U3: בטופס בשעות, נשמר בדקות)
     teacher_name: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
     internal_notes: Mapped[str | None] = mapped_column(Text)
@@ -509,6 +522,8 @@ class Event(Base):
     postponable: Mapped[bool] = mapped_column(Boolean, default=False)
     max_postpone_days: Mapped[int | None] = mapped_column(Integer)
     allow_advance: Mapped[bool] = mapped_column(Boolean, default=False)
+    max_advance_days: Mapped[int | None] = mapped_column(Integer)  # U3: ריק = בלי הגבלה (כשמותר להקדים)
+    partial_class: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # U3: לחלק מהכיתה
     status: Mapped[EventStatus] = mapped_column(E(EventStatus), default=EventStatus.published)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -582,6 +597,8 @@ class Clash(Base):
     source: Mapped[str] = mapped_column(String(20), default="import")  # import / calendar / join
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)  # "השאר כך" או הוזז
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # מאיזה ייבוא של לוח המבחנים (E8, דוח ההתנגשויות אחרי הייבוא; החלטה 558)
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id", ondelete="SET NULL"), index=True)
     event: Mapped["Event"] = relationship(foreign_keys=[event_id])
     existing_event: Mapped["Event | None"] = relationship(foreign_keys=[existing_event_id])
 
@@ -617,13 +634,18 @@ class ApprovalRequest(Base):
     status: Mapped[RequestStatus] = mapped_column(E(RequestStatus), default=RequestStatus.pending)
     clashes: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # E4 (#154): מתי התזכורת (חצי מזמן התגובה, בשעות של ימי לימודים), ומתי ולמה נסגרה
+    reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    close_reason: Mapped[str | None] = mapped_column(Text)
     event: Mapped[Event] = relationship()
     requester: Mapped[User] = relationship()
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
 
 
 class ApprovalDecision(Base):
-    __tablename__ = "approval_decisions"
+    """קול של מאשרת בבקשה. טכנולוגי §4.4 – הטבלה approval_votes (E4, החלטה 501)."""
+    __tablename__ = "approval_votes"
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     approver_id: Mapped[int] = mapped_column(ForeignKey("users.id"))  # המאשרת המקורית
@@ -816,17 +838,23 @@ class DebtStatus(str, enum.Enum):
 
 
 class MRStatus(str, enum.Enum):
-    """סטטוס בקשת השלמה (ניסיון). §4.6, ועוד awaiting_exception מתרשים UML §10.5 (החלטה 172)."""
-    awaiting_eligibility = "awaiting_eligibility"  # ממתינה לזכאות
+    """סטטוס בקשת השלמה (ניסיון). §4.6, ועוד awaiting_exception מתרשים UML §10.5 (החלטה 172).
+
+    מאז M4 (הצעת האפיון 18.12, החלטה 310): בקשה בשלב אחד. awaiting_eligibility = התלמידה בחרה יום וסיבה,
+    וממתינה לאישור המרכזת (מוצגת אצלה באפור). awaiting_exception ו-awaiting_placement נשארו רק בשביל
+    התאימות של המסד וההיסטוריה: אין אליהם מעבר.
+    """
+    awaiting_eligibility = "awaiting_eligibility"  # ממתינה לאישור המרכזת (יום וסיבה)
     eligibility_rejected = "eligibility_rejected"  # נדחתה
-    awaiting_session_choice = "awaiting_session_choice"  # זכאות אושרה – לבחור מועד
-    awaiting_exception = "awaiting_exception"  # ממתינה לאישור חריגה (מבחן שלישי ביום)
-    awaiting_placement = "awaiting_placement"  # ממתינה לאישור שיבוץ
+    awaiting_session_choice = "awaiting_session_choice"  # אושרה (או לא צריכה אישור) – לבחור מועד
+    awaiting_exception = "awaiting_exception"  # לא בשימוש מאז M4 (היה: ממתינה לאישור חריגה)
+    awaiting_placement = "awaiting_placement"  # לא בשימוש מאז M4 (היה: ממתינה לאישור שיבוץ של המזכירות)
     placed = "placed"  # שובצה
     passed = "passed"  # עברה
     failed = "failed"  # לא עברה
     no_show = "no_show"  # לא הגיעה
     cancelled = "cancelled"  # בוטלה
+    expired = "expired"  # פגה: המרכזת לא אישרה עד יום ההשלמה, והתלמידה לא באה (הצעה §6.3, החלטה 316)
 
 
 class MRResult(str, enum.Enum):
@@ -868,14 +896,16 @@ DUTY_TRANSITIONS: dict[DebtStatus | None, frozenset[DebtStatus]] = {
 # חובה שבוטלה או נסגרה ידנית מבטלת את הבקשה הפעילה, בכל שלב (עסקי §7.1.2, BR-15; החלטה 173)
 _CANCEL = frozenset({MRStatus.cancelled})
 REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
-    # דחייה מאושרת נולדת ישר ב"לבחור מועד" (§5.6), וכל השאר ב"ממתינה לזכאות"
-    None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice}),
-    MRStatus.awaiting_eligibility: frozenset({MRStatus.eligibility_rejected, MRStatus.awaiting_session_choice}) | _CANCEL,
-    MRStatus.awaiting_session_choice: frozenset({MRStatus.awaiting_placement, MRStatus.awaiting_exception}) | _CANCEL,
-    MRStatus.awaiting_exception: frozenset({MRStatus.awaiting_placement, MRStatus.awaiting_session_choice}) | _CANCEL,
-    # ← לבחור מועד: המועד בוטל או שונה לפני אישור השיבוץ (החלטה 174)
-    MRStatus.awaiting_placement: frozenset({MRStatus.placed, MRStatus.awaiting_session_choice}) | _CANCEL,
-    # ← לבחור מועד: בקשת שינוי אושרה או המועד בוטל
+    # M4 (החלטה 311): בקשה עם יום וסיבה נולדת ב"ממתינה לאישור המרכזת". דחייה מאושרת, או "לא עברה" בלי יום
+    # השלמה פנוי – ב"לבחור מועד". "לא עברה" עם יום פנוי ובוגרת שהמזכירות משבצת – ישר "שובצה"
+    None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed}),
+    # אישור עם יום ← שובצה; אישור בלי יום (היום בוטל בינתיים) ← לבחור מועד; פקיעה ביום ההשלמה ← פגה
+    MRStatus.awaiting_eligibility: frozenset({MRStatus.eligibility_rejected, MRStatus.awaiting_session_choice,
+                                              MRStatus.placed, MRStatus.expired}) | _CANCEL,
+    MRStatus.awaiting_session_choice: frozenset({MRStatus.placed}) | _CANCEL,
+    MRStatus.awaiting_exception: frozenset(),  # לא בשימוש מאז M4
+    MRStatus.awaiting_placement: frozenset(),  # לא בשימוש מאז M4
+    # ← לבחור מועד: המועד בוטל או שהמבחן הוצא ממנו
     MRStatus.placed: frozenset({MRStatus.passed, MRStatus.failed, MRStatus.no_show,
                                 MRStatus.awaiting_session_choice}) | _CANCEL,
     MRStatus.no_show: frozenset({MRStatus.awaiting_session_choice}),  # הזכאות בתוקף (BR-17)
@@ -883,6 +913,7 @@ REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
     MRStatus.passed: frozenset(),
     MRStatus.failed: frozenset(),  # ניסיון חדש = בקשה חדשה
     MRStatus.cancelled: frozenset(),
+    MRStatus.expired: frozenset(),  # ניסיון חדש = בקשה חדשה
 }
 SESSION_TRANSITIONS: dict[SlotStatus | None, frozenset[SlotStatus]] = {
     None: frozenset({SlotStatus.published}),  # פרסום מיידי בלי אישור (עסקי §7.1.1)
@@ -894,8 +925,7 @@ SESSION_TRANSITIONS: dict[SlotStatus | None, frozenset[SlotStatus]] = {
     SlotStatus.cancelled: frozenset(),
     SlotStatus.completed: frozenset(),
 }
-ACTIVE_MR = frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.awaiting_exception,
-                       MRStatus.awaiting_placement, MRStatus.placed})
+ACTIVE_MR = frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed})
 OPEN_DEBT = frozenset({DebtStatus.open, DebtStatus.in_progress})
 
 
@@ -993,6 +1023,9 @@ class MakeupRequest(Base):
     no_show_reason: Mapped[str | None] = mapped_column(Text)  # סיבת אי-הגעה
     grade: Mapped[float | None] = mapped_column()
     call_pref: Mapped[CallPref] = mapped_column("voice_timing", E(CallPref), default=CallPref.one_day)
+    # M4: הסיבה שהתלמידה בחרה מהרשימה או כתבה (הצעה §4 "בקשת השלמה" #4), ו"תגשי אליי" של המרכזת (החלטה 314)
+    request_reason: Mapped[str | None] = mapped_column(Text)
+    see_me_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     debt: Mapped[Debt] = relationship(back_populates="requests")
     slot: Mapped["MakeupSlot | None"] = relationship()
@@ -1080,15 +1113,18 @@ class ExceptionRequest(Base):
 
 
 class SlotChangeRequest(Base):
+    """בקשת החלפת יום או ביטול של שיבוץ שהמרכזת אישרה (M4, החלטה 317). המקום הקודם משתחרר רק באישור."""
     __tablename__ = "slot_change_requests"
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("makeup_requests.id"))
     kind: Mapped[str] = mapped_column(String(20))  # change / cancel
     reason: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(String(20), default="pending")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / approved / rejected / cancelled / expired
     decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    new_slot_id: Mapped[int | None] = mapped_column("new_session_id", ForeignKey("makeup_sessions.id"))  # בהחלפה
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     request: Mapped[MakeupRequest] = relationship()
+    new_slot: Mapped["MakeupSlot | None"] = relationship()
 
 
 class Call(Base):

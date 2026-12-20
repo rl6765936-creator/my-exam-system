@@ -8,7 +8,7 @@
 אחורה: הטבלה והעמודה יורדות (השורות ב-audit_log נשארות).
 
 Revision ID: 5f7070069dc8
-Revises: e7b2c4a91f30
+Revises: c4d9e1f7a2b3
 Create Date: 2026-12-18 03:55:22.964543
 
 """
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '5f7070069dc8'
-down_revision: Union[str, Sequence[str], None] = 'e7b2c4a91f30'
+down_revision: Union[str, Sequence[str], None] = 'c4d9e1f7a2b3'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

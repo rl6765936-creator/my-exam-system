@@ -9,11 +9,12 @@ import pytest
 
 from app.clock import today
 from app.models import (
-    Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, ExceptionRequest, History, MakeupForm,
+    Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, History, MakeupForm,
     MakeupRequest, MakeupSlot, MRStatus, Notification, SlotStatus, Student, Subject, User,
 )
 from app.services import jobs
 from app.services import makeup as mk
+from app.services import makeup_placement as placement
 from app.services import makeup_sessions as ms
 from app.services.notify import coordinators, secretaries
 from app.services.school_calendar import SchoolDays
@@ -70,18 +71,12 @@ def _fresh_duty(db, subject: Subject | None = None, exclude_students=()) -> Debt
     return d
 
 
-def _eligible(db, subject=None, exclude_students=()) -> MakeupRequest:
-    d = _fresh_duty(db, subject, exclude_students)
-    [mr] = mk.open_requests(db, [d], _user(db, SEC))
-    mk.decide_eligibility(db, [mr], mk.subject_coordinator(db, d), True, None)
-    return mr
-
-
 def _placed(db, s: MakeupSlot, subject=None, approve=True) -> MakeupRequest:
-    mr = _eligible(db, subject or s.subjects[0])
-    mk.pick_slot(db, mr, s, _user(db, SEC))
+    """M4: בקשה עם יום וסיבה. approve=True – המרכזת אישרה (שובצה); False – ממתינה לאישור המרכזת."""
+    d = _fresh_duty(db, subject or s.subjects[0])
+    mr = placement.request_makeup(db, d, s, "מחלה", None, _user(db, SEC))
     if approve:
-        mk.approve_assignment(db, mr, _user(db, SEC))
+        placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
     return mr
 
 
@@ -231,7 +226,7 @@ def test_change_date_notifies_examinees_and_coordinators_and_is_recorded(client,
     assert s.status == SlotStatus.changed and s.date == new_day and s.reason == "חופשה"
     # השיבוצים נשארים
     assert db.get(MakeupRequest, placed.id).status == MRStatus.placed
-    assert db.get(MakeupRequest, waiting.id).status == MRStatus.awaiting_placement
+    assert db.get(MakeupRequest, waiting.id).status == MRStatus.awaiting_eligibility
     students = {n.student_id for n in _notes(db, "session_changed") if n.student_id}
     assert {placed.debt.student_id, waiting.debt.student_id} <= students
     assert {n.user_id for n in _notes(db, "session_changed", s.id)} >= {c.id for c in coordinators(db)}
@@ -279,7 +274,9 @@ def test_removing_subject_releases_its_examinees(client, as_, db):
     body = _body(db, date=s.date.isoformat(), subject_ids=[mine.id], reason="רק מקצוע אחד")
     p = client.post(f"/api/makeup-sessions/{s.id}/preview", headers=as_(SEC), json=body)
     assert p.status_code == 200, p.text
-    assert [x["request_id"] for x in p.json()["released"]] == [gone.id]
+    # (ייתכנו גם נבחנות ששובצו אוטומטית כשהמועד פורסם – "לא עברה", M4)
+    released = [x["request_id"] for x in p.json()["released"]]
+    assert gone.id in released and keep.id not in released
     assert db.get(MakeupRequest, gone.id).status == MRStatus.placed  # התצוגה לא שומרת
     r = client.patch(f"/api/makeup-sessions/{s.id}", headers=as_(SEC), json=body)
     assert r.status_code == 200, r.text
@@ -325,30 +322,18 @@ def test_cancel_returns_all_assignments_to_session_choice(client, as_, db):
     assert r.status_code == 200, r.text
     assert r.json()["released"] == 2 and r.json()["status"] == "cancelled"
     db.expire_all()
-    for mr_id in (placed.id, waiting.id):
-        mr = db.get(MakeupRequest, mr_id)
-        # הזכאות נשמרת: חזרה ל"אפשר לבחור מועד", בלי ניסיון חדש
-        assert mr.status == MRStatus.awaiting_session_choice and mr.slot_id is None
-        assert mr.debt.status == DebtStatus.in_progress and mr.eligibility_by_id is not None
+    mr = db.get(MakeupRequest, placed.id)
+    # הזכאות נשמרת: חזרה ל"אפשר לבחור מועד", בלי ניסיון חדש
+    assert mr.status == MRStatus.awaiting_session_choice and mr.slot_id is None
+    assert mr.debt.status == DebtStatus.in_progress and mr.eligibility_by_id is not None
+    # M4: הממתינה לאישור נשארת ממתינה, בלי יום, ומתבקשת לבחור יום אחר (החלטה 319)
+    w = db.get(MakeupRequest, waiting.id)
+    assert w.status == MRStatus.awaiting_eligibility and w.slot_id is None
     students = {n.student_id for n in _notes(db, "session_cancelled") if n.student_id}
     assert {placed.debt.student_id, waiting.debt.student_id} <= students
     assert {n.user_id for n in _notes(db, "session_cancelled", s.id)} == {c.id for c in coordinators(db)}
     from app.models import CallItem
     assert db.query(CallItem).filter_by(request_id=placed.id).count() == 0
-
-
-def test_cancel_releases_pending_exception(db, monkeypatch):
-    """בקשה שממתינה לאישור חריגה (מבחן מעבר ל-max_per_day) – בביטול המועד היא חוזרת והחריגה מתבטלת."""
-    from app.services import app_settings
-    real = app_settings.get
-    monkeypatch.setattr(app_settings, "get", lambda k, *a: 0 if k == "makeups.max_per_day" else real(k, *a))
-    s = _session(db)
-    mr = _placed(db, s, approve=False)
-    assert mr.status == MRStatus.awaiting_exception
-    ms.cancel_session(db, s, "בוטל", _user(db, SEC))
-    db.commit()
-    assert mr.status == MRStatus.awaiting_session_choice and mr.slot_id is None
-    assert db.query(ExceptionRequest).filter_by(request_id=mr.id).one().status == "cancelled"
 
 
 def test_cancel_twice_or_held_session_is_409(client, as_, db):

@@ -364,8 +364,11 @@ def _import_main(**env):
 
     base = {k: v for k, v in os.environ.items() if k not in ("JWT_SECRET", "SENTRY_DSN")}
     base.update(env)
+    # הפלט כולל הודעות בעברית. בחלונות ברירת המחדל היא קידוד המערכת (cp1255), ולכן
+    # מכריחים UTF-8 גם בתהליך המשנה וגם בקריאת הפלט (FIX1, החלטה 575).
+    base["PYTHONUTF8"] = "1"
     return subprocess.run([sys.executable, "-c", "import app.main"], cwd=ROOT / "backend", env=base,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
 
 
 def test_production_server_refuses_to_start_without_secrets():
