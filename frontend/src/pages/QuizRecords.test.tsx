@@ -2,6 +2,7 @@
 // בחנים ונוכחות בצפייה (משימה 052): צפייה ברשומות שנקלטו, וייבוא למרכזות ולמזכירות.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthCtx, hasRole, type Me } from '../auth'
 import { T } from '../texts'
@@ -22,9 +23,16 @@ const ROWS: QuizRecordRow[] = [
     student_id: 6, student: 'רחל לוי', national_id: '300000023', present: false, result: null, import_id: 9, filename: 'בחנים-דצמבר.xlsx' },
 ]
 
-function renderPage(roles: string[]) {
+const VIEWING_IMPORT = {
+  import_id: 7, kind: 'viewing', title: 'נוכחות בצפייה', filename: 'צפייה.xlsx', status: 'preview', processing: false, error: null,
+  counts: null, can_commit: true, ok: [], unknown: [], duplicates: [], errors: [], warnings: [], already_imported: false,
+}
+
+function renderPage(roles: string[], path = '/quiz-records') {
   const fetchMock = vi.fn(async (url: string) => {
     const path = String(url).replace(/^.*\/api/, '')
+    if (path === '/imports/7') return json(VIEWING_IMPORT)
+    if (path === '/imports/8') return json({ ...VIEWING_IMPORT, import_id: 8, status: 'committed', can_commit: false })
     if (path.startsWith('/basedata')) return json({ subjects: [{ id: 3, name: 'תכנות' }], home_classes: [], specializations: [] })
     return json({ total: 2, items: ROWS })
   })
@@ -34,11 +42,11 @@ function renderPage(roles: string[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}><ToastProvider><AuthCtx.Provider value={ctx}>
-      <QuizRecords />
+      <MemoryRouter initialEntries={[path]}><QuizRecords /></MemoryRouter>
     </AuthCtx.Provider></ToastProvider></QueryClientProvider>,
   )
   const calls = () => fetchMock.mock.calls.map((c) => String(c[0]).replace(/^.*\/api/, '')).filter((p) => p.startsWith('/quiz-records'))
-  return { calls }
+  return { calls, fetchMock }
 }
 
 describe('בחנים ונוכחות בצפייה', () => {
@@ -61,6 +69,20 @@ describe('בחנים ונוכחות בצפייה', () => {
     await waitFor(() => expect(calls().at(-1)).toContain('kind=viewing'))
     fireEvent.change(screen.getByLabelText(T.quizzes.filters.presence), { target: { value: 'false' } })
     await waitFor(() => expect(calls().at(-1)).toContain('present=false'))
+  })
+
+  it('קישור מהתראת ייבוא (?import_id=) פותח את התצוגה המקדימה בטאב של סוג הייבוא (FIX60)', async () => {
+    const { calls, fetchMock } = renderPage(['coordinator'], '/quiz-records?import_id=7')
+    expect(await screen.findByText(T.imports.title('נוכחות בצפייה'))).toBeTruthy()
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/api/imports/7'))).toBe(true)
+    await waitFor(() => expect(calls().at(-1)).toContain('kind=viewing'))
+  })
+
+  it('קישור לייבוא שכבר נשמר: מוצג שהוא נשמר, בלי כפתור שמירה ובלי "לבדיקה בלבד" (FIX60)', async () => {
+    renderPage(['coordinator'], '/quiz-records?import_id=8')
+    expect(await screen.findByText(T.imports.closed.committed)).toBeTruthy()
+    expect(screen.queryByText(T.imports.previewOnly)).toBeNull()
+    expect(screen.queryByText(T.imports.save)).toBeNull()
   })
 
   it('מרכזת ומזכירה רואות את אזור הייבוא; תפקיד-על רק צופה', async () => {

@@ -456,11 +456,25 @@ def release_pending(db: Session, slot: MakeupSlot, actor: User | None, reason: s
         notify(db, mr.debt.student, "session_cancelled", f"יום ההשלמה שבחרת ב{mr.debt.event.title} השתנה",
                body=f"{reason}. אפשר לבחור יום אחר", link="/me/makeups", action_label="לבחירת יום")
     if only is None:
-        for cr in db.query(SlotChangeRequest).filter_by(new_slot_id=slot.id, status="pending").all():
-            cr.status = "cancelled"
-            record(db, "makeup_request", cr.request_id, "בקשת ההחלפה בוטלה: היום החדש בוטל", actor=actor, reason=reason)
+        cancel_changes_to(db, slot, actor, reason)
     db.flush()
     return len(pend)
+
+
+def cancel_changes_to(db: Session, slot: MakeupSlot, actor: User | None, reason: str,
+                      unmatched_only: bool = False) -> None:
+    """ביטול בקשות החלפה שממתינות ליום הזה. השיבוץ הקודם נשאר, והתלמידה מקבלת הודעה ויכולה לבקש יום אחר.
+    unmatched_only: רק בקשות שהיום כבר לא כולל את המבחן שלהן (החלטות 319, 1191)."""
+    for cr in db.query(SlotChangeRequest).filter_by(new_slot_id=slot.id, status="pending").all():
+        debt = cr.request.debt
+        if unmatched_only and slot_matches(slot, debt):
+            continue
+        cr.status = "cancelled"
+        why = "היום החדש כבר לא כולל את המבחן" if unmatched_only else "היום החדש בוטל או שונה"
+        record(db, "makeup_request", cr.request_id, f"בקשת ההחלפה בוטלה: {why}", actor=actor, reason=reason)
+        notify(db, debt.student, "slot_change", f"בקשת החלפת היום ב{debt.event.title} בוטלה",
+               body=f"{why}. {reason}. השיבוץ הקודם נשאר, ואפשר לבקש יום אחר", link="/me/makeups")
+    db.flush()
 
 
 # ---------------- שיבוץ אוטומטי של מי שלא עברה ----------------
