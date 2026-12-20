@@ -211,6 +211,24 @@ def test_password_set_by_admin_is_temporary(client, as_, db):
     assert _login(client, "temp107b", "Other-1234").json()["user"]["must_change_password"] is True
 
 
+def test_admin_create_user_rejects_short_password(client, as_, db):
+    """FIX32 (#284): גם תפקיד-על לא קובעת סיסמה קצרה מ-auth.password_min_length."""
+    r = client.post("/api/admin/users", headers=as_("rivka"), json={
+        "username": "fix32-short", "full_name": "בדיקה", "password": "1", "roles": ["secretary"]})
+    assert r.status_code == 400 and "8 תווים לפחות" in r.text
+    assert db.query(User).filter_by(username="fix32-short").first() is None
+
+
+def test_admin_update_user_rejects_short_password(client, as_, db):
+    u = _temp_user(client, as_, "fix32-upd")
+    body = {"username": "fix32-upd", "full_name": "משתמשת זמנית", "password": "1", "roles": ["secretary"]}
+    r = client.put(f"/api/admin/users/{u['id']}", headers=as_("rivka"), json=body)
+    assert r.status_code == 400 and "8 תווים לפחות" in r.text
+    assert _login(client, "fix32-upd", "Temp-1234").status_code == 200  # הסיסמה הקודמת לא השתנתה
+    body["password"] = ""  # בלי סיסמה: עדכון רגיל, בלי בדיקת אורך
+    assert client.put(f"/api/admin/users/{u['id']}", headers=as_("rivka"), json=body).status_code == 200
+
+
 @pytest.mark.parametrize("current,new,msg", [
     ("Temp-1234", "short", "8 תווים לפחות"),
     ("Temp-1234", "Temp-1234", "שונה"),

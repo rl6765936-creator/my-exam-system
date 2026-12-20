@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 
 from app.clock import today
-from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Subject, User
+from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Note, Student, Subject, User
 from app.security import in_coordinator_scope, in_scope, scope_filter
 
 BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
@@ -74,6 +74,7 @@ MATRIX = [
     # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
     ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
     ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
+    # FIX32 (#284): GET /api/students/{id}/notes צריכה תלמידה עם חובה; נבדקת לכל תפקיד ב-test_student_notes_matrix
 ]
 
 
@@ -203,3 +204,45 @@ def test_in_scope_rules(db):
     # פעולת מרכזת: מזכירה לא נכללת, ומרכזת-מזכירה רק במקצועות שלה
     assert not in_coordinator_scope(db, sara, other.id)
     assert in_scope(db, esther, other.id) and not in_coordinator_scope(db, esther, other.id)
+
+
+# ---------- FIX32 (#284): הערות תפקיד-על על תלמידה – לפי תחום ----------
+
+def _student_only_in_scope_of(db, username) -> Student:
+    """תלמידה שכל החובות שלה במקצועות של המרכזת הזו בלבד."""
+    mine = {s.id for s in db.query(Subject).filter_by(coordinator_id=_user(db, username).id)}
+    by_student: dict[int, set] = {}
+    for d in db.query(Debt).all():
+        by_student.setdefault(d.student_id, set()).add(d.subject_id)
+    sid = next(sid for sid, subs in sorted(by_student.items()) if subs and subs <= mine)
+    return db.get(Student, sid)
+
+
+@pytest.fixture()
+def noted_students(client, as_, db):
+    """תלמידה עם חובה רק אצל המרכזת COORD, ותלמידה בלי חובות בכלל. לכל אחת הערה של תפקיד-על."""
+    with_debt = _student_only_in_scope_of(db, COORD)
+    no_debt = Student(first_name="בדיקה", last_name="הערות", national_id="000000018", phone="050-0000000")
+    db.add(no_debt)
+    db.commit()
+    for st in (with_debt, no_debt):
+        r = client.post(f"/api/students/{st.id}/notes", json={"text": "מידע אישי"}, headers=as_(MGMT))
+        assert r.status_code == 200, r.text
+    yield with_debt, no_debt
+    db.query(Note).filter(Note.target_type == "student", Note.target_id.in_([with_debt.id, no_debt.id])).delete()
+    db.delete(no_debt)
+    db.commit()
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_student_notes_matrix(client, as_, noted_students, who):
+    """מזכירות ותפקיד-על: הכול. מרכזת: רק תלמידה שיש לה חובה בתחום שלה. אחרת 403."""
+    with_debt, no_debt = noted_students
+    expected = {with_debt.id: {COORD, SEC, SUPER, MGMT}, no_debt.id: {SEC, SUPER, MGMT}}
+    for sid, allowed in expected.items():
+        r = client.get(f"/api/students/{sid}/notes", headers=as_(who))
+        assert r.status_code == (200 if who in allowed else 403), f"{who} {sid}: {r.status_code} {r.text[:200]}"
+        if r.status_code == 200:
+            assert [n["text"] for n in r.json()] == ["מידע אישי"]
+        else:
+            assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
