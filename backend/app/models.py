@@ -1124,7 +1124,8 @@ class SlotComment(Base):
 class MakeupForm(Base):
     """טופס מבחן השלמה: אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה (החלטה 255)."""
     __tablename__ = "makeup_forms"
-    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id"),
+    # מחיקת אירוע לפני פרסום מוחקת גם את הטופס שהועלה לו (החלטה 1290)
+    event_id: Mapped[int] = mapped_column("original_event_id", ForeignKey("events.id", ondelete="CASCADE"),
                                           primary_key=True)
     file_id: Mapped[int] = mapped_column(ForeignKey("files.id"))
     uploaded_by_id: Mapped[int] = mapped_column("uploaded_by", ForeignKey("users.id"))

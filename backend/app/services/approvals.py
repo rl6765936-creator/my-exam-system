@@ -361,6 +361,59 @@ def reroute_votes(db: Session) -> int:
     return n
 
 
+def _affected_event_ids(db: Session, req: ApprovalRequest) -> set[int]:
+    """האירועים שבגללם נדרש אישור: האירועים המתנגשים, ובשרשרת – המבחנים שזזים והשלמות הקודש."""
+    ids = {c["event_id"] for c in (req.clashes or []) if c.get("kind") == engine.CLASH and c.get("event_id")}
+    row = _chain(db, req)
+    if row is not None:
+        ids |= {int(s["event_id"]) for s in [*(row.steps or []), *(row.kodesh_makeups or [])]}
+    return ids
+
+
+def transfer_votes(db: Session, event_ids: set[int], frm: User, to: User, actor: User) -> int:
+    """מקצוע הועבר: הקולות הפתוחים של frm על האירועים שעברו (event_ids) עוברים ל-to, או למחליפה שלה
+    (FIX48, החלטה 1171). קוראים לה אחרי שבעלות האירועים כבר התחלפה. בלי commit.
+
+    אם הבקשה נוגעת גם לאירוע שנשאר אצל frm – הקול שלה נשאר, ונוסף קול ל-to. קול שכבר ניתן לא משתנה."""
+    n = 0
+    votes = (db.query(ApprovalDecision).join(ApprovalRequest)
+             .filter(ApprovalRequest.status == RequestStatus.pending, ApprovalDecision.approver_id == frm.id,
+                     ApprovalDecision.decision.is_(None)).all())
+    for v in votes:
+        req = v.request
+        affected = _affected_event_ids(db, req)
+        if not affected and req.event_id:  # בקשה בלי פירוט התנגשויות: האירוע של הבקשה עצמה
+            affected = {req.event_id}
+        moved = affected & event_ids
+        if not moved:
+            continue
+        stays = any((e := db.get(Event, i)) is not None and e.owner_id == frm.id for i in affected - moved)
+        has_open = any(d.approver_id == to.id and d.decision is None for d in req.decisions)
+        acting = acting_for(db, to.id)
+        if has_open:
+            if not stays:
+                req.decisions.remove(v)  # כבר מחכה לקול של to: קול אחד מספיק
+        elif stays:
+            req.decisions.append(ApprovalDecision(approver_id=to.id, acting_id=acting))
+        else:
+            v.approver_id, v.acting_id = to.id, acting
+        req.clashes = [{**c, "approver_id": to.id, "owner_name": to.full_name} if c.get("event_id") in moved else c
+                       for c in (req.clashes or [])]
+        record(db, "approval", req.id, "המאשרת הוחלפה (העברת מקצוע)", actor=actor, old={"approver_id": frm.id},
+               new={"approver_id": to.id})
+        n += 1
+        if has_open:
+            continue  # היא כבר קיבלה הודעה על הבקשה הזו
+        target = db.get(User, acting or to.id)
+        channels = ("in_app", "email") if _wants_email(target, req.urgent) else ("in_app",)
+        instead = f" (במקום {to.full_name})" if acting else ""
+        notify(db, target, "approval_request", f"בקשת אישור על התנגשות{instead}: {req.event.title}",
+               body=f"הועברה מ{frm.full_name} עם המקצוע. יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
+               link=request_link(req), channels=channels, urgent=req.urgent, ref_type="approval", ref_id=req.id)
+    db.flush()
+    return n
+
+
 # ======================= יצירת בקשה (069, 070) =======================
 
 def request_link(req: ApprovalRequest) -> str:
