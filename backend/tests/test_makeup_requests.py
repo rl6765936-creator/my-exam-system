@@ -291,7 +291,7 @@ def test_secretary_slot_options_show_days_and_reasons(client, as_, db):
 
 
 def test_secretary_can_no_longer_use_the_old_route(client, as_, db):
-    """המסלול הישן (בלי יום ובלי סיבה) נשאר לתלמידה בלבד (החלטה 706)."""
+    """המסלול הישן (בלי יום ובלי סיבה) נשאר לתלמידה בלבד (החלטה 795)."""
     st = _user(db, STUDENT).student
     d = _duty(db)
     r = client.post("/api/makeup-requests", headers=as_(SEC), json={"duty_ids": [d.id], "student_id": st.id})

@@ -11,7 +11,7 @@ M4 (#153): הבקשה כוללת יום וסיבה, והאישור משבץ (ה�
 - GET  /makeup-requests/by-student?national_id – "חובה להגיע אליה": הבקשות של תלמידה לפי ת"ז
 
 FIX7 (#207): המזכירות פותחת בשם תלמידה באותו מסלול של התלמידה (יום וסיבה, החלטה 312), ולא ב-POST /makeup-requests
-הישן, שנשאר לתלמידה בלבד ומסומן כמיושן (החלטה 706):
+הישן, שנשאר לתלמידה בלבד ומסומן כמיושן (החלטה 795):
 - GET  /makeup-requests/duties/{id}/slots    – הימים האפשריים לחובה, ורשימת הסיבות
 - POST /makeup-requests/duties/{id}/request  – בקשה בשם התלמידה: יום וסיבה בשלב אחד
 """
@@ -66,7 +66,7 @@ def request_out(mr: MakeupRequest) -> dict:
 @router.post("/makeup-requests", deprecated=True)
 def open_requests(body: OpenIn, user: User = Depends(STUDENT), db: Session = Depends(get_db)):
     """המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
-    המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 706)."""
+    המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795)."""
     if body.student_id not in (None, user.student_id):
         forbid()
     if not body.duty_ids:

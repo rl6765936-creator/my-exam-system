@@ -1497,7 +1497,7 @@ export interface paths {
          * Open Requests
          * @deprecated
          * @description המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
-         *     המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 706).
+         *     המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).
          */
         post: operations["open_requests_api_makeup_requests_post"];
         delete?: never;

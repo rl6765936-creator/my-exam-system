@@ -6769,7 +6769,7 @@
     "/api/makeup-requests": {
       "post": {
         "deprecated": true,
-        "description": "המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).\nהמזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 706).",
+        "description": "המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).\nהמזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).",
         "operationId": "open_requests_api_makeup_requests_post",
         "requestBody": {
           "content": {
