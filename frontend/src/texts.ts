@@ -334,6 +334,22 @@ export const T = {
     cols: { student: 'נבחנת', exam: 'מבחן', teacher: 'מורה', form: 'טופס', status: 'מצב', result: 'תוצאה' },
     hasForm: 'יש',
     noForm: 'חסר',
+    // תוצאות, תיקון וערכת PDF (M5, #158)
+    results: {
+      passed: 'עברה', failed: 'לא עברה', noShow: 'לא הגיעה',
+      saved: 'התוצאה נשמרה', save: 'שמירה',
+      noShowTitle: (name: string) => `לא הגיעה: ${name}`,
+      noShowReason: 'סיבה (חובה)',
+      correct: 'תיקון', corrected: 'התוצאה תוקנה והתלמידה קיבלה הודעה',
+      correctTitle: (name: string) => `תיקון תוצאה: ${name}`,
+      correctNote: 'התיקון נרשם בהיסטוריה עם הנימוק. "עברה" שגויה פותחת את החובה מחדש, והתלמידה מקבלת הודעה על התוצאה הנכונה.',
+      rightResult: 'התוצאה הנכונה', correctReason: 'נימוק לתיקון (חובה)', correctSave: 'תיקון התוצאה',
+      byIdTitle: 'הזנת תוצאות לפי ת"ז', nid: 'ת"ז', result: 'תוצאה', add: 'הוספה', remove: 'הסרה',
+      saveAll: (n: number) => `שמירת ${n} תוצאות`,
+      notYet: 'אפשר להזין תוצאות מיום המועד',
+      kit: 'ערכת מבחן (PDF)', kitBusy: 'מפיקה את הערכה...', kitDownload: 'הורדת הערכה', kitFailed: 'ההפקה נכשלה, אפשר לנסות שוב',
+      examineesExcel: 'רשימת נבחנות (Excel)',
+    },
   },
   // בקשת השלמה וזכאות (M3, #148)
   makeups: {
