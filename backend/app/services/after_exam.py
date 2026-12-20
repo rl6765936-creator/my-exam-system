@@ -1,29 +1,22 @@
-"""אחרי המבחן: נוכחות ותוצאות, אישור רשימה, בחנים וצפייה, בקשות דחייה.
+"""אחרי המבחן: נוכחות ותוצאות, אישור רשימה, בחנים וצפייה (בקשות דחייה: services/postponements.py).
 
 משימות 019–021, 052–056, 098–101.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
-from . import app_settings
+from ..clock import today
 from ..models import (
-    Debt, DebtReason, Event, EventStatus, MakeupRequest,
-    MRStatus, PostponeRequest, PostponeStatus, QuizRecord, Student, Subject, User,
+    Debt, MakeupRequest,
+    MRStatus, QuizRecord, Subject, User,
 )
-from ..security import bad, in_scope
-from . import bus
-from .events import POSTPONE_TYPES, student_event_link
-from .groups import participant_ids
-from .history import record
+from ..security import in_scope
 from .importer import Template, normalize_nid, register, student_by_nid
-from .makeup import create_debt, set_result
-from .notify import notify
-from .util import fmt_date
+from .makeup import set_result
 
 # נוכחות ותוצאות של המבחן המקורי עברו למודול attendance (services/attendance.py, #144; שני שלבים – U1).
 # השמות נשארים זמינים מכאן לקוד קיים (seed, בדיקות, דחיות).
@@ -162,87 +155,6 @@ class MakeupResultsTemplate(Template):
         return len(items)
 
 
-# ---------------- בקשת דחייה (098–101) ----------------
-
-def postpone_state(db: Session, event: Event, student_id: int) -> dict:
-    """מה מוצג בחלונית: הכפתור, או סטטוס הבקשה במקום הכפתור."""
-    reqs = db.query(PostponeRequest).filter_by(event_id=event.id, student_id=student_id).order_by(
-        PostponeRequest.id.desc()).all()
-    latest = reqs[0] if reqs else None
-    rejected = any(r.status == PostponeStatus.rejected for r in reqs)
-    deadline_ok = today() <= event.date - timedelta(days=1)
-    allowed = (event.type in POSTPONE_TYPES and event.postponable and event.status == EventStatus.published)
-    can_submit = allowed and deadline_ok and not rejected and not (latest and latest.status in (
-        PostponeStatus.pending, PostponeStatus.approved))
-    return {
-        "show_button": allowed and (latest is None or latest.status == PostponeStatus.cancelled) and not rejected,
-        "can_submit": can_submit,
-        "deadline_passed": not deadline_ok,
-        "request": None if latest is None else {
-            "id": latest.id, "status": latest.status.value, "reason": latest.reason,
-            "decision_note": latest.decision_note if latest.status == PostponeStatus.rejected else None,
-        },
-    }
-
-
-def submit_postpone(db: Session, event: Event, student: Student, reason: str, reason_text: str | None,
-                    actor: User) -> PostponeRequest:
-    if student.id not in participant_ids(event):
-        bad("התלמידה אינה משתתפת במבחן")
-    st = postpone_state(db, event, student.id)
-    if not st["can_submit"]:
-        if st["deadline_passed"]:
-            bad("אפשר להגיש בקשת דחייה עד יום לפני המבחן")
-        bad("אי אפשר להגיש בקשת דחייה למבחן הזה")
-    if reason not in app_settings.get("postponement.reasons", db):
-        bad("יש לבחור עילה מהרשימה")
-    by_secretary = actor.student_id != student.id
-    r = PostponeRequest(student_id=student.id, event_id=event.id, reason=reason, reason_text=reason_text,
-                        submitted_by_id=actor.id if by_secretary else None)
-    db.add(r)
-    db.flush()
-    record(db, "postpone", r.id, "הוגשה בקשת דחייה" + (" (על ידי מזכירה)" if by_secretary else ""), actor=actor)
-    if by_secretary:
-        notify(db, student, "postpone_by_secretary", f"המזכירות הגישה בשמך בקשת דחייה: {event.title}",
-               body="עד שתתקבל תשובה, המבחן מתקיים במועדו", link="/me/requests")
-    coord = approver_for_list(db, event)
-    if coord:
-        notify(db, coord, "postpone_new", f"בקשת דחייה: {student.full_name}", body=f"{event.title}, {fmt_date(event.date)}",
-               link="/", channels=("digest",), ref_type="postpone", ref_id=r.id)
-    return r
-
-
-def cancel_postpone(db: Session, r: PostponeRequest, actor: User) -> None:
-    if r.status != PostponeStatus.pending:
-        bad("אפשר לבטל רק בקשה שממתינה")
-    r.status = PostponeStatus.cancelled
-    record(db, "postpone", r.id, "התלמידה ביטלה", actor=actor)
-    coord = approver_for_list(db, r.event)
-    if coord:
-        notify(db, coord, "postpone_cancelled", f"{r.student.full_name} ביטלה בקשת דחייה", body=r.event.title,
-               channels=("digest",))
-
-
-def decide_postpone(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None) -> None:
-    if r.status != PostponeStatus.pending:
-        bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
-    if not approve and not (note or "").strip():
-        bad("דחייה מחייבת נימוק")
-    r.status = PostponeStatus.approved if approve else PostponeStatus.rejected
-    r.decided_by_id = actor.id
-    r.decision_note = note
-    r.decided_at = now()
-    record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, reason=note, approver=actor)
-    if approve:
-        # "נדחה באישור" במבחן המקורי, לא נספר כחוסר, וחובה בעילה "דחייה מאושרת"
-        mark_postponed(db, r.event, r.student_id, actor)
-        create_debt(db, r.student, r.event, DebtReason.postponement_approved, actor)
-        notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} אושרה",
-               body="אפשר לבחור מועד השלמה", link="/me/makeups", action_label="לבחירת מועד")
-        bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
-    else:
-        notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} נדחתה",
-               body=f"נימוק: {note}", link=student_event_link(r.event))
 
 
 def my_results(db: Session, student_id: int) -> list[dict]:

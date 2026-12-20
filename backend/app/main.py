@@ -16,6 +16,7 @@ from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רי�
 from .services import auto_sync as _sync  # noqa: F401  (E7: מאזיני הסנכרון האוטומטי)
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
 from .routers import staff_calendar  # E5: הלוח המרכזי לצוות
+from .routers import postponements  # P1: בקשות דחייה
 
 logging.basicConfig(level=logging.INFO)
 
@@ -61,6 +62,8 @@ for r in (core.router, calendar.router, events.router, makeup.router, ops.router
     app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(makeup_requests.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M3
 app.include_router(staff_calendar.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # E5
+for r in (postponements.student_router, postponements.router):  # P1
+    app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 
 from .routers import event_edit  # noqa: E402  E6 (#155): תיקון פרטים, קבצים והיסטוריה לפי ישות
 app.include_router(event_edit.router, prefix="/api", responses=errors.ERROR_RESPONSES)
