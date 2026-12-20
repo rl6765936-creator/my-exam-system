@@ -198,6 +198,21 @@ describe('מקלדת ופוקוס', () => {
     expect(document.activeElement).toBe(opener)
   })
 
+  it('חלונית עם שדה autoFocus: הפוקוס נשאר בשדה, ובסגירה חוזר לכפתור שפתח (FIX303)', () => {
+    const Host = () => {
+      const [open, setOpen] = useState(false)
+      return <><button onClick={() => setOpen(true)}>פתיחה</button>{open && <Modal title="כותרת" onClose={() => setOpen(false)}><textarea aria-label="סיבה" autoFocus /></Modal>}</>
+    }
+    render(<Host />)
+    const opener = screen.getByRole('button', { name: 'פתיחה' })
+    opener.focus()
+    fireEvent.click(opener)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'סיבה' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
   it('חלונית: Tab לא בורח מהחלונית (מלכודת פוקוס)', () => {
     render(<Modal title="כותרת" onClose={() => {}}><button>בפנים</button></Modal>)
     const close = screen.getByRole('button', { name: 'סגירה' })
