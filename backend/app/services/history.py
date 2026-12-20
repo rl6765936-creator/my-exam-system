@@ -51,6 +51,15 @@ def _jsonable(v):
     return v
 
 
+def changed_fields(old: dict, new: dict) -> tuple[dict, dict]:
+    """רק השדות שהשתנו, כ-(old, new) ל-record (החלטה 1180). None וטקסט ריק נחשבים אותו ערך. אין שינוי – ({}, {})."""
+    def blank(v):
+        return None if v == "" else v
+
+    keys = [k for k in new if blank(old.get(k)) != blank(new[k])]
+    return {k: old.get(k) for k in keys}, {k: new[k] for k in keys}
+
+
 def record(db: Session, entity_type: str, entity_id: int, action: str, *, actor: User | None = None,
            typed_by: User | None = None, old=None, new=None, reason: str | None = None,
            approver: User | None = None) -> History:

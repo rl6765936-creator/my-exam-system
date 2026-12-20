@@ -17,7 +17,7 @@ const S = T.sessions
 type Status = 'upcoming' | 'past' | 'cancelled' | 'all'
 
 export type Who = { request_id: number; student: string; event: string; status_label: string }
-export type Impact = { date_changed: boolean; targets_changed: boolean; notified: Who[]; released: Who[]; over_limit: Who[] }
+export type Impact = { date_changed: boolean; targets_changed: boolean; notified: Who[]; released: Who[]; over_limit: Who[]; pending_released: Who[] }
 
 /** הכתובת של רשימת המועדים לפי הסינון (מיוצא לבדיקה). */
 export function sessionsQuery(f: { status: Status; subject: string; from: string; to: string }) {
@@ -33,6 +33,7 @@ export function impactLines(i: Impact): string[] {
   const out: string[] = []
   if (i.notified.length) out.push(S.impact.notified(i.notified.length))
   if (i.released.length) out.push(S.impact.released(i.released.length))
+  if (i.pending_released.length) out.push(S.impact.pendingReleased(i.pending_released.length))
   if (i.over_limit.length) out.push(S.impact.overLimit(i.over_limit.length))
   return out.length ? out : [S.impact.none]
 }
@@ -157,7 +158,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
               <div className="note" role="status">
                 <b>{S.impact.title}</b>
                 <ul>{impactLines(impact).map((l) => <li key={l}>{l}</li>)}</ul>
-                {[...impact.released, ...impact.over_limit].map((w) => <div key={w.request_id} className="faint">{w.student} · {w.event}</div>)}
+                {[...impact.released, ...impact.pending_released, ...impact.over_limit].map((w) => <div key={w.request_id} className="faint">{w.student} · {w.event}</div>)}
               </div>
             )}
           </>
