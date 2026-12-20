@@ -284,6 +284,7 @@ class PublishDraftIn(BaseModel):
 @router.post("/events/{eid}/publish")
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
@@ -328,6 +329,7 @@ class DetailsIn(BaseModel):
 @router.patch("/events/{eid}/details")
 def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit)."""
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if body.model_extra:
@@ -386,6 +388,7 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
 
 @router.post("/events/{eid}/change-date")
 def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -464,6 +467,7 @@ def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_r
 
 @router.post("/events/{eid}/chain")
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -512,6 +516,7 @@ class ListIn(BaseModel):
 
 @router.post("/events/{eid}/participants")
 def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)

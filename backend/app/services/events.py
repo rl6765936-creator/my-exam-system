@@ -175,6 +175,9 @@ def _notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: Us
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
                 extra_exclude: set[int] | None = None, overrides=None) -> list[engine.Finding]:
+    """בדיקת התנגשויות של אירוע לפני שכותבים על סמך התוצאה. נועלת עד סוף הטרנזקציה (FIX68, החלטה 1380)."""
+    from . import approvals  # ייבוא מאוחר: approvals משתמש במודול הזה
+    approvals.lock_schedule(db)
     proposed = engine.ProposedEvent.from_event(event, on_date=on_date, student_ids=student_ids)
     return engine.check(db, proposed, exclude_event_ids=extra_exclude, overrides=overrides)
 
