@@ -147,12 +147,14 @@ git push
 | `SMTP_PORT` | `587` | פורט. בדרך כלל 587 עם STARTTLS, או 465 עם `SMTP_SSL=1` |
 | `SMTP_USER` | – | שם משתמשת להתחברות. ריק = בלי התחברות |
 | `SMTP_PASSWORD` | – | סיסמה. סוד: רק במשתני סביבה, לא בקוד (חובה עם `smtp` ב-staging וב-production) |
-| `SMTP_FROM` | `exams@example.org` | כתובת השולחת. אפשר גם `שם <כתובת>`; בלי שם מוצג "מערכת ניהול מבחנים" |
+| `SMTP_FROM` | `exams@example.org` | כתובת השולחת. אפשר גם `שם <כתובת>`; בלי שם מוצג "מערכת ניהול מבחנים" (חובה עם `smtp` ב-staging וב-production, לא כתובת הדוגמה) |
 | `SMTP_SSL` | `0` | `1` = חיבור מוצפן מההתחלה (פורט 465) |
 | `SMTP_STARTTLS` | `1` | `0` = בלי STARTTLS (רק לשרת בדיקה מקומי, למשל MailHog) |
-| `FRONTEND_URL` | `http://localhost:5173` | הכתובת שהקישור במייל מפנה אליה |
+| `FRONTEND_URL` | `http://localhost:5173` | הכתובת שהקישור במייל ובאיפוס הסיסמה מפנה אליה. שם מארח בלי סכמה (כמו שמגיע מ-Render) מקבל `https://` |
 
-ב-staging וב-production השרת לא עולה עם `EMAIL_BACKEND=smtp` בלי `SMTP_HOST` ו-`SMTP_PASSWORD`, או עם ערך לא מוכר ב-`EMAIL_BACKEND`. כדי שהמיילים לא ייכנסו לספאם צריך דומיין שולח של המוסד עם SPF ו-DKIM (שאלה פתוחה באפיון הטכנולוגי §8.1).
+ב-staging וב-production השרת לא עולה עם `EMAIL_BACKEND=smtp` בלי `SMTP_HOST`, `SMTP_PASSWORD` ו-`SMTP_FROM`, או עם ערך לא מוכר ב-`EMAIL_BACKEND`. כדי שהמיילים לא ייכנסו לספאם צריך דומיין שולח של המוסד עם SPF ו-DKIM (שאלה פתוחה באפיון הטכנולוגי §8.1).
+
+ב-Render (`render.yaml`) `EMAIL_BACKEND` ו-`SMTP_*` מוגדרים `sync: false`: ממלאים אותם בלוח הבקרה, וסנכרון Blueprint לא דורס אותם. ריק = `console`.
 
 **ספק ייעודי (Brevo או SendGrid):** מוסיפות ב-`notify.py` מחלקה שיורשת מ-`EmailProvider` ומממשת `send`, רושמות אותה ב-`PROVIDERS`, ומוסיפות את השם לבדיקה ב-`config.py` (`deployment_errors`). הרבה ספקים נותנים גם SMTP, ואז מספיק למלא את המשתנים שלמעלה.
 

@@ -58,8 +58,18 @@ projects:
                   type: web
                   name: exam-web-staging
                   property: host
+              # מייל (החלטה 941): ממלאים בלוח הבקרה של Render, וסנכרון Blueprint לא דורס.
+              # ריק = console. לשליחה אמיתית: EMAIL_BACKEND=smtp ו-SMTP_HOST, SMTP_PASSWORD, SMTP_FROM (בלעדיהם השרת לא עולה)
               - key: EMAIL_BACKEND
-                value: console
+                sync: false
+              - key: SMTP_HOST
+                sync: false
+              - key: SMTP_USER
+                sync: false
+              - key: SMTP_PASSWORD
+                sync: false
+              - key: SMTP_FROM
+                sync: false
               - key: SECRETARY_PHONE
                 value: 03-0000000
               - key: ENABLE_SCHEDULER
@@ -149,9 +159,18 @@ projects:
                   type: web
                   name: exam-web-production
                   property: host
-              # עד שייבחר ספק מייל (שאלה טכנית 2) – console. אחרי הבחירה: smtp + סודות SMTP_*
+              # מייל (החלטה 941): ממלאים בלוח הבקרה של Render, וסנכרון Blueprint לא דורס.
+              # ריק = console. לשליחה אמיתית: EMAIL_BACKEND=smtp ו-SMTP_HOST, SMTP_PASSWORD, SMTP_FROM (בלעדיהם השרת לא עולה)
               - key: EMAIL_BACKEND
-                value: console
+                sync: false
+              - key: SMTP_HOST
+                sync: false
+              - key: SMTP_USER
+                sync: false
+              - key: SMTP_PASSWORD
+                sync: false
+              - key: SMTP_FROM
+                sync: false
               - key: SECRETARY_PHONE
                 sync: false
               - key: ENABLE_SCHEDULER
