@@ -80,7 +80,7 @@ def test_migrations_names_match_create_all(temp_schema):
     models = _catalog(temp_schema.admin, "public")
     assert sorted(mig - models) == [] and sorted(models - mig) == []
     # downgrade של מיגרציית השמות (f5c9a2e1d290) מחזיר את השמות הישנים, שה-downgrade של המיגרציות הקודמות מכיר
-    temp_schema.alembic("downgrade", "c2b7d4e19a30")
+    temp_schema.alembic("downgrade", "f5c9a2e1d290-1")
     names = {r[2] for r in _catalog(temp_schema.admin, temp_schema.name) if r[0] == "constraint"}
     assert {"debts_pkey", "makeup_forms_event_id_fkey", "approval_decisions_pkey"} <= names
     temp_schema.alembic("upgrade", "head")
