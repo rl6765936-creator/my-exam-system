@@ -61,6 +61,9 @@ app.include_router(makeup_requests.router, prefix="/api", responses=errors.ERROR
 app.include_router(voice_calls.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M6
 app.include_router(staff_calendar.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # E5
 
+from .routers import event_edit  # noqa: E402  E6 (#155): תיקון פרטים, קבצים והיסטוריה לפי ישות
+app.include_router(event_edit.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
 
 @app.on_event("startup")
 def _start_scheduler():
@@ -68,3 +71,9 @@ def _start_scheduler():
     if settings.enable_scheduler:
         from .worker import start_background
         start_background()
+
+
+# בקשות אישור על התנגשות (E4, #154)
+from .routers import approvals as _approvals_router  # noqa: E402
+
+app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

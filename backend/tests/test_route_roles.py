@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from app.models import Event, MakeupSlot
+from app.models import ApprovalRequest, Event, MakeupSlot
 
 ACCESS_TSX = Path(__file__).resolve().parents[2] / "frontend" / "src" / "access.tsx"
 
@@ -84,6 +84,8 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
     "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
+    "/approvals": ("/api/approvals/mine", True),  # E4
+    "/approvals/:id": ("/api/approvals/{approval}", True),
 }
 
 ROUTES = parse_route_roles()
@@ -96,7 +98,8 @@ def test_every_route_has_a_main_call():
 @pytest.fixture()
 def ids(db):
     return {"event": db.query(Event.id).order_by(Event.id).first()[0],
-            "slot": db.query(MakeupSlot.id).order_by(MakeupSlot.id).first()[0]}
+            "slot": db.query(MakeupSlot.id).order_by(MakeupSlot.id).first()[0],
+            "approval": db.query(ApprovalRequest.id).order_by(ApprovalRequest.id).first()[0]}  # מהדמו: מרים מאשרת
 
 
 @pytest.mark.parametrize("route", sorted(MAIN_CALL))

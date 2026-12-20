@@ -1018,6 +1018,7 @@
         "type": "string"
       },
       "DetailsIn": {
+        "additionalProperties": true,
         "properties": {
           "description": {
             "anyOf": [
@@ -2423,6 +2424,30 @@
         "title": "UserIn",
         "type": "object"
       },
+      "VoteIn": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "VoteIn",
+        "type": "object"
+      },
       "WithdrawIn": {
         "properties": {
           "reason": {
@@ -2871,6 +2896,112 @@
         "summary": "Admin Deactivate"
       }
     },
+    "/api/approvals/mine": {
+      "get": {
+        "description": "בקשות ששלחתי (מזכירה: ששלחה בשם מרכזת), מהחדשה לישנה.",
+        "operationId": "mine_api_approvals_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mine"
+      }
+    },
+    "/api/approvals/pending": {
+      "get": {
+        "description": "בקשות שממתינות לאישור שלי (כולל כמחליפה), לפי יעד התשובה. מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן.",
+        "operationId": "pending_api_approvals_pending_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pending"
+      }
+    },
+    "/api/approvals/{rid}": {
+      "get": {
+        "operationId": "detail_api_approvals__rid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Detail"
+      }
+    },
     "/api/approvals/{rid}/cancel": {
       "post": {
         "operationId": "cancel_my_request_api_approvals__rid__cancel_post",
@@ -2963,6 +3094,111 @@
           }
         ],
         "summary": "Decide Request"
+      }
+    },
+    "/api/approvals/{rid}/vote": {
+      "post": {
+        "description": "מרכזת (או מחליפה): אישור או דחייה עם נימוק. מזכירה: רק אישור, ורק כשהמרכזת לא ענתה בזמן (החלטה 505).",
+        "operationId": "vote_api_approvals__rid__vote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Vote"
+      }
+    },
+    "/api/audit": {
+      "get": {
+        "description": "היסטוריית ישות לפי טכנולוגי §10.2 – אותה תשובה כמו GET /history/{סוג}/{מזהה} (החלטה 530): מהישנה לחדשה,\nעם מי, מתי, קודם וחדש, סיבה, מאשרת, מי הקלידה, ו-changes – כל שדה בעברית. ההרשאה: history.can_view.",
+        "operationId": "audit_api_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "title": "Entity",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Audit"
       }
     },
     "/api/auth/change-password": {
@@ -4769,7 +5005,7 @@
     },
     "/api/events/{eid}/details": {
       "patch": {
-        "description": "תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077).",
+        "description": "תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit).",
         "operationId": "edit_after_publish_api_events__eid__details_patch",
         "parameters": [
           {
@@ -4870,6 +5106,58 @@
           }
         ],
         "summary": "Upload Event File"
+      }
+    },
+    "/api/events/{eid}/files/{fid}": {
+      "delete": {
+        "description": "הסרת קובץ מצורף מהאירוע. רק מי שמנהלת את האירוע (can_manage_event). הקובץ עצמו נשאר (החלטה 529).",
+        "operationId": "remove_event_file_api_events__eid__files__fid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fid",
+            "required": true,
+            "schema": {
+              "title": "Fid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Event File"
       }
     },
     "/api/events/{eid}/history": {
@@ -7118,6 +7406,7 @@
     },
     "/api/me/availability": {
       "put": {
+        "description": "\"לא זמינה עד\" ומחליפה (072). המימוש: services/approvals.set_availability (E4).",
         "operationId": "set_availability_api_me_availability_put",
         "requestBody": {
           "content": {

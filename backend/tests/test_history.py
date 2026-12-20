@@ -192,3 +192,15 @@ def test_migration_keeps_all_records(db):
         assert c.execute(text("SELECT count(*) FROM audit_log")).scalar() == count
         assert c.execute(text("SELECT value FROM settings WHERE key='history.secretary_view'")).scalar() == "all"
     app_settings.invalidate()
+
+
+def test_invalid_date_or_time_text_does_not_break_history(db):
+    """טקסט חופשי שנראה כמו תאריך או שעה אבל אינו תקין (2027-02-30, 99:99) מוצג כמו שהוא, ולא מפיל את ההיסטוריה."""
+    from app.services.history_view import changes
+
+    h = History(entity_type="event", entity_id=1, action="תיקון פרטים",
+                old_value={"description": "2027-02-30", "title": "מבחן"},
+                new_value={"description": "תקין", "title": "99:99"})
+    out = {c["field"]: c for c in changes(db, h)}
+    assert out["description"]["old"] == "2027-02-30"
+    assert out["title"]["new"] == "99:99"

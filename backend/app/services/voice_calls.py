@@ -46,6 +46,13 @@ def default_call_pref() -> CallPref:
     return CallPref(timing) if timing in {p.value for p in CallPref} - {"none"} else CallPref.one_day
 
 
+def _open_day_hook(db: Session, d: date) -> date:
+    """נקודת חיבור לשכבת שבת וחג (ענף task/REST-shabbat-holiday-guard, עוד לא ב-main): צינתוק שנופל בשבת או
+    בחג יעבור ליום הפתוח שלפניו. כשהענף ימוזג – להחליף את גוף הפונקציה ב-`rest_days.last_open_day_before(db, d)`.
+    עד אז: ימי הלימודים (SchoolDays) כבר מדלגים על שבת ועל ימים מסומנים בלוח המוסד."""
+    return d
+
+
 def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, bool]:
     """תאריך השליחה ואם היא בבוקר. "יום לפני" ו"יומיים לפני" נספרים בימי לימודים (N ימי לימודים לפני),
     כך שלמועד ביום ראשון הצינתוק יוצא ביום חמישי ולא בשבת. לא לפני היום."""
@@ -53,7 +60,7 @@ def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, 
     if pref == CallPref.morning:
         return slot_date, True
     days = 2 if pref == CallPref.two_days else 1
-    return max(sd.add(slot_date, -days), today()), False
+    return max(_open_day_hook(db, sd.add(slot_date, -days)), today()), False
 
 
 def _coordinator_allows(db: Session, mr: MakeupRequest) -> bool:
