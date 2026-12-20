@@ -1,7 +1,8 @@
-"""נוכחות ותוצאות של המבחן המקורי (Issue #144: משימות 019, 020, 021, 056; עסקי §6.1.5, §6.2.4; טכנולוגי §4.5).
+"""נוכחות ותוצאות של המבחן המקורי (Issue #144: משימות 019, 020, 021, 056; טכנולוגי §4.5), בשני שלבים –
+U1 (#184, הצעת אפיון 18.12 §4): נוכחות מיד, ואחר כך רק רשימת מי שלא עברה. החלטות 620–629.
 
-נקודות הבדיקה (seams): נקודות הקצה של ה-API (ייבוא, מסך, תיקון, אישור, צד התלמידה), אירוע המערכת
-AttendanceListApproved, והמשימה המתוזמנת attendance.unapproved_lists (jobs.run_job עם שעון מזויף).
+נקודות הבדיקה (seams): נקודות הקצה של ה-API (ייבוא, מסך, תיקון, רשימת מי שלא עברה, צד התלמידה), אירועי
+המערכת AttendanceStatusCorrected / AttendanceListApproved, והמשימה attendance.unapproved_lists.
 כל בדיקה יוצרת מבחן חדש משלה, כדי לא להיות תלויה בנתוני הדמו.
 """
 import io
@@ -13,7 +14,7 @@ from openpyxl import Workbook, load_workbook
 
 from app.clock import today
 from app.models import (
-    Event, EventStatus, EventType, GroupType, Student, Subject, User,
+    Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, GroupType, Student, Subject, User,
 )
 from app.services import app_settings, bus, jobs
 from app.services.groups import build_participants, participant_ids
@@ -58,7 +59,10 @@ def outsider(db, eid) -> Student:
     return db.query(Student).filter(Student.id.notin_(participant_ids(e))).order_by(Student.id).first()
 
 
-def xlsx(rows, header=("ת\"ז", "שם", "נוכחות", "תוצאה")) -> bytes:
+HEADER = ("ת\"ז", "שם", "נוכחות")
+
+
+def xlsx(rows, header=HEADER) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.append(list(header))
@@ -74,7 +78,7 @@ def upload(client, h, eid, content):
                        files={"file": ("results.xlsx", content)})
 
 
-def import_rows(client, h, eid, rows, header=("ת\"ז", "שם", "נוכחות", "תוצאה")):
+def import_rows(client, h, eid, rows, header=HEADER):
     """ייבוא מלא: תצוגה מקדימה ושמירה. מחזיר (תצוגה מקדימה, תוצאת השמירה)."""
     r = upload(client, h, eid, xlsx(rows, header))
     assert r.status_code == 200, r.text
@@ -106,7 +110,7 @@ def store_score(db):
     db.commit()
 
 
-# ================= 019: ייבוא =================
+# ================= 019: ייבוא הנוכחות (שלב 1) =================
 
 def test_template_has_every_participant_with_name_and_id(client, as_, db):
     eid = make_exam(db)
@@ -114,39 +118,37 @@ def test_template_has_every_participant_with_name_and_id(client, as_, db):
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
     rows = list(ws.iter_rows(values_only=True))
-    assert list(rows[0]) == ["ת\"ז", "שם", "נוכחות", "תוצאה"]  # בלי "ציון" כשהציון לא נשמר (⏳ שאלה 11)
+    assert list(rows[0]) == ["ת\"ז", "שם", "נוכחות"]  # U1: רק נוכחות
     expected = {(s.national_id, s.full_name) for s in students_of(db, eid)}
     assert {(str(a), b) for a, b, *_ in rows[1:]} == expected
-    assert all(c in (None, "") for *_, p, res in rows[1:] for c in (p, res))  # ריקה למילוי המורה
+    assert all(p in (None, "") for *_, p in rows[1:])  # ריקה למילוי
 
 
-def test_template_has_score_column_when_scores_are_stored(client, as_, db, store_score):
+def test_template_has_no_score_or_result_column_even_when_scores_are_stored(client, as_, db, store_score):
     eid = make_exam(db)
     ws = load_workbook(io.BytesIO(client.get(f"/api/events/{eid}/results/template.xlsx", headers=as_(SEC)).content)).active
-    assert [c.value for c in ws[1]] == ["ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"]
+    assert [c.value for c in ws[1]] == ["ת\"ז", "שם", "נוכחות"]
 
 
-def test_import_updates_results_and_participant_without_row_is_not_entered(client, as_, db):
+def test_import_sets_attendance_and_participant_without_row_is_not_entered(client, as_, db):
     eid = make_exam(db)
-    a, b, c, d, *rest = students_of(db, eid)
-    p, saved = import_rows(client, as_(SEC), eid, [
-        (a.national_id, a.full_name, "נכחה", "עברה"),
-        (b.national_id, b.full_name, "נכחה", "לא עברה"),
-        (c.national_id, c.full_name, "נעדרה", ""),
-        (d.national_id, d.full_name, "נכחה", ""),
-    ])
-    assert len(p["ok"]) == 4 and saved["saved"] == 4
-    rows = by_student(results(client, as_(COORD), eid))
-    assert [rows[s.id]["status"] for s in (a, b, c, d)] == ["passed", "failed", "absent", "present"]
-    assert [rows[s.id]["status_label"] for s in (a, b, c, d)] == ["עברה", "לא עברה", "נעדרה", "נכחה"]
+    a, b, *rest = students_of(db, eid)
+    p, saved = import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה"),
+                                                   (b.national_id, b.full_name, "נעדרה")])
+    assert len(p["ok"]) == 2 and saved["saved"] == 2
+    v = results(client, as_(COORD), eid)
+    rows = by_student(v)
+    assert [rows[s.id]["status"] for s in (a, b)] == ["present", "absent"]
+    assert [rows[s.id]["status_label"] for s in (a, b)] == ["נכחה", "נעדרה"]
     assert all(rows[s.id]["status"] == "not_entered" and rows[s.id]["status_label"] == "טרם הוזן" for s in rest)
-    assert all(rows[s.id]["source"] == "import" for s in (a, b, c, d))
+    assert all(rows[s.id]["source"] == "import" for s in (a, b))
+    assert v["stage"] == "failed" and v["list_status"] == "pending" and v["can_enter_failed"] is False
 
 
 def test_student_is_identified_by_national_id_only(client, as_, db):
     eid = make_exam(db)
     a, b, *_ = students_of(db, eid)
-    import_rows(client, as_(SEC), eid, [(a.national_id.zfill(9), b.full_name, "נעדרה", "")])  # השם של אחרת
+    import_rows(client, as_(SEC), eid, [(a.national_id.zfill(9), b.full_name, "נעדרה")])  # השם של אחרת
     rows = by_student(results(client, as_(SEC), eid))
     assert rows[a.id]["status"] == "absent" and rows[b.id]["status"] == "not_entered"
 
@@ -156,9 +158,9 @@ def test_row_of_non_participant_goes_to_manual_queue(client, as_, db):
     a = students_of(db, eid)[0]
     out = outsider(db, eid)
     p, saved = import_rows(client, as_(COORD), eid, [
-        (a.national_id, a.full_name, "נכחה", "עברה"),
-        (out.national_id, out.full_name, "נכחה", "עברה"),
-        ("999999990", "לא קיימת", "נעדרה", ""),
+        (a.national_id, a.full_name, "נכחה"),
+        (out.national_id, out.full_name, "נכחה"),
+        ("999999990", "לא קיימת", "נעדרה"),
     ])
     assert [x["reason"] for x in p["unknown"]] == ["התלמידה אינה משתתפת במבחן", "ת\"ז לא קיימת במערכת"]
     assert saved["saved"] == 1 and saved["queued"] == 2
@@ -170,15 +172,14 @@ def test_row_of_non_participant_goes_to_manual_queue(client, as_, db):
 
 def test_invalid_rows_are_errors_and_not_saved(client, as_, db):
     eid = make_exam(db)
-    a, b, c, *_ = students_of(db, eid)
+    a, b, *_ = students_of(db, eid)
     p, saved = import_rows(client, as_(SEC), eid, [
-        (a.national_id, a.full_name, "", ""),            # ריקה – נשארת "טרם הוזן"
-        (b.national_id, b.full_name, "נעדרה", "עברה"),   # סתירה
-        (c.national_id, c.full_name, "אולי", ""),        # ערך לא מוכר
+        (a.national_id, a.full_name, ""),      # ריקה – נשארת "טרם הוזן"
+        (b.national_id, b.full_name, "אולי"),  # ערך לא מוכר
     ])
-    assert len(p["errors"]) == 3 and saved["saved"] == 0
+    assert len(p["errors"]) == 2 and saved["saved"] == 0
     rows = by_student(results(client, as_(SEC), eid))
-    assert {rows[s.id]["status"] for s in (a, b, c)} == {"not_entered"}
+    assert {rows[s.id]["status"] for s in (a, b)} == {"not_entered"}
 
 
 def test_import_does_not_change_approved_postponement_and_warns_in_preview(client, as_, db):
@@ -189,8 +190,8 @@ def test_import_does_not_change_approved_postponement_and_warns_in_preview(clien
     from app.services.attendance import mark_postponed
     mark_postponed(db, e, a.id, _user(db, COORD))
     db.commit()
-    r = upload(client, as_(SEC), eid, xlsx([(a.national_id, a.full_name, "נעדרה", ""),
-                                           (b.national_id, b.full_name, "נכחה", "עברה")]))
+    r = upload(client, as_(SEC), eid, xlsx([(a.national_id, a.full_name, "נעדרה"),
+                                           (b.national_id, b.full_name, "נכחה")]))
     p = r.json()
     assert [w["data"]["student_id"] for w in p["warnings"]] == [a.id]
     assert "נדחה באישור" in p["warnings"][0]["reason"]
@@ -198,41 +199,26 @@ def test_import_does_not_change_approved_postponement_and_warns_in_preview(clien
     c = client.post(f"/api/imports/{p['import_id']}/commit", headers=as_(SEC)).json()
     assert c["saved"] == 1
     rows = by_student(results(client, as_(SEC), eid))
-    assert rows[a.id]["status"] == "postponed" and rows[b.id]["status"] == "passed"
+    assert rows[a.id]["status"] == "postponed" and rows[b.id]["status"] == "present"
 
 
-def test_score_is_ignored_unless_store_score_setting(client, as_, db):
-    eid = make_exam(db)
-    a = students_of(db, eid)[0]
-    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה", "88")],
-                header=("ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"))
-    assert by_student(results(client, as_(SEC), eid))[a.id]["score"] is None
-
-
-def test_score_is_stored_when_setting_is_on(client, as_, db, store_score):
-    eid = make_exam(db)
-    a, b, *_ = students_of(db, eid)
-    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה", "88"),
-                                        (b.national_id, b.full_name, "נעדרה", "", "70")],
-                header=("ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"))
-    rows = by_student(results(client, as_(SEC), eid))
-    assert rows[a.id]["score"] == 88 and rows[b.id]["score"] is None  # לנעדרת אין ציון
-
-
-def test_import_marks_list_pending_and_notifies_coordinator(client, as_, db):
+def test_import_marks_pending_without_asking_the_coordinator_to_approve(client, as_, db):
+    """U1: אין אישור רשימה של המרכזת – לא נשלחת לה התראה "רשימה ממתינה לאישור"."""
     eid = make_exam(db)
     a = students_of(db, eid)[0]
     assert results(client, as_(COORD), eid)["list_status"] == "none"
-    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נעדרה", "")])
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נעדרה")])
     assert results(client, as_(COORD), eid)["list_status"] == "pending"
     items = client.get("/api/me/notifications", headers=as_(COORD)).json()["items"]
-    assert any(n["kind"] == "list_pending" and n["link"] == f"/events/{eid}?tab=attendance" for n in items)
+    assert not any(n["kind"] == "list_pending" and n["link"] == f"/events/{eid}?tab=attendance" for n in items)
+    home = client.get("/api/home/coordinator", headers=as_(COORD)).json()
+    assert not [x for x in home["actions"] if x["type"] == "list"]
 
 
 def test_cannot_import_before_the_exam_took_place(client, as_, db):
     eid = make_exam(db, days_ago=-3)
     a = students_of(db, eid)[0]
-    r = upload(client, as_(SEC), eid, xlsx([(a.national_id, a.full_name, "נכחה", "עברה")]))
+    r = upload(client, as_(SEC), eid, xlsx([(a.national_id, a.full_name, "נכחה")]))
     assert r.status_code == 400
     assert r.json()["message_he"] == "המבחן עוד לא התקיים"
 
@@ -243,45 +229,55 @@ def test_import_and_template_permissions(client, as_, db, who, expected):
     eid = make_exam(db)
     a = students_of(db, eid)[0]
     assert client.get(f"/api/events/{eid}/results/template.xlsx", headers=as_(who)).status_code == expected
-    r = upload(client, as_(who), eid, xlsx([(a.national_id, f"{who}-{eid}", "נכחה", "עברה")]))
+    r = upload(client, as_(who), eid, xlsx([(a.national_id, f"{who}-{eid}", "נכחה")]))
     assert r.status_code == expected, r.text
     # גם דרך נקודת הקצה הכללית של רכיב הייבוא
     import json
     r = client.post("/api/imports/preview", headers=as_(who), data={"kind": "attendance",
                     "context": json.dumps({"event_id": eid})},
-                    files={"file": ("r.xlsx", xlsx([(a.national_id, f"g-{who}-{eid}", "נכחה", "")]))})
+                    files={"file": ("r.xlsx", xlsx([(a.national_id, f"g-{who}-{eid}", "נכחה")]))})
     assert r.status_code == expected
 
 
-# ================= 020: מסך נוכחות ותוצאות ותיקון ידני =================
+# ================= 020: מסך הנוכחות ותיקון ידני =================
 
 def test_screen_lists_every_participant_and_filters_not_entered(client, as_, db):
     eid = make_exam(db)
     a, b, *rest = students_of(db, eid)
-    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה"),
-                                        (b.national_id, b.full_name, "נעדרה", "")])
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה"),
+                                        (b.national_id, b.full_name, "נעדרה")])
     v = results(client, as_(COORD), eid)
     assert {r["student_id"] for r in v["rows"]} == {s.id for s in students_of(db, eid)}
-    assert v["counts"]["passed"] == 1 and v["counts"]["absent"] == 1 and v["counts"]["not_entered"] == len(rest)
+    assert v["counts"]["present"] == 1 and v["counts"]["absent"] == 1 and v["counts"]["not_entered"] == len(rest)
+    assert v["allowed_statuses"] == ["present", "absent"]
     only = results(client, as_(COORD), eid, status="not_entered")
     assert {r["student_id"] for r in only["rows"]} == {s.id for s in rest}
     assert only["counts"] == v["counts"]  # המונים תמיד של כל הרשימה
 
 
-def test_manual_correction_is_saved_and_recorded_in_history(client, as_, db):
+def test_manual_attendance_is_saved_and_recorded_in_history(client, as_, db):
     eid = make_exam(db)
     a = students_of(db, eid)[0]
     row = by_student(results(client, as_(SEC), eid))[a.id]
-    r = client.patch(f"/api/results/{row['id']}", headers=as_(COORD), json={"status": "failed", "reason": "טעות הקלדה"})
+    r = client.patch(f"/api/results/{row['id']}", headers=as_(COORD), json={"status": "absent", "reason": "טעות הקלדה"})
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "failed" and r.json()["source"] == "manual"
+    assert r.json()["status"] == "absent" and r.json()["source"] == "manual"
     v = results(client, as_(SEC), eid)
-    assert by_student(v)[a.id]["status"] == "failed" and v["list_status"] == "pending"
+    assert by_student(v)[a.id]["status"] == "absent" and v["list_status"] == "pending"
     hist = client.get(f"/api/history/event/{eid}", headers=as_(COORD)).json()
     items = hist["items"] if isinstance(hist, dict) else hist
     h = [x for x in items if x["action"] == "תיקון נוכחות/תוצאה"]
     assert len(h) == 1 and h[0]["reason"] == "טעות הקלדה"
-    assert h[0]["old"]["status"] == "טרם הוזן" and h[0]["new"]["status"] == "לא עברה"
+    assert h[0]["old"]["status"] == "טרם הוזן" and h[0]["new"]["status"] == "נעדרה"
+
+
+@pytest.mark.parametrize("status", ["passed", "failed"])
+def test_result_cannot_be_entered_before_the_failed_list(client, as_, db, status):
+    """U1: בשלב הנוכחות רק נכחה / נעדרה. "לא עברה" מוזנת ברשימה, ו"עברה" נקבעת ממנה."""
+    eid = make_exam(db)
+    rid = by_student(results(client, as_(SEC), eid))[students_of(db, eid)[0].id]["id"]
+    r = client.patch(f"/api/results/{rid}", headers=as_(SEC), json={"status": status})
+    assert r.status_code == 400 and "נוכחות" in r.json()["message_he"]
 
 
 def test_secretary_can_correct_too(client, as_, db):
@@ -319,16 +315,49 @@ def test_missing_result_is_404(client, as_):
     assert client.patch("/api/results/999999999", headers=as_(SEC), json={"status": "present"}).status_code == 404
 
 
-# ================= 021: אישור הרשימה בידי המרכזת =================
+# ================= U1: "לא עשתה מבחן" מיד, ותיקון שמבטל =================
+
+def _duties(db, eid, st):
+    db.expire_all()
+    return db.query(Debt).filter_by(event_id=eid, student_id=st.id).order_by(Debt.id).all()
+
+
+def test_absent_opens_a_duty_and_shows_to_the_student_immediately(client, as_, db):
+    eid = make_exam(db)
+    a, b, *_ = students_of(db, eid)
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נעדרה"),
+                                        (b.national_id, b.full_name, "נכחה")])
+    (d,) = _duties(db, eid, a)
+    assert (d.status, d.reason) == (DebtStatus.open, DebtReason.absent)
+    mine = _my(client, as_, db, a, eid)
+    assert [(x["status"], x["result"]) for x in mine] == [("absent", "לא עשתה מבחן, יש להשלים")]
+    assert _duties(db, eid, b) == [] and _my(client, as_, db, b, eid) == []  # נכחה: כלום עד הציונים
+
+
+def test_correcting_absent_to_present_removes_the_mark_and_the_duty(client, as_, db):
+    eid = make_exam(db)
+    a = students_of(db, eid)[0]
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נעדרה")])
+    rid = by_student(results(client, as_(SEC), eid))[a.id]["id"]
+    assert client.patch(f"/api/results/{rid}", headers=as_(SEC), json={"status": "present"}).status_code == 200
+    (d,) = _duties(db, eid, a)
+    assert d.status == DebtStatus.cancelled
+    assert _my(client, as_, db, a, eid) == []
+
+
+# ================= U1: שלב 2 – רשימת מי שלא עברה =================
 
 def _entered_exam(client, as_, db, owner=COORD):
-    """מבחן שיובאו לו: עברה, לא עברה, נעדרה, ושאר המשתתפות "טרם הוזן"."""
+    """מבחן שהוזנה לו נוכחות לכל המשתתפות: a, b נכחו, c נעדרה, ושאר המשתתפות נכחו."""
     eid = make_exam(db, owner=owner)
     a, b, c, *rest = students_of(db, eid)
-    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה"),
-                                        (b.national_id, b.full_name, "נכחה", "לא עברה"),
-                                        (c.national_id, c.full_name, "נעדרה", "")])
+    import_rows(client, as_(SEC), eid, [(s.national_id, s.full_name, "נעדרה" if s is c else "נכחה")
+                                        for s in (a, b, c, *rest)])
     return eid, (a, b, c, rest)
+
+
+def failed_list(client, h, eid, national_ids):
+    return client.post(f"/api/events/{eid}/results/failed", headers=h, json={"national_ids": national_ids})
 
 
 @pytest.fixture()
@@ -343,68 +372,101 @@ def temp_listener():
         bus._subs[event_type].remove(fn)
 
 
-def test_approve_shows_counts_saves_approval_and_publishes_event(client, as_, db, temp_listener):
+def test_failed_list_sets_failed_and_everyone_else_present_passed(client, as_, db, temp_listener):
     eid, (a, b, c, rest) = _entered_exam(client, as_, db)
-    v = results(client, as_(COORD), eid)
-    assert v["can_approve"] is True and v["counts"]["absent"] == 1 and v["counts"]["failed"] == 1
+    v = results(client, as_(SEC), eid)
+    assert v["can_enter_failed"] is True and v["stage"] == "failed"
     seen = []
     temp_listener(bus.AttendanceListApproved,
-                  lambda s, ev: seen.append((ev.event.id, sorted((r.student_id, r.outcome.value) for r in ev.results),
-                                             ev.actor.username)))
-    r = client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+                  lambda s, ev: seen.append((ev.event.id, ev.actor.username,
+                                             sorted((r.student_id, r.outcome.value) for r in ev.results))))
+    r = failed_list(client, as_(SEC), eid, [b.national_id])
     assert r.status_code == 200, r.text
-    assert r.json() == {"absent": 1, "failed": 1, "not_entered": len(rest)}
-    assert len(seen) == 1 and seen[0][0] == eid and seen[0][2] == COORD
-    assert (c.id, "absent") in seen[0][1] and (b.id, "failed") in seen[0][1] and len(seen[0][1]) == 3 + len(rest)
-    v = results(client, as_(SEC), eid)
-    assert v["list_status"] == "approved" and v["approved_by"] == _user(db, COORD).full_name and v["approved_at"]
-    assert v["can_approve"] is False
+    assert r.json() == {"absent": 1, "failed": 1, "passed": 1 + len(rest)}
+    assert len(seen) == 1 and seen[0][:2] == (eid, SEC)
+    rows = by_student(results(client, as_(SEC), eid))
+    assert rows[a.id]["status"] == "passed" and rows[b.id]["status"] == "failed" and rows[c.id]["status"] == "absent"
+    assert all(rows[s.id]["status"] == "passed" for s in rest)
+    v = results(client, as_(COORD), eid)
+    assert v["stage"] == "done" and v["list_status"] == "approved" and v["can_enter_failed"] is False
+    assert v["approved_by"] == _user(db, SEC).full_name and v["approved_at"]
+    assert v["allowed_statuses"] == ["passed", "failed", "absent"]
+    (d,) = _duties(db, eid, b)
+    assert d.reason == DebtReason.failed
+    assert _duties(db, eid, a) == []
     hist = client.get(f"/api/history/event/{eid}", headers=as_(COORD)).json()
-    assert any(h["action"] == "אישור רשימת נעדרות ולא-עברו" for h in hist)
+    assert any(h["action"] == "הוזנה רשימת מי שלא עברה" for h in hist)
 
 
-def test_cannot_approve_twice_or_before_anything_entered(client, as_, db):
-    eid, _ = _entered_exam(client, as_, db)
-    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD)).status_code == 200
-    r = client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
-    assert r.status_code == 400 and r.json()["message_he"] == "הרשימה כבר אושרה"
-    empty = make_exam(db)
-    r = client.post(f"/api/events/{empty}/results/approve", headers=as_(COORD))
-    assert r.status_code == 400
-
-
-@pytest.mark.parametrize("who,expected", [(COORD, 200), (SEC, 403), (SUPER, 403), (OTHER, 403), (KODESH, 403),
-                                          (MGMT, 403), (STUDENT, 403)])
-def test_only_subject_coordinator_approves(client, as_, db, who, expected):
-    eid, _ = _entered_exam(client, as_, db)
-    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(who)).status_code == expected
-
-
-def test_correction_after_approval_publishes_status_corrected(client, as_, db, temp_listener):
+def test_empty_failed_list_means_everyone_who_came_passed(client, as_, db):
     eid, (a, b, c, rest) = _entered_exam(client, as_, db)
-    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    assert failed_list(client, as_(COORD), eid, []).json()["failed"] == 0
+    rows = by_student(results(client, as_(SEC), eid))
+    assert rows[a.id]["status"] == rows[b.id]["status"] == "passed"
+
+
+def test_failed_list_needs_complete_attendance_and_only_once(client, as_, db):
+    eid = make_exam(db)
+    a, b, *_ = students_of(db, eid)
+    r = failed_list(client, as_(SEC), eid, [])
+    assert r.status_code == 400 and r.json()["message_he"] == "קודם מזינים נוכחות"
+    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה")])
+    r = failed_list(client, as_(SEC), eid, [])
+    assert r.status_code == 400 and "עוד לא הוזנה נוכחות" in r.json()["message_he"]
+    eid2, _ = _entered_exam(client, as_, db)
+    assert failed_list(client, as_(SEC), eid2, []).status_code == 200
+    r = failed_list(client, as_(SEC), eid2, [])
+    assert r.status_code == 400 and "כבר הוזנה" in r.json()["message_he"]
+
+
+def test_failed_list_by_national_id_of_participants_who_came(client, as_, db):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    out = outsider(db, eid)
+    r = failed_list(client, as_(SEC), eid, [out.national_id])
+    assert r.status_code == 400 and out.national_id in r.json()["message_he"]
+    r = failed_list(client, as_(SEC), eid, [c.national_id])  # נעדרה – לא יכולה "לא לעבור"
+    assert r.status_code == 400 and c.full_name in r.json()["message_he"]
+    assert failed_list(client, as_(SEC), eid, [b.national_id.zfill(9)]).status_code == 200  # ת"ז עם אפסים מובילים
+    assert by_student(results(client, as_(SEC), eid))[b.id]["status"] == "failed"
+
+
+def test_no_import_of_attendance_after_the_failed_list(client, as_, db):
+    eid, (a, *_r) = _entered_exam(client, as_, db)
+    failed_list(client, as_(SEC), eid, [])
+    r = upload(client, as_(SEC), eid, xlsx([(a.national_id, a.full_name, "נעדרה")]))
+    assert r.status_code == 400 and "כבר הוזנו" in r.json()["message_he"]
+
+
+@pytest.mark.parametrize("who,expected", [(COORD, 200), (SEC, 200), (SUPER, 200), (OTHER, 403), (KODESH, 403),
+                                          (MGMT, 403), (STUDENT, 403)])
+def test_failed_list_permissions(client, as_, db, who, expected):
+    """כמו הזנת הנוכחות: מזכירות, ומרכזת שהמבחן שלה."""
+    eid, _ = _entered_exam(client, as_, db)
+    assert failed_list(client, as_(who), eid, []).status_code == expected
+
+
+def test_old_approve_endpoint_is_gone(client, as_, db):
+    eid, _ = _entered_exam(client, as_, db)
+    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD)).status_code in (404, 405)
+
+
+def test_correction_after_final_results(client, as_, db, temp_listener):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    failed_list(client, as_(SEC), eid, [b.national_id])
     seen = []
     temp_listener(bus.AttendanceStatusCorrected, lambda s, ev: seen.append((ev.result.student_id, ev.old_status.value,
                                                                            ev.result.outcome.value)))
-    rid = by_student(results(client, as_(SEC), eid))[c.id]["id"]
-    assert client.patch(f"/api/results/{rid}", headers=as_(SEC), json={"status": "passed"}).status_code == 200
+    rows = by_student(results(client, as_(SEC), eid))
+    # נכחה ולא סומנה: נעדרה ← עברה. ה-❌ נעלם והחובה מתבטלת
+    assert client.patch(f"/api/results/{rows[c.id]['id']}", headers=as_(SEC), json={"status": "passed"}).status_code == 200
     assert seen == [(c.id, "absent", "passed")]
+    assert all(d.status == DebtStatus.cancelled for d in _duties(db, eid, c))
+    # אחרי שהתוצאות סופיות אין "נכחה" בלי תוצאה
+    r = client.patch(f"/api/results/{rows[a.id]['id']}", headers=as_(SEC), json={"status": "present"})
+    assert r.status_code == 400
 
 
-def test_pending_list_is_in_coordinator_pending_requests_and_digest(client, as_, db):
-    eid, _ = _entered_exam(client, as_, db)
-    home = client.get("/api/home/coordinator", headers=as_(COORD)).json()
-    item = [x for x in home["actions"] if x["type"] == "list" and x["link"] == f"/events/{eid}?tab=attendance"]
-    assert len(item) == 1 and "1 נעדרו" in item[0]["subtitle"] and "1 לא עברו" in item[0]["subtitle"]
-    from app.services import digest
-    titles = [it.title for it in digest.collect(db, _user(db, COORD))]
-    assert titles.count(item[0]["title"]) == 1  # פעם אחת: מהספק, ולא שוב מההתראה (החלטה 203)
-    assert not [x for x in client.get("/api/home/coordinator", headers=as_(OTHER)).json()["actions"]
-                if x["type"] == "list" and x["link"] == f"/events/{eid}?tab=attendance"]
-    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
-    home = client.get("/api/home/coordinator", headers=as_(COORD)).json()
-    assert not [x for x in home["actions"] if x["type"] == "list" and x["link"] == f"/events/{eid}?tab=attendance"]
-
+# ================= 021: תזכורת למזכירות =================
 
 def _sec_reminders(client, as_, eid):
     return [n for n in client.get("/api/me/notifications", headers=as_(SEC)).json()["items"]
@@ -422,9 +484,10 @@ def test_secretaries_are_reminded_after_three_school_days_once(client, as_, db):
     assert _sec_reminders(client, as_, eid) == []
     r = jobs.run_job("attendance.unapproved_lists", at=datetime.combine(due, time(7)))
     assert r.status == "ok", r.error
-    assert len(_sec_reminders(client, as_, eid)) == 1
+    got = _sec_reminders(client, as_, eid)
+    assert len(got) == 1 and "רשימת מי שלא עברה" in got[0]["title"]
     r = jobs.run_job("attendance.unapproved_lists", at=datetime.combine(sd.add(due, 1), time(7)))
-    assert len(_sec_reminders(client, as_, eid)) == 1  # פעם אחת לרשימה
+    assert len(_sec_reminders(client, as_, eid)) == 1  # פעם אחת למבחן
 
 
 def test_no_reminder_on_a_non_school_day(client, as_, db):
@@ -439,9 +502,9 @@ def test_no_reminder_on_a_non_school_day(client, as_, db):
     assert _sec_reminders(client, as_, eid) == []
 
 
-def test_approved_list_gets_no_reminder(client, as_, db):
+def test_final_results_get_no_reminder(client, as_, db):
     eid, _ = _entered_exam(client, as_, db)
-    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    failed_list(client, as_(SEC), eid, [])
     sd = SchoolDays(db)
     jobs.run_job("attendance.unapproved_lists", at=datetime.combine(sd.add(today(), 5), time(7)))
     assert _sec_reminders(client, as_, eid) == []
@@ -451,7 +514,7 @@ def test_same_file_for_another_exam_is_not_a_duplicate_but_for_the_same_exam_it_
     """חסימת קובץ שכבר נקלט (החלטה 130) – לפי הקשר: אותו קובץ למבחן אחר מותר (החלטה 206)."""
     e1, e2 = make_exam(db), make_exam(db)
     a = students_of(db, e1)[0]
-    content = xlsx([(a.national_id, a.full_name, "נעדרה", "")])
+    content = xlsx([(a.national_id, a.full_name, "נעדרה")])
     p1 = upload(client, as_(SEC), e1, content).json()
     assert client.post(f"/api/imports/{p1['import_id']}/commit", headers=as_(SEC)).status_code == 200
     p2 = upload(client, as_(SEC), e2, content).json()
@@ -462,7 +525,7 @@ def test_same_file_for_another_exam_is_not_a_duplicate_but_for_the_same_exam_it_
     assert client.post(f"/api/imports/{p3['import_id']}/commit", headers=as_(SEC)).status_code == 409
 
 
-# ================= 056: התלמידה – תוצאות ונוכחות =================
+# ================= 056 / U1: התלמידה =================
 
 def _username_of(db, student: Student) -> str:
     return db.query(User).filter_by(student_id=student.id).one().username
@@ -474,34 +537,28 @@ def _my(client, as_, db, st, eid):
     return [x for x in r.json() if x["event_id"] == eid]
 
 
-def test_student_sees_no_result_before_approval(client, as_, db):
+def test_student_who_came_sees_nothing_before_the_failed_list(client, as_, db):
     eid, (a, b, c, rest) = _entered_exam(client, as_, db)
     assert _my(client, as_, db, a, eid) == []
-    assert _my(client, as_, db, c, eid) == []
+    assert [x["result"] for x in _my(client, as_, db, c, eid)] == ["לא עשתה מבחן, יש להשלים"]
 
 
-def test_student_sees_passed_failed_absent_after_approval_without_score(client, as_, db, store_score):
-    eid = make_exam(db)
-    a, b, c, d, *_ = students_of(db, eid)
-    import_rows(client, as_(SEC), eid, [(a.national_id, a.full_name, "נכחה", "עברה", "91"),
-                                        (b.national_id, b.full_name, "נכחה", "לא עברה", "40"),
-                                        (c.national_id, c.full_name, "נעדרה", "", "")],
-                header=("ת\"ז", "שם", "נוכחות", "תוצאה", "ציון"))
-    assert client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD)).status_code == 200
-    got = {s.id: _my(client, as_, db, s, eid) for s in (a, b, c, d)}
-    assert [x["result"] for x in got[a.id]] == ["עברה"]
-    assert [x["result"] for x in got[b.id]] == ["לא עברה"]
-    assert [x["result"] for x in got[c.id]] == ["נעדרה"]
-    assert got[d.id] == []  # "טרם הוזן" לא מוצג
+def test_student_sees_passed_failed_absent_after_the_failed_list_without_score(client, as_, db, store_score):
+    eid, (a, b, c, rest) = _entered_exam(client, as_, db)
+    assert failed_list(client, as_(SEC), eid, [b.national_id]).status_code == 200
+    got = {s.id: _my(client, as_, db, s, eid) for s in (a, b, c)}
+    assert [(x["result"], x["locked"]) for x in got[a.id]] == [("עברה בהצלחה", True)]
+    assert [(x["result"], x["locked"]) for x in got[b.id]] == [("לא עברה", False)]
+    assert [(x["result"], x["locked"]) for x in got[c.id]] == [("לא עשתה מבחן, יש להשלים", False)]
     for x in got[a.id] + got[b.id] + got[c.id]:
-        assert "score" not in x and "grade" not in x and "91" not in str(x) and "40" not in str(x)
+        assert "score" not in x and "grade" not in x
 
 
 def test_student_sees_only_her_own_results(client, as_, db):
     eid, (a, b, c, rest) = _entered_exam(client, as_, db)
-    client.post(f"/api/events/{eid}/results/approve", headers=as_(COORD))
+    failed_list(client, as_(SEC), eid, [])
     mine = _my(client, as_, db, a, eid)
-    assert len(mine) == 1 and mine[0]["result"] == "עברה"
+    assert len(mine) == 1 and mine[0]["result"] == "עברה בהצלחה"
 
 
 @pytest.mark.parametrize("who", [COORD, SEC, SUPER, MGMT])
