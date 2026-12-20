@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AttendanceResult, AttStatus, Event, Role, User
-from ..security import bad, can_manage_event, forbid, is_secretary, my_subject_ids, require_roles
+from ..security import bad, can_manage_event, forbid, is_secretary, my_subject_ids, require_roles, require_visible_event
 from ..services import attendance as att
 from ..services import files, importer
 
@@ -25,6 +25,7 @@ def event_for_results(db: Session, user: User, eid: int) -> Event:
     e = db.get(Event, eid)
     if e is None:
         raise HTTPException(404, "לא נמצא")
+    require_visible_event(user, e)  # טיוטה פרטית של אחרת: 404 (החלטה 985)
     if not (is_secretary(user) or can_manage_event(db, user, e) or e.subject_id in my_subject_ids(db, user)):
         forbid("מרכזת רואה רק מבחנים שלה")
     return e
