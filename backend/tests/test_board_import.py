@@ -388,3 +388,60 @@ def test_commit_only_by_uploader(client, as_, db):
     d = _day(db, 37)
     p = _preview(client, as_, [HEADER, ["פעילות", "בדיקת שמירה", "גרפיקה", d.isoformat(), "09:00", _teacher(), None]])
     assert client.post(f"/api/imports/{p['import_id']}/commit", headers=as_(SUPER)).status_code == 403
+
+
+# ---------------- FIX25: אותו לוח בשני קבצים ----------------
+
+def _count(db, title, d) -> int:
+    db.expire_all()
+    return db.query(Event).filter(Event.title == title, Event.date == d, Event.source == EventSource.import_,
+                                  Event.status.notin_(board_import.INACTIVE)).count()
+
+
+def test_two_previews_of_same_board_do_not_duplicate_events(client, as_, db):
+    """שתי תצוגות מקדימות של אותו לוח (קובץ שונה, hash שונה). שומרים את הראשונה ואז את השנייה:
+    בשנייה כל השורות כבר בלוח – נספרות ככפולות, ולא נוצרות שוב."""
+    d = _day(db, 51)
+    p1 = _preview(client, as_, fx.board_sample(d, _teacher()))
+    p2 = _preview(client, as_, fx.board_sample(d, _teacher()))  # תוקן שם מורה בגיליון
+    assert len(p1["ok"]) == 4 and len(p2["ok"]) == 4, (p1["errors"], p1["duplicates"], p1["unknown"])
+    assert _commit(client, as_, p1)["saved"] == 4
+    r = _commit(client, as_, p2)
+    assert r["saved"] == 0 and r["duplicates"] == 4, r
+    assert _count(db, "מבני נתונים", d) == 1
+    db.expire_all()
+    rows = db.query(ImportRow).filter(ImportRow.import_id == p2["import_id"]).all()
+    assert rows and all(x.status == "duplicate" and x.error == board_import.ALREADY_ON_BOARD for x in rows)
+
+
+def test_concurrent_saves_of_same_board_do_not_duplicate(as_, db, monkeypatch):
+    """שתי שמירות בו-זמנית של אותו לוח משני קבצים: הנעילה לפי מפתח האירוע מונעת כפילות."""
+    import threading
+    import time as _t
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    real = board_import.record_clashes
+
+    def slow(*a, **kw):  # הטרנזקציה נשארת פתוחה אחרי יצירת האירועים, כדי לפתוח חלון למרוץ
+        out = real(*a, **kw)
+        _t.sleep(1)
+        return out
+    monkeypatch.setattr(board_import, "record_clashes", slow)
+    d = _day(db, 53)
+    p1 = _preview(TestClient(app), as_, fx.board_sample(d, _teacher()))
+    p2 = _preview(TestClient(app), as_, fx.board_sample(d, _teacher()))
+    out: dict = {}
+
+    def go(p):
+        out[p["import_id"]] = TestClient(app).post(f"/api/imports/{p['import_id']}/commit", headers=as_(SEC))
+    ths = [threading.Thread(target=go, args=(p,)) for p in (p1, p2)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    assert all(r.status_code == 200 for r in out.values()), [r.text for r in out.values()]
+    assert sorted(r.json()["saved"] for r in out.values()) == [0, 4]
+    assert _count(db, "מבני נתונים", d) == 1
