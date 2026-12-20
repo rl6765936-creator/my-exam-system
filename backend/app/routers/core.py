@@ -155,6 +155,7 @@ def me_payload(db: Session, u: User) -> dict:
     # ניתוק אחרי חוסר פעילות (החלטה 92): רק לתלמידה, כי היא נכנסת ממחשבים משותפים
     idle = app_settings.get("auth.student_idle_logout_minutes", db) if "student" in d.get("roles", []) else None
     d["idle_logout_minutes"] = idle or None
+    d["coordinator_setup_needed"] = coordinator_prefs.setup_needed(db, u)  # כניסה ראשונה של מרכזת (R2, #241)
     return d
 
 
@@ -192,6 +193,19 @@ def save_my_coordinator_settings(body: CoordinatorPrefsIn, user: User = Depends(
                                  db: Session = Depends(get_db)):
     try:
         coordinator_prefs.set_values(db, user, body.values, actor=user)
+    except coordinator_prefs.PrefError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return coordinator_prefs.listing(db, user)
+
+
+@router.post("/me/coordinator-settings/onboarding")
+def complete_my_onboarding(body: CoordinatorPrefsIn, user: User = Depends(require_roles(Role.coordinator)),
+                           db: Session = Depends(get_db)):
+    """הכניסה הראשונה (R2, #241): שומרת את הבחירות וסוגרת את המסך. פעם אחת בחיי החשבון (ט62)."""
+    try:
+        coordinator_prefs.complete_setup(db, user, body.values)
     except coordinator_prefs.PrefError as exc:
         db.rollback()
         raise HTTPException(422, str(exc))
@@ -513,6 +527,9 @@ def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = D
         bad("שם המשתמשת תפוס")
     if not body.password:
         bad("יש לקבוע סיסמה ראשונית")
+    problem = auth_security.password_problem(db, body.password)  # FIX32, החלטה 1028
+    if problem:
+        bad(problem)
     # הסיסמה שנקבעת כאן היא זמנית: חובה להחליף בכניסה הראשונה (משימה 107)
     u = User(username=body.username, full_name=body.full_name, password_hash=hash_password(body.password),
              must_change_password=True, roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
@@ -530,6 +547,10 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
     u = db.get(User, uid)
     if u is None:
         raise HTTPException(404, "לא נמצא")
+    if body.password:
+        problem = auth_security.password_problem(db, body.password)  # FIX32, החלטה 1028
+        if problem:
+            bad(problem)
     new_roles = [r for r in body.roles if r in Role._value2member_map_ and r != "student"]
     if Role.super_role.value in (u.roles or []) and Role.super_role.value not in new_roles:
         if len(users_with(db, Role.super_role)) <= 2:

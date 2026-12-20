@@ -578,8 +578,11 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
         evs = q.order_by(Event.date.desc()).limit(500).all()
     if filter == "no_attendance":
         from ..models import ListStatus
+        from ..services.attendance import all_postponed
         evs = [e for e in evs if e.date < today() and e.status == EventStatus.published and e.type in EXAM_TYPES
                and e.list_status == ListStatus.none]
+        nothing = all_postponed(db, evs)  # כל הנבחנות "נדחה באישור": אין מה להזין (FIX34, החלטה 1041)
+        evs = [e for e in evs if e.id not in nothing]
     elif filter == "pending_list":
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]

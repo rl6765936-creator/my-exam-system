@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, post, put } from '../api'
+import { api, errorText, post, put } from '../api'
 import { useAuth } from '../auth'
 import { long } from '../dates'
 import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
@@ -35,11 +35,15 @@ export default function EventForm() {
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(!id)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [editOwner, setEditOwner] = useState<number | null>(null) // בעריכה: המרכזת האחראית על האירוע
   const set = (k: keyof EventFormValues, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
 
   const isCoord = has('coordinator')
   const secretaryMode = has('secretary') && (!isCoord || onBehalf !== '')
-  const ownerId = secretaryMode ? (onBehalf || null) : me?.id
+  // בעריכה הקבוצות והמקצועות הם של בעלת האירוע, גם כשמזכירה הקלידה אותו בשם מרכזת (FIX30)
+  const ownerId = id ? editOwner : secretaryMode ? (onBehalf || null) : me?.id
+  const otherOwner = id ? editOwner !== null && editOwner !== me?.id : secretaryMode
 
   // עריכה של אירוע קיים (לפני פרסום)
   useEffect(() => {
@@ -54,14 +58,15 @@ export default function EventForm() {
       })
       setExclude((e.participants || []).filter((p: any) => p.manually_excluded).map((p: any) => p.student_id))
       setAdd((e.participants || []).filter((p: any) => p.origin === 'manual' && !p.manually_excluded).map((p: any) => p.student_id))
+      setEditOwner(e.owner?.id ?? null)
       setLoaded(true)
-    })
+    }).catch((x) => setLoadError(errorText(x)))
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => {
     if (!base.data) return []
     const out: { v: string; l: string }[] = []
-    if (!secretaryMode && me) {
+    if (!otherOwner && me) {
       for (const g of me.groups) {
         if (g.group_type === 'institution' && EXAM_TYPES.includes(f.type)) continue
         out.push({ v: `${g.group_type}:${g.group_id ?? ''}`, l: g.name })
@@ -79,7 +84,7 @@ export default function EventForm() {
       if (!EXAM_TYPES.includes(f.type)) out.push({ v: 'institution:', l: T.eventForm.institution })
     }
     return out
-  }, [base.data, me, secretaryMode, ownerId, f.type])
+  }, [base.data, me, otherOwner, ownerId, f.type])
 
   const subjects = (base.data?.subjects || []).filter((s: any) => s.coordinator_id === ownerId)
 
@@ -149,7 +154,7 @@ export default function EventForm() {
     } else setAnalysis(r)
   }
 
-  if (!base.data || !loaded) return <Loading error={base.error} />
+  if (!base.data || !loaded) return <Loading error={loadError || base.error} />
 
   return (
     <div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { del, downloadFile, post, ApiError } from '../api'
+import { del, downloadFile, errorText, post, ApiError } from '../api'
 import FileUpload from '../components/FileUpload'
 import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
@@ -45,6 +45,8 @@ export default function EventPage() {
     tabs.push(['files', T.eventPage.tabFiles])
     tabs.push(['history', T.eventPage.tabHistory])
   } else if (has('super_role')) tabs.push(['files', T.eventPage.superNotes])
+  // לשונית מהקישור שלא קיימת, או שאין לה מקום באירוע הזה, פותחת את הפרטים ולא מסך ריק (FIX30)
+  const current: Tab = tabs.some(([k]) => k === tab) ? tab : 'details'
 
   return (
     <div>
@@ -85,13 +87,13 @@ export default function EventPage() {
           </span>
         </div>
       )}
-      <Tabs value={tab} tabs={tabs} onChange={(t) => { setTab(t); setSp({ tab: t }) }} />
+      <Tabs value={current} tabs={tabs} onChange={(t) => { setTab(t); setSp({ tab: t }) }} />
 
-      {tab === 'details' && <Details e={e} reload={reload} />}
-      {tab === 'students' && <Students e={e} reload={reload} />}
-      {tab === 'attendance' && <EventAttendance eventId={e.id} />}
-      {tab === 'files' && <Files e={e} reload={reload} />}
-      {tab === 'history' && <History id={e.id} />}
+      {current === 'details' && <Details e={e} reload={reload} />}
+      {current === 'students' && <Students e={e} reload={reload} />}
+      {current === 'attendance' && <EventAttendance eventId={e.id} />}
+      {current === 'files' && <Files e={e} reload={reload} />}
+      {current === 'history' && <History id={e.id} />}
 
       {modal === 'date' && <ChangeDate e={e} initialDate={sp.get('date') || ''} onClose={() => { setModal(null); reload() }} />}
       {modal === 'cancel' && <CancelEvent e={e} onClose={() => { setModal(null); reload() }} />}
@@ -403,10 +405,11 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
   const nav = useNavigate()
   const [a, setA] = useState<Analysis | null>(null)
   const [urgent, setUrgent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
   const [fridayOk, setFridayOk] = useState(false) // FIX36: אושר כמקרה חריג (נשלח שוב עם כל המשך)
-  const run = async (extra: any = {}) => {
-    const r = await act(() => post(`/events/${e.id}/publish`, fridayOk ? { ...extra, confirm_friday: true } : extra))
-    if (!r) return
+  // תשובת השרת: מקרה חריג (FIX36) – שואלים ושולחים שוב עם האישור; נשמר – סוגרים; אחרת – מציגים את הניתוח
+  const handle = async (r: any, extra: any) => {
     if (needsExceptionalConfirm(r)) {
       if (askExceptionalDay(r.exceptional_day)) {
         setFridayOk(true)
@@ -417,11 +420,23 @@ function PublishDraft({ e, onClose }: { e: any; onClose: () => void }) {
     if (r.saved) onClose()
     else setA(r)
   }
-  useEffect(() => { run() }, []) // eslint-disable-line
+  // הבדיקה הראשונה רצה בלי act: שגיאה מוצגת בתוך החלונית ולא משאירה אותה על "בודקת מול הלוח…" (FIX30)
+  useEffect(() => {
+    post<any>(`/events/${e.id}/publish`, {})
+      .then((r) => handle(r, {}))
+      .catch((x) => setFailed(errorText(x)))
+  }, []) // eslint-disable-line
+  const run = async (extra: any = {}) => {
+    setBusy(true)
+    const r = await act(() => post<any>(`/events/${e.id}/publish`, fridayOk ? { ...extra, confirm_friday: true } : extra))
+    setBusy(false)
+    if (!r) return
+    await handle(r, extra)
+  }
   return (
     <Modal title={T.eventPage.publish} onClose={onClose}>
-      {!a ? <div className="empty">{T.eventPage.checking}</div> : (
-        <ClashPanel a={a} urgent={urgent} setUrgent={setUrgent} busy={false} onPick={(d) => nav(`/events/${e.id}/edit?date=${d}`)}
+      {failed ? <div className="note bad" role="alert">{failed}</div> : !a ? <div className="empty">{T.eventPage.checking}</div> : (
+        <ClashPanel a={a} urgent={urgent} setUrgent={setUrgent} busy={busy} onPick={(d) => nav(`/events/${e.id}/edit?date=${d}`)}
           onSend={() => run({ send_request: true, urgent })} onConfirmLoad={() => run({ confirm_load: true })} onBack={onClose} />
       )}
     </Modal>
