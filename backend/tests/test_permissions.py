@@ -7,7 +7,7 @@ from app.clock import today
 from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Subject, User
 from app.security import in_coordinator_scope, in_scope, scope_filter
 
-BOARD = "/api/board?start=2026-01-01&end=2027-12-31"
+BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
 
 # תפקיד -> משתמשת דמו
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
@@ -41,6 +41,8 @@ MATRIX = [
     # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
     # ו-/api/me/results נבדקות לכל תפקיד ב-test_attendance.py (צריכות מבחן חדש ושורות)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
+    # E6 (#155): PATCH /api/events/{id}/details, DELETE /api/events/{id}/files/{fid} ו-GET /api/audit?entity=&entity_id=
+    # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
     ("/api/admin/users", {SUPER}),
@@ -63,6 +65,9 @@ MATRIX = [
     ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
     # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
     ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),
+    # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
+    ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
+    ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
 ]
 
 
