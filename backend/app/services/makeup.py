@@ -13,14 +13,14 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    AttStatus, Debt, DebtReason, DebtStatus, Event, GradStatus,
-    MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
+    AttStatus, Debt, DebtReason, DebtStatus, Event, MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest,
+    SlotStatus, Student, User,
 )
 from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
 from ..security import bad
 from . import bus
 from .history import record
-from .notify import mark_handled, notify, secretaries
+from .notify import mark_handled, notify
 from .voice_calls import call_send_date, cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date
 
@@ -385,15 +385,4 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
 # ---------------- צינתוק (M6): הלוגיקה ב-services/voice_calls.py ----------------
 
 # ---------------- בוגרות: תעודה (047) ----------------
-
-@bus.subscribe(bus.DutyClosed)
-def _on_debt_closed(db: Session, ev: bus.DutyClosed) -> None:
-    st = ev.debt.student
-    if st.status != StudentStatus.graduate or st.grad_status != GradStatus.no_cert:
-        return
-    still = db.query(Debt).filter(Debt.student_id == st.id, Debt.status.in_(list(OPEN_DEBT))).count()
-    if still == 0:
-        st.grad_status = GradStatus.waiting_cert
-        record(db, "student", st.id, "ממתינה לתעודה")
-        for s in secretaries(db):
-            notify(db, s, "grad_done", f"כל החובות של {st.full_name} נסגרו – ממתינה לתעודה", link="/secretary/graduates")
+# המאזין ל-DutyClosed עבר ל-services/graduates.py (G1 #164).

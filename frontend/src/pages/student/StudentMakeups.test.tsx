@@ -86,7 +86,7 @@ describe('ההשלמות שלי', () => {
     expect(send.disabled).toBe(true) // עוד אין סיבה
     fireEvent.change(screen.getByLabelText(M.chooseReason), { target: { value: 'אחר' } })
     expect(send.disabled).toBe(true) // "אחר" בלי טקסט
-    fireEvent.change(screen.getByLabelText(M.freeText), { target: { value: 'חתונה של אחי' } })
+    fireEvent.change(screen.getByLabelText(M.otherNeedsText), { target: { value: 'חתונה של אחי' } }) // אחרי "אחר" השם הנגיש מתעדכן לתווית הגלויה (FIX72)
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true))
