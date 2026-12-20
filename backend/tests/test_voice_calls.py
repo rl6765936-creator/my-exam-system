@@ -313,7 +313,7 @@ def test_cancel_permissions(client, as_, tx, api):
     call = _call_of(tx, mr)
     url = f"/api/voice-calls/{call.id}/cancel"
     assert client.post(url).status_code == 401
-    for user, code in [("talmida", 403), (SEC, 403), ("rivka", 403), ("hanhala", 403), (OTHER_COORD, 403)]:
+    for user, code in [("talmida", 403), (SEC, 403), ("rivka", 403), ("leah", 403), (OTHER_COORD, 403)]:
         assert client.post(url, headers=as_(user)).status_code == code, user
     assert client.post("/api/voice-calls/99999999/cancel", headers=as_(COORD)).status_code == 404
 
