@@ -146,9 +146,9 @@ def _with_duration(db, n, cell):
     return [[*rows[0], "משך משוער"], [*rows[1], cell]]
 
 
-@pytest.mark.parametrize("cell,minutes", [("1.5", 90), (2, 120), (None, None)])
-def test_optional_duration_is_saved(client, as_, db, cell, minutes):
-    p = _preview(client, as_, _with_duration(db, 70 + next(_uniq), cell))
+@pytest.mark.parametrize("n,cell,minutes", [(38, "1.5", 90), (39, 2, 120), (40, None, None)])
+def test_optional_duration_is_saved(client, as_, db, n, cell, minutes):
+    p = _preview(client, as_, _with_duration(db, n, cell))
     assert len(p["ok"]) == 1, p
     assert _commit(client, as_, p)["saved"] == 1
     db.expire_all()
@@ -158,7 +158,7 @@ def test_optional_duration_is_saved(client, as_, db, cell, minutes):
 
 @pytest.mark.parametrize("cell", ["שעתיים", "-1", "0", "nan", "1e99"])
 def test_invalid_duration_is_an_error_row(client, as_, db, cell):
-    p = _preview(client, as_, _with_duration(db, 100 + next(_uniq), cell))
+    p = _preview(client, as_, _with_duration(db, 41, cell))
     assert not p["ok"] and "משך משוער" in str(p["errors"])
 
 
