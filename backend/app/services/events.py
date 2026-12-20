@@ -449,7 +449,9 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
             p.manually_excluded = True
             removed.append(sid)
     if removed:
-        drop_student_requests(db, event, actor, "הוצאת מרשימת הנבחנות", set(removed))
+        # גם דחייה מאושרת מתבטלת יחד עם החובה שלה, ו"נדחה באישור" מתאפס: אחרת תלמידה שמוחזרת לרשימה נשארת
+        # "נדחה באישור" בלי חובה (החלטה 1500)
+        drop_student_requests(db, event, actor, "הוצאת מרשימת הנבחנות", set(removed), reset_approved=True)
     for s in students_of(db, removed):
         notify(db, s, "list_removed", f"הוסרת מהרשימה של {event.title}", body=fmt_date(event.date),
                group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)

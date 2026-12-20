@@ -87,8 +87,18 @@ class BoardOut(BaseModel):
     student: BoardStudentOut
 
 
+class PostponeStateOut(BaseModel):
+    """בקשת דחייה בחלונית המבחן (`postponements.postpone_state`)."""
+    show_button: bool
+    can_submit: bool
+    deadline_passed: bool
+    deadline: str
+    moved_to_makeup: bool = False  # כבר עברה להשלמה בלי בקשה משלה: "עבר להשלמה" במקום הכפתור (החלטה 1500)
+    request: dict | None = None
+
+
 class StudentEventOut(BoardItemOut):
-    postpone: dict | None = None
+    postpone: PostponeStateOut | None = None
 
 
 @router.get("/events", response_model=BoardOut)
