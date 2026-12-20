@@ -401,6 +401,234 @@
         "title": "CallPrefIn",
         "type": "object"
       },
+      "CentralEventOut": {
+        "properties": {
+          "blocked_after": {
+            "title": "Blocked After",
+            "type": "integer"
+          },
+          "blocked_before": {
+            "title": "Blocked Before",
+            "type": "integer"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "group_type": {
+            "title": "Group Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "boolean"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OwnerOut"
+          },
+          "partial_class": {
+            "title": "Partial Class",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "students_count": {
+            "title": "Students Count",
+            "type": "integer"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "type_label",
+          "title",
+          "subject",
+          "date",
+          "time",
+          "duration_minutes",
+          "group_type",
+          "group_id",
+          "group",
+          "color",
+          "status",
+          "status_label",
+          "students_count",
+          "partial_class",
+          "owner",
+          "moved",
+          "fixed",
+          "blocked_before",
+          "blocked_after"
+        ],
+        "title": "CentralEventOut",
+        "type": "object"
+      },
+      "CentralOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CentralEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayOut"
+            },
+            "title": "Holidays",
+            "type": "array"
+          },
+          "load": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/LoadDayOut"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load"
+          },
+          "makeup_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/CentralSessionOut"
+            },
+            "title": "Makeup Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events",
+          "makeup_sessions",
+          "holidays",
+          "load"
+        ],
+        "title": "CentralOut",
+        "type": "object"
+      },
+      "CentralSessionOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "time",
+          "status",
+          "subjects",
+          "students"
+        ],
+        "title": "CentralSessionOut",
+        "type": "object"
+      },
       "ChainIn": {
         "properties": {
           "reason": {
@@ -1207,6 +1435,29 @@
         "title": "GroupType",
         "type": "string"
       },
+      "HolidayOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name",
+          "type"
+        ],
+        "title": "HolidayOut",
+        "type": "object"
+      },
       "IdsIn": {
         "properties": {
           "ids": {
@@ -1255,6 +1506,24 @@
           "reason"
         ],
         "title": "ListIn",
+        "type": "object"
+      },
+      "LoadDayOut": {
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "score",
+          "level"
+        ],
+        "title": "LoadDayOut",
         "type": "object"
       },
       "LoginIn": {
@@ -1313,6 +1582,24 @@
           "duty_ids"
         ],
         "title": "OpenIn",
+        "type": "object"
+      },
+      "OwnerOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "OwnerOut",
         "type": "object"
       },
       "PeriodEditIn": {
@@ -3338,6 +3625,146 @@
           }
         ],
         "summary": "Calendar Add"
+      }
+    },
+    "/api/calendar/central": {
+      "get": {
+        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.",
+        "operationId": "central_calendar_api_calendar_central_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EventType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Owner Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "with_load",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "With Load",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CentralOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Central Calendar"
       }
     },
     "/api/calendar/period": {
