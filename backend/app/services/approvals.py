@@ -785,7 +785,7 @@ def _notify_escalated(db: Session, req: ApprovalRequest) -> None:
             instead = f" (במקום {v.approver.full_name})" if v.acting_id else ""
             notify(db, db.get(User, v.acting_id or v.approver_id), "approval_request",
                    f"בקשת אישור הפכה לדחופה{instead}: {req.event.title}",
-                   body=f"המבחן מתקרב. יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}", link=request_link(req),
+                   body=f"המבחן מתקרב. יעד לתשובה: {fmt_datetime(req.due_at)}", link=request_link(req),
                    channels=("in_app", "email"), urgent=True, ref_type="approval", ref_id=req.id)
 
 
