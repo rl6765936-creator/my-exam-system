@@ -1,7 +1,7 @@
 """approval_requests.typed_by_id: מי הקלידה את הבקשה בשם המבקשת (FIX53 #316, החלטה 1221)
 
 Revision ID: f53a1d7c2e60
-Revises: f36c0a1d2e60
+Revises: f5c9a2e1d290
 Create Date: 2026-12-20 18:00:00
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 
 revision: str = 'f53a1d7c2e60'
-down_revision: Union[str, Sequence[str], None] = 'f36c0a1d2e60'
+down_revision: Union[str, Sequence[str], None] = 'f5c9a2e1d290'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
