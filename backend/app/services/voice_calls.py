@@ -1,9 +1,11 @@
 """צינתוק לפני מבחן השלמה (M6, Issue #159; עסקי §7.1.6 ו-§7.2.3, טכנולוגי §4.6, §5.7 ו-§6).
 
 הישות: `VoiceCall` (תלמידה, תאריך שליחה, סטטוס, מי ביטלה) ופריטים (`VoiceCallItem`) – מבחן אחד לכל פריט.
-צינתוק אחד לתלמידה: כל מבחן חדש מצטרף לשיחה המתוכננת שלה, והשיחה יוצאת ברגע המוקדם מבין המבחנים (החלטה 1101;
-והאינדקס הייחודי החלקי במסד חוסם שתי שיחות מתוכננות באותו יום). מועד השליחה בפועל – `send_at`: שעה שנופלת בשבת או בחג זזה
-למוצאיהם (החלטה 1100). צינתוק שהוחמץ לא פג עד שעת המבחן, ויוצא בהזדמנות הבאה (החלטה 1103).
+צינתוק אחד ביום לתלמידה: מבחן חדש מצטרף לשיחה המתוכננת שלה רק כשהשיחה שלו יוצאת באותו יום, והשיחה יוצאת ברגע
+המוקדם מבין המבחנים; מבחן שהצינתוק שלו ביום אחר מקבל שיחה משלו (החלטות 1101, 1105; האינדקס הייחודי החלקי במסד חוסם
+שתי שיחות מתוכננות באותו יום). מועד השליחה בפועל – `send_at`: שעה שנופלת בשבת או בחג זזה למוצאיהם, שעה אחרי
+`rest.end_time` (`voice.after_rest_delay_minutes`, החלטות 1100, 1107). צינתוק שהוחמץ יוצא ברגע שאפשר, בין
+`voice.window_start` (07:00) לחצות, כל עוד המבחן לא התחיל; אחרת הוא פג (החלטות 1103, 1106).
 
 הזרימה (הצעת האפיון 18.12 §6.4: הצינתוק דלוק כברירת מחדל, יום לפני, והמרכזת מבטלת; התלמידה לא בוחרת):
 1. שיבוץ של בקשה (גם אוטומטי, גם של בוגרת) ← `schedule_call` יוצרת פריט בשיחה של יום השליחה.
@@ -24,7 +26,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
-from ..config import settings
 from ..models import (
     OPEN_DEBT, CallLog, CallPref, Debt, MakeupRequest, MRStatus, SchoolDay, Student, StudentStatus, User,
     VoiceCall, VoiceCallItem, VoiceCallKind, VoiceCallStatus,
@@ -76,13 +77,23 @@ def _days_before(sd: SchoolDays, slot_date: date, days: int) -> date:
     return prev
 
 
+def _after_rest_delay() -> timedelta:
+    return timedelta(minutes=int(app_settings.get("voice.after_rest_delay_minutes")))
+
+
 def _moment(db: Session, send_date: date, morning: bool) -> tuple[datetime, bool]:
-    """הרגע שבו שיחה של יום `send_date` יוצאת, ואם הוא זז בגלל שבת או חג. השעה היא `voice.morning_send_time`
-    או `voice.send_time`; אם היא נופלת בזמן מנוחה – הרגע שבו המערכת נפתחת (`rest.end_time` במוצאי שבת או חג,
-    החלטה 1100)."""
+    """הרגע שבו שיחה של יום `send_date` יוצאת, ואם הוא זז למוצאי שבת או חג. השעה היא `voice.morning_send_time`
+    או `voice.send_time`; אם היא נופלת בזמן מנוחה – `voice.after_rest_delay_minutes` (שעה) אחרי שהמערכת נפתחת,
+    כלומר 22:00 כש-`rest.end_time` = 21:00 (החלטות 1100, 1107). אם זה כבר אחרי חצות – למחרת ב-`voice.window_start`
+    (07:00), כי לא מתקשרים אחרי חצות (החלטה 1106); אז הדגל השני False, כי זה כבר לא "מוצאי שבת"."""
     at = datetime.combine(send_date, _hhmm("voice.morning_send_time" if morning else "voice.send_time"))
     reopen = reopens_at(db, at)
-    return (reopen, True) if reopen is not None else (at, False)
+    if reopen is None:
+        return at, False
+    late = reopen + _after_rest_delay()
+    if late.date() == reopen.date():
+        return late, True
+    return max(late, datetime.combine(reopen.date() + timedelta(days=1), _hhmm("voice.window_start"))), False
 
 
 def send_at(db: Session, call: VoiceCall) -> datetime:
@@ -101,7 +112,10 @@ def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, 
         return slot_date, True
     days = 2 if pref == CallPref.two_days else 1
     send = max(_open_day_hook(db, _days_before(sd, slot_date, days)), today())
-    return _moment(db, send, False)[0].date(), False
+    actual = _moment(db, send, False)[0]
+    # נשמר התאריך שבו השיחה יוצאת בפועל (מוצאי שבת), אלא אם הרגע עבר את חצות: אז נשמר היום שממנו הוא נגזר,
+    # כדי ש-send_at יחשב שוב את אותו רגע (07:00 למחרת) ולא את voice.send_time של אותו יום (החלטה 1107)
+    return (actual.date() if _moment(db, actual.date(), False)[0] == actual else send), False
 
 
 def _coordinator_allows(db: Session, mr: MakeupRequest) -> bool:
@@ -127,9 +141,16 @@ def _set_send(db: Session, call: VoiceCall, send: date, morning: bool, action: s
         call.coordinator_notified_at = None
 
 
+def _send_day(at: datetime) -> date:
+    """היום שבו שיחה עם הרגע `at` יוצאת בפועל: היום של `at`, ואם הוא כבר עבר (צינתוק שהוחמץ) – היום, כי היא יוצאת
+    ברגע שאפשר (החלטה 1106). לפי זה מחליטים אם מבחנים מצטרפים לאותה שיחה (החלטה 1105)."""
+    return max(at, now()).date()
+
+
 def _resync(db: Session, call: VoiceCall) -> None:
     """מבחן יצא משיחה משותפת (בוטל, הוזז, המרכזת ביטלה או כיבתה): השיחה עוברת לרגע המוקדם מבין המבחנים שנשארו
-    בה, כדי שלא תצא מוקדם מדי בגלל מבחן שכבר לא בה. רק לשיחה שעוד לא הגיע זמנה (החלטה 1101)."""
+    בה (כולם באותו יום, החלטה 1105), כדי שלא תצא מוקדם מדי בגלל מבחן שכבר לא בה – למשל בבוקר במקום אחר
+    הצהריים. רק לשיחה שעוד לא הגיע זמנה (החלטה 1101)."""
     if call.kind != VoiceCallKind.reminder or call.status != PLANNED or send_at(db, call) <= now():
         return
     wanted = [call_send_date(db, i.request.slot.date, _pref_of(i.request)) for i in call.items
@@ -138,7 +159,10 @@ def _resync(db: Session, call: VoiceCall) -> None:
     if not wanted:
         return
     send, morning = min(wanted, key=lambda w: _moment(db, w[0], w[1])[0])
-    if _moment(db, send, morning)[0] > send_at(db, call):
+    new, cur = _moment(db, send, morning)[0], send_at(db, call)
+    # רק בתוך אותו יום (בוקר ← אחר הצהריים): כל המבחנים בשיחה יוצאים באותו יום (1105), ותאריך אחר נובע רק מכך
+    # ש-call_send_date מחושב שוב מהיום (למשל שיחה של 07:00 אחרי מוצאי שבת מאוחרים, 1107) – לא דוחים אליו
+    if new > cur and new.date() == cur.date():
         _set_send(db, call, send, morning, "מועד הצינתוק נדחה (מבחן יצא מהשיחה)")
 
 
@@ -154,11 +178,14 @@ def schedule_call(db: Session, mr: MakeupRequest) -> VoiceCall | None:
     if pref == CallPref.none or not _coordinator_allows(db, mr):
         return None
     send, morning = call_send_date(db, mr.slot.date, pref)
+    day = _send_day(_moment(db, send, morning)[0])
     db.flush()
-    # תלמידה מקבלת צינתוק אחד: אם כבר יש לה שיחה מתוכננת, המבחן מצטרף אליה, והשיחה יוצאת ברגע המוקדם מבין
-    # המבחנים שבה – לפני כולם. בוקר ואחר הצהריים באותו יום: בוקר (החלטות 924, 1101)
-    call = db.query(VoiceCall).filter_by(student_id=student.id, kind=VoiceCallKind.reminder, status=PLANNED) \
-        .order_by(VoiceCall.send_date, VoiceCall.id).first()
+    # צינתוק אחד ביום: אם לתלמידה כבר יש שיחה מתוכננת שיוצאת באותו יום, המבחן מצטרף אליה, והשיחה יוצאת ברגע
+    # המוקדם מבין המבחנים שבה. בוקר ואחר הצהריים באותו יום: בוקר (החלטות 924, 1101). שיחה שיוצאת ביום אחר לא
+    # נוגעים בה – המבחן מקבל שיחה משלו (ההחלטה של רות, 1105)
+    planned = db.query(VoiceCall).filter_by(student_id=student.id, kind=VoiceCallKind.reminder, status=PLANNED) \
+        .order_by(VoiceCall.send_date, VoiceCall.id).all()
+    call = next((c for c in planned if c.send_date == send or _send_day(send_at(db, c)) == day), None)
     if call is None:
         call = VoiceCall(student_id=student.id, send_date=send, send_morning=morning)
         db.add(call)
@@ -272,7 +299,7 @@ def _alert_coordinators(db: Session, call: VoiceCall) -> None:
             by_coord.setdefault(coord.id, (coord, []))[1].append(it)
     at, after_rest = _moment(db, call.send_date, call.send_morning)
     when = (f"במוצאי השבת או החג, בשעה {fmt_time(at.time())}" if after_rest
-            else "בבוקר" if call.send_morning else "אחר הצהריים")
+            else "בבוקר" if call.send_morning or at.time() < time(12, 0) else "אחר הצהריים")
     for coord, items in by_coord.values():
         notify(db, coord, "call_tomorrow", f"צינתוק יוצא ל{call.student.full_name} ב{fmt_date(at.date())}",
                body="; ".join(f"{i.request.debt.event.title} (השלמה ב{fmt_date(i.request.slot.date)})"
@@ -350,9 +377,9 @@ def _hhmm(key: str) -> time:
 
 
 def _expired(call: VoiceCall, t: datetime) -> bool:
-    """צינתוק תזכורת שכל מועדי ההשלמה שלו כבר עברו (גם שעת המבחן של היום): אין טעם לשלוח. צינתוק שרק הוחמץ –
-    בגלל שבת או חג, שיבוץ או אישור מאוחר, או איפוס מאוחר של זמן ההתראה – לא פג, ויוצא בהזדמנות הבאה לפני
-    המבחן (החלטה 1103)."""
+    """צינתוק תזכורת שכל מועדי ההשלמה שלו כבר עברו (גם שעת המבחן של היום): כבר לא רלוונטי, ולא שולחים. צינתוק
+    שרק הוחמץ – בגלל שבת או חג, שיבוץ או אישור מאוחר, איפוס מאוחר של זמן ההתראה או Worker שהיה למטה – עדיין
+    רלוונטי, ויוצא ברגע שאפשר לפני המבחן (החלטות 1103, 1106)."""
     live = [i for i in call.items if not i.cancelled]
     if call.kind != VoiceCallKind.reminder or not live:
         return False
@@ -377,13 +404,14 @@ def _fail(db: Session, call: VoiceCall, why: str) -> None:
 
 
 def _in_window(t: datetime, at: datetime, after_rest: bool) -> bool:
-    """חלון שעות מותר לשליחה (`voice.window_start` עד `voice.window_end`): לא מתקשרים בלילה. במוצאי שבת או חג
-    הצינתוק יוצא בהרצה הראשונה אחרי הפתיחה גם כש-`rest.end_time` היא סוף החלון (21:00): החלון נמשך שתי הרצות
-    של `voice.dispatch` אחרי הפתיחה (החלטה 1100)."""
+    """שעות מותרות לשליחה: לא לפני `voice.window_start` (07:00) ולא אחרי חצות. חלון השליחה הרגיל נגמר
+    ב-`voice.window_end` (21:00, החלטה 734); אחריו, עד חצות, יוצאים רק צינתוק שהוחמץ – שהרגע שלו היה עד סוף
+    החלון (היום או ביום קודם) ולא יצא – וצינתוק של מוצאי שבת או חג, גם כש-`rest.end_time` ועוד שעה אחרי סוף
+    החלון (ההחלטות של רות, 1106 ו-1107). מחצות עד 07:00 – ממתינים לבוקר."""
+    if t.time() < _hhmm("voice.window_start"):
+        return False
     end = datetime.combine(t.date(), _hhmm("voice.window_end"))
-    if after_rest and at.date() == t.date():
-        end = max(end, at + timedelta(minutes=2 * settings.voice_dispatch_minutes))
-    return datetime.combine(t.date(), _hhmm("voice.window_start")) <= t <= end
+    return t <= end or after_rest or at <= end
 
 
 def _drop_disabled(db: Session, call: VoiceCall) -> None:
@@ -391,14 +419,17 @@ def _drop_disabled(db: Session, call: VoiceCall) -> None:
     if call.kind != VoiceCallKind.reminder:
         return
     from .makeup import subject_coordinator
+    dropped = False
     for it in call.items:
         if it.cancelled:
             continue
         coord = subject_coordinator(db, it.debt_of)
         if coord is not None and not coordinator_prefs.voice_before_makeup(db, coord):
             _cancel_item(it, None, "המרכזת כיבתה צינתוק")
-    db.flush()
-    _close_if_empty(db, call, None)
+            dropped = True
+    if dropped:
+        db.flush()
+        _close_if_empty(db, call, None)
 
 
 def _dispatch_one(db: Session, call: VoiceCall, t: datetime, lead: timedelta, limit: int | None,
@@ -416,8 +447,9 @@ def _dispatch_one(db: Session, call: VoiceCall, t: datetime, lead: timedelta, li
     at, after_rest = _moment(db, call.send_date, call.send_morning)
     if t < at:
         return False
-    if t.date() > at.date() and t.time() < _hhmm("voice.morning_send_time"):
-        return False  # הוחמץ ביום קודם: יוצא בבוקר, ב-voice.morning_send_time (החלטות 931, 1103)
+    if is_rest_time(db, t) or is_rest_time(db, t - _after_rest_delay()):
+        out["waiting"] += 1  # לא בשבת ובחג, וגם צינתוק שהוחמץ יוצא רק שעה אחרי צאתם (החלטות 900, 1107)
+        return False
     if not _in_window(t, at, after_rest):
         out["waiting"] += 1
         return False

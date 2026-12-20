@@ -77,6 +77,7 @@ SETTINGS_MIGRATIONS = {
     "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
     "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
     "f36c0a1d2e60_exam_exceptional_weekdays.py": "NEW_SETTINGS",  # FIX36: מבחן בשישי – מקרה חריג (ח3)
+    "e1107a5c0d42_voice_after_rest_delay.py": "NEW_SETTINGS",  # FIX37: צינתוק שעה אחרי צאת שבת (1107)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {
