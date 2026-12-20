@@ -5,14 +5,14 @@
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, GradStatus,
+    AttStatus, Debt, DebtReason, DebtStatus, Event, GradStatus,
     MakeupRequest, MakeupSlot, MRResult, MRStatus, SlotChangeRequest, SlotStatus, Student, StudentStatus, User,
 )
 from ..models import ACTIVE_MR, OPEN_DEBT, InvalidMakeupTransition, can_transition_duty  # noqa: F401 (מיוצאים למודולים אחרים)
@@ -20,8 +20,8 @@ from ..security import bad
 from . import bus
 from .history import record
 from .notify import notify, secretaries
-from .rest_days import last_open_day_before
-from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date, fmt_time
+from .voice_calls import call_send_date, cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
+from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date
 
 
 # מכונות המצבים עצמן (טבלאות המעברים ו-@validates) נמצאות ב-models: DUTY_TRANSITIONS, REQUEST_TRANSITIONS,
@@ -336,114 +336,7 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
         set_session_status(db, slot, SlotStatus.completed, actor)
 
 
-# ---------------- צינתוק (041–043) ----------------
-
-def default_call_pref() -> CallPref:
-    if not app_settings.get("voice.enabled_by_default"):
-        return CallPref.none
-    timing = app_settings.get("voice.default_timing")  # אותם ערכים כמו voice_timing (§4.6)
-    return CallPref(timing) if timing in {p.value for p in CallPref} - {"none"} else CallPref.one_day
-
-
-def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, bool]:
-    """יום לפני / יומיים לפני / בבוקר. יום שנופל בשבת או בחג – הצינתוק יוצא ביום שלפניו (החלטה 900)."""
-    if pref == CallPref.morning:
-        return slot_date, True
-    days = 2 if pref == CallPref.two_days else 1
-    return last_open_day_before(db, slot_date - timedelta(days=days)), False
-
-
-def schedule_call(db: Session, mr: MakeupRequest) -> None:
-    if mr.status != MRStatus.placed or not mr.slot:
-        return
-    pref = mr.call_pref
-    student = mr.debt.student
-    if student.status == StudentStatus.graduate:
-        pref = CallPref.one_day  # בוגרת: צינתוק יום לפני
-    if pref == CallPref.none:
-        return
-    send, morning = call_send_date(db, mr.slot.date, pref)
-    call = db.query(Call).filter_by(student_id=student.id, send_date=send, send_morning=morning,
-                                    status="scheduled").first()
-    if call is None:
-        call = Call(student_id=student.id, send_date=send, send_morning=morning)
-        db.add(call)
-        db.flush()
-    call.items.append(CallItem(request_id=mr.id))
-
-
-def cancel_calls_for(db: Session, mr: MakeupRequest) -> None:
-    """נקודת ההרחבה לביטול צינתוק כשחובה, בקשה או שיבוץ מתבטלים. צינתוק מתוכנן שלא נשאר בו פריט נמחק.
-    הבדיקה אם נשאר פריט היא בשאילתה: call.items שכבר נטען בסשן (בלי autoflush) עדיין מכיל את הפריט שנמחק."""
-    calls = set()
-    for item in db.query(CallItem).filter(CallItem.request_id == mr.id, CallItem.cancelled.is_(False)).all():
-        if item.call.status == "scheduled":
-            calls.add(item.call)
-            db.delete(item)
-    db.flush()
-    for call in calls:
-        # קודם מרעננים את items: אחרת המחיקה המדורגת של הצינתוק מנסה למחוק שוב פריט שכבר נמחק (SAWarning)
-        db.expire(call, ["items"])
-        if not db.query(CallItem).filter(CallItem.call_id == call.id).count():
-            db.delete(call)
-
-
-def set_call_pref(db: Session, mr: MakeupRequest, pref: CallPref) -> None:
-    mr.call_pref = pref
-    cancel_calls_for(db, mr)
-    schedule_call(db, mr)
-
-
-def call_text(call: Call) -> str:
-    parts = []
-    for it in call.items:
-        if not it.cancelled:
-            mr = it.request
-            parts.append(f"{mr.debt.event.title} ב-{fmt_date(mr.slot.date)} בשעה {fmt_time(mr.slot.time)}")
-    return "תזכורת למבחן השלמה: " + "; ".join(parts)
-
-
-def run_calls(db: Session) -> dict:
-    """יום לפני השליחה: הודעה למרכזת. ביום השליחה: שיחה אחת לכל תלמידה (גם כשיש שני מבחנים)."""
-    from .notify import place_call
-    notified = sent = failed = 0
-    tomorrow = today() + timedelta(days=1)
-    for call in db.query(Call).filter(Call.status == "scheduled", Call.send_date == tomorrow,
-                                      Call.coordinator_notified.is_(False)).all():
-        for it in call.items:
-            coord = subject_coordinator(db, it.request.debt)
-            if coord:
-                notify(db, coord, "call_tomorrow", f"צינתוק יוצא מחר: {call.student.full_name}",
-                       body=f"{it.request.debt.event.title}, מועד ההשלמה {fmt_date(it.request.slot.date)}",
-                       link="/coordinator/calls", channels=("digest",))
-        call.coordinator_notified = True
-        notified += 1
-    for call in db.query(Call).filter(Call.status == "scheduled", Call.send_date <= today()).all():
-        live = [i for i in call.items if not i.cancelled]
-        if not live:
-            call.status = "cancelled"
-            continue
-        status = place_call(db, call.student.phone, call_text(call), ref=f"call-{call.id}",
-                            student_id=call.student_id)
-        # כישלון אחרי ניסיון חוזר: failed, והמזכירות כבר קיבלו התראה (אפיון טכנולוגי §5.7)
-        if status == "failed":
-            call.status = "failed"
-            failed += 1
-        else:
-            call.status = "sent"
-            sent += 1
-    db.commit()
-    return {"notified": notified, "sent": sent, "failed": failed}
-
-
-def cancel_call_item(db: Session, item: CallItem, actor: User) -> None:
-    """המרכזת מבטלת לפי מבחן. השיחה נשלחת אם נשאר בה מבחן אחד לפחות. לא מודיעים לתלמידה."""
-    item.cancelled = True
-    item.cancelled_by_id = actor.id
-    record(db, "call", item.call_id, "ביטול צינתוק", actor=actor, new={"request_id": item.request_id})
-    if all(i.cancelled for i in item.call.items):
-        item.call.status = "cancelled"
-
+# ---------------- צינתוק (M6): הלוגיקה ב-services/voice_calls.py ----------------
 
 # ---------------- בוגרות: תעודה (047) ----------------
 
