@@ -3461,6 +3461,29 @@ export interface components {
             /** Student Id */
             student_id?: number | null;
         };
+        /**
+         * PostponeStateOut
+         * @description בקשת דחייה בחלונית המבחן (`postponements.postpone_state`).
+         */
+        PostponeStateOut: {
+            /** Can Submit */
+            can_submit: boolean;
+            /** Deadline */
+            deadline: string;
+            /** Deadline Passed */
+            deadline_passed: boolean;
+            /**
+             * Moved To Makeup
+             * @default false
+             */
+            moved_to_makeup: boolean;
+            /** Request */
+            request?: {
+                [key: string]: unknown;
+            } | null;
+            /** Show Button */
+            show_button: boolean;
+        };
         /** PublishDraftIn */
         PublishDraftIn: {
             /**
@@ -3648,10 +3671,7 @@ export interface components {
              * @default false
              */
             pending: boolean;
-            /** Postpone */
-            postpone?: {
-                [key: string]: unknown;
-            } | null;
+            postpone?: components["schemas"]["PostponeStateOut"] | null;
             /** Specialization */
             specialization?: string | null;
             /** Tab */

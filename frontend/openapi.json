@@ -1888,6 +1888,52 @@
         "title": "PostponeIn",
         "type": "object"
       },
+      "PostponeStateOut": {
+        "description": "בקשת דחייה בחלונית המבחן (`postponements.postpone_state`).",
+        "properties": {
+          "can_submit": {
+            "title": "Can Submit",
+            "type": "boolean"
+          },
+          "deadline": {
+            "title": "Deadline",
+            "type": "string"
+          },
+          "deadline_passed": {
+            "title": "Deadline Passed",
+            "type": "boolean"
+          },
+          "moved_to_makeup": {
+            "default": false,
+            "title": "Moved To Makeup",
+            "type": "boolean"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request"
+          },
+          "show_button": {
+            "title": "Show Button",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "show_button",
+          "can_submit",
+          "deadline_passed",
+          "deadline"
+        ],
+        "title": "PostponeStateOut",
+        "type": "object"
+      },
       "PublishDraftIn": {
         "properties": {
           "confirm_friday": {
@@ -2317,14 +2363,12 @@
           "postpone": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/PostponeStateOut"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Postpone"
+            ]
           },
           "specialization": {
             "anyOf": [

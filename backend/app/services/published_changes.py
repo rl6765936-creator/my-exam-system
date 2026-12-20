@@ -36,7 +36,8 @@ from .util import fmt_date, fmt_time
 def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
                           student_ids: set[int] | None = None, reset_approved: bool = False) -> dict:
     """בקשת דחייה ממתינה מתבטלת; חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
-    `reset_approved` – רק בהזזת תאריך: גם הבקשה שאושרה מתבטלת, ו"נדחה באישור" מתאפס (FIX16, החלטה 950).
+    `reset_approved` – בהזזת תאריך ובהוצאה מהרשימה: גם הבקשה שאושרה מתבטלת, ו"נדחה באישור" מתאפס (FIX16,
+    החלטות 950, 1500). בביטול המבחן לא: אין מועד שבו התלמידה תיבחן.
     `what` – "המבחן הוזז ל-…", "המבחן בוטל" או "הוצאת מהרשימה"; `student_ids` – רק התלמידות האלה (הוצאה מהרשימה). התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
     from . import makeup  # ייבוא מאוחר: makeup מייבא את events
 
@@ -70,8 +71,9 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
 
 def _cancel_approved_postponements(db: Session, event: Event, actor: User | None, what: str,
                                    student_ids: set[int] | None, cancelled_duty: set[int]) -> int:
-    """בהזזת תאריך: בקשת דחייה שאושרה מתבטלת יחד עם החובה שלה (החלטה 950, שאלה ט95). אחרת "נדחה באישור"
-    נשאר, ובמועד החדש אי אפשר להזין לתלמידה נוכחות ואי אפשר להגיש בקשה חדשה.
+    """בהזזת תאריך ובהוצאה מהרשימה (`student_ids`): בקשת דחייה שאושרה מתבטלת יחד עם החובה שלה (החלטות 950, 1500,
+    שאלה ט95). אחרת "נדחה באישור" נשאר, ובמועד החדש (או אחרי החזרה לרשימה) אי אפשר להזין לתלמידה נוכחות ואי
+    אפשר להגיש בקשה חדשה.
     רק כשהחובה אכן בוטלה (ההגדרה `changes.cancel_approved_postponement_duties`): בלי ההגדרה, או כשהחובה כבר
     נסגרה (למשל עברה את ההשלמה), הדחייה נשארת כמו שהיא. "נדחה באישור" מתאפס במודול הנוכחות (`PostponementCancelled`).
     `cancelled_duty` – תלמידות שהחובה שלהן בוטלה עכשיו. גם בלי בקשת דחייה (תלמידה שעברה להשלמה של מבחן קודש
@@ -92,9 +94,13 @@ def _cancel_approved_postponements(db: Session, event: Event, actor: User | None
         n += 1
         record(db, "postpone", p.id, f"הדחייה המאושרת בוטלה: {what}", actor=actor, new={"status": p.status})
         bus.publish(db, bus.PostponementCancelled(request=p, actor=actor))
-        notify(db, p.student, "postpone_cancelled", f"הדחייה שאושרה לך ב{event.title} בוטלה",
-               body=f"{what}. במועד החדש את נבחנת כרגיל. אם צריך, אפשר להגיש בקשת דחייה חדשה",
-               link=f"/me?event={event.id}", ref_type="event", ref_id=event.id)
+        if student_ids is not None:  # הוצאה מהרשימה: המבחן כבר לא בלוח שלה
+            body, link = f"{what}. אם תוחזרי לרשימה, תיבחני כרגיל", "/me/requests"
+        else:
+            body = f"{what}. במועד החדש את נבחנת כרגיל. אם צריך, אפשר להגיש בקשת דחייה חדשה"
+            link = f"/me?event={event.id}"
+        notify(db, p.student, "postpone_cancelled", f"הדחייה שאושרה לך ב{event.title} בוטלה", body=body,
+               link=link, ref_type="event", ref_id=event.id)
     # מי שהייתה לה בקשה כבר אופסה דרך המאזין; לשאר – אותו איפוס ישירות (שורה שאינה "נדחה באישור" לא משתנה)
     for sid in sorted(cancelled_duty):
         attendance.clear_postponed(db, event, sid, actor)

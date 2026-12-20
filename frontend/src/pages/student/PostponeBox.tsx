@@ -12,6 +12,8 @@ export type PostponeState = {
   can_submit: boolean
   deadline_passed: boolean
   deadline?: string
+  /** התלמידה כבר עברה להשלמה של המבחן בלי בקשה משלה (למשל השלמת קודש בשרשרת): "עבר להשלמה" במקום הכפתור */
+  moved_to_makeup?: boolean
   request: { id: number; status: string; reason: string; reason_text?: string | null; decision_note?: string | null } | null
 }
 
@@ -44,6 +46,11 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
             </div>
           )}
           {r.status === 'approved' && <div style={{ marginTop: 6 }}><Link to="/me/makeups">{X.toMakeup}</Link></div>}
+        </div>
+      ) : state.moved_to_makeup ? (
+        <div className="note">
+          <b>{X.movedToMakeup}</b>
+          <div style={{ marginTop: 6 }}><Link to="/me/makeups">{X.toMakeup}</Link></div>
         </div>
       ) : state.show_button && (
         !asking ? (
