@@ -10,10 +10,12 @@ from datetime import datetime, time, timedelta
 
 from app import clock
 from app.models import (
-    ApprovalDecision, Availability, CoordinatorPreference, Event, EventStatus, History, Notification, User,
+    ApprovalDecision, Availability, CoordinatorPreference, Debt, DebtReason, PostponeRequest, PostponeStatus, Event, EventStatus, History, Notification, User,
 )
 from app.services import coordinator_prefs as cp
 from tests.test_approvals import _day, _make_request_at, _request, _sd_free_week
+from tests.test_postponements import _decide as _decide_postpone
+from tests.test_postponements import _exam, _pending
 
 URL = "/api/me/coordinator-settings"
 KEY = "secretary.approve_on_behalf"
@@ -157,3 +159,44 @@ def test_conflict_secretary_overdue_list_on_home_follows_the_setting(client, as_
         assert req.id not in ids()
         _allow(client, as_, "miriam", ["conflict"])
         assert req.id in ids()
+
+
+# ======================= בקשת דחייה של תלמידה (§6.1.4) =======================
+
+def test_postpone_secretary_needs_the_kind_and_only_approves(client, as_, db):
+    r = _pending(db, _exam(db))
+    assert _decide_postpone(client, as_, "sara", r, approve=True).status_code == 403  # ברירת מחדל: לא
+    _allow(client, as_, "miriam", ["conflict", "eligibility", "makeup_change"])
+    assert _decide_postpone(client, as_, "sara", r, approve=True).status_code == 403  # סוג אחר לא מספיק
+    _allow(client, as_, "miriam", ["postpone"])
+    assert _decide_postpone(client, as_, "sara", r, approve=False, note="אין סיבה").status_code == 403  # ט61
+    db.expire_all()
+    assert db.get(PostponeRequest, r.id).status == PostponeStatus.pending
+
+
+def test_postpone_secretary_approves_in_coordinators_name_with_history_and_notice(client, as_, db):
+    e = _exam(db)
+    r = _pending(db, e)
+    _allow(client, as_, "miriam", ["postpone"])
+    assert _decide_postpone(client, as_, "chana", r, approve=True).status_code == 403  # מרכזת אחרת, מקצוע אחר
+    out = _decide_postpone(client, as_, "sara", r, approve=True)
+    assert out.status_code == 200, out.text
+    db.expire_all()
+    req = db.get(PostponeRequest, r.id)
+    miriam, sara = _user(db, "miriam"), _user(db, "sara")
+    assert req.status == PostponeStatus.approved and req.decided_by_id == miriam.id
+    assert db.query(Debt).filter_by(student_id=req.student_id, event_id=e.id,
+                                    reason=DebtReason.postponement_approved).count() == 1
+    h = {x.action: x for x in db.query(History).filter_by(entity_type="postpone", entity_id=r.id).all()}
+    assert h["אושרה"].actor_id == miriam.id and h["אושרה"].typed_by_id == sara.id
+    on = h["אושר על ידי המזכירות בשם המרכזת"]
+    assert on.actor_id == miriam.id and on.typed_by_id == sara.id and on.approver_id == sara.id
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_id=r.id).count() == 1
+
+
+def test_postpone_coordinator_still_decides_herself_and_other_roles_stay_forbidden(client, as_, db):
+    _allow(client, as_, "miriam", ["postpone"])
+    r = _pending(db, _exam(db))
+    for who in ("talmida", "leah"):
+        assert _decide_postpone(client, as_, who, r, approve=True).status_code == 403, who
+    assert _decide_postpone(client, as_, "miriam", r, approve=False, note="אין סיבה").status_code == 200

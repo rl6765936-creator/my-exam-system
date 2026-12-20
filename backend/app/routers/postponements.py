@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Event, PostponeRequest, Role, Student, User
+from ..services import secretary_approval as sa
 from ..security import acting_ids, bad, forbid, is_secretary, require_roles
 from ..services import postponements as pp
 from ..services.attendance import approver_for_list
@@ -70,12 +71,20 @@ class DecideIn(BaseModel):
 
 
 @router.post("/postpone/{rid}/decide")
-def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)),
+def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
            db: Session = Depends(get_db)):
     r = db.get(PostponeRequest, rid)
     if r is None:
         raise HTTPException(404, "לא נמצא")
     appr = approver_for_list(db, r.event)
+    if sa.acts_as_secretary(user):
+        # מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241). ההיסטוריה בשם המרכזת, והמזכירה מקלידה
+        sa.check(db, user, appr, "postpone", approve=body.approve)
+        assert appr is not None
+        pp.decide(db, r, appr, True, body.note, typed_by=user)
+        sa.finish(db, user, appr, "postpone", r.id, f"בקשת דחייה של {r.student.full_name}: {r.event.title}", "/postpone")
+        db.commit()
+        return {"ok": True}
     if appr is None or appr.id not in acting_ids(db, user):
         forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
     pp.decide(db, r, user, body.approve, body.note)
