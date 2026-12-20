@@ -341,7 +341,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
         notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
                body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
                link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
-               ref_type="event", ref_id=event.id, replace=True)
+               ref_type="event", ref_id=event.id, replace=True, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
@@ -369,7 +369,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
                             new={"status": event.status}, reason=reason)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_cancelled", f"{event.title} בוטל", body=f"היה אמור להתקיים ב-{fmt_date(event.date)}",
-               link="/me", group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)
+               link="/me", group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך בוטל: {event.title}", body=fmt_date(event.date),
                channels=("digest",), ref_type="event", ref_id=event.id)

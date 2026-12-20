@@ -347,3 +347,29 @@ def test_cancelled_postpone_request_notice_links_to_a_page_that_exists(world, cl
     assert n.link == f"/me?event={e.id}"
     r = client.post(f"/api/events/{e.id}/cancel", headers=as_(COORD), json={"reason": "סיבה"})
     assert r.status_code == 200, r.text
+
+
+def _age_unread(world, days=1):
+    from datetime import timedelta
+    for n in world.notes():
+        n.created_at = n.created_at - timedelta(days=days)
+    world.db.commit()
+
+
+def test_yesterdays_unread_new_notice_is_replaced_by_the_move(world, client, as_):
+    e = world.event()
+    _age_unread(world)
+    old, new = e.date, world.day()
+    assert _change_date(client, as_, e, new).status_code == 200
+    rows = world.notes()
+    assert len(rows) == 1 and rows[0].kind == "event_moved"
+    assert fmt_date(new) in rows[0].body and fmt_date(old) not in rows[0].body
+
+
+def test_yesterdays_unread_new_notice_does_not_keep_a_dead_link_after_cancel(world, client, as_):
+    e = world.event()
+    _age_unread(world)
+    r = client.post(f"/api/events/{e.id}/cancel", headers=as_(COORD), json={"reason": "סיבה"})
+    assert r.status_code == 200, r.text
+    (n,) = world.notes()
+    assert n.kind == "event_cancelled" and n.link == "/me"
