@@ -21,7 +21,9 @@ def test_correction_cancels_debt(db):
         if any(r.student_id == x.student_id for r in ae.results_for(db, x.event)))
     e = d.event
     coord = ae.approver_for_list(db, e)
-    ae.set_attendance(db, e, d.student_id, AttStatus.passed, coord, "manual")
+    # U1: לפני רשימת מי שלא עברה התיקון הוא ל"נכחה", ואחריה ל"עברה"
+    fixed = AttStatus.passed if e.list_status.value == "approved" else AttStatus.present
+    ae.set_attendance(db, e, d.student_id, fixed, coord, "manual")
     db.commit()
     db.refresh(d)
     assert d.status == DebtStatus.cancelled

@@ -6,7 +6,7 @@ import { long } from '../dates'
 import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
 import LoadCalendar from '../components/LoadCalendar'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
-import { emptyEventForm, eventFieldsFor, formToRequest, validateEventForm, type EventFormValues } from '../eventForm'
+import { emptyEventForm, eventFieldsFor, formToRequest, hoursToMinutes, minutesToHours, validateEventForm, type EventFormValues } from '../eventForm'
 import { savedEventMessage } from '../eventStatus'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -45,9 +45,10 @@ export default function EventForm() {
     api(`/events/${id}`).then((e) => {
       setF({
         type: e.type, title: e.title, subject_id: e.subject_id ?? '', group: `${e.group_type}:${e.group_id ?? ''}`, date: sp.get('date') || e.date,
-        time: e.time, prep_start: e.prep_start || '', duration_minutes: e.duration_minutes ?? '', teacher_name: e.teacher_name || '',
+        time: e.time, prep_start: e.prep_start || '', duration_hours: minutesToHours(e.duration_minutes), teacher_name: e.teacher_name || '',
         description: e.description || '', internal_notes: e.internal_notes || '', fixed: e.fixed, blocked_before: e.blocked_before,
         blocked_after: e.blocked_after, postponable: e.postponable, max_postpone_days: e.max_postpone_days ?? '', allow_advance: e.allow_advance,
+        max_advance_days: e.max_advance_days ?? '', partial_class: !!e.partial_class,
       })
       setExclude((e.participants || []).filter((p: any) => p.manually_excluded).map((p: any) => p.student_id))
       setAdd((e.participants || []).filter((p: any) => p.origin === 'manual' && !p.manually_excluded).map((p: any) => p.student_id))
@@ -189,12 +190,13 @@ export default function EventForm() {
             {fl.prepStart && (
               <Field label="תחילת תקופת הכנה" error={errors.prep_start}><input type="date" value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
-            <Field label="משך (דקות)" hint="מוצג לתלמידות רק אם מולא" error={errors.duration_minutes}><input type="number" min={1} value={f.duration_minutes} onChange={(e) => set('duration_minutes', numIn(e.target.value))} /></Field>
+            <Field label="משך משוער (שעות)" hint={fl.blockedDays ? 'בעזרתו בודקים אם אפשר לעשות שני מבחנים באותו יום. מוצג לתלמידות' : 'מוצג לתלמידות רק אם מולא'} error={errors.duration_hours}><input type="number" min={0.25} step={0.25} value={f.duration_hours} aria-label="משך משוער בשעות" onChange={(e) => set('duration_hours', numIn(e.target.value))} /></Field>
             <Field label="שם המורה" hint="מוצג לתלמידות רק אם מולא"><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>
             {fl.blockedDays && (
               <>
                 <Field label="ימים חסומים לפני" required error={errors.blocked_before} hint="ימי לימודים שבהם אין מבחן אחר לאותן תלמידות"><input type="number" min={0} value={f.blocked_before} onChange={(e) => set('blocked_before', numIn(e.target.value))} /></Field>
                 <Field label="ימים חסומים אחרי" error={errors.blocked_after} hint="בימי לימודים. ברירת מחדל 0"><input type="number" min={0} value={f.blocked_after} onChange={(e) => set('blocked_after', numIn(e.target.value))} /></Field>
+                <label className="check full"><input type="checkbox" checked={f.partial_class} onChange={(e) => set('partial_class', e.target.checked)} /> מבחן לחלק מהכיתה (למשל קבוצה א' או קבוצה ב')</label>
               </>
             )}
             <Field label="תיאור לתלמידות" hint="מוצג לתלמידות רק אם מולא" className="full"><textarea value={f.description} onChange={(e) => set('description', e.target.value)} /></Field>
@@ -216,8 +218,12 @@ export default function EventForm() {
                 <label className="check">עד <input type="number" min={1} style={{ width: 80 }} value={f.max_postpone_days} aria-label="מקסימום ימי דחייה" onChange={(e) => set('max_postpone_days', numIn(e.target.value))} /> ימי לימודים</label>
               )}
               <label className="check"><input type="checkbox" disabled={fl.postpone === 'locked'} checked={fl.postpone === 'editable' && f.allow_advance} onChange={(e) => set('allow_advance', e.target.checked)} /> מותר להקדים</label>
+              {fl.postpone === 'editable' && f.allow_advance && (
+                <label className="check">עד <input type="number" min={1} style={{ width: 80 }} value={f.max_advance_days} aria-label="מקסימום ימי הקדמה" onChange={(e) => set('max_advance_days', numIn(e.target.value))} /> ימי לימודים (ריק = בלי הגבלה)</label>
+              )}
               {fl.postpone === 'locked' && <span className="faint">שדות הדחייה נעולים במבחן חיצוני</span>}
               {errors.max_postpone_days && <span className="err" role="alert">{errors.max_postpone_days}</span>}
+              {errors.max_advance_days && <span className="err" role="alert">{errors.max_advance_days}</span>}
             </div>
           )}
           {students && (
@@ -246,7 +252,7 @@ export default function EventForm() {
         </div>
         <div className="stack">
           <LoadCalendar value={f.date} onPick={(d) => set('date', d)}
-            query={{ group: f.group, exclude, add, eventId: undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after }} />
+            query={{ group: f.group, exclude, add, eventId: undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
         </div>
       </div>
     </div>

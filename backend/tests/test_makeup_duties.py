@@ -9,8 +9,7 @@ from openpyxl import load_workbook
 from app.clock import now, today
 from app.models import (
     AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, EventParticipant, EventStatus,
-    ExceptionRequest, History, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotChangeRequest,
-    Student, Subject, User,
+    History, MakeupRequest, MakeupSlot, MRStatus, Notification, Student, Subject, User,
 )
 from app.services import after_exam as ae
 from app.services import app_settings, bus
@@ -54,15 +53,26 @@ def _new_exam(db, coordinator=COORD, n=5, days_ago=3) -> Event:
 
 
 def _approved_exam(db, statuses: list[AttStatus], coordinator=COORD) -> tuple[Event, list[Student]]:
+    """מבחן שהתוצאות שלו סופיות (U1): שלב 1 – נכחה / נעדרה, שלב 2 – רשימת מי שלא עברה.
+    "נכחה" ו"עברה" שניהן נכחו ולא ברשימה (אחרי שלב 2 – "עברה"). "טרם הוזן" – משתתפת שנוספה אחרי ההזנה."""
     e = _new_exam(db, coordinator, n=len(statuses))
     coord = _user(db, coordinator)
     sids = sorted(p.student_id for p in e.participants)
-    for sid, st in zip(sids, statuses):
-        if st != AttStatus.not_entered:
-            ae.set_attendance(db, e, sid, st, coord, "manual")
-    ae.mark_list_pending(db, e)  # כמו בייבוא או בהזנה ידנית: הרשימה ממתינה לאישור (A1)
-    ae.approve_list(db, e, coord)
+    late = {sid for sid, st in zip(sids, statuses) if st == AttStatus.not_entered}
+    for p in list(e.participants):
+        if p.student_id in late:
+            e.participants.remove(p)
     db.flush()
+    for sid, st in zip(sids, statuses):
+        if sid not in late:
+            ae.set_attendance(db, e, sid, AttStatus.absent if st == AttStatus.absent else AttStatus.present,
+                              coord, "manual")
+    ae.mark_list_pending(db, e)
+    ae.enter_failed(db, e, {sid for sid, st in zip(sids, statuses) if st == AttStatus.failed}, coord)
+    for sid in late:
+        db.add(EventParticipant(event_id=e.id, student_id=sid))
+    db.flush()
+    db.refresh(e)
     return e, [db.get(Student, sid) for sid in sids]
 
 
@@ -114,15 +124,24 @@ def test_list_approval_again_does_not_duplicate_duties(tx):
     tx.flush()
     assert [d.id for d in _duties(tx, e)] == before
     with pytest.raises(Exception):
-        ae.approve_list(tx, e, _user(tx, COORD))  # אישור שני של אותה רשימה נחסם
+        ae.enter_failed(tx, e, set(), _user(tx, COORD))  # רשימת מי שלא עברה פעם שנייה נחסמת
 
 
-def test_no_duties_before_the_list_is_approved(tx):
+def test_absent_opens_a_duty_immediately_without_approval(tx):
+    """U1 (הצעת אפיון 18.12 §4): "לא עשתה מבחן" לא מחכה לאישור – החובה נפתחת כשהמזכירה מזינה נוכחות,
+    ותיקון ל"נכחה" מבטל אותה. הזנה ראשונה היא לא תיקון: המרכזת לא מקבלת עליה הודעה."""
     e = _new_exam(tx, n=2)
+    coord = _user(tx, COORD)
     sid = sorted(p.student_id for p in e.participants)[0]
-    ae.set_attendance(tx, e, sid, AttStatus.absent, _user(tx, COORD), "manual")
+    ae.set_attendance(tx, e, sid, AttStatus.absent, coord, "manual")
     tx.flush()
-    assert _duties(tx, e) == []  # BR-14: רק אחרי אישור המרכזת
+    (d,) = _duties(tx, e)
+    assert (d.status, d.reason) == (DebtStatus.open, DebtReason.absent)
+    assert not [n for n in _notes(tx, "debt_new", user=coord) if e.title in n.title]
+    ae.set_attendance(tx, e, sid, AttStatus.present, coord, "manual")
+    tx.flush()
+    tx.refresh(d)
+    assert d.status == DebtStatus.cancelled
 
 
 # ---------------- 024: ביטול בתיקון סטטוס ----------------
@@ -184,7 +203,7 @@ def test_correction_cancels_pending_request_and_slot_change(tx):
     tx.add(slot)
     tx.flush()
     mr1 = placement.request_makeup(tx, d1, slot, "מחלה", None, sara)
-    ae.set_attendance(tx, e1, st1.id, AttStatus.present, coord, "manual")
+    ae.set_attendance(tx, e1, st1.id, AttStatus.passed, coord, "manual")
     tx.flush()
     assert mr1.status == MRStatus.cancelled
 
@@ -260,7 +279,7 @@ def test_cancellation_publishes_duty_closed_extension_point(tx):
     try:
         e, (st,) = _approved_exam(tx, [AttStatus.absent])
         (d,) = _duties(tx, e)
-        ae.set_attendance(tx, e, st.id, AttStatus.present, _user(tx, COORD), "manual")
+        ae.set_attendance(tx, e, st.id, AttStatus.passed, _user(tx, COORD), "manual")
     finally:
         bus._subs[bus.DutyClosed].remove(listener)
     assert seen == [(d.id, DebtStatus.cancelled)]

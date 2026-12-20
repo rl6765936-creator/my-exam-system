@@ -9,7 +9,7 @@ import pytest
 
 from app.clock import today
 from app.models import (
-    Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, ExceptionRequest, History, MakeupForm,
+    Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, History, MakeupForm,
     MakeupRequest, MakeupSlot, MRStatus, Notification, SlotStatus, Student, Subject, User,
 )
 from app.services import jobs

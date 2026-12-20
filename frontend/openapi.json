@@ -129,6 +129,11 @@
             "title": "Moved",
             "type": "boolean"
           },
+          "pending": {
+            "default": false,
+            "title": "Pending",
+            "type": "boolean"
+          },
           "specialization": {
             "anyOf": [
               {
@@ -401,6 +406,234 @@
         "title": "CallPrefIn",
         "type": "object"
       },
+      "CentralEventOut": {
+        "properties": {
+          "blocked_after": {
+            "title": "Blocked After",
+            "type": "integer"
+          },
+          "blocked_before": {
+            "title": "Blocked Before",
+            "type": "integer"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "group_type": {
+            "title": "Group Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "boolean"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OwnerOut"
+          },
+          "partial_class": {
+            "title": "Partial Class",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "students_count": {
+            "title": "Students Count",
+            "type": "integer"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "type_label",
+          "title",
+          "subject",
+          "date",
+          "time",
+          "duration_minutes",
+          "group_type",
+          "group_id",
+          "group",
+          "color",
+          "status",
+          "status_label",
+          "students_count",
+          "partial_class",
+          "owner",
+          "moved",
+          "fixed",
+          "blocked_before",
+          "blocked_after"
+        ],
+        "title": "CentralEventOut",
+        "type": "object"
+      },
+      "CentralOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CentralEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayOut"
+            },
+            "title": "Holidays",
+            "type": "array"
+          },
+          "load": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/LoadDayOut"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load"
+          },
+          "makeup_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/CentralSessionOut"
+            },
+            "title": "Makeup Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events",
+          "makeup_sessions",
+          "holidays",
+          "load"
+        ],
+        "title": "CentralOut",
+        "type": "object"
+      },
+      "CentralSessionOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "time",
+          "status",
+          "subjects",
+          "students"
+        ],
+        "title": "CentralSessionOut",
+        "type": "object"
+      },
       "ChainIn": {
         "properties": {
           "reason": {
@@ -428,22 +661,28 @@
         "title": "ChainIn",
         "type": "object"
       },
-      "ChangeIn": {
+      "ChangeDecideIn": {
         "properties": {
-          "kind": {
-            "title": "Kind",
-            "type": "string"
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
           },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           }
         },
         "required": [
-          "kind",
-          "reason"
+          "approve"
         ],
-        "title": "ChangeIn",
+        "title": "ChangeDecideIn",
         "type": "object"
       },
       "ChangePasswordIn": {
@@ -593,6 +832,17 @@
             ],
             "title": "Internal Notes"
           },
+          "max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Advance Days"
+          },
           "max_postpone_days": {
             "anyOf": [
               {
@@ -614,6 +864,11 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "partial_class": {
+            "default": false,
+            "title": "Partial Class",
+            "type": "boolean"
           },
           "postponable": {
             "default": false,
@@ -1035,6 +1290,17 @@
             ],
             "title": "Internal Notes"
           },
+          "max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Advance Days"
+          },
           "max_postpone_days": {
             "anyOf": [
               {
@@ -1056,6 +1322,11 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "partial_class": {
+            "default": false,
+            "title": "Partial Class",
+            "type": "boolean"
           },
           "postponable": {
             "default": false,
@@ -1141,6 +1412,20 @@
         "title": "EventType",
         "type": "string"
       },
+      "FailedIn": {
+        "properties": {
+          "national_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "National Ids",
+            "type": "array"
+          }
+        },
+        "title": "FailedIn",
+        "type": "object"
+      },
       "ForgotPasswordIn": {
         "properties": {
           "email": {
@@ -1160,6 +1445,29 @@
         ],
         "title": "GroupType",
         "type": "string"
+      },
+      "HolidayOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name",
+          "type"
+        ],
+        "title": "HolidayOut",
+        "type": "object"
       },
       "IdsIn": {
         "properties": {
@@ -1211,6 +1519,24 @@
         "title": "ListIn",
         "type": "object"
       },
+      "LoadDayOut": {
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "score",
+          "level"
+        ],
+        "title": "LoadDayOut",
+        "type": "object"
+      },
       "LoginIn": {
         "properties": {
           "password": {
@@ -1227,6 +1553,41 @@
           "password"
         ],
         "title": "LoginIn",
+        "type": "object"
+      },
+      "MakeupRequestIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot_id"
+        ],
+        "title": "MakeupRequestIn",
         "type": "object"
       },
       "NoteIn": {
@@ -1267,6 +1628,24 @@
           "duty_ids"
         ],
         "title": "OpenIn",
+        "type": "object"
+      },
+      "OwnerOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "OwnerOut",
         "type": "object"
       },
       "PeriodEditIn": {
@@ -1769,6 +2148,11 @@
             "title": "Moved",
             "type": "boolean"
           },
+          "pending": {
+            "default": false,
+            "title": "Pending",
+            "type": "boolean"
+          },
           "postpone": {
             "anyOf": [
               {
@@ -2062,6 +2446,23 @@
         "title": "UserIn",
         "type": "object"
       },
+      "WithdrawIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "WithdrawIn",
+        "type": "object"
+      },
       "WorkPeriodOut": {
         "properties": {
           "from": {
@@ -2100,30 +2501,6 @@
         },
         "required": [
           "decision"
-        ],
-        "title": "DecideIn",
-        "type": "object"
-      },
-      "app__routers__makeup__DecideIn": {
-        "properties": {
-          "approve": {
-            "title": "Approve",
-            "type": "boolean"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          }
-        },
-        "required": [
-          "approve"
         ],
         "title": "DecideIn",
         "type": "object"
@@ -2611,78 +2988,6 @@
         "summary": "Decide Request"
       }
     },
-    "/api/assignments": {
-      "get": {
-        "operationId": "pending_assignments_api_assignments_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Pending Assignments"
-      }
-    },
-    "/api/assignments/approve": {
-      "post": {
-        "operationId": "approve_assignments_api_assignments_approve_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdsIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Approve Assignments"
-      }
-    },
     "/api/auth/change-password": {
       "post": {
         "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).",
@@ -3109,6 +3414,146 @@
           }
         ],
         "summary": "Calendar Add"
+      }
+    },
+    "/api/calendar/central": {
+      "get": {
+        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.",
+        "operationId": "central_calendar_api_calendar_central_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EventType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Owner Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "with_load",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "With Load",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CentralOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Central Calendar"
       }
     },
     "/api/calendar/period": {
@@ -3542,6 +3987,39 @@
               "default": 0,
               "title": "Blocked After",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "duration_minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Minutes"
             }
           }
         ],
@@ -4843,10 +5321,10 @@
         "summary": "Results"
       }
     },
-    "/api/events/{eid}/results/approve": {
+    "/api/events/{eid}/results/failed": {
       "post": {
-        "description": "אישור רשימת הנעדרות ומי שלא עברו (021): רק מרכזת המקצוע או המחליפה שלה.",
-        "operationId": "approve_results_api_events__eid__results_approve_post",
+        "description": "שלב 2 (U1): רשימת מי שלא עברה, לפי ת\"ז. כל שאר מי שנכחו – \"עברה\", והתוצאות סופיות.\nמי שמזינה: מזכירה, או מרכזת שהמבחן שלה (אותן הרשאות כמו בהזנת הנוכחות).",
+        "operationId": "enter_failed_api_events__eid__results_failed_post",
         "parameters": [
           {
             "in": "path",
@@ -4858,6 +5336,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailedIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -4883,7 +5371,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Approve Results"
+        "summary": "Enter Failed"
       }
     },
     "/api/events/{eid}/results/import": {
@@ -4980,58 +5468,6 @@
           }
         ],
         "summary": "Results Template"
-      }
-    },
-    "/api/exceptions/{xid}/decide": {
-      "post": {
-        "operationId": "exception_decide_api_exceptions__xid__decide_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "xid",
-            "required": true,
-            "schema": {
-              "title": "Xid",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/app__routers__makeup__DecideIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Exception Decide"
       }
     },
     "/api/files/signed/{key}": {
@@ -5353,7 +5789,7 @@
     },
     "/api/graduates/{sid}/assign": {
       "post": {
-        "description": "בוגרת: המזכירות בוחרת מועד ומשבצת בפעולה אחת (045).",
+        "description": "בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). רק בקשה שכבר אושרה (לבחור מועד).",
         "operationId": "grad_assign_api_graduates__sid__assign_post",
         "parameters": [
           {
@@ -6114,6 +6550,102 @@
         "summary": "Open Requests"
       }
     },
+    "/api/makeup-requests/by-student": {
+      "get": {
+        "description": "\"חובה להגיע אליה\": המרכזת פותחת לפי ת\"ז את הבקשות הממתינות של התלמידה, בתחום שלה בלבד.",
+        "operationId": "by_student_api_makeup_requests_by_student_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "national_id",
+            "required": true,
+            "schema": {
+              "title": "National Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "By Student"
+      }
+    },
+    "/api/makeup-requests/changes/{cid}/decide": {
+      "post": {
+        "description": "מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).",
+        "operationId": "change_decide_api_makeup_requests_changes__cid__decide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDecideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Decide"
+      }
+    },
     "/api/makeup-requests/eligibility": {
       "get": {
         "description": "בקשות שממתינות לזכאות במקצועות של המרכזת (ושל מי שהיא מחליפה), עם הניסיונות הקודמים.",
@@ -6184,6 +6716,49 @@
           }
         ],
         "summary": "Eligibility Decide"
+      }
+    },
+    "/api/makeup-requests/{rid}/see-me": {
+      "post": {
+        "description": "\"תגשי אליי\": הבקשה נשארת ממתינה, והתלמידה מקבלת הודעה להגיע למרכזת.",
+        "operationId": "see_me_api_makeup_requests__rid__see_me_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "See Me"
       }
     },
     "/api/makeup-sessions": {
@@ -6980,60 +7555,9 @@
         "summary": "Call Pref"
       }
     },
-    "/api/me/makeups/{did}/change": {
-      "post": {
-        "operationId": "change_request_api_me_makeups__did__change_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "did",
-            "required": true,
-            "schema": {
-              "title": "Did",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChangeIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Change Request"
-      }
-    },
     "/api/me/makeups/{did}/pick": {
       "post": {
+        "description": "בחירת יום או החלפת יום לבקשה פעילה. שיבוץ שהמרכזת אישרה – ההחלפה עוברת לאישורה (החלטה 317).",
         "operationId": "pick_api_me_makeups__did__pick_post",
         "parameters": [
           {
@@ -7084,8 +7608,62 @@
         "summary": "Pick"
       }
     },
+    "/api/me/makeups/{did}/request": {
+      "post": {
+        "description": "כפתור \"השלמה\": יום וסיבה בשלב אחד (M4, הצעה §4). \"נעדרה\" – ממתינה לאישור המרכזת; אחרת – שובצה.",
+        "operationId": "request_makeup_api_me_makeups__did__request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeupRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Makeup"
+      }
+    },
     "/api/me/makeups/{did}/slots": {
       "get": {
+        "description": "ימי ההשלמה האפשריים לחובה (רק כאלה שכוללים את המבחן). יום מלא מסומן full ולא ניתן לבחירה (M4).",
         "operationId": "slots_for_debt_api_me_makeups__did__slots_get",
         "parameters": [
           {
@@ -7124,6 +7702,59 @@
           }
         ],
         "summary": "Slots For Debt"
+      }
+    },
+    "/api/me/makeups/{did}/withdraw": {
+      "post": {
+        "description": "ביטול: בקשת החלפה שממתינה, בקשה שממתינה לאישור, או שיבוץ (שיבוץ מאושר – באישור המרכזת, עם סיבה).",
+        "operationId": "withdraw_api_me_makeups__did__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw"
       }
     },
     "/api/me/missing": {
@@ -8159,7 +8790,7 @@
     },
     "/api/results/{rid}": {
       "patch": {
-        "description": "תיקון ידני של שורה אחת (020). נרשם בהיסטוריה; אחרי אישור הרשימה – גם עדכון למודול ההשלמות.",
+        "description": "נוכחות או תיקון ידני של שורה אחת (020). נרשם בהיסטוריה ונשלח מיד למודול ההשלמות (U1).",
         "operationId": "patch_result_api_results__rid__patch",
         "parameters": [
           {
@@ -8345,58 +8976,6 @@
           }
         ],
         "summary": "Settings Update"
-      }
-    },
-    "/api/slot-changes/{rid}/decide": {
-      "post": {
-        "operationId": "slot_change_decide_api_slot_changes__rid__decide_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rid",
-            "required": true,
-            "schema": {
-              "title": "Rid",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/app__routers__makeup__DecideIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Slot Change Decide"
       }
     },
     "/api/slots/{sid}/examinees.xlsx": {

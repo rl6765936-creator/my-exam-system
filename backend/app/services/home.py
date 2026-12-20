@@ -92,24 +92,6 @@ def p_postpone(db: Session, user: User, ids: set[int]) -> list[dict]:
     return out
 
 
-def p_lists(db: Session, user: User, ids: set[int]) -> list[dict]:
-    from .after_exam import approver_for_list, list_counts
-    out = []
-    sd = SchoolDays(db)
-    for e in db.query(Event).filter(Event.list_status == ListStatus.pending).all():
-        appr = approver_for_list(db, e)
-        if not appr or appr.id not in ids:
-            continue
-        c = list_counts(db, e)
-        due = sd.add(e.list_pending_since, app_settings.get("attendance.list_reminder_school_days", db)) if e.list_pending_since else None
-        out.append(_item("list", e.id, f"רשימת נוכחות לאישור: {e.title}",
-                         f"{fmt_date(e.date)} · {c['absent']} נעדרו · {c['failed']} לא עברו · {c['not_entered']} טרם הוזן",
-                         due=datetime.combine(due, datetime.min.time()) if due else None,
-                         link=f"/events/{e.id}?tab=attendance", actions=["open"],
-                         for_name=_for_name(db, user, appr.id)))
-    return out
-
-
 def p_eligibility(db: Session, user: User, ids: set[int]) -> list[dict]:
     return _eligibility(db, user, ids, in_person=False)
 
@@ -246,7 +228,6 @@ def unregister_provider(type_: str) -> None:
 for _t, _l, _f in [
     ("approval", "אישור התנגשות", p_approvals),
     ("postpone", "בקשת דחייה", p_postpone),
-    ("list", "רשימת נוכחות", p_lists),
     ("eligibility", "בקשות השלמה", p_eligibility),
     ("eligibility_in_person", "בקשות השלמה – להגיע אלייך", p_eligibility_in_person),
     ("makeup_change", "החלפת יום השלמה", p_makeup_changes),
@@ -440,5 +421,7 @@ def secretary_today(db: Session) -> list[dict]:
         {"key": "no_results", "label": "מועדים שעברו ואין להם תוצאות", "value": past, "link": "/makeup-sessions"},
         {"key": "grad_reminder", "label": "תזכורת לבוגרות שמחכה", "value": rem, "link": "/secretary/graduates"},
         {"key": "queue", "label": "שורות ייבוא לטיפול", "value": rows, "link": "/secretary/queue"},
-        {"key": "lists", "label": "רשימות שלא אושרו 3 ימי לימודים", "value": lists, "link": "/board"},
+        # U1: נוכחות שהוזנה ועוד אין רשימת מי שלא עברה, אחרי התזכורת (attendance.list_reminder_school_days)
+        {"key": "lists", "label": "מבחנים שעוד אין להם רשימת מי שלא עברה", "value": lists,
+         "link": "/board"},
     ]

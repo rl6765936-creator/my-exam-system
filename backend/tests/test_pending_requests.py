@@ -37,8 +37,10 @@ def test_register_provider_adds_and_replaces(sample_provider):
 
 def test_all_existing_request_types_are_providers():
     # M4: "exception" הוסר (אין חריגה), ונוספו בקשות "להגיע אלייך" והחלפת יום (החלטות 313, 314, 317)
-    assert {"approval", "postpone", "list", "eligibility", "eligibility_in_person", "makeup_change", "draft",
-            "missing_form", "import_clash"} <= {p.type for p in hm.PROVIDERS}
+    types = {p.type for p in hm.PROVIDERS}
+    assert {"approval", "postpone", "eligibility", "eligibility_in_person", "makeup_change", "draft",
+            "missing_form", "import_clash"} <= types
+    assert "list" not in types  # U1: אין יותר אישור רשימת נוכחות של המרכזת
 
 
 def test_sample_provider_reaches_coordinator_screen(client, as_, sample_provider):

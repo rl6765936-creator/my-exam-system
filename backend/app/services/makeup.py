@@ -173,7 +173,7 @@ def correction_reason(old: AttStatus, new: AttStatus) -> str:
 
 @bus.subscribe(bus.AttendanceStatusCorrected)
 def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> None:
-    """024: תיקון אחרי אישור הרשימה. כבר לא חייבת – ביטול החובה הפתוחה וכל מה שתלוי בה.
+    """024: כל שינוי בנוכחות או בתוצאה (U1: גם לפני רשימת מי שלא עברה – "נעדרה" בתוקף מיד). כבר לא חייבת – ביטול החובה הפתוחה וכל מה שתלוי בה.
     עכשיו חייבת – חובה חדשה. נעדרה ↔ לא עברה – אותה חובה, רק העילה מתעדכנת (החלטה 301)."""
     event, result, actor = ev.event, ev.result, ev.actor
     old_status, new_status = AttStatus(ev.old_status), _att_status(result)
@@ -187,7 +187,8 @@ def _on_attendance_corrected(db: Session, ev: bus.AttendanceStatusCorrected) -> 
     elif new_reason and not old_reason:
         created = create_debt(db, result.student, event, new_reason, actor)
         coord = subject_coordinator(db, created) if created else None
-        if created and coord:
+        # U1: הזנה ראשונה של "נעדרה" (מ"טרם הוזן") היא לא תיקון – המרכזת לא מקבלת עליה הודעה
+        if created and coord and old_status != AttStatus.not_entered:
             notify(db, coord, "debt_new", f"נוצרה חובת השלמה: {created.student.full_name}, {event.title}",
                    body=why, link="/coordinator/debts", channels=("digest",))
     elif new_reason and old_reason and new_reason != old_reason:

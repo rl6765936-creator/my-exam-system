@@ -14,6 +14,7 @@ from .routers import attendance, calendar, conflicts, core, events, makeup, make
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 from .services import auto_sync as _sync  # noqa: F401  (E7: מאזיני הסנכרון האוטומטי)
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
+from .routers import staff_calendar  # E5: הלוח המרכזי לצוות
 
 logging.basicConfig(level=logging.INFO)
 
@@ -57,6 +58,7 @@ for r in (core.router, calendar.router, events.router, makeup.router, ops.router
           conflicts.router, makeup_sessions.router):
     app.include_router(r, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(makeup_requests.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M3
+app.include_router(staff_calendar.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # E5
 
 
 @app.on_event("startup")

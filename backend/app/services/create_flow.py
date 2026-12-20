@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
+from datetime import time as Time
 
 from sqlalchemy.orm import Session
 
@@ -83,7 +84,8 @@ def alternatives(db: Session, p: ProposedEvent, allowed: Callable[[date], bool] 
     """מועדים חלופיים לאירוע מוצע (טכנולוגי §5.3), בלי האירוע עצמו כשהוא קיים."""
     return engine.alternatives(db, target=p.date, student_ids=set(p.student_ids), event_type=p.type,
                                blocked_before=p.blocked_before, blocked_after=p.blocked_after,
-                               exclude_event_ids={p.event_id} if p.event_id else None, allowed=allowed)
+                               exclude_event_ids={p.event_id} if p.event_id else None, allowed=allowed,
+                               time=p.time, duration_minutes=p.duration_minutes)
 
 
 def report(db: Session, owner: User, p: ProposedEvent, findings: list[Finding], *,
@@ -106,7 +108,8 @@ def report(db: Session, owner: User, p: ProposedEvent, findings: list[Finding], 
 
 def load_map(db: Session, start: date, end: date, student_ids: set[int], *, event_type: EventType | None = None,
              blocked_before: int = 0, blocked_after: int = 0,
-             exclude_event_ids: set[int] | None = None) -> list[dict]:
+             exclude_event_ids: set[int] | None = None, time: Time | None = None,
+             duration_minutes: int | None = None) -> list[dict]:
     """הלוח הצבוע (עסקי §5.1.1 סעיף 3, טכנולוגי §5.2): לכל יום בטווח – יום לימודים?, שם החג / "שבת",
     ציון העומס של המשתתפות ורמתו (0–3), מספר האירועים שלהן, ומה יקרה אם האירוע ייקבע בו
     (expected: "clash" / "load" / None; רק כשנמסר סוג וביום לימודים)."""
@@ -118,7 +121,8 @@ def load_map(db: Session, start: date, end: date, student_ids: set[int], *, even
     school = [d for d in days if sd.is_school_day(d)]
     expected = engine.expected_by_day(db, school, student_ids=student_ids, event_type=event_type,
                                       blocked_before=blocked_before, blocked_after=blocked_after,
-                                      exclude_event_ids=exclude, sd=sd) if event_type else {}
+                                      exclude_event_ids=exclude, sd=sd, time=time,
+                                      duration_minutes=duration_minutes) if event_type else {}
     out = []
     for d in days:
         off = sd.off.get(d)

@@ -36,11 +36,11 @@ export const isUrgent = (it: Pick<Action, 'urgent' | 'due_at'>) =>
   it.urgent || (!!it.due_at && new Date(it.due_at).getTime() - Date.now() < 24 * 3600000)
 
 const TYPE_LABEL: Record<string, string> = {
-  approval: 'אישור התנגשות', postpone: 'בקשת דחייה', list: 'רשימת נוכחות', eligibility: 'בקשות השלמה',
+  approval: 'אישור התנגשות', postpone: 'בקשת דחייה', eligibility: 'בקשות השלמה',
   eligibility_in_person: 'בקשות השלמה – להגיע אלייך', makeup_change: 'החלפת יום השלמה', draft: 'מועד לא סופי', missing_form: 'טופס השלמה', import_clash: 'התנגשות מהלוח המיובא',
 }
 const TYPE_ICON: Record<string, string> = {
-  approval: 'approval', postpone: 'postpone', list: 'list', eligibility: 'eligibility', eligibility_in_person: 'eligibility', makeup_change: 'makeup',
+  approval: 'approval', postpone: 'postpone', eligibility: 'eligibility', eligibility_in_person: 'eligibility', makeup_change: 'makeup',
   draft: 'draft', missing_form: 'form', import_clash: 'import_clash',
 }
 const INFO_GROUP: [string, string, (k: string) => boolean][] = [

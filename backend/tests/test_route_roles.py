@@ -53,7 +53,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/me/missing": ("/api/me/missing", True),
     "/me/requests": ("/api/me/requests", True),
     "/me/results": ("/api/me/results", True),
-    "/board": ("/api/board?start=2026-01-01&end=2026-01-31", True),
+    "/board": ("/api/calendar/central?start=2026-01-01&end=2026-01-31", True),  # E5: הלוח קורא ל-/calendar/central
     "/events/:id": ("/api/events/{event}", True),
     "/slots/:id": ("/api/makeup-sessions/{slot}", True),
     "/debts": ("/api/debts?status=open", True),
