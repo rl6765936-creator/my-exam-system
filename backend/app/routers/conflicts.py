@@ -70,6 +70,9 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
     start = date(int(m.group(1)), int(m.group(2)), 1)
     end = (start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     exclude_events: set[int] = set()
+    # FIX68 (#352): מזהה שלא נכנס ל-integer של המסד – 400, ולא 500 מהשאילתה
+    if any(not 0 < x <= engine.MAX_ID for x in [*exclude_ids, *add_ids]):
+        bad("רשימת משתתפות לא תקינה")
     if exclude_event_id:
         edited = _get_event(db, exclude_event_id)
         _manage(db, user, edited)  # כולל נראות טיוטה (_visible)
@@ -78,6 +81,8 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
         try:
             ids = {int(x) for x in participants.split(",") if x.strip()}
         except ValueError:
+            bad("רשימת משתתפות לא תקינה")
+        if any(not 0 < x <= engine.MAX_ID for x in ids):
             bad("רשימת משתתפות לא תקינה")
     elif event_id:
         e = _get_event(db, event_id)
