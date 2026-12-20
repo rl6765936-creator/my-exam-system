@@ -379,6 +379,11 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
+    for p in db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending).all():
+        p.status = PostponeStatus.cancelled  # המבחן בוטל: הבקשה מתבטלת (P1; מכונת המצבים במודל)
+        record(db, "postpone", p.id, "הבקשה בוטלה: המבחן בוטל", actor=actor, new={"status": p.status})
+        notify(db, p.student, "postpone_decision", f"בקשת הדחייה ב{event.title} בוטלה", body="המבחן בוטל",
+               ref_type="postpone", ref_id=p.id)
     notify_kodesh_partner(db, event, actor, "ביטלה")
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
