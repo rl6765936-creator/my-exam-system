@@ -3,12 +3,13 @@
 עסקי §5.1.5, §5.2.3 סעיף 6, §8.6, §12 #4 ו-#8 · טכנולוגי §4.3 (notify_students_on_edit), §4.4 (event_changes),
 §10.2 (GET /audit) · החלטות 525–534.
 """
+from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
 
 from app.clock import today
-from app.models import Event, EventChange, History, Notification, Specialization, Subject, User
+from app.models import Availability, Event, EventChange, History, Notification, Specialization, Subject, User
 from app.services.school_calendar import SchoolDays
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
@@ -219,6 +220,119 @@ def test_kodesh_partner_fix_sends_the_owner_one_notice(client, as_, db):
                      subject_id=None)
     assert _patch(client, as_, eid, who="pessi", time="08:15").status_code == 200
     assert _owner_notices(db, "bracha", eid) == ["kodesh_partner"]
+
+
+def _notices(db, username, eid) -> list[Notification]:
+    db.expire_all()
+    return (db.query(Notification).filter_by(user_id=_user(db, username).id, link=f"/events/{eid}")
+            .filter(Notification.kind.in_(["on_behalf", "kodesh_partner", "event_fixed"]))
+            .order_by(Notification.id).all())
+
+
+def _who_fixed(db, eid) -> tuple[str, str]:
+    """(בשם מי, מי הקלידה) של תיקון הפרטים, אחרי בדיקה ש-audit_log ו-event_changes מסכימים."""
+    db.expire_all()
+    h = db.query(History).filter_by(entity_type="event", entity_id=eid, action="תיקון פרטים").one()
+    ch = db.query(EventChange).filter_by(event_id=eid, change_type="details").one()
+    assert (ch.actor_id, ch.typed_by_id) == (h.actor_id, h.typed_by_id)
+    return h.actor.username, h.typed_by.username
+
+
+@contextmanager
+def _substitute(db, away, sub):
+    """sub מחליפה את away עד מחר. בסוף הנתונים חוזרים לקדמותם."""
+    row = Availability(user_id=_user(db, away).id, substitute_id=_user(db, sub).id,
+                       unavailable_until=today() + timedelta(days=1))
+    db.add(row)
+    db.commit()
+    try:
+        yield
+    finally:
+        db.delete(row)
+        db.commit()
+
+
+@contextmanager
+def _subject_moved_to(db, username):
+    """המקצוע של אירועי הבדיקה עובר ממרים למרכזת אחרת; האירועים שכבר נוצרו נשארים של מרים."""
+    subj = db.query(Subject).filter_by(name="לקויות למידה").one()
+    old = subj.coordinator_id
+    subj.coordinator_id = _user(db, username).id
+    db.commit()
+    try:
+        yield
+    finally:
+        subj.coordinator_id = old
+        db.commit()
+
+
+INSTITUTION = {"type": "activity", "group_type": "institution", "group_id": None, "subject_id": None}
+
+
+def test_kodesh_fix_reaches_an_owner_without_the_kodesh_permission(client, as_, db):
+    """סעיף 3 בסקירה של #195 (החלטה 536): הרשאת הקודש הוסרה מברכה אחרי שיצרה אירוע לכל המוסד. פסי מתקנת –
+    ברכה, שעדיין בעלת האירוע, מקבלת הודעה אחת, ולא "בשמך"."""
+    eid = _published(client, as_, db, 460, who="bracha", **INSTITUTION)
+    bracha = _user(db, "bracha")
+    perms = bracha.perms
+    bracha.perms = []
+    db.commit()
+    try:
+        assert _patch(client, as_, eid, who="pessi", time="08:15").status_code == 200
+    finally:
+        _user(db, "bracha").perms = perms
+        db.commit()
+    [n] = _notices(db, "bracha", eid)
+    assert n.kind == "event_fixed" and "פסי קינסטלכר" in n.title and "בשמך" not in n.title
+    assert n.body == "שעה"
+    assert _who_fixed(db, eid) == ("pessi", "pessi")
+
+
+def test_kodesh_partner_is_recorded_as_the_one_who_fixed(client, as_, db):
+    """סעיף 4 (החלטה 535): בעלות משותפת – פסי פועלת בזכות עצמה, וההיסטוריה מראה אותה ולא את ברכה."""
+    eid = _published(client, as_, db, 462, who="bracha", **INSTITUTION)
+    assert _patch(client, as_, eid, who="pessi", time="08:15").status_code == 200
+    assert _who_fixed(db, eid) == ("pessi", "pessi")
+    last = _audit(client, as_, eid, who="bracha").json()[-1]
+    assert (last["actor"], last["typed_by"]) == ("פסי קינסטלכר", None)
+
+
+def test_new_subject_coordinator_is_recorded_as_the_one_who_fixed(client, as_, db):
+    """סעיף 4 (החלטה 535): המקצוע הועבר לחנה, והיא מתקנת אירוע של מרים בזכות עצמה."""
+    eid = _published(client, as_, db, 464)
+    with _subject_moved_to(db, "chana"):
+        assert _patch(client, as_, eid, who="chana", time="08:15").status_code == 200
+    assert _who_fixed(db, eid) == ("chana", "chana")
+    [n] = _notices(db, "miriam", eid)
+    assert n.kind == "event_fixed" and "חנה וולף" in n.title and "בשמך" not in n.title
+
+
+def test_substitute_fix_is_recorded_in_the_owners_name(client, as_, db):
+    """מחליפה פועלת בשם המרכזת (אפיון ההרשאות: "מי פעלה ובשם מי"), ולכן כאן נשארת הודעת "בשמך"."""
+    eid = _published(client, as_, db, 466)
+    with _substitute(db, "miriam", "dvora"):
+        assert _patch(client, as_, eid, who="dvora", time="08:15").status_code == 200
+    assert _who_fixed(db, eid) == ("miriam", "dvora")
+    assert [n.kind for n in _notices(db, "miriam", eid)] == ["on_behalf"]
+
+
+def test_substitute_of_the_new_subject_coordinator_acts_in_her_name(client, as_, db):
+    """דבורה מחליפה את חנה, שקיבלה את המקצוע: הפעולה בשם חנה, ולא בשם מרים שהאירוע שלה."""
+    eid = _published(client, as_, db, 468)
+    with _subject_moved_to(db, "chana"), _substitute(db, "chana", "dvora"):
+        assert _patch(client, as_, eid, who="dvora", time="08:15").status_code == 200
+    assert _who_fixed(db, eid) == ("chana", "dvora")
+    assert [n.kind for n in _notices(db, "chana", eid)] == ["on_behalf"]
+    assert [n.kind for n in _notices(db, "miriam", eid)] == ["event_fixed"]
+
+
+def test_secretary_fix_of_a_kodesh_event_sends_the_owner_one_notice(client, as_, db):
+    """מזכירה אינה השותפה לקודש: ברכה מקבלת "בשמך" בלבד, בלי הודעת שותפה נוספת."""
+    eid = _published(client, as_, db, 470, who="sara", on_behalf_of=_user(db, "bracha").id, **INSTITUTION)
+    before = len(_notices(db, "bracha", eid))
+    assert _patch(client, as_, eid, who="sara", time="08:15").status_code == 200
+    assert [n.kind for n in _notices(db, "bracha", eid)][before:] == ["on_behalf"]
+    assert _who_fixed(db, eid) == ("bracha", "sara")
 
 
 # ---------------- 077: קבצים ----------------

@@ -115,12 +115,24 @@ def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by:
                    body=f"מה עודכן: {what}. {fmt_date(event.date)} בשעה {fmt_time(event.time)}",
                    link=student_event_link(event), group_key=f"event-change-{event.id}",
                    ref_type="event", ref_id=event.id)
-    # השותפה לקודש (ברכה / פסי) שתיקנה: הבעלים מקבלת "kodesh_partner" מנקודת הקצה, בלי הודעה שנייה "בשמך"
-    partner = typed_by is not None and is_kodesh(typed_by) and is_kodesh_domain(event)
-    if typed_by is not None and typed_by.id != event.owner_id and not partner:
-        notify(db, event.owner, "on_behalf", f"פרטים תוקנו בשמך על ידי {typed_by.full_name}: {event.title}",
-               body=", ".join(EDITABLE[f] for f in new), link=f"/events/{event.id}", channels=("digest",))
+    _notify_coordinators(db, event, actor, typed_by, ", ".join(EDITABLE[f] for f in new))
     return {"old": old, "new": new}
+
+
+def _notify_coordinators(db: Session, event: Event, actor: User, typed_by: User | None, what: str) -> None:
+    """הודעה אחת לכל מרכזת שלא תיקנה בעצמה (החלטות 528, 536): מי שפעלו בשמה – "בשמך"; בעלת האירוע, כשתיקנה
+    מרכזת אחרת בזכות עצמה – הודעת השותפה לקודש, ואם הבעלים או המתקנת אינן אחראיות קודש – הודעה רגילה."""
+    from .events import event_link, notify_kodesh_partner
+    if typed_by is not None and typed_by.id != actor.id:
+        notify(db, actor, "on_behalf", f"פרטים תוקנו בשמך על ידי {typed_by.full_name}: {event.title}",
+               body=what, link=event_link(event), channels=("digest",))
+    if actor.id == event.owner_id:
+        return
+    if is_kodesh_domain(event) and is_kodesh(actor) and event.owner.has_perm("kodesh"):
+        notify_kodesh_partner(db, event, actor, "תיקנה פרטים")
+    else:
+        notify(db, event.owner, "event_fixed", f"{(typed_by or actor).full_name} תיקנה פרטים: {event.title}",
+               body=what, link=event_link(event), channels=("digest",))
 
 
 def record_file(db: Session, event: Event, user: User, *, old=None, new=None) -> None:
