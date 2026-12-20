@@ -61,12 +61,12 @@ describe('לוח שבועי וחודשי (090)', () => {
     renderCalendar()
     fireEvent.click(screen.getByRole('button', { name: 'חודש' }))
     expect(screen.getByTestId('month')).toBeTruthy()
-    expect(screen.getByTestId('period').textContent).toBe('ינואר 2027')
+    expect(screen.getByTestId('period').textContent).toBe('טבת–שבט תשפ״ז ינואר 2027')
     fireEvent.click(screen.getByRole('button', { name: 'הבא' }))
-    expect(screen.getByTestId('period').textContent).toBe('פברואר 2027')
+    expect(screen.getByTestId('period').textContent).toBe('שבט–אדר א׳ תשפ״ז פברואר 2027')
     fireEvent.click(screen.getByRole('button', { name: 'הקודם' }))
     fireEvent.click(screen.getByRole('button', { name: 'הקודם' }))
-    expect(screen.getByTestId('period').textContent).toBe('דצמבר 2026')
+    expect(screen.getByTestId('period').textContent).toBe('כסלו–טבת תשפ״ז דצמבר 2026')
     fireEvent.click(screen.getByRole('button', { name: 'שבוע' }))
     expect(screen.getByTestId('week')).toBeTruthy()
   })
@@ -95,7 +95,7 @@ describe('לוח שבועי וחודשי (090)', () => {
   it('יום היום מחוץ לשנה – הלוח נפתח בגבול השנה', () => {
     renderCalendar([], '2027-09-15')
     expect((screen.getByRole('button', { name: 'הבא' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByTestId('period').textContent).toBe('29.8–4.9')
+    expect(screen.getByTestId('period').textContent).toBe('כ״ו אב – ב׳ אלול 29.8–4.9')
   })
 })
 
@@ -185,7 +185,7 @@ describe('חלונית פרטי אירוע (093)', () => {
   it('שם, תאריך, שעה וקבוצה תמיד; משך, מורה ותיאור רק אם מולאו', () => {
     render(<EventDetails e={ev({})} />)
     const box = screen.getByTestId('event-details')
-    expect(box.textContent).toContain('14.1.2027')
+    expect(box.textContent).toContain('ו׳ שבט תשפ״ז 14.1.27')
     expect(box.textContent).toContain('09:00')
     expect(box.textContent).toContain('קבוצה: כיתה 1')
     expect(box.textContent).not.toMatch(/משך|מורה:|תקופת עבודה/)
@@ -199,7 +199,7 @@ describe('חלונית פרטי אירוע (093)', () => {
 
   it('בפרויקט מוצגת תקופת העבודה', () => {
     render(<EventDetails e={ev({ type: 'project', type_label: 'פרויקט', date: '2027-02-10', work_period: { from: '2027-01-03', to: '2027-02-10' } })} />)
-    expect(screen.getByText('תקופת עבודה: מ-3.1 עד 10.2')).toBeTruthy()
+    expect(screen.getByText('תקופת עבודה: מ-כ״ד טבת (3.1) עד ג׳ אדר א׳ (10.2)')).toBeTruthy()
   })
 })
 

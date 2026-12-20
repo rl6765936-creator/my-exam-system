@@ -12,8 +12,9 @@ from ..models import Notification
 NEW_DATE_PREFIX = "המועד החדש:"
 # הודעות שהמידע שלהן נמצא בכותרת ("נוספת למבחן: <שם>"), ובגוף יש רק מועד
 _HEADLINE_KINDS = {"event_new", "list_added"}
-# fmt_date, ואחריו אולי "בשעה" fmt_time
-_WHEN = re.compile(r"יום \S+, \d{1,2}\.\d{1,2}\.\d{4}(?: בשעה(?: \d{2}:\d{2})?)?")
+# fmt_date ("יום ראשון, י׳ טבת תשפ״ז (20.12.26)"), ואחריו אולי "בשעה" fmt_time
+_WHEN = re.compile(r"יום \S+, [א-ת׳״]+ [א-ת׳״]+(?: [אב]׳)? [א-ת׳״]+ \(\d{1,2}\.\d{1,2}\.\d{2}\)"
+                   r"(?: בשעה(?: \d{2}:\d{2})?)?")
 
 
 def _lines(n: Notification) -> list[str]:

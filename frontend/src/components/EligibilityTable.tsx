@@ -3,7 +3,7 @@
 // ואת החיפוש לפי ת"ז (/coordinator/makeup-lookup).
 import { useState } from 'react'
 import { post } from '../api'
-import { short } from '../dates'
+import { HDate } from './HDate'
 import { T } from '../texts'
 import { ReasonBox, useAct } from '../ui'
 
@@ -67,8 +67,8 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
             <tr key={r.id}>
               <td><input type="checkbox" aria-label={M.select(r.student)} checked={sel.includes(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} /></td>
               <td>{r.student}{r.home_class && <div className="faint">{r.home_class}</div>}{r.by_secretary && <div className="faint">{M.bySecretary}</div>}</td>
-              <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}{short(r.event_date)}</div></td>
-              <td>{r.slot ? <>{short(r.slot.date)} <span className="num">{r.slot.time}</span></> : <span className="faint">{M.noDay}</span>}</td>
+              <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}<HDate d={r.event_date} /></div></td>
+              <td>{r.slot ? <><HDate d={r.slot.date} /> <span className="num">{r.slot.time}</span></> : <span className="faint">{M.noDay}</span>}</td>
               <td>{r.request_reason || <span className="faint">—</span>}{(r.see_me || asked.includes(r.id)) && <div><span className="tag">{M.seeMeTag}</span></div>}</td>
               <td>{r.reason_label}</td>
               <td className="num">{r.attempt}</td>

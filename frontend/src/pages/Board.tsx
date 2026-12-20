@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
-import { addDays, hebDate, iso, MONTHS, monthStart, parse, short, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../dates'
+import { addDays, hebDay, iso, monthStart, parse, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../dates'
+import { HDate, HPeriod } from '../components/HDate'
 import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -44,8 +45,8 @@ export default function Board() {
   }
   const canCreate = has('coordinator', 'secretary')
   const title = view === 'week'
-    ? T.staffBoard.weekTitle(short(start), short(addDays(start, 6)))
-    : `${MONTHS[parse(anchor).getMonth()]} ${parse(anchor).getFullYear()}`
+    ? <>{T.staffBoard.week} <HPeriod from={start} to={addDays(start, 6)} /></>
+    : <HPeriod from={anchor} to={anchor} month />
 
   const days = Array.from({ length: view === 'week' ? 7 : 42 }, (_, i) => addDays(start, i))
   const dayInfo = (d: string) => ({
@@ -61,7 +62,7 @@ export default function Board() {
 
   return (
     <div>
-      <PageHead title={B.title} sub={<>{title} · {hebDate(start)}</>}>
+      <PageHead title={B.title} sub={title}>
         <button className="btn" onClick={() => move(-1)}>{T.staffBoard.prev}</button>
         <button className="btn" onClick={() => setAnchor(todayIso())}>{T.staffBoard.today}</button>
         <button className="btn" onClick={() => move(1)}>{T.staffBoard.next}</button>
@@ -95,7 +96,7 @@ export default function Board() {
       {!data ? <Loading error={error} /> : view === 'week' ? (
         <div className="week" style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
           {days.map((d) => (
-            <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num">{short(d)}</span></div>
+            <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num"><HDate d={d} /></span></div>
           ))}
           {days.map((d) => {
             const x = dayInfo(d)
@@ -104,7 +105,6 @@ export default function Board() {
               <div key={d} className={'day' + (off ? ' holiday' : '') + (d === todayIso() ? ' today' : '') + (canCreate && !off ? ' clickable' : '')}
                 style={{ minHeight: 360 }}
                 onClick={(e) => { if (canCreate && !off && e.target === e.currentTarget) nav(`/events/new?date=${d}`) }}>
-                <div className="faint" style={{ pointerEvents: 'none' }}>{hebDate(d)}</div>
                 {x.holiday && <div className="tag" style={{ alignSelf: 'flex-start' }}><Icon name="holiday" /> {x.holiday.name}</div>}
                 {x.events.map((e) => <EvChip key={e.id} e={e} onClick={() => nav(`/events/${e.id}`)} />)}
                 {x.slots.map((s) => (
@@ -127,7 +127,7 @@ export default function Board() {
               <div key={d} className={'md' + (out ? ' out' : '') + (x.sat || x.holiday ? ' holiday' : '')}
                 style={x.sat || x.holiday ? { background: '#d4d8cd' } : d === todayIso() ? { outline: '3px solid var(--marker)', outlineOffset: -3 } : undefined}
                 onDoubleClick={() => canCreate && !x.sat && !x.holiday && nav(`/events/new?date=${d}`)}>
-                <div className="dn"><span>{parse(d).getDate()}</span>{x.holiday && <span className="faint">{x.holiday.name}</span>}</div>
+                <div className="dn"><span>{hebDay(d)} <small className="greg">{parse(d).getDate()}</small></span>{x.holiday && <span className="faint">{x.holiday.name}</span>}</div>
                 {x.events.slice(0, 4).map((e) => <EvChip key={e.id} e={e} compact onClick={() => nav(`/events/${e.id}`)} />)}
                 {x.events.length > 4 && <button className="btn sm ghost" onClick={() => { setAnchor(d); setView('week') }}>{B.more(x.events.length - 4)}</button>}
                 {x.slots.map((s) => <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)} title={`${s.subjects.join(', ')} · ${B.students(s.students)}`}>{B.makeupShort} {s.time} · <span className="num">{s.students}</span></div>)}

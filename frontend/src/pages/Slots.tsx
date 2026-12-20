@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, download, patch, post } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, long } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
@@ -58,15 +59,15 @@ export function Slots() {
           <option value="">{S.filters.allSubjects}</option>
           {base.data?.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <label className="row" style={{ gap: 6 }}>{S.filters.from}<input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-        <label className="row" style={{ gap: 6 }}>{S.filters.to}<input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+        <label className="row" style={{ gap: 6 }}>{S.filters.from}<DateInput value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
+        <label className="row" style={{ gap: 6 }}>{S.filters.to}<DateInput value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
       </div>
       {!data ? <Loading error={error} /> : !data.length ? <Empty>{S.empty}</Empty> : (
         <div className="grid3">
           {data.map((s) => (
             <Link key={s.id} to={`/slots/${s.id}`} className="card" style={{ textDecoration: 'none', color: 'inherit', opacity: s.status === 'cancelled' ? 0.5 : 1 }}>
               <div className="row spread">
-                <h3>{long(s.date)}</h3>
+                <h3><HDate d={s.date} long /></h3>
                 <span className="num" style={{ fontSize: 22 }}>{s.time}</span>
               </div>
               <div className="row wrap" style={{ margin: '8px 0', gap: 6 }}>
@@ -124,7 +125,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
     <Modal title={session ? S.editTitle : S.createTitle} onClose={() => onClose(false)} wide>
       <div className="stack">
         <div className="form-grid">
-          <Field label={S.date}><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setImpact(null) }} /></Field>
+          <Field label={S.date}><DateInput value={date} onChange={(e) => { setDate(e.target.value); setImpact(null) }} /></Field>
           <Field label={S.time}><input type="time" value={time} onChange={(e) => { setTime(e.target.value); setImpact(null) }} /></Field>
         </div>
         <Field as="group" label={S.subjects} hint={S.examsHint}>
@@ -142,7 +143,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
               {examRows.map((e: any) => (
                 <label key={e.id} className="check" style={{ display: 'flex' }}>
                   <input type="checkbox" checked={evs.includes(e.id)} onChange={(x) => toggle(evs, setEvs, e.id, x.target.checked)} />
-                  {e.title} <span className="faint">· {long(e.date)}{e.subject ? ` · ${e.subject}` : ''}{e.open_duties ? ` · ${e.open_duties}` : ''}</span>
+                  {e.title} <span className="faint">· <HDate d={e.date} long />{e.subject ? ` · ${e.subject}` : ''}{e.open_duties ? ` · ${e.open_duties}` : ''}</span>
                 </label>
               ))}
             </div>
@@ -269,7 +270,7 @@ export function SlotPage() {
           <div className="card stack-sm">
             <h3>{S.comments}</h3>
             {!s.comments.length && <div className="faint">{S.noComments}</div>}
-            {s.comments.map((c: any) => <div key={c.id} className="note plain"><b>{c.user}</b> <span className="faint">{dateTime(c.at)}</span><div>{c.text}</div></div>)}
+            {s.comments.map((c: any) => <div key={c.id} className="note plain"><b>{c.user}</b> <span className="faint"><HDate at={c.at} /></span><div>{c.text}</div></div>)}
             {has('coordinator', 'secretary') && (
               <>
                 <textarea placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { put } from '../api'
 import { useAuth } from '../auth'
-import { long } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Field, PageHead, Seg, useAct } from '../ui'
 import { T } from '../texts'
@@ -39,13 +39,13 @@ export default function Settings() {
         <div className="card stack">
           <h2>{T.settings.absenceTitle}</h2>
           {me?.unavailable ? (
-            <div className="note">{T.settings.unavailableUntil} {long(me.unavailable.until)}. {T.settings.substitute} {me.unavailable.substitute}.
+            <div className="note">{T.settings.unavailableUntil} <HDate d={me.unavailable.until} long />. {T.settings.substitute} {me.unavailable.substitute}.
               <div style={{ marginTop: 8 }}><button className="btn" onClick={async () => { if (await act(() => put('/me/availability', { until: null }), T.settings.welcomeBack)) refresh() }}>{T.settings.backEarly}</button></div>
             </div>
           ) : (
             <>
               <div className="muted">{T.settings.absenceHint}</div>
-              <Field label={T.settings.until}><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
+              <Field label={T.settings.until}><DateInput value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
               <Field label={T.settings.substituteRequired}>
                 <select value={sub} onChange={(e) => setSub(e.target.value)}>
                   <option value="">{T.settings.chooseCoordinator}</option>

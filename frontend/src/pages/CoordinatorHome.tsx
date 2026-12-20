@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, del, post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, dayName, dueLabel, long, short, todayIso } from '../dates'
+import { dateTime, dayName, dueLabel, todayIso } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct } from '../ui'
@@ -284,7 +285,7 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
           <div className="stack-sm" style={{ marginTop: 8 }}>
             {!archive.length && <Empty>{T.coordinatorHome.archiveEmpty}</Empty>}
             {archive.map((n) => (
-              <div key={n.id} className="faint">{dateTime(n.created_at)} · {n.title}</div>
+              <div key={n.id} className="faint"><HDate at={n.created_at} /> · {n.title}</div>
             ))}
           </div>
         )}
@@ -301,7 +302,7 @@ function SentRow({ r, reload }: { r: Home['sent'][number]; reload: () => void })
       <div className="row spread top">
         <div>
           <b>{r.kind}: <Link to={`/events/${r.event_id}`}>{r.title}</Link></b>
-          <div className="faint">{T.coordinatorHome.forDate} {long(r.target)}</div>
+          <div className="faint">{T.coordinatorHome.forDate} <HDate d={r.target} long /></div>
         </div>
         <div className="row">
           {r.urgent && <span className="tag hot">{T.coordinatorHome.urgent}</span>}
@@ -342,7 +343,7 @@ function MiniBoard({ days }: { days: Day[] }) {
             >
               <div className="row spread" style={{ fontSize: 14, pointerEvents: 'none' }}>
                 <b style={{ fontFamily: 'var(--head)', fontWeight: 400, fontSize: 16 }}>{dayName(d.date)}</b>
-                <span className="num">{short(d.date)}</span>
+                <span className="num"><HDate d={d.date} /></span>
               </div>
               {d.holiday && <div className="faint">{d.holiday}</div>}
               {d.events.map((e) => (

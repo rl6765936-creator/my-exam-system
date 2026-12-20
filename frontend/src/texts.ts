@@ -771,7 +771,7 @@ export const T = {
     createHintMonth: 'לחיצה כפולה על יום ריק פותחת אירוע חדש',
     minutes: (n: number) => `${n} דקות`,
     partialClass: 'לחלק מהכיתה',
-    weekTitle: (from: string, to: string) => `שבוע ${from}–${to}`,
+    week: 'שבוע',
     prev: 'הקודם',
     today: 'היום',
     next: 'הבא',

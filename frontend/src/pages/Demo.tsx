@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Empty, Loading, Modal, PageHead, useAct } from '../ui'
 import { T } from '../texts'
@@ -30,7 +30,7 @@ export default function Demo() {
               <div className="t-wrap" style={{ maxHeight: 600 }}>
                 <table className="t">
                   <thead><tr><th>{T.demo.colWhen}</th><th>{T.demo.colTo}</th><th>{T.demo.colSubject}</th></tr></thead>
-                  <tbody>{data.emails.map((m: any) => <tr key={m.id} style={{ cursor: 'pointer' }} onClick={() => setMail(m)}><td className="num">{dateTime(m.at)}</td><td className="faint">{m.to}</td><td>{m.subject}</td></tr>)}</tbody>
+                  <tbody>{data.emails.map((m: any) => <tr key={m.id} style={{ cursor: 'pointer' }} onClick={() => setMail(m)}><td className="num"><HDate at={m.at} /></td><td className="faint">{m.to}</td><td>{m.subject}</td></tr>)}</tbody>
                 </table>
               </div>
             )}
@@ -43,7 +43,7 @@ export default function Demo() {
                   <thead><tr><th>{T.demo.colWhen}</th><th>{T.demo.colTo}</th><th>{T.demo.colContent}</th><th>{T.demo.colStatus}</th></tr></thead>
                   <tbody>{data.calls.map((c: any) => (
                     <tr key={c.id}>
-                      <td className="num">{dateTime(c.at)}</td>
+                      <td className="num"><HDate at={c.at} /></td>
                       <td>{c.student ? <>{c.student}<br /></> : null}<span className="num">{c.phone}</span></td>
                       <td>{c.text}</td>
                       <td>{CALL_STATUS[c.status] ?? c.status}{c.attempts > 1 ? T.demo.attempts(c.attempts) : ""}</td>

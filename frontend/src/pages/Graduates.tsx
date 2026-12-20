@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { post } from '../api'
-import { long } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Empty, Loading, PageHead, Tabs, useAct } from '../ui'
 import { maskNationalId } from '../nationalId'
@@ -24,7 +24,7 @@ export default function Graduates() {
               <tr key={g.id}>
                 <td>{g.full_name}</td><td className="num">{maskNationalId(g.national_id)}</td><td>{g.home_class}</td>
                 <td><span className={'tag ' + (g.grad_status === 'got_cert' ? 'ok' : g.grad_status === 'waiting_cert' ? 'mark' : '')}>{g.grad_status_label}</span></td>
-                <td className="num">{g.remaining}</td><td>{g.grad_since && long(g.grad_since)}</td>
+                <td className="num">{g.remaining}</td><td>{g.grad_since && <HDate d={g.grad_since} long />}</td>
                 <td>{g.grad_status === 'waiting_cert' && <button className="btn sm primary" onClick={async () => { if (await act(() => post(`/graduates/${g.id}/certificate`), 'סומן: קיבלה תעודה')) list.reload() }}>קיבלה תעודה</button>}</td>
               </tr>
             ))}</tbody>
@@ -56,7 +56,7 @@ export default function Graduates() {
       {tab === 'reminders' && (!rem.data ? <Loading error={rem.error} /> : !rem.data.length ? <Empty>עדיין לא הוכנו תזכורות. הן מוכנות אוטומטית שבוע לפני המועד (או בהרצת המשימות היומיות בכלי הדמו)</Empty> : rem.data.map((r) => (
         <div key={r.id} className="card stack-sm">
           <div className="row spread">
-            <h3>תזכורת ל-{long(r.date)}</h3>
+            <h3>תזכורת ל-<HDate d={r.date} long /></h3>
             {r.status === 'prepared' ? <button className="btn primary" onClick={async () => { if (await act(() => post(`/graduates/reminders/${r.id}/send-now`), 'נשלח')) rem.reload() }}>שליחה עכשיו</button> : <span className="tag ok">נשלחה</span>}
           </div>
           {r.recipients.map((x: any) => (

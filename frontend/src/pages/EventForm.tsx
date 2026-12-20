@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorText, post, put } from '../api'
 import { useAuth } from '../auth'
-import { long } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
 import LoadCalendar from '../components/LoadCalendar'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
@@ -158,7 +158,7 @@ export default function EventForm() {
 
   return (
     <div>
-      <PageHead title={id ? T.eventForm.editTitle : T.eventForm.newTitle} sub={f.date ? long(f.date) : T.eventForm.sub} />
+      <PageHead title={id ? T.eventForm.editTitle : T.eventForm.newTitle} sub={f.date ? <HDate d={f.date} long /> : T.eventForm.sub} />
       <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 24, alignItems: 'start' }}>
         <div className="card stack">
           {has('secretary') && !id && (
@@ -202,9 +202,9 @@ export default function EventForm() {
               </select>
             </Field>
             <Field label={T.eventForm.time} required error={errors.time}><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
-            <Field label={T.eventForm.date} required error={errors.date} hint={T.eventForm.dateHint}><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <Field label={T.eventForm.date} required error={errors.date} hint={T.eventForm.dateHint}><DateInput value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
             {fl.prepStart && (
-              <Field label={T.eventForm.prepStart} error={errors.prep_start}><input type="date" value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
+              <Field label={T.eventForm.prepStart} error={errors.prep_start}><DateInput value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
             <Field label={T.eventForm.duration} hint={fl.blockedDays ? T.eventForm.durationHintBlocked : T.eventForm.shownIfFilled} error={errors.duration_hours}><input type="number" min={0.25} step={0.25} value={f.duration_hours} aria-label={T.eventForm.durationAria} onChange={(e) => set('duration_hours', numIn(e.target.value))} /></Field>
             <Field label={T.eventForm.teacher} hint={T.eventForm.shownIfFilled}><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>

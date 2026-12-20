@@ -41,7 +41,7 @@ from . import clash as engine
 from .history import record
 from .notify import notify
 from .school_calendar import SchoolDays
-from .util import REQ_KIND_LABEL, fmt_date
+from .util import REQ_KIND_LABEL, fmt_date, fmt_datetime
 
 STATUS_LABEL = {"pending": "ממתינה", "approved": "אושרה", "rejected": "נדחתה", "cancelled": "בוטלה",
                 "expired": "בוטלה – עבר הזמן"}
@@ -332,7 +332,7 @@ def set_availability(db: Session, user: User, until: date | None, substitute_id:
         av.unavailable_until, av.substitute_id = until, sub.id
     db.flush()
     record(db, "user", user.id, _AWAY, actor=user, old=old, new={"until": until, "substitute": sub.full_name})
-    notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {until.strftime('%d.%m.%Y')}", link="/approvals")
+    notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {fmt_date(until)}", link="/approvals")
     reroute_votes(db)
 
 
@@ -353,7 +353,7 @@ def reroute_votes(db: Session) -> int:
                  else f"בקשת אישור על התנגשות (במקום {v.approver.full_name}): {req.event.title}")
         # כמו ביצירת הבקשה: דחופה – גם מייל מיד, גם למחליפה (החלטות 507, 1002)
         channels = ("in_app", "email") if _wants_email(target, req.urgent) else ("in_app",)
-        notify(db, target, kind, title, body=f"יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
+        notify(db, target, kind, title, body=f"יעד לתשובה: {fmt_datetime(req.due_at)}",
                link=request_link(req), channels=channels, urgent=req.urgent, ref_type="approval", ref_id=req.id)
         n += 1
     db.flush()
@@ -407,7 +407,7 @@ def transfer_votes(db: Session, event_ids: set[int], frm: User, to: User, actor:
         channels = ("in_app", "email") if _wants_email(target, req.urgent) else ("in_app",)
         instead = f" (במקום {to.full_name})" if acting else ""
         notify(db, target, "approval_request", f"בקשת אישור על התנגשות{instead}: {req.event.title}",
-               body=f"הועברה מ{frm.full_name} עם המקצוע. יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
+               body=f"הועברה מ{frm.full_name} עם המקצוע. יעד לתשובה: {fmt_datetime(req.due_at)}",
                link=request_link(req), channels=channels, urgent=req.urgent, ref_type="approval", ref_id=req.id)
     db.flush()
     return n
@@ -473,7 +473,7 @@ def create_approval_request(db: Session, *, event: Event, kind: RequestKind, fin
         notify(db, target_user, "approval_request",
                f"בקשת אישור על התנגשות{instead}: {event.title}" + (" (דחוף)" if is_urgent else ""),
                body=f"{requester.full_name} מבקשת {REQ_KIND_LABEL.get(kind.value, '')} ל-{fmt_date(target)}. "
-                    f"יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
+                    f"יעד לתשובה: {fmt_datetime(req.due_at)}",
                link=request_link(req), channels=channels, urgent=is_urgent, ref_type="approval", ref_id=req.id)
     record(db, "event", event.id, f"נשלחה בקשת אישור ({kind.value})", actor=requester, old=old, new=new,
            reason=reason)
@@ -779,7 +779,7 @@ def tick(db: Session) -> dict:
                     # מייל עכשיו, והבקשה מופיעה גם בסיכום היומי (הספק "approval" במסך הבית)
                     notify(db, db.get(User, v.acting_id or v.approver_id), "approval_reminder",
                            f"תזכורת: בקשת אישור ממתינה – {req.event.title}",
-                           body=f"יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}", link=request_link(req),
+                           body=f"יעד לתשובה: {fmt_datetime(req.due_at)}", link=request_link(req),
                            channels=("in_app", "email"), urgent=req.urgent, ref_type="approval", ref_id=req.id)
             reminded += 1
     db.flush()

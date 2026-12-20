@@ -4,7 +4,8 @@ import { del, downloadFile, errorText, post, ApiError } from '../api'
 import FileUpload from '../components/FileUpload'
 import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
-import { dateTime, hebDate, long, short, todayIso } from '../dates'
+import { long, short, todayIso } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
 import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { durationText, moveRulesText } from '../eventForm'
@@ -117,7 +118,7 @@ function Details({ e }: { e: any; reload: () => void }) {
   return (
     <div className="grid2" style={{ alignItems: 'start' }}>
       <div className="card">
-        <Row k={T.eventPage.date} v={<>{long(e.date)} · {hebDate(e.date, true)}</>} />
+        <Row k={T.eventPage.date} v={<HDate d={e.date} long />} />
         <Row k={T.eventPage.time} v={<span className="num">{e.time}</span>} />
         <Row k={T.eventPage.subject} v={e.subject} />
         <Row k={T.eventPage.group} v={e.group} />
@@ -128,7 +129,7 @@ function Details({ e }: { e: any; reload: () => void }) {
         <Row k={T.eventPage.coordinator} v={<span className="row">{e.owner.name} <Phone n={e.owner.phone} /></span>} />
         {e.full && (
           <>
-            <Row k={T.eventPage.prepStart} v={e.prep_start && long(e.prep_start)} />
+            <Row k={T.eventPage.prepStart} v={e.prep_start && <HDate d={e.prep_start} long />} />
             <Row k={T.eventPage.duration} v={durationText(e.duration_minutes)} />
             <Row k={T.eventPage.teacher} v={e.teacher_name} />
             <Row k={T.eventPage.description} v={e.description && <span style={{ whiteSpace: 'pre-line' }}>{e.description}</span>} />
@@ -284,7 +285,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
               <h3>{T.eventPage.makeupForm}</h3>
               <p className="faint" style={{ marginTop: 0 }}>{T.eventPage.makeupFormHint}</p>
               {form.data ? (
-                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">{T.eventPage.uploaded} {dateTime(form.data.uploaded_at)}{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
+                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">{T.eventPage.uploaded} <HDate at={form.data.uploaded_at} />{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
               ) : <div className="note">{T.eventPage.noForm}</div>}
               {has('coordinator', 'secretary') && form.data?.can_upload !== false && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
@@ -295,7 +296,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         <h3>{T.eventPage.superNotes}</h3>
         {!e.notes?.length && <div className="faint">{T.eventPage.noNotes}</div>}
         {e.notes?.map((n: any, i: number) => (
-          <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint">{dateTime(n.created_at)}</span><div>{n.text}</div></div>
+          <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint"><HDate at={n.created_at} /></span><div>{n.text}</div></div>
         ))}
         {has('super_role') && (
           <div className="stack-sm">
@@ -343,7 +344,7 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
         <div className="stack">
           <div className="form-grid">
             <Field label={T.eventPage.currentDate}><input type="text" value={long(e.date)} disabled /></Field>
-            <Field label={T.eventPage.newDate}><input type="date" value={d} onChange={(x) => setD(x.target.value)} /></Field>
+            <Field label={T.eventPage.newDate}><DateInput value={d} onChange={(x) => setD(x.target.value)} /></Field>
             <Field label={T.eventPage.reasonRequired} className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
           </div>
           {pv?.rule_error && <div className="note bad">{pv.rule_error}</div>}
