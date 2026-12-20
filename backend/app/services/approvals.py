@@ -36,6 +36,7 @@ from ..models import (
 )
 from ..security import bad, can_manage_event, forbid, has_role, is_secretary
 from . import app_settings, rest_days
+from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed
 from . import clash as engine
 from .history import record
 from .notify import notify
@@ -415,11 +416,13 @@ def half_time_passed(req: ApprovalRequest) -> bool:
 
 
 def secretary_may_approve(db: Session, req: ApprovalRequest) -> bool:
-    """מרכזת שלא עונה בזמן, גם בבקשה דחופה – המזכירה רשאית לאשר (הצעת האפיון 18.12 §6.2, החלטה 505).
-    "לא עונה בזמן" = עבר חצי מזמן התגובה (מועד התזכורת) ועוד אין תשובה. אחרי היעד הבקשה כבר פקעה."""
-    if req.status != RequestStatus.pending or not any(v.decision is None for v in req.decisions):
+    """הבקשה פתוחה, וכל מרכזת שעוד לא ענתה בה התירה למזכירות לאשר בשמה סוג בקשה כזה (R2, #241, ט60).
+    מרכזת שלא התירה – רק תפקיד-על מאשרת במקומה (services/super_role). המזכירה מאשרת מיד, בלי לחכות לתזכורת.
+    ההגדרה של המאשרת המקורית חלה גם כשמחליפה עונה במקומה (החלטה 890)."""
+    if req.status != RequestStatus.pending:
         return False
-    return half_time_passed(req)
+    open_votes = [v for v in req.decisions if v.decision is None]
+    return bool(open_votes) and all(secretary_allowed(db, v.approver, SECRETARY_CONFLICT) for v in open_votes)
 
 
 def can_secretary_vote(db: Session, user: User, req: ApprovalRequest) -> bool:
@@ -523,12 +526,12 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
 
 def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: str,
                        note: str | None) -> ApprovalRequest:
-    """המזכירה מאשרת במקום מרכזת שלא ענתה בזמן (החלטה 505): כל הקולות הפתוחים, כל אחד נרשם בנפרד בהיסטוריה –
+    """המזכירה מאשרת בשם מרכזת שהתירה זאת בהגדרות שלה (R2, ט60; החלטה 505): כל הקולות הפתוחים, כל אחד נרשם בנפרד בהיסטוריה –
     מי אישרה (המזכירה) ובשם מי (המרכזת). דחייה – רק המרכזת עצמה. בלי commit."""
     if decision != "approved":
         forbid("המזכירות יכולות רק לאשר במקום מרכזת שלא ענתה. דחייה – רק המרכזת")
     if not secretary_may_approve(db, req):
-        forbid("המזכירות יכולות לאשר רק כשהמרכזת לא ענתה בזמן (מחצי זמן התגובה)")
+        forbid("המרכזת לא התירה למזכירות לאשר בשמה בקשה כזו")
     note = (note or "").strip() or None
     t = now()
     for v in [v for v in req.decisions if v.decision is None]:
@@ -538,7 +541,7 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
                approver=user, reason=note, new={"on_behalf_of": v.approver.full_name, "by_secretary": user.full_name})
         notify(db, coordinator, "approval_by_secretary",
                f"{user.full_name} אישרה במקומך את בקשת האישור: {req.event.title}",
-               body="לא הגיעה תשובה בזמן, והמזכירות אישרו במקומך", link=request_link(req),
+               body="בהתאם להגדרה שלך, המזכירות רשאיות לאשר בשמך בקשות כאלה", link=request_link(req),
                ref_type="approval", ref_id=req.id)
     execute(db, req, user)
     db.flush()
@@ -749,7 +752,7 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
 
 def pending_for(db: Session, user: User) -> list[ApprovalRequest]:
     """בקשות פתוחות שממתינות לקול שלי (כולל כמחליפה). מרכזת שלא זמינה – הכול אצל המחליפה.
-    מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן, ושהיא רשאית לאשר במקומה (החלטה 505)."""
+    מזכירה: בקשות שהמרכזת התירה לאשר בשמה (R2, #241)."""
     reqs = db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending) \
         .order_by(ApprovalRequest.due_at).all()
     if is_secretary(user) and not has_role(user, Role.coordinator):
