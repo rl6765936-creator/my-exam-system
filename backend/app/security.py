@@ -292,6 +292,18 @@ def manageable_events(db: Session, user: User, query: Query) -> Query:
     return query.filter(or_(*conds))
 
 
+def can_view_results(db: Session, user: User, event: Event) -> bool:
+    """נוכחות ותוצאות של מבחן (020): מזכירה – כל מבחן; מרכזת – מבחן שהיא מנהלת או במקצוע שלה.
+    תפקיד-על לבדו לא מספיק. הלקוח מציג את הלשונית לפי אותו כלל (FIX67, החלטה 1371)."""
+    return (is_secretary(user) or can_manage_event(db, user, event)
+            or (event.subject_id is not None and event.subject_id in my_subject_ids(db, user)))
+
+
+def can_upload_form(db: Session, user: User, event: Event) -> bool:
+    """טופס מבחן השלמה: מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
+    return is_secretary(user) or in_coordinator_scope(db, user, event.subject_id, event.owner_id)
+
+
 def full_event_view(db: Session, user: User, event: Event) -> bool:
     """צפייה מלאה (כולל הערות פנימיות, קבצים ושמות). אחרת – רק פרטי תכנון."""
     if is_secretary(user) or has_role(user, Role.super_role):

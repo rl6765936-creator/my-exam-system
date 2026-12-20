@@ -16,7 +16,7 @@ from ..models import (
     EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
-    STAFF, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
+    STAFF, can_upload_form, forbid, in_scope, require_roles, require_visible_event,
 )
 from ..services import makeup as mk
 from ..services import jobs
@@ -52,11 +52,6 @@ def _form_out(f: MakeupForm | None) -> dict | None:
         return None
     return {"file": {"id": f.file.id, "name": f.file.name}, "uploaded_by": f.uploaded_by.full_name,
             "uploaded_at": f.uploaded_at.isoformat()}
-
-
-def can_upload_form(db: Session, user: User, e: Event) -> bool:
-    """מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
-    return is_secretary(user) or in_coordinator_scope(db, user, e.subject_id, e.owner_id)
 
 
 def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool = False) -> dict:

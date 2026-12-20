@@ -37,7 +37,7 @@ def mr_out(mr: MakeupRequest) -> dict:
             "call_pref": mr.call_pref.value}
 
 
-def debt_out(d: Debt, with_requests=True) -> dict:
+def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User | None = None) -> dict:
     out = {"id": d.id, "student_id": d.student_id, "student": d.student.full_name, "national_id": d.student.national_id,
            "home_class": d.student.home_class.name if d.student.home_class else None,
            "student_status": d.student.status.value,
@@ -46,6 +46,9 @@ def debt_out(d: Debt, with_requests=True) -> dict:
            "reason_label": DEBT_REASON_LABEL[d.reason.value], "status": d.status.value,
            "status_label": DEBT_STATUS_LABEL[d.status.value], "teacher": d.teacher_name,
            "close_reason": d.close_reason, "created_at": d.created_at.isoformat()}
+    if db is not None and user is not None:
+        # אותו תנאי כמו POST /duties/{id}/close: גם מבחן בלי מקצוע, לפי בעלת האירוע (FIX67, החלטה 1373)
+        out["can_close"] = in_coordinator_scope(db, user, d.subject_id, d.event.owner_id)
     if with_requests:
         out["requests"] = [mr_out(r) for r in d.requests]
         a = mk.active_request(d)
@@ -66,7 +69,7 @@ def list_debts(status: str = "open", subject_id: int | None = None, home_class_i
     rows = q.order_by(Debt.created_at.desc()).all()
     if home_class_id:
         rows = [d for d in rows if d.student.home_class_id == home_class_id]
-    return [debt_out(d) for d in rows]
+    return [debt_out(d, db=db, user=user) for d in rows]
 
 
 class ReasonIn(BaseModel):
@@ -90,12 +93,12 @@ def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session
         forbid("רק מרכזת המקצוע יכולה לסגור חובה")
     mk.close_manually(db, d, user, body.reason, body.kind)
     db.commit()
-    return debt_out(d)
+    return debt_out(d, db=db, user=user)
 
 
 @router.get("/students/{sid}/debts")
 def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [debt_out(d) for d in db.query(Debt).filter(Debt.student_id == sid).order_by(Debt.created_at.desc()).all()]
+    return [debt_out(d, db=db, user=user) for d in db.query(Debt).filter(Debt.student_id == sid).order_by(Debt.created_at.desc()).all()]
 
 
 # פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,
