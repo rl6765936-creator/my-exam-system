@@ -124,13 +124,15 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
         e.participants.append(EventParticipant(student_id=student.id, origin=ParticipantOrigin.group))
         record(db, "event", e.id, "תלמידה נוספה לרשימה (הצטרפה לקבוצה)", actor=ev.actor,
                new={"student_id": student.id, "student": student.full_name})
+    why = "עברה לבוגרת" if ev.graduated else "עזבה את הקבוצה"
     for p in removed:
-        record(db, "event", p.event_id, "תלמידה יצאה מהרשימה (עזבה את הקבוצה)", actor=ev.actor,
+        record(db, "event", p.event_id, f"תלמידה יצאה מהרשימה ({why})", actor=ev.actor,
                old={"student_id": student.id, "student": student.full_name})
         db.delete(p)
     db.flush()
     if removed:
-        _after_leaving(db, student, {p.event_id for p in removed}, ev.actor)
+        _after_leaving(db, student, {p.event_id for p in removed}, ev.actor,
+                       "עברת לסטטוס בוגרת" if ev.graduated else "עזבת את הקבוצה")
     if not added:
         return
     _join_clashes(db, student, added)
@@ -154,7 +156,8 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
                body=f"{len(pub)} אירועים נוספו ללוח שלך", link="/me")
 
 
-def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: User | None) -> None:
+def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: User | None,
+                   what: str = "עזבת את הקבוצה") -> None:
     """מה שנשאר פתוח על התלמידה באירועים שיצאה מהם (FIX62):
     - בקשת דחייה ממתינה מתבטלת (וחובה בעילה "דחייה מאושרת" לפי ההגדרה), כמו בהוצאה ידנית מהרשימה
       (`drop_student_requests`), כדי שהמרכזת לא תאשר בקשה של מי שכבר לא נבחנת (החלטה 1320).
@@ -162,7 +165,7 @@ def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: Us
     from .published_changes import drop_student_requests  # ייבוא מאוחר, כמו בשאר המאזינים
 
     for e in db.query(Event).filter(Event.id.in_(event_ids)).order_by(Event.id):
-        drop_student_requests(db, e, actor, "עזבת את הקבוצה", {student.id})
+        drop_student_requests(db, e, actor, what, {student.id})
     clashes = db.query(Clash).filter(Clash.source == "join", Clash.resolved.is_(False),
                                      Clash.event_id.in_(event_ids) | Clash.existing_event_id.in_(event_ids)).all()
     for c in clashes:
