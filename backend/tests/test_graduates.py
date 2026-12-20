@@ -114,7 +114,7 @@ def test_patch_active_student_is_404():
     c = TestClient(app)
     with SessionLocal() as s:
         sid = s.query(Student).filter(Student.status == StudentStatus.active).first().id
-    assert c.patch(f"/api/graduates/{sid}", json={"phone": "1"}, headers=login(c, SEC)).status_code == 404
+    assert c.patch(f"/api/graduates/{sid}", json={"phone": "050-1234567"}, headers=login(c, SEC)).status_code == 404
 
 
 # ---------------- 045: רישום להשלמה ----------------
