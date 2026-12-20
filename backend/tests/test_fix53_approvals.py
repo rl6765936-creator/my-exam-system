@@ -1,12 +1,13 @@
 """FIX53 (#316): החלטות במקביל על בקשת אישור, בקשה שהוקלדה בשם מרכזת, והסלמה לדחופה עם מייל (החלטות 1220–1223)."""
 import threading
+from itertools import count
 from datetime import datetime, time, timedelta
 
 import pytest
 from fastapi import HTTPException
 
 from app import clock
-from app.clock import now
+from app.clock import now, today
 from app.db import SessionLocal
 from app.models import (
     ApprovalRequest, Event, EventParticipant, EventStatus, History, Notification, RequestStatus, User,
@@ -15,7 +16,15 @@ from app.services import approvals
 from app.services import super_role as super_svc
 from app.services.school_calendar import SchoolDays
 from app.services.util import fmt_date
-from tests.test_approvals import _body, _day, _mails, _publish, _request, no_availability  # noqa: F401
+from tests.test_approvals import _body, _mails, _publish, _request, no_availability  # noqa: F401
+
+
+_days = count()
+
+
+def _day(db):
+    """ימים משלנו ולא המונה של test_approvals: קבצי בדיקות אחרים מקבלים את אותם ימים כמו בלי הקובץ הזה."""
+    return SchoolDays(db).add(today(), 6000 + 2 * next(_days))
 
 
 def _user(db, name) -> User:
