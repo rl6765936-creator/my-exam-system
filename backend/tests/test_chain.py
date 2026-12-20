@@ -355,6 +355,21 @@ def test_send_creates_one_request_for_all_coordinators_and_moves_nothing(client,
     assert page["kind"] == "chain" and [s["event_id"] for s in page["chain"]["steps"]] == [a.id, b.id, c.id]
 
 
+def test_chain_without_approvers_moves_every_exam_at_once(client, as_, db, no_availability):
+    """FIX3 (#203): כל המבחנים של השולחת עצמה, אין מי שתאשר – השרשרת מבוצעת מיד ולא רק מסומנת כמאושרת."""
+    d = _days(db, 8)
+    a = _event(db, "miriam", d[1])
+    b = _event(db, "miriam", d[3], max_postpone_days=1, allow_advance=False)
+    steps = _preview(client, as_, a, d[3])["chains"][0]["steps"]
+    r = _send(client, as_, a, steps)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "approved"
+    db.expire_all()
+    assert _dates_of(db, [a.id, b.id]) == {a.id: d[3], b.id: d[4]}
+    for e in (a, b):
+        assert db.query(History).filter_by(entity_type="event", entity_id=e.id, action="שינוי תאריך (שרשרת)").count() == 1
+
+
 def test_all_approve_then_everything_moves_in_one_transaction(client, as_, db, no_availability):
     d = _days(db, 8)
     a = _event(db, "miriam", d[1])
