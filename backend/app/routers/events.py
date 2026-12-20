@@ -13,7 +13,7 @@ from ..models import (
     Note, Role, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles, allowed_groups,
+    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
 )
 from ..serializers import event_out
 from ..services import clash as engine
@@ -22,7 +22,7 @@ from ..services import events as svc
 from ..services import event_edit
 from ..services.files import save_upload
 from ..services import approvals
-from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
+from ..services.groups import addable_ids, addable_students, build_participants, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
@@ -69,14 +69,6 @@ FIELDS = ["type", "title", "subject_id", "group_type", "group_id", "date", "time
           "max_postpone_days", "allow_advance", "max_advance_days", "partial_class"]
 
 
-def _my_students(db: Session, user: User) -> set[int]:
-    """התלמידות "של" המרכזת: משתתפות באירועים שלה ובקבוצות שבאחריותה."""
-    ids = set()
-    for gt, gid in allowed_groups(db, user):
-        if gt == "institution":
-            continue
-        ids |= {s.id for s in group_students(db, GroupType(gt), gid)}
-    return ids
 
 
 def _resolve_owner(db: Session, user: User, body: EventIn) -> tuple[User, User | None]:

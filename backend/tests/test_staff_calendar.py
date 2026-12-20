@@ -142,6 +142,9 @@ def test_scope_my_students_and_my_spec(tx, sun):
     assert spec_event.id in ids and foreign.id not in ids
     # מזכירה: הטווח לא חל עליה
     assert foreign.id in _ids(_board(tx, SEC, sun, scope="my_students"))
+    # FIX2 (#197): מזכירה שבוחרת "ההתמחות שלי" לא מקבלת לוח ריק – הטווח לא חל עליה (החלטה 342). הוצע על ידי רות
+    sec_spec = _ids(_board(tx, SEC, sun, scope="my_spec"))
+    assert {shared.id, foreign.id, spec_event.id} <= sec_spec
 
 
 @pytest.mark.parametrize("kw", [{"scope": "bogus"}, {"group_type": "bogus"}])
