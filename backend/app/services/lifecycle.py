@@ -108,9 +108,11 @@ def send_grad_reminder(db: Session, rem: GradReminder) -> int:
 # ---------------- משימות יומיות ----------------
 
 def mark_past_sessions(db: Session) -> None:
-    """מועד שעבר: "התקיים – ממתין לתוצאות", או "הושלם" כשאין בו אף נבחנת משובצת (החלטה 175)."""
+    """מועד שעבר: "התקיים – ממתין לתוצאות", או "הושלם" כשאין בו אף נבחנת משובצת (החלטה 175).
+    גם מועד "התקיים" שהתרוקן ולא נסגר (נתונים מלפני החלטה 1330) נסגר כאן – רשת ביטחון, החלטה 1331."""
     from .makeup import set_session_status
-    for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_([SlotStatus.published, SlotStatus.changed]),
+    statuses = [SlotStatus.published, SlotStatus.changed, SlotStatus.held]
+    for slot in db.query(MakeupSlot).filter(MakeupSlot.status.in_(statuses),
                                             MakeupSlot.date < today()).all():
         set_session_status(db, slot, SlotStatus.held if slot_examinees(db, slot) else SlotStatus.completed, None)
 

@@ -1855,6 +1855,7 @@ export interface paths {
         /**
          * Correct Result
          * @description תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+         *     המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.
          */
         post: operations["correct_result_api_makeup_sessions__sid__results__rid__correct_post"];
         delete?: never;
@@ -3198,6 +3199,11 @@ export interface components {
             ids: number[];
             /** Note */
             note?: string | null;
+            /**
+             * Show Note To Student
+             * @default false
+             */
+            show_note_to_student: boolean;
         };
         /**
          * ErrorOut

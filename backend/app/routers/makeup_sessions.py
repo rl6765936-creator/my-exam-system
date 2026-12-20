@@ -71,10 +71,12 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
     d["results_open"] = s.status != SlotStatus.cancelled and s.date <= today()
     d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name,
                        "national_id": m.debt.student.national_id, "event": m.debt.event.title,
+                       "subject": m.debt.subject.name if m.debt.subject else None,
                        "event_id": m.debt.event_id, "status": mk.shown_status(m).value,
-                       "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": m.debt.teacher_name,
+                       "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": ms.teacher_of(m),
                        "result_note": m.no_show_reason, "result": m.result.value if m.result else None,
-                       "correctable": mkr.correctable(m, s), "has_form": m.debt.event_id in forms} for m in exs]
+                       "correctable": mkr.correctable(m, s) and (user is None or can_correct(db, user, m)),
+                       "has_form": m.debt.event_id in forms} for m in exs]
     d["comments"] = [{"id": c.id, "user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()}
                      for c in sorted(s.comments, key=lambda c: c.id)]
     d["forms"] = []
@@ -230,13 +232,23 @@ def enter_results(sid: int, body: ResultsIn, user: User = Depends(SEC), db: Sess
     return {**session_out(db, s, user, full=True), "entered": n}
 
 
+def can_correct(db: Session, user: User, mr: MakeupRequest) -> bool:
+    """מי מתקנת תוצאת השלמה: המזכירה, וגם מרכזת המקצוע של המבחן (או המחליפה שלה). תשובות המרכזות 20.12
+    (ט50; החלטות 710, 1240)."""
+    return is_secretary(user) or in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id)
+
+
 @router.post("/makeup-sessions/{sid}/results/{rid}/correct")
-def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה."""
+def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(WRITE_COMMENT),
+                   db: Session = Depends(get_db)):
+    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+    המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403."""
     s = _get(db, sid)
     mr = db.get(MakeupRequest, rid)
     if mr is None or mr.slot_id != sid:
         raise HTTPException(404, "הנבחנת לא נמצאה במועד הזה")
+    if not can_correct(db, user, mr):
+        forbid("הנבחנת אינה במקצוע שלך")
     mkr.correct(db, s, mr, body.result, body.reason, user)
     db.commit()
     db.refresh(s)
@@ -253,9 +265,11 @@ def _visible_examinees(db: Session, user: User, s: MakeupSlot) -> list[MakeupReq
 def examinees_xlsx(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
     """ייצוא רשימת הנבחנות לאקסל."""
     s = _get(db, sid)
-    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.event.title, m.debt.teacher_name or "",
-             MR_STATUS_LABEL[m.status.value]] for m in _visible_examinees(db, user, s)]
-    data = template_xlsx(["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"], rows)
+    # המקצוע והמורה של כל נבחנת, כדי שהמזכירה תכין לכל אחת את המבחן שלה (תשובות המרכזות 20.12; החלטה 1240)
+    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.subject.name if m.debt.subject else "",
+             m.debt.event.title, ms.teacher_of(m) or "", MR_STATUS_LABEL[m.status.value]]
+            for m in _visible_examinees(db, user, s)]
+    data = template_xlsx(["שם", "ת\"ז", "מקצוע", "מבחן", "מורה", "סטטוס"], rows)
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename=examinees-{s.date.isoformat()}.xlsx"})
 
 
