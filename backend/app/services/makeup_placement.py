@@ -25,7 +25,7 @@ from ..models import (
     Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
 )
 from ..security import active_substitute, bad
-from . import app_settings, bus, coordinator_prefs
+from . import app_settings, approvals, bus, coordinator_prefs
 from .history import record
 from .makeup import (
     active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
@@ -107,10 +107,11 @@ def _when(slot: MakeupSlot) -> str:
 
 
 def _urgent(db: Session, slot: MakeupSlot | None) -> bool:
-    """דחופה: יום ההשלמה בעוד פחות מ-approval.urgent_if_days_before ימים (כמו בקשת אישור, הצעה §5)."""
+    """דחופה: יום ההשלמה בעוד approval.urgent_if_days_before ימי לימודים או פחות, באותו כלל כמו בקשת אישור
+    (הצעה §5; החלטות 504, 572). ספירה בימי לימודים דרך SchoolDays, כך ששבת וחג לא נספרים (FIX6, #206)."""
     if slot is None:
         return False
-    return (slot.date - today()).days < app_settings.get("approval.urgent_if_days_before", db)
+    return approvals.is_auto_urgent(db, slot.date)
 
 
 def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:
