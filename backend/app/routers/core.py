@@ -24,7 +24,7 @@ from ..security import (
 from ..serializers import student_out, user_out
 from ..services import bus
 from ..services.groups import group_name, group_students
-from ..services.history import record
+from ..services.history import changed_fields, record
 from ..services.lifecycle import membership_impact
 from ..services.notify import notify, users_with
 from ..services.util import normalize_national_id, valid_national_id
@@ -415,19 +415,30 @@ def _checked_national_id(raw: str) -> str:
     return normalize_national_id(raw)
 
 
+def _membership_snapshot(s: Student) -> dict:
+    return {"home_class_id": s.home_class_id, "specializations": sorted(x.id for x in s.specializations)}
+
+
 def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
     old = {("home_class", s.home_class_id)} if s.home_class_id else set()
     old |= {("specialization", x.id) for x in s.specializations}
+    before = _membership_snapshot(s)
     s.home_class_id = home_class_id
     s.specializations = db.query(Specialization).filter(Specialization.id.in_(spec_ids or [])).all()
     new = {("home_class", home_class_id)} if home_class_id else set()
     new |= {("specialization", x) for x in (spec_ids or [])}
     db.flush()
     if old != new:
-        record(db, "student", s.id, "שינוי שיוך", actor=user, old=sorted(old, key=str), new=sorted(new, key=str))
+        old_diff, new_diff = changed_fields(before, _membership_snapshot(s))
+        if new_diff:
+            record(db, "student", s.id, "שינוי שיוך", actor=user, old=old_diff, new=new_diff)
         # אירוע פנימי "השיוך השתנה"
         bus.publish(db, bus.GroupMembershipChanged(student=s, joined=sorted(new - old, key=str),
                                                    left=sorted(old - new, key=str), actor=user))
+
+
+# כל השדות שנערכים בפרטי תלמידה; כל שינוי בהם נרשם בהיסטוריה (החלטה 1180)
+STUDENT_FIELDS = ("first_name", "last_name", "national_id", "phone", "email", "graduation_year", "stop_reminders")
 
 
 @router.put("/students/{sid}")
@@ -436,7 +447,7 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
     s = db.get(Student, sid)
     if s is None:
         raise HTTPException(404, "לא נמצא")
-    old = student_out(s)
+    old = {f: getattr(s, f) for f in STUDENT_FIELDS}
     for f in ("first_name", "last_name", "phone", "email", "graduation_year"):
         setattr(s, f, getattr(body, f))
     if body.stop_reminders is not None:
@@ -446,8 +457,9 @@ def update_student(sid: int, body: StudentIn, user: User = Depends(require_roles
         if db.query(Student).filter(Student.national_id == nid).first():
             bad("כבר קיימת תלמידה עם ת\"ז זו")
         s.national_id = nid
-    record(db, "student", s.id, "עריכת פרטים", actor=user, old={k: old[k] for k in ("phone", "email")},
-           new={"phone": s.phone, "email": s.email})
+    old_diff, new_diff = changed_fields(old, {f: getattr(s, f) for f in STUDENT_FIELDS})
+    if new_diff:
+        record(db, "student", s.id, "עריכת פרטים", actor=user, old=old_diff, new=new_diff)
     _set_membership(db, s, body.home_class_id, body.specialization_ids, user)
     db.commit()
     return student_out(s)
@@ -536,6 +548,11 @@ def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = D
     return user_out(u)
 
 
+def _access_snapshot(u: User) -> dict:
+    return {"roles": sorted(u.roles or []), "perms": sorted(u.perms or []),
+            "specializations": sorted(s.id for s in u.specializations)}
+
+
 @router.put("/admin/users/{uid}")
 def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
     u = db.get(User, uid)
@@ -549,17 +566,22 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
     if Role.super_role.value in (u.roles or []) and Role.super_role.value not in new_roles:
         if len(users_with(db, Role.super_role)) <= 2:
             bad("במערכת צריכות להיות לפחות שתי בעלות תפקיד-על")
-    old = {"roles": u.roles, "perms": u.perms, "specializations": [s.id for s in u.specializations]}
+    old = _access_snapshot(u)
+    old_details, new_details = changed_fields(
+        {"full_name": u.full_name, "phone": u.phone, "email": u.email},
+        {"full_name": body.full_name, "phone": body.phone, "email": body.email})
     u.full_name, u.phone, u.email = body.full_name, body.phone, body.email
+    if new_details:
+        record(db, "user", u.id, "עריכת פרטים", actor=user, old=old_details, new=new_details)
     u.roles = new_roles
     u.perms = [p for p in body.perms if p in Perm._value2member_map_]
     u.specializations = db.query(Specialization).filter(Specialization.id.in_(body.specialization_ids)).all()
     if body.password:
         auth_security.set_password(u, body.password, temporary=True)  # גם משחרר נעילה
         record(db, "user", u.id, "איפוס סיסמה", actor=user)
-    new = {"roles": u.roles, "perms": u.perms, "specializations": [s.id for s in u.specializations]}
-    if old != new:
-        record(db, "user", u.id, "שינוי הרשאות", actor=user, old=old, new=new)
+    old_diff, new_diff = changed_fields(old, _access_snapshot(u))
+    if new_diff:
+        record(db, "user", u.id, "שינוי הרשאות", actor=user, old=old_diff, new=new_diff)
         _notify_perm_change(db, u, user, "תפקידים, הרשאות או התמחויות")
     db.commit()
     return user_out(u)
@@ -636,11 +658,16 @@ def transfer_subject(sid: int, body: TransferIn, user: User = Depends(SUPER), db
         for e in db.query(Event).filter(Event.subject_id == sid, Event.owner_id == frm_id,
                                         Event.status != EventStatus.draft).all():
             e.owner_id = to.id
+            if to.id != frm_id:
+                record(db, "event", e.id, "העברת מקצוע", actor=user, old={"owner_id": frm_id}, new={"owner_id": to.id})
             moved_events += 1
         for d in db.query(ApprovalDecision).join(ApprovalRequest).join(Event, Event.id == ApprovalRequest.event_id).filter(
                 ApprovalDecision.approver_id == frm_id, ApprovalDecision.decision.is_(None),
                 ApprovalRequest.status == RequestStatus.pending, Event.subject_id == sid).all():
             d.approver_id = to.id
+            if to.id != frm_id:
+                record(db, "approval", d.request_id, "המאשרת הוחלפה (העברת מקצוע)", actor=user,
+                       old={"approver_id": frm_id}, new={"approver_id": to.id})
     debts = db.query(Debt).filter(Debt.subject_id == sid, Debt.status.in_(["open", "in_progress"])).count()
     pending_pp = db.query(PostponeRequest).join(Event).filter(Event.subject_id == sid, PostponeRequest.status == "pending").count()
     record(db, "subject", sid, "העברת מקצוע", actor=user, old={"coordinator_id": frm_id}, new={"coordinator_id": to.id})
