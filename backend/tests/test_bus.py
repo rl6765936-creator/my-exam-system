@@ -1,5 +1,6 @@
 """אירועי מערכת בין מודולים (TECH-08, אפיון טכנולוגי §2.3)."""
 import dataclasses
+from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -65,7 +66,10 @@ def test_subscribe_and_publish_only_typed():
         bus.publish(None, "list_approved")
 
 
-def test_publish_calls_only_matching_listeners(temp_listener):
+def test_publish_calls_only_matching_listeners(monkeypatch, temp_listener):
+    # בלי המאזינים האמיתיים (למשל board_import מאזין לביטול ולהזזה, E8): כאן נבדק רק הניתוב לפי סוג.
+    # monkeypatch ראשון, כדי שיוחזר אחרון – אחרי ש-temp_listener הסיר את המאזינים הזמניים
+    monkeypatch.setattr(bus, "_subs", defaultdict(list))
     got = []
     temp_listener(bus.EventCancelled, lambda db, ev: got.append(("cancelled", ev.reason)))
     temp_listener(bus.EventDateChanged, lambda db, ev: got.append(("moved", ev.reason)))
