@@ -168,6 +168,20 @@ def messages_for_student(db: Session, student: Student) -> list[dict]:
     return out
 
 
+def values_for(db: Session, user_ids: set[int], key: str) -> dict[int, Any]:
+    """הערך האפקטיבי של הגדרה אחת לכמה משתמשות, בשאילתה אחת (FIX75, החלטה 1470). כמו get לכל אחת."""
+    d = REGISTRY[key]
+    rows = {r.user_id: r.value for r in db.query(CoordinatorPreference).filter(
+        CoordinatorPreference.key == key, CoordinatorPreference.user_id.in_(user_ids))} if user_ids else {}
+    default = _default(d, db) if len(rows) < len(user_ids) else None
+    return {uid: rows[uid] if uid in rows else default for uid in user_ids}
+
+
+def secretary_allowed_map(db: Session, coordinator_ids: set[int], kind: str) -> dict[int, bool]:
+    """secretary_allowed לכמה מרכזות יחד, לרשימות (FIX75)."""
+    return {uid: kind in (v or []) for uid, v in values_for(db, coordinator_ids, SECRETARY_KEY).items()}
+
+
 def secretary_allowed(db: Session, coordinator: User, kind: str) -> bool:
     """האם המרכזת התירה למזכירות לאשר בשמה בקשות מהסוג הזה (ברירת מחדל: לא). לשימוש הרשאות האישור."""
     return kind in (get(db, coordinator, SECRETARY_KEY) or [])
