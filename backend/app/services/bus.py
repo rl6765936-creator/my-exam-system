@@ -111,6 +111,7 @@ class GroupMembershipChanged(SystemEvent):
     joined: list[tuple[str, int]]
     left: list[tuple[str, int]]
     actor: User | None = None
+    graduated: bool = False  # העזיבה היא מעבר לבוגרת (ט120): רק נוסח ההודעה וההיסטוריה משתנה
 
 
 @dataclass(frozen=True)
