@@ -328,6 +328,32 @@ def test_pending_postpone_request_is_cancelled_when_the_exam_moves(client, as_, 
     assert _notes(db, "postpone_cancelled", student_id=sid, ref_id=e.id)
 
 
+def _postpone_with_alert(db, e) -> tuple[PostponeRequest, Notification]:
+    """בקשת דחייה ממתינה, וההתראה "דורש טיפול" למרכזת, כמו ב-postponements.submit."""
+    pr = PostponeRequest(student_id=next(iter(participant_ids(e))), event_id=e.id, reason="מחלה")
+    db.add(pr)
+    db.flush()
+    n = notify_mod.notify(db, e.owner, "postpone_new", "בקשת דחייה", channels=("in_app",), ref_type="postpone",
+                          ref_id=pr.id, needs_action=True)
+    db.commit()
+    return pr, n
+
+
+@pytest.mark.parametrize("how", ["move", "cancel"])
+def test_dropped_postpone_request_closes_the_coordinator_alert(client, as_, db, no_availability, how):
+    """FIX27 (החלטה 1000): בקשה שבוטלה כי המבחן זז או בוטל – ההתראה למרכזת לא נשארת "דורש טיפול"
+    ולא חוזרת בסיכום היומי (החלטה 144)."""
+    e = _event(db, "chana", _day(db))
+    pr, n = _postpone_with_alert(db, e)
+    r = _change(client, as_, "chana", e.id, _day(db)) if how == "move" else _cancel(client, as_, "chana", e.id)
+    assert r.status_code == 200
+    db.expire_all()
+    assert db.get(PostponeRequest, pr.id).status == PostponeStatus.cancelled
+    assert db.get(Notification, n.id).handled_at is not None
+    from app.services import digest
+    assert all(it.notification_id != n.id for it in digest.collect(db, e.owner))
+
+
 def test_approved_postponement_duty_is_cancelled_when_the_exam_moves(client, as_, db, no_availability):
     e = _event(db, "chana", _day(db))
     st = db.get(Student, next(iter(participant_ids(e))))
