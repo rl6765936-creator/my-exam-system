@@ -44,6 +44,7 @@ from . import files
 from .excel import table_xlsx
 from .history import record
 from .notify import notify, secretaries
+from .util import plural_he
 
 log = logging.getLogger(__name__)
 
@@ -422,8 +423,8 @@ def _notify_queue(db: Session, job: ImportJob, queued: int, t: Template) -> None
     """התראה למזכירות על שורות חדשות בתור (אפיון עסקי §11). התראה אחת ליום שמתעדכנת (group_key)."""
     total = queue_query(db).count()
     for s in secretaries(db):
-        notify(db, s, "import_queue", f"{total} שורות ייבוא ממתינות לטיפול ידני",
-               body=f"{queued} שורות מהקובץ {job.filename} ({t.title})", link="/secretary/queue",
+        notify(db, s, "import_queue", ("שורת ייבוא אחת ממתינה לטיפול ידני" if total == 1 else f"{total} שורות ייבוא ממתינות לטיפול ידני"),
+               body=f"{plural_he(queued, 'שורה אחת', 'שורות')} מהקובץ {job.filename} ({t.title})", link="/secretary/queue",
                group_key="import-queue", ref_type="import", ref_id=job.id)
 
 
