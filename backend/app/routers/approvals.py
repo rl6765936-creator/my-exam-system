@@ -26,13 +26,13 @@ def _get(db: Session, rid: int) -> ApprovalRequest:
 @router.get("/approvals/pending")
 def pending(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
     """בקשות שממתינות לאישור שלי (כולל כמחליפה), לפי יעד התשובה. מזכירה: בקשות שהמרכזת לא ענתה עליהן בזמן."""
-    return [svc.request_out(db, r, user) for r in svc.pending_for(db, user)]
+    return svc.requests_out(db, svc.pending_for(db, user), user)
 
 
 @router.get("/approvals/mine")
 def mine(user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """בקשות ששלחתי (מזכירה: ששלחה בשם מרכזת), מהחדשה לישנה."""
-    return [svc.request_out(db, r, user) for r in svc.sent_by(db, user)]
+    return svc.requests_out(db, svc.sent_by(db, user), user)
 
 
 @router.get("/approvals/{rid}")
