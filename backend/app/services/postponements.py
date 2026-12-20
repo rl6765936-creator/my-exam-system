@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from ..models import (
-    Debt, DebtReason, DebtStatus, Event, EventStatus, PostponeRequest, PostponeStatus, Student, User,
+    AttendanceResult, AttStatus, Debt, DebtReason, DebtStatus, Event, EventStatus, PostponeRequest, PostponeStatus,
+    Student, User,
 )
 from ..security import bad
 from . import app_settings, bus
@@ -64,8 +65,29 @@ def request_dict(r: PostponeRequest) -> dict:
             "decision_note": r.decision_note if r.status == PostponeStatus.rejected else None}
 
 
+def _blocking_duty(db: Session, event_id: int, student_id: int) -> Debt | None:
+    """חובה לא מבוטלת למבחן שאישור דחייה לא יכול לעקוף. רק "נעדרה" פתוחה מתבטלת באישור (`_release_old_duty`)."""
+    for d in db.query(Debt).filter(Debt.student_id == student_id, Debt.event_id == event_id,
+                                   Debt.status != DebtStatus.cancelled).all():
+        if d.status == DebtStatus.open and d.reason != DebtReason.postponement_approved:
+            continue
+        return d
+    return None
+
+
+def moved_to_makeup(db: Session, event: Event, student_id: int) -> bool:
+    """התלמידה כבר עברה להשלמה של המבחן הזה בלי בקשת דחייה משלה (למשל השלמת קודש בשרשרת, החלטה 834):
+    "נדחה באישור" במבחן, או חובה שאישור דחייה לא יכול לעקוף. אין לה מה לבקש, והגשה הייתה נתקעת אצל המרכזת
+    (החלטה 1500; עסקי §5.2.5, §6.2.1)."""
+    row = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).first()
+    if row is not None and row.outcome == AttStatus.postponed:
+        return True
+    return _blocking_duty(db, event.id, student_id) is not None
+
+
 def postpone_state(db: Session, event: Event, student_id: int) -> dict:
-    """מה מוצג בחלונית: הכפתור, או סטטוס הבקשה במקום הכפתור (עם ביטול כשהיא ממתינה)."""
+    """מה מוצג בחלונית: הכפתור, או סטטוס הבקשה במקום הכפתור (עם ביטול כשהיא ממתינה).
+    moved_to_makeup: התלמידה כבר עברה להשלמה, ובמקום הכפתור מוצג "עבר להשלמה"."""
     reqs = db.query(PostponeRequest).filter_by(event_id=event.id, student_id=student_id).order_by(
         PostponeRequest.id.desc()).all()
     latest = reqs[0] if reqs else None
@@ -74,11 +96,14 @@ def postpone_state(db: Session, event: Event, student_id: int) -> dict:
     deadline_ok = today() <= deadline
     allowed = event.type in POSTPONE_TYPES and event.postponable and event.status == EventStatus.published
     free = latest is None or latest.status == PostponeStatus.cancelled  # אחרי ביטול אפשר להגיש שוב; אחרי דחייה לא
+    moved = free and moved_to_makeup(db, event, student_id)
+    open_ = allowed and free and not rejected and not moved
     return {
-        "show_button": allowed and free and not rejected,
-        "can_submit": allowed and free and not rejected and deadline_ok,
+        "show_button": open_,
+        "can_submit": open_ and deadline_ok,
         "deadline_passed": not deadline_ok,
         "deadline": deadline.isoformat(),
+        "moved_to_makeup": moved,
         "request": None if latest is None else request_dict(latest),
     }
 
@@ -94,6 +119,8 @@ def submit(db: Session, event: Event, student: Student, reason: str | None, reas
             bad("כבר יש בקשת דחייה פעילה למבחן הזה")
         if status == "rejected":
             bad("הבקשה נדחתה, ואי אפשר להגיש שוב")
+        if st["moved_to_makeup"]:
+            bad("המבחן הזה כבר עבר אצלך להשלמה, ואין צורך בבקשת דחייה")
         if st["show_button"] and st["deadline_passed"]:
             bad("אפשר להגיש בקשת דחייה עד יום הלימודים האחרון שלפני המבחן")
         bad("אי אפשר להגיש בקשת דחייה למבחן הזה")
@@ -188,10 +215,8 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
 def _check_duty_allows_approval(db: Session, r: PostponeRequest) -> None:
     """אישור דורש שלא תהיה חובה לא מבוטלת למבחן, חוץ מ"נעדרה" פתוחה (היא מתבטלת באישור, `_release_old_duty`).
     חובה בטיפול או שנסגרה: 400, כדי לא לדרוס את התוצאה ולא לשלוח "בחרי מועד" בלי חובה חדשה."""
-    for d in db.query(Debt).filter(Debt.student_id == r.student_id, Debt.event_id == r.event_id,
-                                   Debt.status != DebtStatus.cancelled).all():
-        if d.status == DebtStatus.open and d.reason != DebtReason.postponement_approved:
-            continue
+    d = _blocking_duty(db, r.event_id, r.student_id)
+    if d is not None:
         if d.status == DebtStatus.in_progress:
             bad("אי אפשר לאשר: כבר יש השלמה בטיפול למבחן הזה")
         if d.status in (DebtStatus.closed_passed, DebtStatus.closed_manual):
