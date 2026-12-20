@@ -157,6 +157,7 @@ def test_commit_only_by_uploader(client, as_):
 
 import uuid  # noqa: E402
 
+from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
@@ -502,6 +503,80 @@ def test_background_parse_error_is_reported(client, as_, db, monkeypatch):
     jobs.run_queued()
     r = client.get(f"/api/imports/{p['import_id']}", headers=h).json()
     assert r["status"] == "cancelled" and r["error"].startswith("חסרות עמודות בקובץ")
+
+
+def _corrupt_sheet(content: bytes) -> bytes:
+    """ZIP תקין עם xl/workbook.xml, אבל ה-XML של הגיליון קטוע: load_workbook עובר, iter_rows נופל."""
+    import zipfile
+    zin = zipfile.ZipFile(io.BytesIO(content))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for it in zin.infolist():
+            d = zin.read(it.filename)
+            if it.filename == "xl/worksheets/sheet1.xml":
+                d = d[: len(d) // 2]
+            z.writestr(it, d)
+    return out.getvalue()
+
+
+def test_corrupt_sheet_is_400_not_500(as_, db):
+    """FIX25: גיליון פגום הוא קובץ לא תקין (400), גם בפענוח וגם ב-keep_columns."""
+    c = TestClient(app, raise_server_exceptions=False)
+    bad = _corrupt_sheet(_xlsx([QUIZ_HEAD, ["1", f"x{uuid.uuid4().hex}", "2026-12-01", "תכנות"]]))
+    r = c.post("/api/imports/preview", headers=as_("chana"), data={"kind": "quiz", "context": "{}"},
+               files={"file": ("q.xlsx", bad)})
+    assert r.status_code == 400, (r.status_code, r.text)
+    assert "אינו קובץ אקסל תקין" in r.text
+    with pytest.raises(HTTPException) as e:
+        importer.keep_columns(bad, QUIZ_HEAD)
+    assert e.value.status_code == 400
+
+
+def test_corrupt_sheet_in_background_is_cancelled_and_notified(client, as_, db, monkeypatch):
+    """FIX25: ייבוא ברקע של גיליון פגום לא נשאר "בפענוח": מבוטל עם שגיאה, והמעלה מקבלת "הייבוא נכשל"."""
+    from app.config import settings
+    from app.services import jobs
+    monkeypatch.setattr(settings, "import_background_kb", 0)
+    h = as_("sara")
+    bad = _corrupt_sheet(_xlsx([["ת\"ז", "שם"], ["2", f"y{uuid.uuid4().hex}"]]))
+    p = _upload(client, h, bad, kind="students")
+    runs = [x for x in jobs.run_queued() if x.name == "imports.process"]
+    assert runs and runs[-1].status == "ok", runs[-1].error
+    r = client.get(f"/api/imports/{p['import_id']}", headers=h).json()
+    assert r["processing"] is False and r["status"] == "cancelled"
+    assert "אינו קובץ אקסל תקין" in r["error"]
+    db.expire_all()
+    sara = db.query(User).filter_by(username="sara").one()
+    n = db.query(Notification).filter(Notification.user_id == sara.id, Notification.kind == "import_ready",
+                                      Notification.ref_id == p["import_id"]).one()
+    assert "נכשל" in n.title
+
+
+def test_unexpected_background_error_is_cancelled_and_notified(client, as_, db, monkeypatch):
+    """FIX25: רשת ביטחון ב-process: שגיאה לא צפויה (לא HTTPException) מבטלת את הייבוא עם שגיאה ומודיעה,
+    בלי שורות חלקיות ובלי להפיל את המשימה."""
+    from app.config import settings
+    from app.services import jobs
+    monkeypatch.setattr(settings, "import_background_kb", 0)
+    h = as_("chana")
+    content, _ = _quiz_file(db)
+    p = _upload(client, h, content)
+    real = importer.parse_rows
+
+    def boom(db_, job, lines):
+        real(db_, job, lines[:1])  # שורה אחת כבר נכתבה, ואז נפילה
+        raise RuntimeError("בום")
+    monkeypatch.setattr(importer, "parse_rows", boom)
+    runs = [x for x in jobs.run_queued() if x.name == "imports.process"]
+    assert runs and runs[-1].status == "ok", runs[-1].error
+    r = client.get(f"/api/imports/{p['import_id']}", headers=h).json()
+    assert r["processing"] is False and r["status"] == "cancelled" and r["error"]
+    db.expire_all()
+    assert db.query(ImportRow).filter(ImportRow.import_id == p["import_id"]).count() == 0
+    chana = db.query(User).filter_by(username="chana").one()
+    n = db.query(Notification).filter(Notification.user_id == chana.id, Notification.kind == "import_ready",
+                                      Notification.ref_id == p["import_id"]).one()
+    assert "נכשל" in n.title
 
 
 # ---------- מיגרציה קדימה ואחורה, בלי לאבד את התור ----------
