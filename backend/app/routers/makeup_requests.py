@@ -127,6 +127,7 @@ class EligibilityIn(BaseModel):
     ids: list[int]
     approve: bool
     note: str | None = None
+    show_note_to_student: bool = False  # בדחייה: התלמידה תראה את ההערה (ט29, החלטה 1240)
 
 
 @router.post("/makeup-requests/eligibility")
@@ -156,7 +157,7 @@ def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SECRET
     for mr in mrs:
         if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
             forbid("הבקשה אינה במקצוע שלך")
-    svc.decide_eligibility(db, mrs, user, body.approve, body.note)
+    svc.decide_eligibility(db, mrs, user, body.approve, body.note, show_note=body.show_note_to_student)
     db.commit()
     return {"ok": True, "count": len(mrs)}
 

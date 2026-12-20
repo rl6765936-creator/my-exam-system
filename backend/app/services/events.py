@@ -23,6 +23,7 @@ from .notify import notify, users_with
 from .event_edit import check_limits, record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
+from .student_updates import NEW_DATE_PREFIX, merge_date_change
 from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time
 
 NOTIFY_ON_PUBLISH = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
@@ -274,11 +275,12 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
-                   approver_ids: set[int] | None = None, target_date: date | None = None) -> ApprovalRequest:
+                   approver_ids: set[int] | None = None, target_date: date | None = None,
+                   typed_by: User | None = None) -> ApprovalRequest:
     from . import approvals
     return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
                                              reason=reason, urgent=urgent_flag, old=old, new=new,
-                                             approver_ids=approver_ids, target_date=target_date)
+                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
@@ -315,6 +317,9 @@ def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
     # FIX11 (#228): לא מזיזים אירוע שכבר התקיים, ולא מזיזים אל היום או אל העבר (תלמידות היו מקבלות "הוקדם")
     if event.date < today():
         return "האירוע כבר התקיים ואי אפשר להזיז אותו"
+    # FIX64 (#347): מבחן של היום שכבר הוזנה לו נוכחות – הנוכחות והחובות היו נשארים על מבחן עתידי בלי אפשרות לתקן
+    if event.list_status != ListStatus.none:
+        return "כבר הוזנה נוכחות למבחן, ואי אפשר להזיז אותו"
     if new_date <= today():
         return "התאריך החדש חייב להיות אחרי היום"
     day_err = school_day_error(db, event.type, new_date)
@@ -386,9 +391,9 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     channels = ("in_app", "call") if new_date < old and app_settings.get("changes.call_on_advance", db) else ("in_app",)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
-               body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
+               body=f"{NEW_DATE_PREFIX} {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
                link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
-               ref_type="event", ref_id=event.id, replace=True, any_day=True)
+               ref_type="event", ref_id=event.id, merge=merge_date_change, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
@@ -475,7 +480,7 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     if pending:
         rel = [f for f in findings if set(f.student_ids) & set(pending)]
         req = create_request(db, event=event, kind=RequestKind.list, findings=rel, requester=actor, reason=reason,
-                             urgent_flag=urgent, new={"add": pending})
+                             urgent_flag=urgent, new={"add": pending}, typed_by=typed_by)
     return {"added": added, "removed": removed, "pending": pending, "request_id": req.id if req else None}
 
 
