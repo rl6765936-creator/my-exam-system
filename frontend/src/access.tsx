@@ -19,7 +19,6 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // תלמידה
   '/me': STUDENT,
   '/me/makeups': STUDENT,
-  '/me/missing': STUDENT,
   '/me/requests': STUDENT,
   '/me/results': STUDENT,
   // צוות (צפייה)
@@ -28,7 +27,6 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/slots/:id': STAFF,
   '/makeup-sessions': STAFF, // מועדי השלמה (M2): צפייה והערות לכל הצוות, יצירה ושינוי רק למזכירות
   '/debts': STAFF,
-  '/reports/missing': STAFF,
   '/reports/old-debts': STAFF,
   '/quiz-records': STAFF, // בחנים וצפייה (052): צפייה לכל הצוות, ייבוא למרכזות ולמזכירות
   '/settings': STAFF,
@@ -41,7 +39,6 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/coordinator/events': COORDINATOR,
   '/coordinator/debts': COORDINATOR,
   '/coordinator/calls': COORDINATOR,
-  '/coordinator/missing': COORDINATOR,
   '/coordinator/eligibility': COORDINATOR, // M3, M4: אישור בקשות השלמה (יום וסיבה)
   '/coordinator/makeup-lookup': COORDINATOR, // M4: "חובה להגיע אליה" – בקשות של תלמידה לפי ת"ז
   '/coordinator/settings': COORDINATOR, // U2: ההגדרות שלי – כל מרכזת רק את שלה

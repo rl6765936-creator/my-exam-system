@@ -87,6 +87,14 @@ def makeups_expire_requests(db):
     return expire_pending(db)
 
 
+@job("postponements.expire_unhandled", daily_at=daily_jobs_time)
+def postponements_expire_unhandled(db):
+    """בקשת דחייה שהמרכזת לא טיפלה בה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו (P1, ממצא F2).
+    אידמפוטנטית: רק בקשות שעדיין ממתינות."""
+    from .services.postponements import expire_unhandled
+    return expire_unhandled(db)
+
+
 @job("pdf.session_kit")
 def pdf_session_kit(db, slot_id: int, user_id: int):
     """ערכת PDF למועד השלמה (M5, #158; טכנולוגי §6): נשמרת כקובץ של מי שביקשה, וההורדה דרך /files/{id}/url."""

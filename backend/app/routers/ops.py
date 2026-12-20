@@ -10,17 +10,18 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import (
     CallLog, Debt, EmailOutbox, Event, ImportJob, ImportRow,
-    PostponeRequest, QuizRecord, Role, StoredFile, Student,
-    StudentSpecialization, User,
+    QuizRecord, Role, StoredFile, Student,
+    User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, can_download_file, forbid, has_role, is_secretary,
-    my_subject_ids, require_roles, scope_filter,
+    STAFF, WORKERS, bad, can_download_file, forbid, has_role, is_secretary,
+    require_roles, scope_filter,
 )
 from ..services import after_exam as ae
 from ..services import home as hm
 from ..services import makeup as mk
 from ..services import importer
+from ..services.board_import import OPTIONAL_COLUMNS
 from ..services.digest import info_items
 from ..services import files
 from ..services.jobs import run_job
@@ -36,40 +37,6 @@ def _xlsx(data: bytes, name: str) -> Response:
 
 
 # נוכחות ותוצאות של המבחן המקורי (019–021): routers/attendance.py
-
-# ---------------- בקשת דחייה – צד המרכזת (099) ----------------
-
-class DecideIn(BaseModel):
-    approve: bool
-    note: str | None = None
-
-
-@router.post("/postpone/{rid}/decide")
-def postpone_decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
-    r = db.get(PostponeRequest, rid)
-    if r is None:
-        raise HTTPException(404, "לא נמצא")
-    appr = ae.approver_for_list(db, r.event)
-    if appr is None or appr.id not in acting_ids(db, user):
-        forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
-    ae.decide_postpone(db, r, user, body.approve, body.note)
-    db.commit()
-    return {"ok": True}
-
-
-@router.get("/postpone")
-def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    out = []
-    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).limit(300).all():
-        appr = ae.approver_for_list(db, r.event)
-        if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
-            continue
-        out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
-                    "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
-                    "status": r.status.value, "decision_note": r.decision_note,
-                    "by_secretary": r.submitted_by_id is not None})
-    return out
-
 
 # ---------------- ייבוא (010, 011, 052, 080) ----------------
 
@@ -131,7 +98,7 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
         forbid()  # תבנית רק למי שמורשית לייבא את הסוג
     cols = list(t.columns)
     if kind == "board":
-        cols += ["מורה", "ימים חסומים לפני"]
+        cols += OPTIONAL_COLUMNS
     return _xlsx(importer.template_xlsx(cols, []), f"{kind}-template.xlsx")
 
 
@@ -225,41 +192,6 @@ def quiz_records(kind: str | None = None, subject_id: int | None = None, student
 
 
 # ---------------- דוחות (049, 054) ----------------
-
-def _report_subjects(db: Session, user: User) -> set[int] | None:
-    if is_secretary(user) or has_role(user, Role.management):
-        return None
-    return my_subject_ids(db, user)
-
-
-@router.get("/reports/missing")
-def missing_report(start: date | None = None, end: date | None = None, home_class_id: int | None = None,
-                   specialization_id: int | None = None, export: bool = False,
-                   user: User = Depends(require_roles(Role.coordinator, Role.secretary, Role.management)),
-                   db: Session = Depends(get_db)):
-    """שורה לכל תלמידה עם מספר החוסרים לפי סוג. מרכזת – רק המקצוע שלה."""
-    subj = _report_subjects(db, user)
-    q = db.query(Student).filter(Student.status == "active")
-    if home_class_id:
-        q = q.filter(Student.home_class_id == home_class_id)
-    if specialization_id:
-        q = q.join(StudentSpecialization).filter(StudentSpecialization.specialization_id == specialization_id)
-    rows = []
-    for s in q.order_by(Student.last_name).all():
-        items = ae.missing_for_student(db, s.id, start, end, subj)
-        if not items:
-            continue
-        rows.append({"student_id": s.id, "name": s.full_name, "home_class": s.home_class.name if s.home_class else "",
-                     "exam": sum(1 for i in items if i["kind"] == "exam" and not i["completed"]),
-                     "quiz": sum(1 for i in items if i["kind"] == "quiz"),
-                     "viewing": sum(1 for i in items if i["kind"] == "viewing"),
-                     "completed": sum(1 for i in items if i["completed"]), "items": items})
-    if export:
-        data = importer.template_xlsx(["שם", "כיתה", "מבחנים", "בחנים", "צפייה", "הושלמו"],
-                                      [[r["name"], r["home_class"], r["exam"], r["quiz"], r["viewing"], r["completed"]] for r in rows])
-        return _xlsx(data, "missing-report.xlsx")
-    return rows
-
 
 @router.get("/reports/old-debts")
 def old_debts(subject_id: int | None = None, home_class_id: int | None = None, export: bool = False,

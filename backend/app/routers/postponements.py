@@ -1,0 +1,98 @@
+"""בקשות דחייה (P1, #161): התלמידה מגישה, עוקבת ומבטלת; מרכזת המקצוע מחליטה. הלוגיקה: services/postponements.py.
+
+הנתיבים נשארו כמו באב הטיפוס (`/me/postpone`, `/me/requests`, `/postpone`), ולא לפי טכנולוגי §10.2 (החלטה 740)."""
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import Event, PostponeRequest, Role, Student, User
+from ..security import acting_ids, bad, forbid, is_secretary, require_roles
+from ..services import postponements as pp
+from ..services.attendance import approver_for_list
+
+student_router = APIRouter(prefix="/me")
+router = APIRouter()
+STUDENT = require_roles(Role.student, Role.secretary)  # מזכירה מגישה בשם התלמידה (החלטה 21)
+
+
+def _student(db: Session, user: User, student_id: int | None) -> Student:
+    """תלמידה – את עצמה. מזכירה – בשם תלמידה (student_id)."""
+    if user.has(Role.student):
+        return user.student
+    if student_id is None:
+        bad("יש לבחור תלמידה")
+    s = db.get(Student, student_id)
+    if s is None:
+        raise HTTPException(404, "לא נמצא")
+    return s
+
+
+class PostponeIn(BaseModel):
+    event_id: int
+    reason: str | None = None  # מהרשימה (postponement.reasons), או "אחר" עם טקסט חופשי
+    reason_text: str | None = None
+    student_id: int | None = None
+
+
+@student_router.post("/postpone")
+def submit(body: PostponeIn, user: User = Depends(STUDENT), db: Session = Depends(get_db)):
+    st = _student(db, user, body.student_id)
+    e = db.get(Event, body.event_id)
+    if e is None:
+        raise HTTPException(404, "לא נמצא")
+    r = pp.submit(db, e, st, body.reason, body.reason_text, user)
+    db.commit()
+    return {"id": r.id, "status": r.status.value, "urgent": r.urgent, "message": pp.WAITING_MESSAGE}
+
+
+@student_router.post("/postpone/{rid}/cancel")
+def cancel(rid: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    r = db.get(PostponeRequest, rid)
+    if r is None or r.student_id != user.student_id:
+        forbid()
+    pp.cancel(db, r, user)
+    db.commit()
+    return {"ok": True}
+
+
+@student_router.get("/requests")
+def my_requests(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    return pp.my_requests(db, user.student_id)
+
+
+# ---------------- צד המרכזת (099) ----------------
+
+class DecideIn(BaseModel):
+    approve: bool
+    note: str | None = None
+
+
+@router.post("/postpone/{rid}/decide")
+def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator)),
+           db: Session = Depends(get_db)):
+    r = db.get(PostponeRequest, rid)
+    if r is None:
+        raise HTTPException(404, "לא נמצא")
+    appr = approver_for_list(db, r.event)
+    if appr is None or appr.id not in acting_ids(db, user):
+        forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
+    pp.decide(db, r, user, body.approve, body.note)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/postpone")
+def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
+                  db: Session = Depends(get_db)):
+    out = []
+    for r in db.query(PostponeRequest).order_by(PostponeRequest.id.desc()).limit(300).all():
+        appr = approver_for_list(db, r.event)
+        if not is_secretary(user) and (appr is None or appr.id not in acting_ids(db, user)):
+            continue
+        out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
+                    "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
+                    "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
+                    "decision_note": r.decision_note, "urgent": r.urgent,
+                    "by_secretary": r.submitted_by_id is not None})
+    return out
