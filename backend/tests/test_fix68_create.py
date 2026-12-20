@@ -143,3 +143,37 @@ def test_engine_ignores_out_of_range_ids(db):
     p = engine.ProposedEvent(date=_day(db), student_ids={1, 99999999999}, type="internal_exam",
                              blocked_before=0, blocked_after=0)
     assert isinstance(engine.check(db, p), list)
+
+
+def test_double_click_on_publish_draft_publishes_once(db, monkeypatch):
+    """לחיצה כפולה על "לאשר ולפרסם": השנייה קוראת את הסטטוס אחרי שהראשונה נשמרה, ולא מפרסמת שוב."""
+    d = _day(db)
+    c = TestClient(app)
+    h = login(c, "chana")
+    r = c.post("/api/events", headers=h, json=_body(db, "chana", d, draft=True))
+    eid = r.json()["event"]["id"]
+    _slow_check(monkeypatch)
+    c1, c2 = TestClient(app), TestClient(app)
+    r1, r2 = _parallel(lambda: c1.post(f"/api/events/{eid}/publish", headers=h, json={"confirm_load": True}),
+                       lambda: c2.post(f"/api/events/{eid}/publish", headers=h, json={"confirm_load": True}))
+    assert sorted([r1.status_code, r2.status_code]) == [200, 400], (r1.text, r2.text)
+
+
+def test_concurrent_date_changes_to_same_day(db, monkeypatch):
+    """שני מבחנים שפורסמו זזים באותו רגע לאותו יום: רק אחד זז, והשני מקבל התנגשות."""
+    days = [_day(db) for _ in range(3)]
+    c = TestClient(app)
+    ids = []
+    for who, d in zip(("chana", "miriam"), days):
+        r = c.post("/api/events", headers=login(c, who),
+                   json=_body(db, who, d, confirm_load=True, max_postpone_days=60))
+        assert r.json()["status"] == "published", r.text
+        ids.append(r.json()["event"]["id"])
+    _slow_check(monkeypatch)
+    c1, c2 = TestClient(app), TestClient(app)
+    h1, h2 = login(c1, "chana"), login(c2, "miriam")
+    body = {"date": days[2].isoformat(), "reason": "בדיקה", "confirm_friday": True}
+    r1, r2 = _parallel(lambda: c1.post(f"/api/events/{ids[0]}/change-date", headers=h1, json=body),
+                       lambda: c2.post(f"/api/events/{ids[1]}/change-date", headers=h2, json=body))
+    assert r1.status_code == 200 and r2.status_code == 200, (r1.text, r2.text)
+    assert sorted([r1.json()["saved"], r2.json()["saved"]]) == [False, True], (r1.text, r2.text)

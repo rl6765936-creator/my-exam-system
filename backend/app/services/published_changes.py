@@ -28,6 +28,7 @@ from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import mark_handled, notify
+from .school_calendar import SchoolDays
 from .util import fmt_date, fmt_time
 
 
@@ -187,13 +188,14 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
 # ---------------- התראות למרכזות ----------------
 
 def alert_clashing_owners(db: Session, event: Event, *, kind: str, title: str, body: str, subkinds: set[str] | None = None,
-                          email: bool = False) -> list[Event]:
+                          email: bool = False, on_date: date | None = None) -> list[Event]:
     """התראה (עם "דורש טיפול") לבעלת כל מבחן אחר שהאירוע, בתאריכו הנוכחי, מתנגש איתו או נופל עליו. לא מזיזה כלום:
-    המרכזות מחליטות מה זז, בתהליך הרגיל של שינוי תאריך."""
+    המרכזות מחליטות מה זז, בתהליך הרגיל של שינוי תאריך. on_date: בודקים כאילו האירוע ביום הזה (למשל היום שאחרי
+    הטיול, FIX54); {date} בגוף ההודעה נשאר התאריך של האירוע עצמו."""
     from .events import event_link
 
     seen: dict[int, tuple[Event, int]] = {}
-    for f in engine.check(db, engine.ProposedEvent.from_event(event)):
+    for f in engine.check(db, engine.ProposedEvent.from_event(event, on_date=on_date)):
         if f.event_id is None or EventType(f.type) not in EXAM_TYPES:
             continue
         if subkinds is not None and f.subkind not in subkinds:
@@ -227,6 +229,15 @@ def _alert_late_trip(db: Session, event: Event) -> None:
         db, event, kind="trip_late_set", subkinds={"load_event"},
         title="נקבע טיול או מחנה ביום של {other}",
         body="{event} נקבע ל-{date}, ו-{n} תלמידות משותפות עם {other}. לא זז כלום אוטומטית: להחליט אם להעביר")
+    # גם מבחנים בימי הלימודים שאחרי הטיול (תשובות המרכזות 20.12, ט74; changes.late_trip_alert_days_after)
+    sd = SchoolDays(db)
+    for k in range(1, app_settings.get("changes.late_trip_alert_days_after", db) + 1):
+        when = "ביום שאחריו" if k == 1 else f"{k} ימי לימודים אחריו"
+        alert_clashing_owners(
+            db, event, kind="trip_late_set", subkinds={"load_event"}, on_date=sd.add(event.date, k),
+            title="נקבע טיול או מחנה לפני {other}",
+            body="{event} נקבע ל-{date}, ו-{other} " + when + ", עם {n} תלמידות משותפות. "
+                 "לא זז כלום אוטומטית: להחליט אם להעביר")
 
 
 # ---------------- מאזינים ----------------
