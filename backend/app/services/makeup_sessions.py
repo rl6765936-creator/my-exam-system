@@ -6,9 +6,11 @@
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, time
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
@@ -33,6 +35,9 @@ ASSIGNED = (MRStatus.placed,)
 PENDING = (MRStatus.awaiting_eligibility,)
 # מועד שעוד אפשר לשנות או לבטל (SESSION_TRANSITIONS: רק מ"פורסם" או "שונה")
 OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
+# בקשה במצב כזה, עם תוצאה ועם המועד עליה, נבחנה במועד הזה (או לא הגיעה אליו). "שובצה" לא כאן: תוצאת "לא הגיעה"
+# ממועד קודם נשארת על הבקשה גם אחרי שהיא שובצה למועד חדש (החלטה 1190)
+WITH_RESULT = (MRStatus.passed, MRStatus.failed, MRStatus.no_show, MRStatus.awaiting_session_choice)
 
 
 def _when(s: MakeupSlot) -> str:
@@ -64,6 +69,26 @@ def _check_date(d: date) -> None:
         bad("אי אפשר לקבוע מועד השלמה בתאריך שעבר")
 
 
+def has_results(db: Session, s: MakeupSlot) -> bool:
+    return any(mr.result is not None for mr in slot_examinees(db, s, WITH_RESULT))
+
+
+def is_editable(db: Session, s: MakeupSlot) -> bool:
+    """אפשר לשנות או לבטל: מועד פתוח שיומו לא עבר, ושעוד לא הוזנה בו תוצאה (החלטה 1190)."""
+    return s.status in OPEN_SESSION and s.date >= today() and not has_results(db, s)
+
+
+def ensure_not_started(db: Session, s: MakeupSlot) -> None:
+    """409 למועד שעבר או שכבר הוזנו בו תוצאות, גם אם הסטטוס עוד "פורסם" או "שונה": המועד נשאר פתוח עד
+    המשימה היומית, או עד שהוזנו התוצאות של כל המשובצות (החלטה 1190)."""
+    if has_results(db, s):
+        raise HTTPException(409, {"code": "session_has_results", "details": None,
+                                  "message_he": "כבר הוזנו תוצאות במועד הזה, ואי אפשר לשנות או לבטל אותו"})
+    if s.date < today():
+        raise HTTPException(409, {"code": "session_past", "details": None,
+                                  "message_he": "המועד כבר עבר, ואי אפשר לשנות או לבטל אותו"})
+
+
 # ---------------- יצירה ופרסום (026) ----------------
 
 def create_session(db: Session, d: date, t: time, subject_ids: list[int], event_ids: list[int],
@@ -92,7 +117,8 @@ class ChangePlan:
     keep: list[MakeupRequest] = field(default_factory=list)       # נשארות משובצות ומקבלות הודעה
     release: list[MakeupRequest] = field(default_factory=list)    # המבחן שלהן הוצא מהמועד ← חזרה לבחירת מועד
     over_limit: list[MakeupRequest] = field(default_factory=list)  # בתאריך החדש יהיו לה יותר מ-max_per_day
-    pending_release: list[MakeupRequest] = field(default_factory=list)  # ממתינות לאישור שהמבחן שלהן הוצא (M4)
+    # ממתינות לאישור שיאבדו את היום: כולן כשהתאריך זז (החלטה 971), ואחרת רק מי שהמבחן שלהן הוצא (M4)
+    pending_release: list[MakeupRequest] = field(default_factory=list)
     date_changed: bool = False
     targets_changed: bool = False
 
@@ -109,10 +135,13 @@ def plan_change(db: Session, s: MakeupSlot, d: date, t: time, subjects: list[Sub
             plan.release.append(mr)
             continue
         plan.keep.append(mr)
-        if d != s.date and len(makeups_on_day(db, mr.debt.student_id, d, exclude_mr=mr.id)) >= limit:
-            plan.over_limit.append(mr)
+    if d != s.date:
+        # כל המבחנים של התלמידה במועד עוברים יחד: סופרים אותם עם מה שכבר יש לה ביום החדש (החלטה 1192)
+        moving = Counter(mr.debt.student_id for mr in plan.keep)
+        over = {sid for sid, n in moving.items() if n + len(makeups_on_day(db, sid, d)) > limit}
+        plan.over_limit = [mr for mr in plan.keep if mr.debt.student_id in over]
     for mr in slot_examinees(db, s, PENDING):
-        if mr.debt.event_id not in event_ids and mr.debt.subject_id not in subject_ids:
+        if d != s.date or mr.debt.event_id not in event_ids and mr.debt.subject_id not in subject_ids:
             plan.pending_release.append(mr)
     return plan
 
@@ -140,6 +169,7 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
         bad("נימוק הוא שדה חובה")
     if s.status not in OPEN_SESSION:
         set_session_status(db, s, SlotStatus.changed, actor, reason)  # זורק 409 (מעבר אסור)
+    ensure_not_started(db, s)
     _check_date(d)
     subjects, events = _load_targets(db, subject_ids, event_ids)
     plan = plan_change(db, s, d, t, subjects, events)
@@ -159,13 +189,16 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
                 "exams": [x.title for x in events]})
     for mr in plan.release:
         _release(db, mr, actor, reason, f"המבחן ב{mr.debt.event.title} הוצא ממועד ההשלמה")
-    from .makeup_placement import release_pending
+    from .makeup_placement import cancel_changes_to, release_pending
     if day_moved:
         # בקשה שממתינה לאישור עם היום שזז: נשארת ממתינה בלי יום, והתלמידה מתבקשת לבחור יום אחר.
         # כך המרכזת לא תאשר שיבוץ לתאריך שהתלמידה לא בחרה, ובלי בדיקת max_per_day (החלטות 319, 971)
         release_pending(db, s, actor, reason)
     elif plan.pending_release:
         release_pending(db, s, actor, reason, only=plan.pending_release)
+    if plan.targets_changed and not day_moved:
+        # בקשת החלפה ליום הזה שהמבחן שלה הוצא: אין מה לאשר (החלטה 1191). כשהתאריך זז, release_pending מבטל את כולן
+        cancel_changes_to(db, s, actor, reason, unmatched_only=True)
     if plan.date_changed:
         # רק השעה השתנתה: גם מי שממתינה לאישור עם היום הזה מקבלת הודעה על השעה החדשה
         waiting = [] if day_moved else slot_examinees(db, s, PENDING)
@@ -191,6 +224,8 @@ def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
         bad("נימוק הוא שדה חובה")
     if s.status == SlotStatus.cancelled:  # "בוטל" שוב אינו מעבר ב-set_session_status, אבל ביטול כפול אסור
         raise InvalidMakeupTransition("makeup_session", s.status, SlotStatus.cancelled)
+    if s.status in OPEN_SESSION:  # "התקיים" ו"הושלם": 409 של מכונת המצבים, למטה
+        ensure_not_started(db, s)
     released = slot_examinees(db, s, ASSIGNED)
     set_session_status(db, s, SlotStatus.cancelled, actor, reason)  # 409 אם המועד כבר התקיים או בוטל
     mark_handled(db, "slot", s.id, actor, kind="missing_form")  # אין מועד, אין טופס חסר (החלטה 1030)
