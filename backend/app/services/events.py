@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ParticipantOrigin, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
@@ -20,6 +20,7 @@ from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
+from .published_changes import record_published_change
 from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, fmt_date, fmt_time
 
@@ -271,7 +272,8 @@ def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
     day_err = school_day_error(db, event.type, new_date)
     if day_err:
         return day_err
-    if event.type not in POSTPONE_TYPES:
+    if event.type not in POSTPONE_TYPES or event.type == EventType.external_exam:
+        # מבחן חיצוני: הגוף החיצוני מזיז אותו, והמוסד רק מתעד. "קבוע" ו"לא ניתן לדחייה" לא חוסמים (הצעת 18.12 §6.1)
         return None
     if new_date > event.date:
         if not event.postponable:
@@ -329,12 +331,16 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     adj = adjacent_coordinators(db, event, [old, new_date])
     event.date = new_date
     event.moved = True
-    record(db, "event", event.id, "שינוי תאריך" + (" (שרשרת)" if by_chain else ""), actor=actor,
-           typed_by=typed_by, old={"date": old}, new={"date": new_date}, reason=reason, approver=approver)
-    # הודעה לתלמידות: רק התאריך החדש, כמה שינויים מאוחדים להודעה אחת
+    record_published_change(db, event, "שינוי תאריך" + (" (שרשרת)" if by_chain else ""), actor=actor,
+                            typed_by=typed_by, old={"date": old}, new={"date": new_date}, reason=reason,
+                            approver=approver)
+    # הודעה לתלמידות: רק התאריך החדש, כמה שינויים מאוחדים להודעה אחת. הקדמה: גם צינתוק (הצעת 18.12 §6)
+    channels = ("in_app", "call") if new_date < old and app_settings.get("changes.call_on_advance", db) else ("in_app",)
     for s in students_of(db, participant_ids(event)):
-        notify(db, s, "event_moved", f"{event.title} הוזז", body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
-               link=student_event_link(event), group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)
+        notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
+               body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
+               link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
+               ref_type="event", ref_id=event.id)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
@@ -358,8 +364,8 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     adj = adjacent_coordinators(db, event, [event.date])
     old = event.status
     event.status = EventStatus.cancelled
-    record(db, "event", event.id, "ביטול", actor=actor, typed_by=typed_by, old={"status": old},
-           new={"status": event.status}, reason=reason)
+    record_published_change(db, event, "ביטול", actor=actor, typed_by=typed_by, old={"status": old},
+                            new={"status": event.status}, reason=reason)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_cancelled", f"{event.title} בוטל", body=f"היה אמור להתקיים ב-{fmt_date(event.date)}",
                group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)
@@ -368,8 +374,6 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
                channels=("digest",), ref_type="event", ref_id=event.id)
     for r in db.query(ApprovalRequest).filter_by(event_id=event.id, status=RequestStatus.pending).all():
         r.status = RequestStatus.cancelled
-    for p in db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending).all():
-        p.status = PostponeStatus.cancelled
     notify_kodesh_partner(db, event, actor, "ביטלה")
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
@@ -417,8 +421,8 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
         notify(db, s, "list_added", f"נוספת ל{EVENT_TYPE_LABEL[event.type.value]}: {event.title}",
                body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
                group_key=f"event-change-{event.id}")
-    record(db, "event", event.id, "שינוי רשימת נבחנות", actor=actor, typed_by=typed_by,
-           new={"added": added, "removed": removed, "pending": pending}, reason=reason)
+    record_published_change(db, event, "שינוי רשימת נבחנות", actor=actor, typed_by=typed_by,
+                            new={"added": added, "removed": removed, "pending": pending}, reason=reason)
     req = None
     if pending:
         rel = [f for f in findings if set(f.student_ids) & set(pending)]

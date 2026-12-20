@@ -346,7 +346,8 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     imp = svc.change_date_impact(db, e, body.date)
     findings = imp.pop("findings")
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-    chains = svc.chain_search(db, e, body.date) if a["has_clash"] and e.type in EXAM_TYPES else []
+    chains = (svc.chain_search(db, e, body.date)
+              if a["has_clash"] and e.type in EXAM_TYPES and e.type != EventType.external_exam else [])
     return {**imp, **a, "chains": chains}
 
 
@@ -364,7 +365,8 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         bad(err)
     findings = svc.check_event(db, e, on_date=body.date)
     requester = e.owner
-    others = svc.approvers_needed(findings, requester)
+    # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
+    others = set() if e.type == EventType.external_exam else svc.approvers_needed(findings, requester)
     if others:
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
