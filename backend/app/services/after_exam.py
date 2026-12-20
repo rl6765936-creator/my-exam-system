@@ -78,8 +78,11 @@ class _QuizBase(Template):
         return {"present": present, "result": None}, ""
 
     def key(self, row):
-        return (normalize_nid(row.get("ת\"ז")), (row.get("פריט") or "").strip(), parse_day(row.get("תאריך")),
-                (row.get("מקצוע") or "").strip())
+        # בלי ת"ז אין מפתח: שורות כאלה הן של תלמידות שונות, ולא "שורה כפולה" (FIX40, החלטה 1101)
+        nid = normalize_nid(row.get("ת\"ז"))
+        if not nid:
+            return None
+        return (nid, (row.get("פריט") or "").strip(), parse_day(row.get("תאריך")), (row.get("מקצוע") or "").strip())
 
     def classify(self, db, row, ctx):
         item = (row.get("פריט") or "").strip()
@@ -164,7 +167,8 @@ class MakeupResultsTemplate(Template):
     queue_unknown = False  # שורה לא מתאימה – שגיאה
 
     def key(self, row):
-        return (normalize_nid(row.get("ת\"ז")), (row.get("מבחן") or "").strip())
+        nid = normalize_nid(row.get("ת\"ז"))  # בלי ת"ז אין מפתח (FIX40, החלטה 1101)
+        return (nid, (row.get("מבחן") or "").strip()) if nid else None
 
     def _slot(self, db, ctx):
         slot = db.get(MakeupSlot, ctx.get("slot_id")) if isinstance(ctx.get("slot_id"), int) else None

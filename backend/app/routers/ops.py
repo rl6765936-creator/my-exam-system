@@ -45,18 +45,41 @@ IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.
                 "board": (Role.secretary,), "students": (Role.secretary,)}
 
 
+BAD_CONTEXT = "הקשר הייבוא לא תקין"
+
+
+def _import_context(context: str) -> dict:
+    """השדה context של ההעלאה: אובייקט JSON. כל ערך אחר – 400 ולא 500 (FIX40, החלטה 1100)."""
+    import json
+    try:
+        ctx = json.loads(context or "{}")
+    except ValueError:
+        bad(BAD_CONTEXT)
+    if not isinstance(ctx, dict):
+        bad(BAD_CONTEXT)
+    return ctx
+
+
+def _ctx_id(ctx: dict, key: str) -> int:
+    """מזהה מספרי חובה בהקשר הייבוא (למשל event_id בייבוא נוכחות)."""
+    v = ctx.get(key)
+    if isinstance(v, bool) or not isinstance(v, (int, str)) or not str(v).strip().isdigit():
+        bad(BAD_CONTEXT)
+    return int(v)
+
+
 @router.post("/imports/preview")
 async def import_preview(kind: str = Form(...), context: str = Form("{}"), file: UploadFile = File(...),
                          user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """העלאה: הקובץ נשמר ונרשם ייבוא. קובץ קטן מפוענח מיד; גדול – ברקע (processing=true, GET /imports/{id})."""
-    import json
     if kind not in IMPORT_ROLES or not has_role(user, *IMPORT_ROLES[kind]):
         forbid("אין הרשאה לייבוא מהסוג הזה")
-    ctx = json.loads(context or "{}")
+    ctx = _import_context(context)
     if kind == "attendance":
         from ..services.attendance import check_results_event
         from .attendance import event_for_results
-        check_results_event(event_for_results(db, user, int(ctx["event_id"])))
+        ctx["event_id"] = _ctx_id(ctx, "event_id")  # התבנית קוראת אותו מההקשר
+        check_results_event(event_for_results(db, user, ctx["event_id"]))
     exts = importer.template(kind).extensions  # לוח המבחנים: גם CSV (E8, החלטה 555)
     label = "קובץ Excel (xlsx)" + (" או CSV" if ".csv" in exts else "")
     _, content = await files.read_checked_upload(file, exts, label)
