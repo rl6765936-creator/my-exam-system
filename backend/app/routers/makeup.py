@@ -11,7 +11,8 @@ from ..models import (
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, in_coordinator_scope, in_scope, require_roles, scope_filter, sees_whole_institution,
+    STAFF, ManageScope, bad, forbid, in_coordinator_scope, in_scope, manage_scope, require_roles, scope_filter,
+    sees_whole_institution,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
@@ -35,7 +36,9 @@ def mr_out(mr: MakeupRequest) -> dict:
             "call_pref": mr.call_pref.value}
 
 
-def debt_out(d: Debt, with_requests=True) -> dict:
+def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User | None = None,
+             scope: ManageScope | None = None) -> dict:
+    """scope – הרשאות המשתמשת שכבר חושבו (manage_scope), לרשימה של הרבה חובות (FIX76)."""
     out = {"id": d.id, "student_id": d.student_id, "student": d.student.full_name, "national_id": d.student.national_id,
            "home_class": d.student.home_class.name if d.student.home_class else None,
            "student_status": d.student.status.value,
@@ -44,6 +47,9 @@ def debt_out(d: Debt, with_requests=True) -> dict:
            "reason_label": DEBT_REASON_LABEL[d.reason.value], "status": d.status.value,
            "status_label": DEBT_STATUS_LABEL[d.status.value], "teacher": d.teacher_name,
            "close_reason": d.close_reason, "created_at": d.created_at.isoformat()}
+    if db is not None and user is not None:
+        # אותו תנאי כמו POST /duties/{id}/close: גם מבחן בלי מקצוע, לפי בעלת האירוע (FIX67, החלטה 1373)
+        out["can_close"] = in_coordinator_scope(db, user, d.subject_id, d.event.owner_id, scope)
     if with_requests:
         out["requests"] = [mr_out(r) for r in d.requests]
         a = mk.active_request(d)
@@ -74,7 +80,8 @@ def list_debts(status: str = "open", subject_id: int | None = None, home_class_i
         # הסינון לפי כיתה במסד ולא בפייתון (FIX76)
         q = q.join(Debt.student).filter(Student.home_class_id == home_class_id)
     rows = q.options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
-    return [debt_out(d) for d in rows]
+    rights = manage_scope(db, user)
+    return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
 class ReasonIn(BaseModel):
@@ -98,13 +105,14 @@ def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session
         forbid("רק מרכזת המקצוע יכולה לסגור חובה")
     mk.close_manually(db, d, user, body.reason, body.kind)
     db.commit()
-    return debt_out(d)
+    return debt_out(d, db=db, user=user)
 
 
 @router.get("/students/{sid}/debts")
 def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
     rows = db.query(Debt).filter(Debt.student_id == sid).options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
-    return [debt_out(d) for d in rows]
+    rights = manage_scope(db, user)
+    return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
 # פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,

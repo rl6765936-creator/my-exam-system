@@ -263,13 +263,15 @@ def in_scope(db: Session, user: User, subject_id: int | None, owner_id: int | No
     return sees_whole_institution(user) or in_coordinator_scope(db, user, subject_id, owner_id)
 
 
-def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
-    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות ותפקיד-על."""
+def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None,
+                         scope: "ManageScope | None" = None) -> bool:
+    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות ותפקיד-על.
+    scope – מ-manage_scope, כשבודקים הרבה שורות ברצף (FIX76)."""
     if not has_role(user, Role.coordinator):
         return False
     if subject_id is not None:
-        return subject_id in my_subject_ids(db, user)
-    return owner_id is not None and owner_id in acting_ids(db, user)
+        return subject_id in (scope.subjects if scope else my_subject_ids(db, user))
+    return owner_id is not None and owner_id in (scope.acting if scope else acting_ids(db, user))
 
 
 # ---------- אירועים ----------
@@ -333,6 +335,19 @@ def manageable_events(db: Session, user: User, query: Query) -> Query:
     if is_secretary(user):
         conds.append(and_(Event.typed_by_id.isnot(None), Event.typed_by_id != Event.owner_id))
     return query.filter(or_(*conds))
+
+
+def can_view_results(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
+    """נוכחות ותוצאות של מבחן (020): מזכירה – כל מבחן; מרכזת – מבחן שהיא מנהלת או במקצוע שלה.
+    תפקיד-על לבדו לא מספיק. הלקוח מציג את הלשונית לפי אותו כלל (FIX67, החלטה 1371)."""
+    return (is_secretary(user) or can_manage_event(db, user, event, scope)
+            or (event.subject_id is not None
+                and event.subject_id in (scope.subjects if scope else my_subject_ids(db, user))))
+
+
+def can_upload_form(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
+    """טופס מבחן השלמה: מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
+    return is_secretary(user) or in_coordinator_scope(db, user, event.subject_id, event.owner_id, scope)
 
 
 def full_event_view(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:

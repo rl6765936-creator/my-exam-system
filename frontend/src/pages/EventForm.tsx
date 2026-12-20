@@ -268,7 +268,7 @@ export default function EventForm() {
         </div>
         <div className="stack">
           <LoadCalendar value={f.date} onPick={(d) => set('date', d)}
-            query={{ group: f.group, exclude, add, eventId: undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
+            query={{ group: f.group, exclude, add, eventId: undefined, excludeEventId: id ? Number(id) : undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
         </div>
       </div>
     </div>

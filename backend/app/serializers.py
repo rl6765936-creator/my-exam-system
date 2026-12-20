@@ -2,7 +2,10 @@
 from sqlalchemy.orm import Session
 
 from .models import Event, Student, User
-from .security import ManageScope, can_manage_event, full_event_view, has_role, is_secretary, user_roles
+from .security import (
+    ManageScope, can_manage_event, can_upload_form, can_view_results, full_event_view, has_role, is_secretary,
+    user_roles,
+)
 from .services.groups import group_name, participant_ids
 from .services.util import EVENT_STATUS_LABEL, EVENT_TYPE_LABEL, fmt_time
 
@@ -48,6 +51,9 @@ def event_out(db: Session, viewer: User, e: Event, *, scope: ManageScope | None 
             "internal_notes": e.internal_notes, "postponable": e.postponable,
             "max_postpone_days": e.max_postpone_days, "allow_advance": e.allow_advance,
             "max_advance_days": e.max_advance_days,
+            # מה השרת יתיר, כדי שהלקוח לא יציג לשונית או כפתור שנכשלים ב-403 (FIX67, החלטות 1371–1372)
+            "can_results": can_view_results(db, viewer, e, scope),
+            "can_upload_form": can_upload_form(db, viewer, e, scope),
             "typed_by": e.typed_by.full_name if e.typed_by and e.typed_by_id != e.owner_id else None,
             "needs_attention": e.needs_attention, "list_status": e.list_status.value,
             "files": [{"id": f.id, "name": f.name, "size": f.size} for f in e.files],
