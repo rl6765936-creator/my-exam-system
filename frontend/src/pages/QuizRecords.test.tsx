@@ -32,6 +32,7 @@ function renderPage(roles: string[], path = '/quiz-records') {
   const fetchMock = vi.fn(async (url: string) => {
     const path = String(url).replace(/^.*\/api/, '')
     if (path === '/imports/7') return json(VIEWING_IMPORT)
+    if (path === '/imports/8') return json({ ...VIEWING_IMPORT, import_id: 8, status: 'committed', can_commit: false })
     if (path.startsWith('/basedata')) return json({ subjects: [{ id: 3, name: 'תכנות' }], home_classes: [], specializations: [] })
     return json({ total: 2, items: ROWS })
   })
@@ -75,6 +76,13 @@ describe('בחנים ונוכחות בצפייה', () => {
     expect(await screen.findByText(T.imports.title('נוכחות בצפייה'))).toBeTruthy()
     expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/api/imports/7'))).toBe(true)
     await waitFor(() => expect(calls().at(-1)).toContain('kind=viewing'))
+  })
+
+  it('קישור לייבוא שכבר נשמר: מוצג שהוא נשמר, בלי כפתור שמירה ובלי "לבדיקה בלבד" (FIX60)', async () => {
+    renderPage(['coordinator'], '/quiz-records?import_id=8')
+    expect(await screen.findByText(T.imports.closed.committed)).toBeTruthy()
+    expect(screen.queryByText(T.imports.previewOnly)).toBeNull()
+    expect(screen.queryByText(T.imports.save)).toBeNull()
   })
 
   it('מרכזת ומזכירה רואות את אזור הייבוא; תפקיד-על רק צופה', async () => {

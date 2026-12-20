@@ -146,6 +146,7 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
 def _join_clashes(db: Session, student: Student, added: list[Event]) -> None:
     """בדיקת התנגשויות לתלמידה שנכנסה (עסקי §8.1 "רצה... בשינוי שיוך"), והודעה לבעלות ולמאשרות בסיכום."""
     for e, f in find_join_clashes(db, student, added):
+        assert f.event_id is not None  # find_join_clashes מסננת ממצאים בלי אירוע
         db.add(Clash(event_id=e.id, existing_event_id=f.event_id, kind=engine.CLASH, subkind=f.subkind,
                      student_ids=[student.id], source="join"))
         lo, hi = sorted((e.id, f.event_id))
