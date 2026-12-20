@@ -398,3 +398,25 @@ def test_production_server_starts_with_env_secrets():
     r = _import_main(APP_ENV="production", JWT_SECRET=GOOD_SECRET, FRONTEND_URL="exam-web.onrender.com",
                      CORS_ORIGINS="exam-web.onrender.com")
     assert r.returncode == 0, r.stderr
+
+
+def test_deployed_env_rejects_empty_frontend_url():
+    # FRONTEND_URL ריק ב-Render: בלי זה הקישורים במיילים יוצאים יחסיים (החלטה 943)
+    for empty in ("", "  ", "/"):
+        errs = Settings(app_env="production", jwt_secret="x" * 40, frontend_url=empty,
+                        cors_origins="https://a.org").deployment_errors()
+        assert any("FRONTEND_URL" in e for e in errs)
+
+
+def test_url_scheme_case_insensitive():
+    # HTTPS:// באותיות גדולות לא מקבל סכמה כפולה, ו-HTTP:// נחסם בסביבה פרוסה (החלטה 943)
+    assert with_scheme("HTTPS://exams.org/") == "HTTPS://exams.org"
+    errs = Settings(app_env="production", jwt_secret="x" * 40, frontend_url="HTTP://a.org",
+                    cors_origins="https://a.org").deployment_errors()
+    assert any("https" in e for e in errs)
+
+
+def test_placeholder_smtp_from_rejected_in_any_case():
+    s = Settings(app_env="production", jwt_secret="x" * 40, frontend_url="https://a.org", cors_origins="https://a.org",
+                 email_backend="smtp", smtp_host="smtp.a.org", smtp_password="p", smtp_from="Exams@Example.org")
+    assert any("SMTP_FROM" in e for e in s.deployment_errors())

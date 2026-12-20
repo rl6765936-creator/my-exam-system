@@ -31,7 +31,7 @@ PLACEHOLDER_SMTP_FROM = "exams@example.org"
 def with_scheme(url: str) -> str:
     """ב-Render מתקבל שם מארח בלי https:// – משלימים. בלי / בסוף. כתובת עם סכמה נשארת כמו שהיא (החלטה 940)."""
     url = url.strip().rstrip("/")
-    if url and not url.startswith(("http://", "https://")):
+    if url and not url.lower().startswith(("http://", "https://")):
         url = f"https://{url}"
     return url
 
@@ -126,10 +126,13 @@ class Settings:
             return errors
         if not self.jwt_secret or self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < self.min_secret_length:
             errors.append(f"JWT_SECRET חייב להיות מוגדר במשתני הסביבה, באורך {self.min_secret_length} תווים לפחות")
+        if not self.frontend_base:
+            # ריק = קישורים יחסיים במיילים ובאיפוס סיסמה (החלטה 943)
+            errors.append("FRONTEND_URL חייב להיות מוגדר במשתני הסביבה")
         for name in ("frontend_url", "cors_origins"):
             for url in str(getattr(self, name)).split(","):
                 url = url.strip()
-                if url.startswith("http://"):
+                if url.lower().startswith("http://"):
                     errors.append(f"{name.upper()} חייב להיות https: {url}")
         if self.email_backend not in ("console", "smtp"):
             errors.append(f"EMAIL_BACKEND לא מוכר: {self.email_backend} (console או smtp)")
@@ -137,7 +140,7 @@ class Settings:
             errors.append("SMTP_HOST חייב להיות מוגדר במשתני הסביבה")
         if self.email_backend == "smtp" and not self.smtp_password:
             errors.append("SMTP_PASSWORD חייב להיות מוגדר במשתני הסביבה")
-        if self.email_backend == "smtp" and parseaddr(self.smtp_from or "")[1] in ("", PLACEHOLDER_SMTP_FROM):
+        if self.email_backend == "smtp" and parseaddr(self.smtp_from or "")[1].lower() in ("", PLACEHOLDER_SMTP_FROM):
             errors.append("SMTP_FROM חייב להיות מוגדר במשתני הסביבה (כתובת השולחת של המוסד)")
         return errors
 
