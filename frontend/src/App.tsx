@@ -9,6 +9,7 @@ import { useApi } from './hooks'
 import { T } from './texts'
 import { Icon, ToastProvider } from './ui'
 import { useIdleLogout } from './idle'
+import { useRestDay } from './restDay'
 import { STUDENT_NAV } from './studentNav'
 import Login from './pages/Login'
 import ChangePassword from './pages/auth/ChangePassword'
@@ -44,8 +45,21 @@ import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
 import MySettings from './pages/MySettings'
 
+/** שבת וחג (החלטה 900): השרת סגור, ובמקום כל מסך מוצגת הודעה עם שעת הפתיחה. */
+function RestClosed({ message }: { message: string }) {
+  return (
+    <div className="card" style={{ maxWidth: 520, margin: '80px auto', textAlign: 'center' }}>
+      <h1>{T.app.restTitle}</h1>
+      <p>{message}</p>
+      <button className="btn" onClick={() => window.location.reload()}>{T.app.restRetry}</button>
+    </div>
+  )
+}
+
 export default function App() {
   const { me, loading } = useAuth()
+  const rest = useRestDay()
+  if (rest) return <RestClosed message={rest} />
   if (loading) return <div className="empty" style={{ margin: 60 }}>{T.app.loading}</div>
   return (
     <ToastProvider>

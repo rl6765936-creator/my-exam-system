@@ -10,6 +10,7 @@ from . import errors
 from .config import settings
 from .db import get_db
 from .monitoring import HTTPSOnlyMiddleware, init_sentry
+from .rest_guard import RestTimeMiddleware
 from .routers import attendance, calendar, conflicts, core, events, makeup, makeup_requests, makeup_sessions, ops, student
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 from .services import auto_sync as _sync  # noqa: F401  (E7: מאזיני הסנכרון האוטומטי)
@@ -40,6 +41,7 @@ init_sentry(settings)
 app = FastAPI(title="מערכת ניהול מבחנים", version="0.1.0")
 if settings.is_deployed:
     app.add_middleware(HTTPSOnlyMiddleware)
+app.add_middleware(RestTimeMiddleware)  # שבת וחג: ה-API סגור (החלטה 900). לפני CORS, כדי שגם ה-503 יקבל כותרות CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins(settings.cors_origins),

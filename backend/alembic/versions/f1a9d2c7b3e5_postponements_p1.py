@@ -7,7 +7,7 @@
 אחורה: האינדקס והעמודה נמחקים, ובקשות "לא טופלה" חוזרות ל"ממתינה"; ההגדרה יורדת.
 
 Revision ID: f1a9d2c7b3e5
-Revises: a7c3d9e1f201
+Revises: a600b5ab7e01
 Create Date: 2026-12-20 18:00:00
 
 """
@@ -18,7 +18,7 @@ from alembic import op
 
 
 revision: str = 'f1a9d2c7b3e5'
-down_revision: Union[str, Sequence[str], None] = 'a7c3d9e1f201'
+down_revision: Union[str, Sequence[str], None] = 'a600b5ab7e01'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
