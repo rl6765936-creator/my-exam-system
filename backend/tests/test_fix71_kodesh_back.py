@@ -4,6 +4,8 @@
 שהוזז לאותו יום (החלטה 834). המבחן שהוזז בוטל, או זז שוב ליום אחר, ואין לה עוד מבחן אחר ביום של מבחן הקודש: היא
 חוזרת לרשימת הנבחנות של מבחן הקודש ("טרם הוזן"), וחובת ההשלמה מתבטלת. אם כבר הוזנה תוצאה בהשלמה – לא משנים כלום.
 """
+import pytest
+
 from app.models import (
     AttendanceResult, AttStatus, Debt, DebtStatus, Event, History, MakeupRequest, MRResult, Notification,
 )
@@ -11,6 +13,8 @@ from app.services import events as ev_svc
 from app.services.groups import participant_ids
 
 from .test_chain import _event, _kodesh_chain, _user, no_availability  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("no_availability")
 
 
 def _executed(client, as_, db):
@@ -48,21 +52,21 @@ def _assert_back(db, k, debts):
         assert kinds.count("kodesh_back") == 1 and "debt_cancelled" not in kinds, kinds
 
 
-def test_moved_exam_cancelled_students_return_to_kodesh(client, as_, db, no_availability):
+def test_moved_exam_cancelled_students_return_to_kodesh(client, as_, db):
     d, a, k, debts = _executed(client, as_, db)
     ev_svc.cancel_event(db, a, "המורה חולה", _user(db, "miriam"))
     db.commit()
     _assert_back(db, k, debts)
 
 
-def test_moved_exam_moved_again_students_return_to_kodesh(client, as_, db, no_availability):
+def test_moved_exam_moved_again_students_return_to_kodesh(client, as_, db):
     d, a, k, debts = _executed(client, as_, db)
     ev_svc.apply_date_change(db, a, d[6], "שוב", _user(db, "miriam"))
     db.commit()
     _assert_back(db, k, debts)
 
 
-def test_still_another_exam_that_day_nothing_changes(client, as_, db, no_availability):
+def test_still_another_exam_that_day_nothing_changes(client, as_, db):
     d, a, k, debts = _executed(client, as_, db)
     # עוד מבחן של אותה קבוצה באותו יום: ההתנגשות עם מבחן הקודש נשארת
     _event(db, "miriam", d[3])
@@ -73,7 +77,7 @@ def test_still_another_exam_that_day_nothing_changes(client, as_, db, no_availab
     assert all(_att(db, k, x.student_id) == AttStatus.postponed for x in debts)
 
 
-def test_result_already_entered_in_makeup_nothing_changes(client, as_, db, no_availability):
+def test_result_already_entered_in_makeup_nothing_changes(client, as_, db):
     d, a, k, debts = _executed(client, as_, db)
     done = debts[0]
     # "לא הגיעה" להשלמה: כבר הוזנה תוצאה, והבקשה חזרה לבחירת מועד
