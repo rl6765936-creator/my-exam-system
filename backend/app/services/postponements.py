@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
@@ -23,7 +24,7 @@ from .events import POSTPONE_TYPES, student_event_link
 from .groups import participant_ids
 from .history import record
 from .makeup import create_debt, set_debt_status
-from .notify import notify
+from .notify import mark_handled, notify
 from .school_calendar import SchoolDays
 from .util import POSTPONE_STATUS_LABEL, fmt_date
 
@@ -102,8 +103,12 @@ def submit(db: Session, event: Event, student: Student, reason: str | None, reas
     r = PostponeRequest(student_id=student.id, event_id=event.id, reason=reason, reason_text=reason_text,
                         submitted_by_id=actor.id if by_secretary else None, urgent=urgent,
                         status=PostponeStatus.pending)
-    db.add(r)
-    db.flush()
+    try:
+        with db.begin_nested():  # לחיצה כפולה: האינדקס הייחודי עוצר את השנייה, והשגיאה נקייה
+            db.add(r)
+            db.flush()
+    except IntegrityError:
+        bad("כבר יש בקשת דחייה פעילה למבחן הזה")
     record(db, "postpone", r.id, "הוגשה בקשת דחייה" + (" (על ידי מזכירה)" if by_secretary else ""), actor=actor,
            new={"status": r.status, "reason": reason, "urgent": urgent})
     if by_secretary:
@@ -126,6 +131,7 @@ def cancel(db: Session, r: PostponeRequest, actor: User) -> None:
     if r.status != PostponeStatus.pending:
         bad("אפשר לבטל רק בקשה שממתינה")
     r.status = PostponeStatus.cancelled
+    mark_handled(db, "postpone", r.id, None, kind="postpone_new")
     record(db, "postpone", r.id,
            "התלמידה ביטלה" if actor.student_id == r.student_id else "המזכירות ביטלה בשם התלמידה",
            actor=actor, new={"status": r.status})
@@ -139,10 +145,13 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
     note = (note or "").strip() or None
     if not approve and not note:
         bad("דחייה מחייבת נימוק")
+    if approve:
+        _check_duty_allows_approval(db, r)  # לפני כל שינוי: אישור לא דורס חובה שכבר בטיפול או שנסגרה (החלטה 370)
     r.status = PostponeStatus.approved if approve else PostponeStatus.rejected
     r.decided_by_id = actor.id
     r.decision_note = note
     r.decided_at = now()
+    mark_handled(db, "postpone", r.id, actor, kind="postpone_new")
     record(db, "postpone", r.id, "אושרה" if approve else "נדחתה", actor=actor, reason=note, approver=actor,
            new={"status": r.status})
     if not approve:
@@ -152,11 +161,26 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
     # "נדחה באישור" במבחן המקורי (הדרך היחידה לכתוב אותו), ולא נספר כחוסר
     mark_postponed(db, r.event, r.student_id, actor)
     _release_old_duty(db, r, actor)
-    create_debt(db, r.student, r.event, DebtReason.postponement_approved, actor)
+    if create_debt(db, r.student, r.event, DebtReason.postponement_approved, actor) is None:
+        bad("אי אפשר לאשר: כבר יש חובה למבחן הזה")  # הגנה: הבדיקה שלפני האישור אמורה לתפוס את זה קודם
     notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} אושרה",
            body="אפשר לבחור מועד השלמה", link="/me/makeups", action_label="לבחירת מועד", ref_type="postpone",
            ref_id=r.id)
     bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
+
+
+def _check_duty_allows_approval(db: Session, r: PostponeRequest) -> None:
+    """אישור דורש שלא תהיה חובה לא מבוטלת למבחן, חוץ מ"נעדרה" פתוחה (היא מתבטלת באישור, `_release_old_duty`).
+    חובה בטיפול או שנסגרה: 400, כדי לא לדרוס את התוצאה ולא לשלוח "בחרי מועד" בלי חובה חדשה."""
+    for d in db.query(Debt).filter(Debt.student_id == r.student_id, Debt.event_id == r.event_id,
+                                   Debt.status != DebtStatus.cancelled).all():
+        if d.status == DebtStatus.open and d.reason != DebtReason.postponement_approved:
+            continue
+        if d.status == DebtStatus.in_progress:
+            bad("אי אפשר לאשר: כבר יש השלמה בטיפול למבחן הזה")
+        if d.status in (DebtStatus.closed_passed, DebtStatus.closed_manual):
+            bad("אי אפשר לאשר: החובה למבחן הזה כבר נסגרה")
+        bad("אי אפשר לאשר: כבר יש חובה למבחן הזה")
 
 
 def _release_old_duty(db: Session, r: PostponeRequest, actor: User) -> None:
@@ -175,6 +199,7 @@ def expire_unhandled(db: Session) -> dict:
     for r in (db.query(PostponeRequest).join(Event, Event.id == PostponeRequest.event_id)
               .filter(PostponeRequest.status == PostponeStatus.pending, Event.date <= today()).all()):
         r.status = PostponeStatus.expired
+        mark_handled(db, "postpone", r.id, None, kind="postpone_new")
         record(db, "postpone", r.id, "לא טופלה עד יום המבחן", actor=None, new={"status": r.status})
         notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} לא טופלה",
                body="המבחן מתקיים במועדו", link=student_event_link(r.event), ref_type="postpone", ref_id=r.id)
