@@ -59,8 +59,8 @@ export default function Admin() {
           </div>
           <div className="card row wrap">
             <b>{T.admin.newSubject}</b>
-            <input type="text" placeholder={T.admin.name} value={newSub.name} onChange={(e) => setNewSub({ ...newSub, name: e.target.value })} />
-            <select value={newSub.specialization_id} onChange={(e) => setNewSub({ ...newSub, specialization_id: e.target.value })}><option value="">{T.admin.noSpec}</option>{base.data.specializations.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            <input type="text" aria-label={T.admin.subjectName} placeholder={T.admin.name} value={newSub.name} onChange={(e) => setNewSub({ ...newSub, name: e.target.value })} />
+            <select aria-label={T.admin.colSpec} value={newSub.specialization_id} onChange={(e) => setNewSub({ ...newSub, specialization_id: e.target.value })}><option value="">{T.admin.noSpec}</option>{base.data.specializations.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
             <label className="check"><input type="checkbox" checked={newSub.is_kodesh} onChange={(e) => setNewSub({ ...newSub, is_kodesh: e.target.checked })} /> {T.admin.kodeshSubject}</label>
             <button className="btn primary" disabled={!newSub.name.trim()} onClick={async () => { if (await act(() => post('/admin/subjects', { ...newSub, specialization_id: newSub.specialization_id ? Number(newSub.specialization_id) : null }), T.admin.added)) { setNewSub({ name: '', specialization_id: '', is_kodesh: false }); base.reload() } }}>{T.admin.add}</button>
           </div>
@@ -75,8 +75,8 @@ export default function Admin() {
           </div>
           <div className="card row wrap">
             <b>{T.admin.newSpec}</b>
-            <input type="text" placeholder={T.admin.name} value={newSpec.name} onChange={(e) => setNewSpec({ ...newSpec, name: e.target.value })} />
-            <input type="color" value={newSpec.color} onChange={(e) => setNewSpec({ ...newSpec, color: e.target.value })} />
+            <input type="text" aria-label={T.admin.specName} placeholder={T.admin.name} value={newSpec.name} onChange={(e) => setNewSpec({ ...newSpec, name: e.target.value })} />
+            <input type="color" aria-label={T.admin.specColor} value={newSpec.color} onChange={(e) => setNewSpec({ ...newSpec, color: e.target.value })} />
             <button className="btn primary" disabled={!newSpec.name.trim()} onClick={async () => { if (await act(() => post('/admin/specializations', newSpec), T.admin.addedFem)) { setNewSpec({ name: '', color: '#2f7d6d' }); base.reload() } }}>{T.admin.add}</button>
           </div>
         </>

@@ -20,8 +20,8 @@ export function OldDebts() {
         <button className="btn" onClick={() => act(() => download(`/reports/old-debts?${q}&export=true`, T.reports.exportFile))}>{T.reports.export}</button>
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>
-        <select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">{T.reports.allSubjects}</option>{base.data?.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        <select value={hc} onChange={(e) => setHc(e.target.value)}><option value="">{T.reports.allClasses}</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        <select aria-label={T.reports.colSubject} value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">{T.reports.allSubjects}</option>{base.data?.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        <select aria-label={T.reports.colClass} value={hc} onChange={(e) => setHc(e.target.value)}><option value="">{T.reports.allClasses}</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       </div>
       {!data ? <Loading error={error} /> : !data.rows.length ? <Empty>{T.reports.empty}</Empty> : (
         <div className="t-wrap">

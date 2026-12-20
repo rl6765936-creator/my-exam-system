@@ -195,11 +195,11 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       )}
       <div className="t-wrap">
         <table className="t">
-          <thead><tr>{canChange && <th />}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th />}</tr></thead>
+          <thead><tr>{canChange && <th><span className="sr-only">{T.eventPage.removeFromList}</span></th>}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th><span className="sr-only">{T.eventPage.postponeTitle}</span></th>}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
               <tr key={p.student_id} className={p.manually_excluded ? 'dimmed' : undefined}>
-                {canChange && <td>{!p.manually_excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
+                {canChange && <td>{!p.manually_excluded && <input type="checkbox" aria-label={T.eventPage.removeStudent(p.name)} checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
                 <td className="num">{maskNationalId(p.national_id)}</td>
                 <td>{p.home_class}</td>
@@ -244,7 +244,7 @@ function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSe
   return (
     <Modal title={T.participants.addModalTitle} onClose={onClose}>
       <div className="stack">
-        <input type="search" placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
+        <input type="search" aria-label={T.participants.search} placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
         <div style={{ maxHeight: 260, overflow: 'auto', columns: 2 }}>
           {shown.map((s) => (
             <label key={s.student_id} className="check" style={{ display: 'flex' }}>
@@ -299,7 +299,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         ))}
         {has('super_role') && (
           <div className="stack-sm">
-            <textarea placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
+            <textarea aria-label={T.eventPage.notePlaceholder} placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
             <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), T.eventPage.noteSaved)) { setNote(''); reload() } }}>{T.eventPage.saveNote}</button>
           </div>
         )}

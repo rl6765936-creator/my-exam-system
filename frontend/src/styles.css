@@ -248,6 +248,7 @@ table.t tr:hover td { background: #fbfbf3; }
 .ev .ev-t { font-weight: 600; display: flex; gap: 4px; align-items: center; }
 .ev .ev-s { color: var(--ink-2); font-size: 13px; }
 .slot-chip { border: 1.5px dashed var(--ink); padding: 2px 6px; font-size: 13px; background: var(--olive-soft); cursor: pointer; }
+button.slot-chip { text-align: start; }
 .month { display: grid; grid-template-columns: repeat(7, 1fr); border: 2px solid var(--ink); background: var(--sheet); box-shadow: var(--shadow); }
 .month .mh { padding: 6px 8px; font-weight: 600; font-size: 15px; border-bottom: 2px solid var(--ink); background: var(--sheet-2); }
 .month .md { min-height: 118px; border-left: 1.5px solid var(--rule); border-bottom: 1.5px solid var(--rule); padding: 4px; display: flex; flex-direction: column; gap: 3px; }
