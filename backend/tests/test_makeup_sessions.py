@@ -276,13 +276,16 @@ def test_change_moves_voice_call(db):
     mr = _placed(db, s)
     db.commit()
     from app.models import VoiceCallItem
-    before = {i.call.send_date for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
+    before = {i.id for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
     new_day = _day(db)
     ms.change_session(db, s, new_day, s.time, [x.id for x in s.subjects], [], "שינוי", _user(db, SEC))
     db.commit()
-    after = {i.call.send_date for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
+    after = db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False).all()
     if before:  # צינתוק דלוק כברירת מחדל (voice.enabled_by_default)
-        assert after and after != before and max(after) < new_day
+        # הפריט הישן בוטל ונוצר פריט ליום החדש. השיחה יכולה להיות שיחה קיימת של התלמידה, שיוצאת מוקדם יותר
+        # (צינתוק אחד לתלמידה, החלטה 1101) – אבל תמיד לפני היום החדש
+        assert after and not before & {i.id for i in after}
+        assert max(i.call.send_date for i in after) < new_day
 
 
 def test_removing_subject_releases_its_examinees(client, as_, db):
