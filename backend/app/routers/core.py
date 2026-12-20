@@ -463,15 +463,21 @@ class SettingIn(BaseModel):
     value: Any = None
 
 
+# FIX36 (#289, החלטה 1060): גם מזכירה, אבל רק להגדרות שב-app_settings.SECRETARY_EDITABLE (צינתוק סוף השנה)
+SETTINGS_EDITORS = require_roles(Role.super_role, Role.secretary)
+
+
 @router.get("/settings")
-def settings_list(user: User = Depends(SUPER), db: Session = Depends(get_db)):
-    return app_settings.listing(db)
+def settings_list(user: User = Depends(SETTINGS_EDITORS), db: Session = Depends(get_db)):
+    return [x for x in app_settings.listing(db) if app_settings.can_edit(user, x["key"])]
 
 
 @router.put("/settings/{key}")
-def settings_update(key: str, body: SettingIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+def settings_update(key: str, body: SettingIn, user: User = Depends(SETTINGS_EDITORS), db: Session = Depends(get_db)):
     if key not in app_settings.REGISTRY:
         raise HTTPException(404, "הגדרה לא מוכרת")
+    if not app_settings.can_edit(user, key):
+        forbid()
     try:
         app_settings.set_value(db, key, body.value, actor=user)
     except app_settings.SettingError as exc:
