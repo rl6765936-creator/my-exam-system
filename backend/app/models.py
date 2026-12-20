@@ -168,12 +168,12 @@ class Note(Base):
 
 
 class Availability(Base):
-    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה)."""
-    __tablename__ = "availability"
+    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה). טכנולוגי §4.1 – הטבלה coordinator_availability (E4, החלטה 501)."""
+    __tablename__ = "coordinator_availability"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
     unavailable_until: Mapped[date] = mapped_column(Date)
-    substitute_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    substitute_id: Mapped[int] = mapped_column("substitute_user_id", ForeignKey("users.id"), nullable=False)
     substitute: Mapped[User] = relationship(foreign_keys=[substitute_id])
 
 
@@ -534,6 +534,8 @@ class Event(Base):
     list_pending_since: Mapped[date | None] = mapped_column(Date)
     list_secretary_reminded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # הבחירה בתיבה "לעדכן את התלמידות" בתיקון הפרטים האחרון (טכנולוגי §4.3, עסקי §12 #8, החלטה 527)
+    notify_students_on_edit: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
 
     owner: Mapped[User] = relationship(foreign_keys=[owner_id])
     typed_by: Mapped[User | None] = relationship(foreign_keys=[typed_by_id])
@@ -632,13 +634,18 @@ class ApprovalRequest(Base):
     status: Mapped[RequestStatus] = mapped_column(E(RequestStatus), default=RequestStatus.pending)
     clashes: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # E4 (#154): מתי התזכורת (חצי מזמן התגובה, בשעות של ימי לימודים), ומתי ולמה נסגרה
+    reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    close_reason: Mapped[str | None] = mapped_column(Text)
     event: Mapped[Event] = relationship()
     requester: Mapped[User] = relationship()
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
 
 
 class ApprovalDecision(Base):
-    __tablename__ = "approval_decisions"
+    """קול של מאשרת בבקשה. טכנולוגי §4.4 – הטבלה approval_votes (E4, החלטה 501)."""
+    __tablename__ = "approval_votes"
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     approver_id: Mapped[int] = mapped_column(ForeignKey("users.id"))  # המאשרת המקורית
@@ -1185,3 +1192,33 @@ class GradReminderRecipient(Base):
     removed: Mapped[bool] = mapped_column(Boolean, default=False)
     removed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     student: Mapped[Student] = relationship()
+
+
+# ---------------- שינויים באירוע (E6, #155) ----------------
+
+class ChangeType(str, enum.Enum):
+    """סוג שינוי באירוע שפורסם (טכנולוגי §4.4)."""
+    date = "date"  # שינוי תאריך
+    cancel = "cancel"  # ביטול
+    participants = "participants"  # שינוי רשימת נבחנות
+    details = "details"  # תיקון פרטים (שם, תיאור, משך, מורה, קבצים, הערות, שעה באותו יום)
+
+
+class EventChange(Base):
+    """שינוי באירוע אחרי הפרסום (טכנולוגי §4.4): בסיס ל"הוזז" ולדוח השינויים.
+
+    כותבים רק דרך services/event_edit.record_change, שרושמת גם את audit_log באותה טרנזקציה (החלטה 526).
+    """
+    __tablename__ = "event_changes"
+    __table_args__ = (CheckConstraint(_in_values("change_type", ChangeType), name="ck_event_changes_change_type"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    change_type: Mapped[ChangeType] = mapped_column(E(ChangeType))
+    old_value: Mapped[dict | None] = mapped_column(JSON)
+    new_value: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
+    approval_request_id: Mapped[int | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="SET NULL"))
+    notify_students: Mapped[bool | None] = mapped_column(Boolean)  # בתיקון פרטים: האם נשלח עדכון לתלמידות
+    actor_id: Mapped[int | None] = mapped_column("actor_user_id", ForeignKey("users.id"))  # בשם מי
+    typed_by_id: Mapped[int | None] = mapped_column("typed_by_user_id", ForeignKey("users.id"))  # מי הקלידה
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

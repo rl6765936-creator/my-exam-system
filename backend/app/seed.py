@@ -21,6 +21,7 @@ from .models import (
 from .security import hash_password
 from .services import after_exam as ae
 from .services import app_settings
+from .services import approvals
 from .services import events as ev
 from .services import makeup as mk
 from .services import postponements
@@ -42,6 +43,11 @@ LAST = ["כהן", "לוי", "פרידמן", "גולדברג", "רוזנברג", 
 
 
 def reset():
+    # טבלאות ששמן שונה ב-E4 (החלטה 501): approval_decisions -> approval_votes,
+    # availability -> coordinator_availability. במסד שכבר נבנה לפני השינוי הן נשארות,
+    # ו-drop_all (שמכיר רק את השמות החדשים) נכשל על המפתח הזר שלהן. לכן מוחקים אותן קודם.
+    with engine.begin() as c:
+        c.execute(text("DROP TABLE IF EXISTS approval_decisions, availability CASCADE"))
     Base.metadata.drop_all(engine)
     with engine.begin() as c:
         c.execute(text("DROP TABLE IF EXISTS alembic_version"))
@@ -243,8 +249,8 @@ def run():
     clash_ev = mkevent(chana, EventType.internal_exam, "עיצוב גרפי – מבחן עיוני", sub["עיצוב גרפי"], SP, S["מחשבים"].id,
                        up["exam_ms"].date, status=EventStatus.pending_approval, teacher_name="הגב' אורן")
     findings = ev.check_event(db, clash_ev)
-    ev.create_request(db, event=clash_ev, kind=ev.RequestKind.create, findings=findings, requester=chana, reason=None,
-                      urgent_flag=False)
+    approvals.create_approval_request(db, event=clash_ev, kind=ev.RequestKind.create, findings=findings, requester=chana,
+                                      urgent=False)
 
     # ---------- התראות לתלמידות על המבחנים החדשים ----------
     from .services.notify import notify

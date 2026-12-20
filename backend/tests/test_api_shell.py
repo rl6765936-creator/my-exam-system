@@ -100,7 +100,7 @@ AREAS = [
     ("coordinator", "/api/home/coordinator", {"coordinator"}),
     ("secretary", "/api/home/secretary", {"secretary", "super_secretary"}),
     ("admin", "/api/admin/users", {"super_secretary"}),
-    ("staff", "/api/board?start=2026-01-01&end=2026-01-31", {"coordinator", "secretary", "super_secretary", "management"}),
+    ("staff", "/api/calendar/central?start=2026-01-01&end=2026-01-31", {"coordinator", "secretary", "super_secretary", "management"}),
 ]
 
 
