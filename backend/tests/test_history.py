@@ -125,9 +125,9 @@ def test_permissions_per_role(client, as_, db):
         ("miriam", "setting", 0, 403),
         ("sara", "event", other.id, 200),  # מזכירה – הכול (ברירת המחדל של שאלה 9)
         ("sara", "user", _user(db, "miriam").id, 200),
-        ("rivka", "setting", 0, 200),  # מזכירת-על
-        ("hanhala", "event", other.id, 200),  # הנהלה – אירועים וחובות
-        ("hanhala", "user", _user(db, "miriam").id, 403),
+        ("rivka", "setting", 0, 200),  # מזכירה ותפקיד-על
+        ("hanhala", "event", other.id, 200),  # תפקיד-על לבד – כל המוסד (#201)
+        ("hanhala", "user", _user(db, "miriam").id, 200),
     ]
     for username, etype, eid, code in cases:
         r = client.get(f"/api/history/{etype}/{eid}", headers=as_(username))

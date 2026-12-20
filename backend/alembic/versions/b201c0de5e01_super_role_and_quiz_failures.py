@@ -43,8 +43,9 @@ def _up(roles: list) -> list:
 
 
 def _down(roles: list) -> list:
-    """הדרך חזרה: תפקיד-על + מזכירה -> מזכירת-על. תפקיד-על לבד אין לו מקבילה ונמחק; חשבון הנהלה שהושבת נשאר מושבת."""
-    if "super_role" not in roles:
+    """הדרך חזרה: תפקיד-על + מזכירה -> מזכירת-על. תפקיד-על בלי מזכירה נשאר כמו שהוא (הקוד הישן מתעלם ממנו),
+    כדי שמעבר אחורה וקדימה לא ימחק אותו. חשבון הנהלה שהושבת נשאר מושבת."""
+    if "super_role" not in roles or "secretary" not in roles:
         return roles
     rest = [r for r in roles if r != "super_role"]
     return [("super_secretary" if r == "secretary" else r) for r in rest]

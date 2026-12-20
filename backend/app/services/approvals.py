@@ -496,7 +496,9 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
         if mine or can_view_request(db, user, req):
             _closed(req)
         forbid()
-    if not mine and is_super(user):
+    # מזכירה שהיא גם תפקיד-על ומאשרת כשהמרכזת לא ענתה – אישור של המזכירות (החלטה 505), בלי חובת סיבה
+    as_secretary = is_secretary(user) and decision == "approved" and secretary_may_approve(db, req)
+    if not mine and is_super(user) and not as_secretary:
         return _vote_by_super(db, req, user, decision, note)
     by_secretary = not mine and is_secretary(user)
     if by_secretary:

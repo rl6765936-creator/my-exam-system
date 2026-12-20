@@ -408,8 +408,8 @@ def test_history_permissions_per_role(client, as_, db):
     s = db.query(MakeupSlot).first()
     expect = {
         ("debt", d.id): {"sara": 200, "rivka": 200, coord.username: 200, other: 403, "hanhala": 200, "talmida": 403},
-        ("makeup_request", mr.id): {"sara": 200, coord.username: 200, other: 403, "hanhala": 403, "talmida": 403},
-        ("slot", s.id): {"sara": 200, coord.username: 200, other: 200, "hanhala": 403, "talmida": 403},
+        ("makeup_request", mr.id): {"sara": 200, coord.username: 200, other: 403, "hanhala": 200, "talmida": 403},
+        ("slot", s.id): {"sara": 200, coord.username: 200, other: 200, "hanhala": 200, "talmida": 403},
     }
     for (etype, eid), by_user in expect.items():
         for username, status in by_user.items():

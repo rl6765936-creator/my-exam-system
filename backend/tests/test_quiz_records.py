@@ -13,7 +13,8 @@ from openpyxl import Workbook
 from app.clock import today
 from app.models import ImportJob, QuizRecord, Student
 
-HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]
+HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]  # צפייה, וגם קובץ בחנים בתבנית הישנה
+QUIZ_HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע"]  # בחנים (ט6, #201): רק מי שלא עברה, בלי ציון
 PAST = (today() - timedelta(days=3)).isoformat()
 
 
@@ -35,7 +36,7 @@ def _item():
     return f"פריט {uuid.uuid4().hex[:8]}"
 
 
-def _upload(client, h, rows, kind="quiz", name="quiz.xlsx"):
+def _upload(client, h, rows, kind="viewing", name="quiz.xlsx"):  # ברירת המחדל: צפייה (עם נכחה)
     r = client.post("/api/imports/preview", headers=h, data={"kind": kind, "context": "{}"},
                     files={"file": (name, _xlsx(rows))})
     assert r.status_code == 200, r.text
@@ -59,14 +60,20 @@ def test_template_saves_records_of_its_kind_linked_to_the_import(client, as_, db
     a, b, _ = _students(db)
     item = _item()
     h = as_("chana")
-    p = _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "כן"],
-                            [b.national_id, item, PAST, "תכנות", "חסרה"]], kind=kind)
+    if kind == "quiz":  # בחנים: רק מי שלא עברה (ט6)
+        rows = [QUIZ_HEAD, [a.national_id, item, PAST, "תכנות"], [b.national_id, item, PAST, "תכנות"]]
+    else:
+        rows = [HEAD, [a.national_id, item, PAST, "תכנות", "כן"], [b.national_id, item, PAST, "תכנות", "חסרה"]]
+    p = _upload(client, h, rows, kind=kind)
     assert len(p["ok"]) == 2 and not p["errors"]
     assert _commit(client, h, p)["saved"] == 2
     db.expire_all()
     recs = {r.student_id: r for r in db.query(QuizRecord).filter(QuizRecord.item_name == item)}
     assert {r.kind for r in recs.values()} == {kind}
-    assert recs[a.id].present is True and recs[b.id].present is False
+    if kind == "quiz":
+        assert recs[a.id].passed is False and recs[b.id].passed is False
+    else:
+        assert recs[a.id].present is True and recs[b.id].present is False
     assert {r.import_id for r in recs.values()} == {p["import_id"]}
     assert recs[a.id].date.isoformat() == PAST
 
@@ -77,7 +84,7 @@ def test_template_xlsx_has_the_import_columns(client, as_, kind):
     r = client.get(f"/api/imports/templates/{kind}.xlsx", headers=as_("chana"))
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
-    assert [c.value for c in ws[1]] == HEAD
+    assert [c.value for c in ws[1]] == (QUIZ_HEAD if kind == "quiz" else HEAD)
 
 
 def test_presence_values(client, as_, db):
@@ -85,15 +92,49 @@ def test_presence_values(client, as_, db):
     item = _item()
     p = _upload(client, as_("chana"), [HEAD, [a.national_id, item, PAST, "תכנות", "נכחה"],
                                        [b.national_id, item, PAST, "תכנות", "לא"],
-                                       [c.national_id, item, PAST, "תכנות", "אולי"]])
+                                       [c.national_id, item, PAST, "תכנות", "אולי"]], kind="viewing")
     assert {(o["data"]["student_id"], o["data"]["present"]) for o in p["ok"]} == {(a.id, True), (b.id, False)}
     assert _reasons(p) == ["ערך לא מוכר בעמודה נכחה (כן / לא)"]
 
 
 def test_empty_presence_is_an_error_not_an_absence(client, as_, db):
     a, *_ = _students(db)
-    p = _upload(client, as_("chana"), [HEAD, [a.national_id, _item(), PAST, "תכנות", ""]])
+    p = _upload(client, as_("chana"), [HEAD, [a.national_id, _item(), PAST, "תכנות", ""]], kind="viewing")
     assert not p["ok"] and _reasons(p) == ["חסר ערך בעמודה נכחה (כן / לא)"]
+
+
+# ---------- בחנים בלי ציונים (ט6, #201) ----------
+
+def test_quiz_import_without_grade_column_records_only_failures(client, as_, db):
+    """הקובץ: רק התלמידות שלא עברו, בלי עמודת ציון ובלי נוכחות. כל שורה נרשמת כ"לא עברה", בלי ציון."""
+    a, b, _ = _students(db)
+    item = _item()
+    h = as_("chana")
+    p = _upload(client, h, [QUIZ_HEAD, [a.national_id, item, PAST, "תכנות"], [b.national_id, item, PAST, "תכנות"]],
+                kind="quiz")
+    assert len(p["ok"]) == 2 and not p["errors"], p
+    assert _commit(client, h, p)["saved"] == 2
+    db.expire_all()
+    recs = db.query(QuizRecord).filter(QuizRecord.item_name == item).all()
+    assert {(r.student_id, r.passed, r.present, r.grade) for r in recs} == {(a.id, False, None, None),
+                                                                             (b.id, False, None, None)}
+    out = _records(client, h, kind="quiz", q=item)
+    assert out["total"] == 2 and {r["passed"] for r in out["items"]} == {False}
+
+
+def test_quiz_file_in_the_old_template_is_still_accepted(client, as_, db):
+    """קובץ בחנים ישן עם "נכחה" (ועם ציון): "לא" נרשמת כמי שלא עברה, "כן" לא נרשמת, והציון לא נשמר."""
+    a, b, c = _students(db)
+    item = _item()
+    h = as_("chana")
+    p = _upload(client, h, [HEAD + ["ציון"], [a.national_id, item, PAST, "תכנות", "כן", 90],
+                            [b.national_id, item, PAST, "תכנות", "לא", 40],
+                            [c.national_id, item, PAST, "תכנות", "אולי", 70]], kind="quiz")
+    assert _reasons(p) == ["ערך לא מוכר בעמודה נכחה (כן / לא)"]
+    assert _commit(client, h, p)["saved"] == 1
+    db.expire_all()
+    recs = db.query(QuizRecord).filter(QuizRecord.item_name == item).all()
+    assert [(r.student_id, r.passed, r.grade) for r in recs] == [(b.id, False, None)]
 
 
 def test_missing_item_is_an_error(client, as_, db):
@@ -262,14 +303,14 @@ def test_records_list_shows_what_was_imported(client, as_, db):
     item = _item()
     h = as_("chana")
     p = _upload(client, h, [HEAD, [a.national_id, item, PAST, "תכנות", "כן"],
-                            [b.national_id, item, PAST, "תכנות", "לא"]], name="בחנים-דצמבר.xlsx")
+                            [b.national_id, item, PAST, "תכנות", "לא"]], name="בחנים-דצמבר.xlsx", kind="viewing")
     _commit(client, h, p)
-    out = _records(client, h, kind="quiz", q=item)
+    out = _records(client, h, kind="viewing", q=item)
     rows = sorted(out["items"], key=lambda r: r["student_id"])
     assert out["total"] == 2
     assert [(r["student_id"], r["present"]) for r in rows] == [(a.id, True), (b.id, False)]
     r = rows[0]
-    assert r["item"] == item and r["subject"] == "תכנות" and r["date"] == PAST and r["kind"] == "quiz"
+    assert r["item"] == item and r["subject"] == "תכנות" and r["date"] == PAST and r["kind"] == "viewing"
     assert r["student"] == a.full_name and r["national_id"] == a.national_id
     assert r["import_id"] == p["import_id"] and r["filename"] == "בחנים-דצמבר.xlsx"
 

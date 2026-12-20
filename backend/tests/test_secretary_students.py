@@ -168,8 +168,8 @@ def test_write_endpoints_only_for_secretaries(client, as_, db, who):
         assert r.status_code == expected, f"{who} {method} {url}: {r.status_code} {r.text[:200]}"
 
 
-def test_super_secretary_adds_and_edits(client, as_, db, cleanup):
-    """מזכירת-על יורשת את ההוספה והעריכה של המזכירה."""
+def test_secretary_with_super_role_adds_and_edits(client, as_, db, cleanup):
+    """מזכירה שיש לה גם תפקיד-על (לשעבר מזכירת-על) מוסיפה ועורכת כמו כל מזכירה."""
     h = as_(SUPER)
     r = client.post("/api/students", headers=h, json=_body())
     assert r.status_code == 200, r.text

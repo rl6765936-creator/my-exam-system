@@ -345,7 +345,7 @@ def test_failed_email_is_not_recorded_and_items_wait(db, monkeypatch, make_user)
 
 # ---------- רק מרכזות (הרשאות בשרת) ----------
 
-@pytest.mark.parametrize("role", ["secretary", "super_secretary", "management", "student"])
+@pytest.mark.parametrize("role", ["secretary", "super_role", "student"])
 def test_only_coordinators_get_digest(db, rec, make_user, role):
     u = make_user(role)
     _digest_note(db, u, "התראה לסיכום")

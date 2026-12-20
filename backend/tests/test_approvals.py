@@ -523,7 +523,7 @@ ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "hanhala")
 
 @pytest.mark.parametrize("who", ALL)
 def test_pending_and_mine_by_role(client, as_, who):
-    for url, allowed in (("/api/approvals/pending", {"miriam", "bracha", "sara", "rivka"}),
+    for url, allowed in (("/api/approvals/pending", {"miriam", "bracha", "sara", "rivka", "hanhala"}),
                          ("/api/approvals/mine", {"miriam", "bracha", "sara", "rivka"})):
         r = client.get(url, headers=as_(who))
         assert r.status_code == (200 if who in allowed else 403), (who, url, r.text)
@@ -532,15 +532,15 @@ def test_pending_and_mine_by_role(client, as_, who):
 def test_request_detail_vote_and_cancel_permissions(client, as_, db, no_availability):
     d = _day(db)
     req, _ = _request(client, as_, db, d)
-    # צפייה: המבקשת, המאשרת, מזכירות; לא מרכזת אחרת, לא תלמידה, לא הנהלה
+    # צפייה: המבקשת, המאשרת, מזכירות ותפקיד-על (#201); לא מרכזת אחרת, לא תלמידה
     for who, code in (("chana", 200), ("miriam", 200), ("sara", 200), ("rivka", 200), ("dvora", 403),
-                      ("talmida", 403), ("hanhala", 403)):
+                      ("talmida", 403), ("hanhala", 200)):
         assert client.get(f"/api/approvals/{req.id}", headers=as_(who)).status_code == code, who
-    # הצבעה: רק מרכזת שהבקשה ממתינה לה
+    # הצבעה: רק מרכזת שהבקשה ממתינה לה (תפקיד-על – רק בדחוף או באיחור; הבקשה כאן רגילה וחדשה)
     for who, code in (("talmida", 403), ("sara", 403), ("hanhala", 403), ("dvora", 403), ("chana", 403)):
         r = client.post(f"/api/approvals/{req.id}/vote", headers=as_(who), json={"decision": "approved"})
         assert r.status_code == code, (who, r.text)
-    # ביטול: המבקשת (או מזכירה שמנהלת את האירוע בשמה); לא המאשרת, לא תלמידה, לא הנהלה
+    # ביטול: המבקשת (או מזכירה שמנהלת את האירוע בשמה); לא המאשרת, לא תלמידה, לא תפקיד-על
     for who in ("miriam", "talmida", "hanhala"):
         assert client.post(f"/api/approvals/{req.id}/cancel", headers=as_(who)).status_code == 403, who
     assert client.get("/api/approvals/999999", headers=as_("chana")).status_code == 404

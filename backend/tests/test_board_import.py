@@ -136,7 +136,28 @@ def test_template_has_all_board_columns(client, as_):
     r = client.get("/api/imports/templates/board.xlsx", headers=as_(SEC))
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
-    assert [c.value for c in ws[1]] == HEADER
+    assert [c.value for c in ws[1]] == HEADER + ["משך משוער"]  # ט11 (#201): עמודת רשות, בשעות
+
+
+def test_estimated_duration_column_is_saved_as_the_event_duration(client, as_, db):
+    """ט11 (#201): "משך משוער" בשעות, לא חובה. נשמר כמשך האירוע (בדקות); ריק – בלי משך; לא מספר – שגיאה."""
+    d = _day(db, 51)
+    head = HEADER + ["משך משוער"]
+    p = _preview(client, as_, [head, ["מבחן פנימי", "תכנות", "מחשבים", d.isoformat(), "09:00", _teacher(), 0, 2],
+                               ["הגשה", "פרויקט גמר", "מחשבים", d.isoformat(), "13:00", _teacher(), 0, "1.5"],
+                               ["הגשה", "פרויקט צד", "מחשבים", d.isoformat(), "14:00", _teacher(), 0, None],
+                               ["הגשה", "פרויקט שגוי", "מחשבים", d.isoformat(), "15:00", _teacher(), 0, "הרבה"]])
+    assert [e["reason"] for e in p["errors"]] == ["משך משוער צריך להיות מספר שעות (למשל 2 או 1.5)"]
+    assert _commit(client, as_, p)["saved"] == 3
+    assert _imported(db, "תכנות", d).duration_minutes == 120
+    assert _imported(db, "פרויקט גמר", d).duration_minutes == 90
+    assert _imported(db, "פרויקט צד", d).duration_minutes is None
+
+
+def test_board_file_without_duration_column_still_works(client, as_, db):
+    d = _day(db, 52)
+    p = _preview(client, as_, [HEADER, ["הגשה", "פרויקט ישן", "מחשבים", d.isoformat(), "13:00", _teacher(), 0]])
+    assert len(p["ok"]) == 1 and not p["errors"], p
 
 
 # ---------------- 080: שמירה – מקור "ייבוא", שיוך למרכזת, "גמיש" ----------------

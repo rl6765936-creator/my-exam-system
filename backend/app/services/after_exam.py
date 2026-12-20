@@ -138,7 +138,7 @@ class _QuizBase(Template):
 class QuizTemplate(_QuizBase):
     """בחנים (ט6, #201): כל שורה היא תלמידה שלא עברה את הבוחן. בלי ציון ובלי נוכחות."""
     kind = "quiz"
-    title = "בחנים – תלמידות שלא עברו"
+    title = "בחנים"
     rec_kind = "quiz"
     columns = QUIZ_FAIL_COLUMNS
     with_presence = False

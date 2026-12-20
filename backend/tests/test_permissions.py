@@ -10,6 +10,7 @@ from app.security import in_coordinator_scope, in_scope, scope_filter
 BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
 
 # תפקיד -> משתמשת דמו
+# SUPER = מזכירה עם תפקיד-על (לשעבר מזכירת-על), MGMT = תפקיד-על בלבד (משתמשת הדמו "hanhala", #201)
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
@@ -20,12 +21,12 @@ MATRIX = [
     # GET /api/me/events/{id} (S1, חלונית פרטים) צריכה אירוע של התלמידה; נבדקת לכל תפקיד ב-test_student_calendar.py
     ("/api/me/makeups", {STUDENT}),  # השם הישן של /me/duties (החלטה 261)
     ("/api/me/duties", {STUDENT}),  # M3: כרטיסי החובות
-    ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
+    ("/api/makeup-requests/eligibility", {COORD, KODESH, SUPER, MGMT}),  # M3; תפקיד-על – כל המוסד (#201)
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
     (BOARD, {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/events?scope=mine", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
-    ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
+    ("/api/postpone", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/calls", {COORD, KODESH, SEC, SUPER}),
     # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
@@ -45,7 +46,7 @@ MATRIX = [
     # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
-    ("/api/admin/users", {SUPER}),
+    ("/api/admin/users", {SUPER, MGMT}),  # תפקיד-על (#201)
     # ההגדרות האישיות של המרכזת (U2): רק המרכזת עצמה; PUT לכל תפקיד – tests/test_coordinator_settings.py
     ("/api/me/coordinator-settings", {COORD, KODESH}),
     ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
@@ -66,7 +67,7 @@ MATRIX = [
     # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
     ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),
     # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
-    ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
+    ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER, MGMT}),  # מזכירה ותפקיד-על: מה שהמרכזת לא ענתה בזמן
     ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
 ]
 

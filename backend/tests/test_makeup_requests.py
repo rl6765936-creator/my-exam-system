@@ -17,6 +17,7 @@ from app.services import makeup as mk
 from app.services import makeup_requests as mr_svc
 from app.services.school_calendar import SchoolDays
 
+# SUPER = מזכירה עם תפקיד-על, MGMT = תפקיד-על בלבד (משתמשת הדמו "hanhala"; אין יותר תפקיד הנהלה, #201)
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
 OTHER_COORD = "esther"  # מרכזת (וגם מזכירה) של מקצועות אחרים
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
@@ -345,8 +346,8 @@ def test_eligibility_decide_roles(client, as_, db, who):
     assert r.status_code == 403
 
 
-@pytest.mark.parametrize("who,expected", [(STUDENT, 403), (COORD, 200), (KODESH, 200), (SEC, 403), (SUPER, 403),
-                                          (MGMT, 403)])
+@pytest.mark.parametrize("who,expected", [(STUDENT, 403), (COORD, 200), (KODESH, 200), (SEC, 403), (SUPER, 200),
+                                          (MGMT, 200)])  # תפקיד-על רואה את כל התור (#201)
 def test_eligibility_queue_roles(client, as_, who, expected):
     assert client.get("/api/makeup-requests/eligibility", headers=as_(who)).status_code == expected
 

@@ -174,7 +174,7 @@ def test_me_returns_role_and_scopes(client, as_):
 ROLE_MATRIX = {
     "/api/home/coordinator": {"miriam", "bracha", "esther"},
     "/api/home/secretary": {"sara", "rivka", "esther"},
-    "/api/admin/users": {"rivka"},
+    "/api/admin/users": {"rivka", "hanhala"},  # תפקיד-על (#201)
     "/api/debts": {"miriam", "bracha", "esther", "sara", "rivka", "hanhala"},
     "/api/me/events": {"talmida"},
 }

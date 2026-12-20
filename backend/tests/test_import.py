@@ -163,7 +163,7 @@ from app.main import app  # noqa: E402
 from app.models import History, ImportStatus, Notification, QuizRecord, StoredFile, User  # noqa: E402
 from app.services import files as files_svc  # noqa: E402
 
-QUIZ_HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע", "נכחה"]
+QUIZ_HEAD = ["ת\"ז", "פריט", "תאריך", "מקצוע"]  # בחנים (ט6, #201): רק מי שלא עברה
 UNKNOWN_NID = "000000018"
 
 
@@ -177,12 +177,12 @@ def _quiz_file(db, *, unknown=1, item=None):
     item = item or f"בוחן {uuid.uuid4().hex[:8]}"
     a, b, c = _students(db, 3)
     rows = [QUIZ_HEAD,
-            [a.national_id, item, "2026-12-01", "תכנות", "כן"],
-            [b.national_id, item, "2026-12-01", "תכנות", "לא"],
-            [a.national_id, item, "2026-12-01", "תכנות", "כן"],          # כפולה
-            [c.national_id, item, "2026-12-01", "מקצוע שלא קיים", "כן"]]  # שגיאה
+            [a.national_id, item, "2026-12-01", "תכנות"],
+            [b.national_id, item, "2026-12-01", "תכנות"],
+            [a.national_id, item, "2026-12-01", "תכנות"],          # כפולה
+            [c.national_id, item, "2026-12-01", "מקצוע שלא קיים"]]  # שגיאה
     for i in range(unknown):
-        rows.append([str(int(UNKNOWN_NID) + 100 * i).zfill(9), item, "2026-12-01", "תכנות", "כן"])
+        rows.append([str(int(UNKNOWN_NID) + 100 * i).zfill(9), item, "2026-12-01", "תכנות"])
     return _xlsx(rows), item
 
 
@@ -333,7 +333,7 @@ def test_manual_assignment_saves_the_row(client, as_, db):
     assert r.status_code == 200, r.text
     db.expire_all()
     rec = db.query(QuizRecord).filter(QuizRecord.item_name == item, QuizRecord.student_id == target.id).one()
-    assert rec.present is True
+    assert rec.passed is False  # בוחן: נרשמת רק מי שלא עברה (ט6)
     ir = db.get(ImportRow, row["id"])
     sara = db.query(User).filter_by(username="sara").one()
     assert ir.resolution == "assigned" and ir.student_id == target.id and ir.resolved_by_id == sara.id

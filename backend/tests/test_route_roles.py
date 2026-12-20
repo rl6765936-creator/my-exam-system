@@ -20,17 +20,13 @@ USERS = {
     "student": "talmida",
     "coordinator": "miriam",
     "secretary": "sara",
-    "super_secretary": "rivka",
-    "management": "hanhala",
+    "super_role": "hanhala",  # תפקיד-על בלבד (#201)
 }
 
 
 def _client_roles(role_list: list[str]) -> set[str]:
-    """כמו hasRole בלקוח: מזכירת-על נחשבת גם מזכירה."""
-    out = set(role_list)
-    if "secretary" in out:
-        out.add("super_secretary")
-    return out
+    """כמו hasRole בלקוח: בלי הרחבות (מאז #201 אין מזכירת-על)."""
+    return set(role_list)
 
 
 def parse_route_roles() -> dict[str, set[str]]:
@@ -66,7 +62,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/debts": ("/api/debts?status=open", False),
     "/coordinator/calls": ("/api/calls", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
-    "/coordinator/makeup-lookup": ("/api/makeup-requests/eligibility", True),  # M4: אותו תחום כמו התור
+    "/coordinator/makeup-lookup": ("/api/makeup-requests/by-student?national_id=000000000", True),  # M4: לפי ת"ז
     "/coordinator/settings": ("/api/me/coordinator-settings", True),  # U2: ההגדרות שלי
     "/postpone": ("/api/postpone", False),
     "/secretary/today": ("/api/home/secretary", True),
@@ -81,7 +77,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),
     "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
-    "/approvals": ("/api/approvals/mine", True),  # E4
+    "/approvals": ("/api/approvals/pending", True),  # E4; תפקיד-על לבד – רק "ממתינות" (#201)
     "/approvals/:id": ("/api/approvals/{approval}", True),
 }
 
