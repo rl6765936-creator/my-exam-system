@@ -14,7 +14,7 @@ from app.services import app_settings, jobs, rest_days
 from app.services.makeup import call_send_date
 from app.models import CallPref
 
-FRI, SAT, SUN, MON = date(2031, 5, 9), date(2031, 5, 10), date(2031, 5, 11), date(2031, 5, 12)
+THU, FRI, SAT, SUN, MON = date(2031, 5, 8), date(2031, 5, 9), date(2031, 5, 10), date(2031, 5, 11), date(2031, 5, 12)
 
 
 @pytest.fixture(autouse=True)
@@ -124,14 +124,37 @@ def test_queue_waits_until_after_shabbat(reg, db):
 
 
 @pytest.mark.parametrize("slot, pref, expected", [
-    (SUN, CallPref.one_day, FRI),       # יום לפני = שבת → יום שישי
-    (MON, CallPref.two_days, FRI),      # יומיים לפני = שבת → יום שישי
+    # FIX17 (#249, החלטה 930): יום שישי ב-17:00 (voice.send_time) כבר אחרי הסגירה (13:00) → יום חמישי
+    (SUN, CallPref.one_day, THU),
+    (MON, CallPref.two_days, THU),
     (MON, CallPref.one_day, SUN),
+    (SUN, CallPref.morning, SUN),       # בבוקר המבחן – אחרי מוצאי שבת, לא זז
 ])
 def test_call_never_on_shabbat(db, slot, pref, expected):
-    assert call_send_date(db, slot, pref) == (expected, False)
+    assert call_send_date(db, slot, pref) == (expected, pref == CallPref.morning)
 
 
 def test_call_before_holiday_moves_back(db):
+    """חג ביום שני: ערב החג (ראשון) ב-17:00 סגור, ויום שישי לפניו גם – הצינתוק יוצא ביום חמישי."""
     holiday(db, MON)
-    assert call_send_date(db, date(2031, 5, 13), CallPref.one_day) == (SUN, False)
+    assert call_send_date(db, date(2031, 5, 13), CallPref.one_day) == (THU, False)
+
+
+def test_call_on_holiday_eve_moves_to_the_open_day_before(db):
+    """חג ביום חמישי: מועד ביום שישי שאחריו – ערב החג (רביעי) סגור ב-17:00, הצינתוק ביום שלישי."""
+    holiday(db, THU)
+    assert call_send_date(db, FRI, CallPref.one_day) == (date(2031, 5, 6), False)
+
+
+def test_call_send_day_follows_the_send_time_setting(db, monkeypatch):
+    """שעת שליחה לפני הסגירה (למשל 12:00): יום שישי פתוח, הצינתוק נשאר בו."""
+    from app.services import voice_calls
+    real = app_settings.get
+    monkeypatch.setattr(voice_calls.app_settings, "get",
+                        lambda key, db=None: "12:00" if key == "voice.send_time" else real(key, db))
+    assert call_send_date(db, SUN, CallPref.one_day) == (FRI, False)
+
+
+def test_call_on_friday_when_rest_guard_is_off(db, monkeypatch):
+    monkeypatch.setattr(settings, "rest_guard", False)
+    assert call_send_date(db, SUN, CallPref.one_day) == (FRI, False)
