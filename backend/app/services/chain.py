@@ -325,7 +325,7 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
     req = ev_svc.create_request(db, event=event, kind=RequestKind.chain, findings=[], requester=actor, reason=reason,
                                 urgent_flag=urgent, old={"date": event.date.isoformat()},
                                 new={"date": target.isoformat(), "exams": chosen["exams"]},
-                                approver_ids=approvers, target_date=target)
+                                approver_ids=approvers, target_date=target, typed_by=typed_by)
     db.add(Chain(request_id=req.id,
                  steps=[{"event_id": s["event_id"], "from": s["from"], "to": s["to"]} for s in chosen["steps"]],
                  kodesh_makeups=[{"event_id": k["event_id"], "student_ids": k["student_ids"],
