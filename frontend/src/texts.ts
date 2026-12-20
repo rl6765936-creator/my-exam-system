@@ -280,6 +280,25 @@ export const T = {
     total: (shown: number, total: number) => (shown < total ? `מוצגות ${shown} מתוך ${total} רשומות` : `${total} רשומות`),
     cols: { student: 'תלמידה', nid: 'ת״ז', item: 'פריט', subject: 'מקצוע', date: 'תאריך', presence: 'נוכחות', file: 'קובץ' },
   },
+  // E6 (#155): תיקון פרטים אחרי הפרסום ומסך היסטוריה
+  eventEdit: {
+    title: 'תיקון פרטים',
+    hint: 'אחרי הפרסום אפשר לתקן שם, תיאור, משך, מורה, הערות ושעה באותו יום. קבצים – בלשונית הקבצים. לשינוי תאריך, ביטול או שינוי הרשימה יש מסלולים נפרדים.',
+    fields: { title: 'שם', time: 'שעה (באותו יום)', duration_minutes: 'משך משוער (שעות)', teacher_name: 'מורה', description: 'תיאור', internal_notes: 'הערות פנימיות (רק לצוות)' },
+    notifyStudents: 'לעדכן את התלמידות',
+    notifyHint: 'התלמידות המשתתפות יקבלו התראה על מה שהשתנה. על הערות פנימיות הן לא מקבלות עדכון.',
+    save: 'שמירה',
+    saved: 'הפרטים עודכנו',
+    nothing: 'לא שינית אף פרט',
+    removeFile: 'הסרה',
+    fileRemoved: 'הקובץ הוסר',
+  },
+  history: {
+    empty: 'עדיין אין שינויים באירוע',
+    cols: { at: 'מתי', action: 'פעולה', who: 'מי', field: 'שדה', before: 'לפני', after: 'אחרי', reason: 'סיבה' },
+    typedBy: (name: string) => `הוקלד על ידי ${name}`,
+    approver: (name: string) => `אישרה: ${name}`,
+  },
   sessions: {
     // מועדי השלמה (M2, #147)
     title: 'מועדי השלמה',

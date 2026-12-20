@@ -1041,6 +1041,7 @@
         "type": "string"
       },
       "DetailsIn": {
+        "additionalProperties": true,
         "properties": {
           "description": {
             "anyOf": [
@@ -3171,6 +3172,58 @@
         "summary": "Vote"
       }
     },
+    "/api/audit": {
+      "get": {
+        "description": "היסטוריית ישות לפי טכנולוגי §10.2 – אותה תשובה כמו GET /history/{סוג}/{מזהה} (החלטה 530): מהישנה לחדשה,\nעם מי, מתי, קודם וחדש, סיבה, מאשרת, מי הקלידה, ו-changes – כל שדה בעברית. ההרשאה: history.can_view.",
+        "operationId": "audit_api_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "title": "Entity",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Audit"
+      }
+    },
     "/api/auth/change-password": {
       "post": {
         "description": "החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).",
@@ -5048,7 +5101,7 @@
     },
     "/api/events/{eid}/details": {
       "patch": {
-        "description": "תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077).",
+        "description": "תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit).",
         "operationId": "edit_after_publish_api_events__eid__details_patch",
         "parameters": [
           {
@@ -5149,6 +5202,58 @@
           }
         ],
         "summary": "Upload Event File"
+      }
+    },
+    "/api/events/{eid}/files/{fid}": {
+      "delete": {
+        "description": "הסרת קובץ מצורף מהאירוע. רק מי שמנהלת את האירוע (can_manage_event). הקובץ עצמו נשאר (החלטה 529).",
+        "operationId": "remove_event_file_api_events__eid__files__fid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fid",
+            "required": true,
+            "schema": {
+              "title": "Fid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Event File"
       }
     },
     "/api/events/{eid}/history": {

@@ -3,9 +3,9 @@ from datetime import date
 from datetime import date as Date, time as Time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from ..clock import today
 from ..db import get_db
@@ -20,12 +20,15 @@ from ..serializers import event_out
 from ..services import clash as engine
 from ..services import create_flow
 from ..services import events as svc
+from ..services import event_edit
 from ..services.files import save_upload
 from ..services import approvals
 from ..services.groups import addable_ids, addable_students, build_participants, group_students, participant_ids
 from ..services.history import ENTITY_TYPES, record
 from ..services.history import can_view as can_view_history
 from ..services.history import entries as history_entries
+from ..services.history_view import action as history_action
+from ..services.history_view import changes as history_changes
 from ..services.makeup import slot_examinees
 from ..services.notify import notify
 from ..services.util import ATT_LABEL, fmt_date
@@ -289,44 +292,22 @@ class DetailsIn(BaseModel):
     teacher_name: str | None = None
     internal_notes: str | None = None
     time: Time | None = None
-    notify_students: bool = True
+    notify_students: bool = True  # התיבה "לעדכן את התלמידות", מסומנת כברירת מחדל (עסקי §12 #8)
+    model_config = ConfigDict(extra="allow")  # שדה אחר (תאריך, קבוצה...) – 400 עם field_not_editable (החלטה 525)
 
 
 @router.patch("/events/{eid}/details")
 def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
-    """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077)."""
+    """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit)."""
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
-    if body.duration_minutes is not None and body.duration_minutes < 1:
-        bad("משך האירוע הוא מספר דקות חיובי")
-    hours_change = any(getattr(body, f) is not None and getattr(body, f) != getattr(e, f)
-                       for f in ("time", "duration_minutes"))
-    clashes_before = {f.event_id for f in svc.check_event(db, e) if f.kind == engine.CLASH} if hours_change else set()
-    changes_old, changes_new = {}, {}
-    for f in ("title", "description", "duration_minutes", "teacher_name", "internal_notes", "time"):
-        v = getattr(body, f)
-        if v is not None and v != getattr(e, f):
-            changes_old[f], changes_new[f] = getattr(e, f), v
-            setattr(e, f, v)
-    if not changes_new:
-        return event_out(db, user, e)
-    if hours_change:
-        # U3: שני מבחנים באותו יום מותרים רק כשהשעות לא חופפות. שינוי שעה או משך שיוצר חפיפה חדשה – לא נשמר
-        new_clash = [f for f in svc.check_event(db, e) if f.kind == engine.CLASH and f.event_id not in clashes_before]
-        if new_clash:
-            db.rollback()
-            bad(f"בשעות האלה המבחן חופף ל{new_clash[0].title} של אותן תלמידות באותו יום. "
-                "אפשר לבחור שעה אחרת או לשנות את התאריך")
-    record(db, "event", e.id, "תיקון פרטים", actor=e.owner if typed_by else user, typed_by=typed_by,
-           old=changes_old, new=changes_new)
-    visible = set(changes_new) - {"internal_notes"}
-    if body.notify_students and visible and e.status == EventStatus.published:
-        for s in svc.students_of(db, participant_ids(e)):
-            notify(db, s, "event_details", f"עודכנו פרטים ב{e.title}",
-                   body=f"{fmt_date(e.date)} בשעה {e.time.strftime('%H:%M')}", link=svc.student_event_link(e),
-                   group_key=f"event-change-{e.id}")
-    svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
-    db.commit()
+    if body.model_extra:
+        event_edit.not_editable_error(body.model_extra)
+    sent = {f: getattr(body, f) for f in body.model_fields_set if f != "notify_students"}
+    res = event_edit.fix_details(db, e, sent, actor=e.owner, typed_by=typed_by, notify_students=body.notify_students)
+    if res["new"]:
+        svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
+        db.commit()
     return event_out(db, user, e)
 
 
@@ -468,6 +449,7 @@ def event_candidates(eid: int, user: User = Depends(require_roles(*WORKERS)), db
 @router.get("/events/{eid}/history")
 def event_history(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
+    _visible(db, user, e)
     if not full_event_view(db, user, e):
         forbid()
     return [history_out(h) for h in history_entries(db, "event", eid)]
@@ -487,11 +469,12 @@ def _readable(v):
 
 def history_out(h: History) -> dict:
     """actor – בשם מי; typed_by – מי הקלידה, רק כשזו מישהי אחרת (למשל מזכירה בשם מרכזת)."""
-    return {"id": h.id, "action": h.action, "at": h.created_at.isoformat(),
+    return {"id": h.id, "action": history_action(h), "at": h.created_at.isoformat(),
             "actor": h.actor.full_name if h.actor else "המערכת",
             "typed_by": h.typed_by.full_name if h.typed_by and h.typed_by_id != h.actor_id else None,
             "approver": h.approver.full_name if h.approver else None, "old": _readable(h.old_value),
-            "new": _readable(h.new_value), "reason": h.reason}
+            "new": _readable(h.new_value), "reason": h.reason,
+            "changes": history_changes(object_session(h), h)}  # E6: כל שדה בעברית קריאה (services/history_view)
 
 
 @router.get("/history/{etype}/{eid}")
@@ -499,6 +482,8 @@ def generic_history(etype: str, eid: int, user: User = Depends(require_roles(*ST
     """ההיסטוריה של ישות, מהישנה לחדשה (משימה 006). ההרשאה לפי סוג הישות: services/history.can_view."""
     if etype not in ENTITY_TYPES:
         raise HTTPException(404, "סוג ישות לא מוכר")
+    if etype == "event" and (e := db.get(Event, eid)) is not None:
+        _visible(db, user, e)  # מועד לא סופי הוא טיוטה פרטית, גם בהיסטוריה (החלטה 534)
     if not can_view_history(db, user, etype, eid):
         forbid()
     return [history_out(h) for h in history_entries(db, etype, eid)]
@@ -511,7 +496,7 @@ async def upload_event_file(eid: int, file: UploadFile = File(...), user: User =
     _manage(db, user, e)
     f = await save_upload(db, file, user)
     db.add(EventFile(event_id=e.id, file_id=f.id))
-    record(db, "event", e.id, "צירוף קובץ", actor=user, new={"file": f.name})
+    event_edit.record_file(db, e, user, new={"file": f.name})
     db.commit()
     return {"id": f.id, "name": f.name}
 

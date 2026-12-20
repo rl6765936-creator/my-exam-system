@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, del, downloadFile, post, ApiError } from '../api'
+import { del, downloadFile, post, ApiError } from '../api'
 import FileUpload from '../components/FileUpload'
 import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
 import { dateTime, hebDate, long, short, todayIso } from '../dates'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
-import { durationText, hoursToMinutes, minutesToHours, moveRulesText } from '../eventForm'
+import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
+import { EditDetails } from './EditDetails'
+import { History } from './EventHistory'
 import { EventAttendance } from './EventAttendance'
 
 type Tab = 'details' | 'students' | 'attendance' | 'files' | 'history'
@@ -263,7 +265,10 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
             <h3>קבצים מצורפים</h3>
             {!e.files.length && <div className="faint">אין קבצים</div>}
             {e.files.map((f: any) => (
-              <div key={f.id}><button className="btn ghost" onClick={() => act(() => downloadFile(f.id))}><Icon name="file" /> {f.name}</button></div>
+              <div key={f.id} className="row">
+                <button className="btn ghost" onClick={() => act(() => downloadFile(f.id))}><Icon name="file" /> {f.name}</button>
+                {e.can_manage && <button className="btn sm ghost" onClick={async () => { if (await act(() => del(`/events/${e.id}/files/${f.id}`), T.eventEdit.fileRemoved)) reload() }}>{T.eventEdit.removeFile}</button>}
+              </div>
             ))}
             {e.can_manage && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/files`} onUploaded={reload} /></div>}
           </div>
@@ -292,31 +297,6 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
           </div>
         )}
       </div>
-    </div>
-  )
-}
-
-export function History({ id, path }: { id: number; path?: string }) {
-  const { data, error } = useApi<any[]>(path || `/events/${id}/history`)
-  if (!data) return <Loading error={error} />
-  const fmt = (o: any) => o ? Object.entries(o).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : ''
-  return (
-    <div className="t-wrap">
-      <table className="t">
-        <thead><tr><th>מתי</th><th>פעולה</th><th>מי</th><th>לפני</th><th>אחרי</th><th>סיבה</th></tr></thead>
-        <tbody>
-          {data.map((h) => (
-            <tr key={h.id}>
-              <td className="num" style={{ whiteSpace: 'nowrap' }}>{dateTime(h.at)}</td>
-              <td>{h.action}</td>
-              <td>{h.actor}{h.typed_by ? <div className="faint">הוקלד: {h.typed_by}</div> : null}{h.approver ? <div className="faint">אישרה: {h.approver}</div> : null}</td>
-              <td className="faint">{fmt(h.old)}</td>
-              <td className="faint">{fmt(h.new)}</td>
-              <td>{h.reason}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   )
 }
@@ -407,31 +387,6 @@ function CancelEvent({ e, onClose }: { e: any; onClose: () => void }) {
         )}
         <ReasonBox label="סיבת הביטול (חובה)" danger sendText="ביטול האירוע" onCancel={onClose}
           onSend={async (t) => { if (await act(() => post(`/events/${e.id}/cancel`, { reason: t }), 'האירוע בוטל')) onClose() }} />
-      </div>
-    </Modal>
-  )
-}
-
-function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
-  const act = useAct()
-  const [f, setF] = useState({ title: e.title, description: e.description || '', duration_hours: minutesToHours(e.duration_minutes) as number | '', teacher_name: e.teacher_name || '', internal_notes: e.internal_notes || '', time: e.time })
-  const [notifyS, setNotify] = useState(true)
-  return (
-    <Modal title="תיקון פרטים" onClose={onClose}>
-      <div className="stack">
-        <div className="faint">אחרי הפרסום אפשר לתקן פרטים ושעה באותו יום. לשינוי תאריך יש מסלול נפרד.</div>
-        <div className="form-grid">
-          <Field label="שם" className="full"><input type="text" value={f.title} onChange={(x) => setF({ ...f, title: x.target.value })} /></Field>
-          <Field label="שעה"><input type="time" value={f.time} onChange={(x) => setF({ ...f, time: x.target.value })} /></Field>
-          <Field label="משך משוער (שעות)"><input type="number" min={0.25} step={0.25} value={f.duration_hours} onChange={(x) => setF({ ...f, duration_hours: x.target.value === '' ? '' : Number(x.target.value) })} /></Field>
-          <Field label="מורה"><input type="text" value={f.teacher_name} onChange={(x) => setF({ ...f, teacher_name: x.target.value })} /></Field>
-          <Field label="תיאור" className="full"><textarea value={f.description} onChange={(x) => setF({ ...f, description: x.target.value })} /></Field>
-          <Field label="הערות פנימיות" className="full"><textarea value={f.internal_notes} onChange={(x) => setF({ ...f, internal_notes: x.target.value })} /></Field>
-        </div>
-        <label className="check"><input type="checkbox" checked={notifyS} onChange={(x) => setNotify(x.target.checked)} /> לשלוח עדכון לתלמידות</label>
-        <button className="btn primary" onClick={async () => {
-          if (await act(() => api(`/events/${e.id}/details`, { method: 'PATCH', body: { title: f.title, description: f.description, teacher_name: f.teacher_name, internal_notes: f.internal_notes, time: f.time, duration_minutes: f.duration_hours === '' ? null : hoursToMinutes(f.duration_hours), notify_students: notifyS } }), 'נשמר')) onClose()
-        }}>שמירה</button>
       </div>
     </Modal>
   )
