@@ -27,6 +27,7 @@ import hashlib
 import io
 import logging
 import os
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -90,6 +91,9 @@ class Template:
         status, data = self.classify(db, data_row, ctx)
         if status != "ok":
             bad(f"אי אפשר לשייך את השורה: {data}")
+        if data.get("warning"):
+            # FIX64: שורה עם אזהרה לא נשמרת (למשל "נדחה באישור" בנוכחות). בשיוך ידני – 400, והשורה נשארת בתור
+            bad(data["warning"])
         self.save(db, [{**data, "_row_id": row.id}], ctx, user)
         return data
 
@@ -176,8 +180,9 @@ def read_lines(content: bytes, filename: str | None = None) -> list[tuple[int, d
 
 
 def normalize_nid(nid) -> str:
-    """ת"ז בלי רווחים ובלי אפסים מובילים: 012345678 ו-12345678 הן אותה תלמידה."""
-    return str(nid or "").strip().lstrip("0")
+    """ת"ז – רק הספרות, בלי אפסים מובילים: 012345678 ו-12345678 הן אותה תלמידה. תווים שאינם ספרות (רווחים,
+    מקפים, תווי כיווניות בלתי נראים מהעתקה מ-Word או Excel) מוסרים, כמו nidKey בלקוח (FIX64)."""
+    return re.sub(r"\D", "", str(nid or "")).lstrip("0")
 
 
 def student_by_nid(db: Session, nid: str) -> Student | None:
