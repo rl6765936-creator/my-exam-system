@@ -6,22 +6,23 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from ..clock import now, today
 from . import app_settings
 from ..models import (
-    Attendance, AttendanceResult, Debt, DebtReason, DebtStatus, Event, EventStatus, ListStatus, MakeupRequest,
-    MRStatus, PostponeRequest, PostponeStatus, QuizRecord, ResultStatus, Student, Subject, User,
+    Attendance, AttendanceResult, Debt, DebtReason, DebtStatus, Event, EventStatus, ListStatus, MakeupSlot, PostponeRequest, PostponeStatus, QuizRecord, ResultStatus, Student, Subject, User,
 )
 from ..security import bad, in_scope
 from . import bus
+from . import makeup_results as mkr
 from .events import POSTPONE_TYPES, student_event_link
 from .groups import participant_ids
 from .history import record
 from .importer import Template, normalize_nid, register, student_by_nid
-from .makeup import create_debt, set_result
+from .makeup import create_debt
 from .notify import notify
 from .util import fmt_date
 
@@ -134,32 +135,39 @@ class ViewingTemplate(_QuizBase):
 
 @register
 class MakeupResultsTemplate(Template):
+    """תוצאות מועד השלמה (M5, #158). אותה לוגיקה כמו ההזנה הידנית: `makeup_results.enter` (החלטה 701).
+    זיהוי לפי ת"ז בלבד; תלמידה שמשובצת בכמה מבחנים באותו מועד מציינת גם "מבחן". שורה לא מתאימה = שגיאה."""
     kind = "makeup_results"
     title = "תוצאות מועד השלמה"
     columns = ["ת\"ז", "תוצאה"]
     queue_unknown = False  # שורה לא מתאימה – שגיאה
-    MAP = {"עברה": "passed", "לא עברה": "failed", "לא הגיעה": "no_show"}
+
+    def key(self, row):
+        return (normalize_nid(row.get("ת\"ז")), (row.get("מבחן") or "").strip())
+
+    def _slot(self, db, ctx):
+        slot = db.get(MakeupSlot, ctx.get("slot_id")) if isinstance(ctx.get("slot_id"), int) else None
+        if slot is None:
+            bad("יש לבחור מועד השלמה לייבוא")
+        return slot
 
     def classify(self, db, row, ctx):
-        st = student_by_nid(db, row.get("ת\"ז"))
-        if st is None:
-            return "error", "ת\"ז לא קיימת במערכת"
-        mr = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
-              .filter(MakeupRequest.slot_id == ctx["slot_id"], Debt.student_id == st.id,
-                      MakeupRequest.status == MRStatus.placed).first())
-        if mr is None:
-            return "error", "התלמידה לא משובצת במועד הזה"
-        res = self.MAP.get((row.get("תוצאה") or "").strip())
-        if res is None:
-            return "error", "תוצאה חייבת להיות: עברה / לא עברה / לא הגיעה"
-        if res == "no_show" and not (row.get("סיבה") or "").strip():
-            return "error", "חסרה סיבה לאי-הגעה"
-        return "ok", {"request_id": mr.id, "result": res, "reason": row.get("סיבה"), "name": st.full_name}
+        slot = self._slot(db, ctx)
+        try:
+            mkr.ensure_open_for_results(slot)
+            e = mkr.Entry(result=mkr.RESULT_FROM_HE.get((row.get("תוצאה") or "").strip(), ""),
+                          reason=(row.get("סיבה") or "").strip() or None, national_id=row.get("ת\"ז"),
+                          event=row.get("מבחן"))
+            mkr.check_entry(e)
+            mr = mkr.find_request(db, slot, e)
+        except HTTPException as ex:
+            return "error", str(ex.detail)
+        return "ok", {"request_id": mr.id, "result": e.result, "reason": e.reason, "name": mr.debt.student.full_name}
 
     def save(self, db, items, ctx, user):
-        for it in items:
-            set_result(db, db.get(MakeupRequest, it["request_id"]), it["result"], user, it.get("reason"))
-        return len(items)
+        slot = self._slot(db, ctx)
+        return mkr.enter(db, slot, [mkr.Entry(result=it["result"], reason=it.get("reason"), request_id=it["request_id"])
+                                    for it in items], user)
 
 
 # ---------------- בקשת דחייה (098–101) ----------------

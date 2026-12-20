@@ -286,24 +286,31 @@ def slot_examinees(db: Session, slot: MakeupSlot, statuses=(MRStatus.placed,)) -
 # ---------------- תוצאות (038–040) ----------------
 
 def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason: str | None = None,
-               grade: float | None = None) -> None:
-    """פונקציה אחת להזנה ידנית ולייבוא: passed / failed / no_show."""
+               grade: float | None = None, corrected: bool = False) -> None:
+    """הפונקציה היחידה לתוצאה (הזנה ידנית, ייבוא ותיקון): passed / failed / no_show. M5, החלטה 702: התלמידה מקבלת
+    רק את התוצאה, בלי ציון, ועם הפעולה הבאה: "לא עברה" או "לא הגיעה" – להירשם שוב ליום השלמה."""
     if mr.status != MRStatus.placed:
         bad("אפשר להזין תוצאה רק לנבחנת משובצת")
     debt = mr.debt
     slot = mr.slot
+    title = debt.event.title
+    prefix = "תיקון: " if corrected else ""
+    renew = f"/me/makeups?renew={debt.id}"
+    # תיקון הוא הודעה נפרדת (בלי איחוד עם ההודעה הקודמת), כדי שכפתור הפעולה לא ייעלם
+    kw = {"group_key": None if corrected else f"makeup-result-{mr.id}", "ref_type": "makeup_request", "ref_id": mr.id}
     mr.grade = grade
     if result in (r.value for r in MRResult):
         mr.result = MRResult(result)
     if result == "passed":
         set_mr_status(db, mr, MRStatus.passed, actor)
         set_debt_status(db, debt, DebtStatus.closed_passed, actor)
-        notify(db, debt.student, "result", f"עברת את ההשלמה ב{debt.event.title}", link="/me/makeups")
+        notify(db, debt.student, "result", f"{prefix}עברת בהצלחה את ההשלמה ב{title}", link="/me/makeups", **kw)
     elif result == "failed":
         set_mr_status(db, mr, MRStatus.failed, actor)
         set_debt_status(db, debt, DebtStatus.open, actor)
-        notify(db, debt.student, "result", f"לא עברת את ההשלמה ב{debt.event.title}",
-               body="אפשר לבקש השלמה שוב", link=f"/me/makeups?renew={debt.id}", action_label="לבקשת השלמה")
+        notify(db, debt.student, "result", f"{prefix}לא עברת את ההשלמה ב{title}",
+               body="כדי להשלים את המבחן צריך להגיש בקשה חדשה ליום השלמה", link=renew,
+               needs_action=True, action_label="הגישי בקשה חדשה", **kw)
     elif result == "no_show":
         if not (reason or "").strip():
             bad("יש לציין סיבה לאי-הגעה")
@@ -312,8 +319,9 @@ def set_result(db: Session, mr: MakeupRequest, result: str, actor: User, reason:
         # הזכאות בתוקף: אותה בקשה חוזרת לבחירת מועד (§5.6, BR-17). התוצאה והסיבה נשמרות בבקשה ובהיסטוריה
         # session_id נשאר על המועד שהוחמץ עד שתבחר מועד חדש, כדי שיופיע בתוצאות המועד (החלטה 176)
         set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "לא הגיעה – הזכאות בתוקף")
-        notify(db, debt.student, "result", f"לא הגעת להשלמה ב{debt.event.title}",
-               body="הזכאות שלך בתוקף. אפשר לבחור מועד חדש", link="/me/makeups", action_label="לבחירת מועד")
+        notify(db, debt.student, "result", f"{prefix}לא הגעת להשלמה ב{title}",
+               body="הזכאות שלך בתוקף. צריך להירשם שוב ליום השלמה", link=renew,
+               needs_action=True, action_label="לבחירת יום השלמה", **kw)
     else:
         bad("תוצאה לא מוכרת")
     cancel_calls_for(db, mr)
