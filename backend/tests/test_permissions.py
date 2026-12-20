@@ -250,3 +250,31 @@ def test_student_notes_matrix(client, as_, noted_students, who):
             assert [n["text"] for n in r.json()] == ["מידע אישי"]
         else:
             assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
+def test_substitute_chain_scope(client, as_, db):
+    """FIX35 (החלטה 1045): מחליפה של מחליפה מקבלת את התחום של כל השרשרת; מעגל לא נתקע;
+    מרכזת זמינה לא מקבלת תחום של מי שהיא לא מחליפה."""
+    from app.security import acting_ids, my_subject_ids
+    chana, dvora, miriam, bracha = (_user(db, u) for u in ("chana", "dvora", COORD, KODESH))
+    other = _subject_of(db, "chana")
+    until = today() + timedelta(days=3)
+    db.query(Availability).delete()
+    db.add(Availability(user_id=chana.id, unavailable_until=until, substitute_id=dvora.id))
+    db.add(Availability(user_id=dvora.id, unavailable_until=until, substitute_id=miriam.id))
+    db.commit()
+    try:
+        assert acting_ids(db, miriam) == {miriam.id, dvora.id, chana.id}
+        assert acting_ids(db, dvora) == {dvora.id, chana.id}
+        assert acting_ids(db, bracha) == {bracha.id}
+        assert other.id in my_subject_ids(db, miriam) and other.id not in my_subject_ids(db, bracha)
+        assert in_coordinator_scope(db, miriam, other.id, chana.id)
+        during = client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(COORD)).json()
+        assert during and all(r["subject"] == other.name for r in during)
+        assert client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(KODESH)).json() == []
+        # מעגל (נתונים ישנים): לא נתקע בלולאה
+        db.add(Availability(user_id=miriam.id, unavailable_until=until, substitute_id=chana.id))
+        db.commit()
+        assert acting_ids(db, miriam) == {miriam.id, dvora.id, chana.id}
+        assert acting_ids(db, bracha) == {bracha.id}
+    finally:
+        db.query(Availability).delete()
+        db.commit()
