@@ -10,7 +10,7 @@
 אחורה: המפתח הזר חוזר בלי ON DELETE, והשמות חוזרים לשמות הישנים (שה-downgrade של המיגרציות הקודמות מכיר).
 
 Revision ID: f5c9a2e1d290
-Revises: c2b7d4e19a30
+Revises: f36c0a1d2e60
 Create Date: 2026-12-20 22:00:00
 
 """
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "f5c9a2e1d290"
-down_revision: Union[str, None] = "c2b7d4e19a30"
+down_revision: Union[str, None] = "f36c0a1d2e60"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
