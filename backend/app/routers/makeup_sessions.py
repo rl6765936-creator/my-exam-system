@@ -16,7 +16,7 @@ from ..models import (
     EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
-    STAFF, can_upload_form, forbid, in_scope, require_roles, require_visible_event,
+    STAFF, can_upload_form, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
 )
 from ..services import makeup as mk
 from ..services import jobs
