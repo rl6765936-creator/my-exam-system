@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Event, EventFile, EventStatus, EventType, GroupType, History,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
     Note, Role, Subject, User,
 )
 from ..security import (
@@ -81,7 +81,8 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
     """בשם מי האירוע: מרכזת – בשמה; מזכירה – רק בשם מרכזת שבחרה. מחזיר (בעלת האירוע, מי הקלידה)."""
     if on_behalf_of and is_secretary(user):
         owner = db.get(User, on_behalf_of)
-        if owner is None or not owner.has(Role.coordinator):
+        # FIX57 (#325): לא בשם מרכזת לא פעילה – היא לא יכולה להתחבר, לאשר התנגשויות או לנהל את הרשימה
+        if owner is None or not owner.has(Role.coordinator) or not owner.active:
             bad("יש לבחור מרכזת")
         return owner, user
     if has_role(user, Role.coordinator):
@@ -244,6 +245,10 @@ def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)
         raise HTTPException(409, {"code": "event_published",
                                   "message_he": "אירוע שפורסם לא מוחקים. אפשר לבטל אותו",
                                   "details": {"status": e.status.value}})
+    if db.query(Debt.id).filter(Debt.event_id == e.id).first() is not None:
+        # מבחן קודש שממתין לאישור, ושרשרת העבירה ממנו תלמידות להשלמה: לא מוחקים חובות בשקט (החלטה 1291)
+        raise HTTPException(409, {"code": "event_has_duties",
+                                  "message_he": "אי אפשר למחוק: כבר נפתחו לתלמידות חובות השלמה על המבחן הזה"})
     record(db, "event", e.id, "מחיקה", actor=e.owner, typed_by=typed_by,
            old={**svc.creation_snapshot(e), "status": e.status})
     db.delete(e)
@@ -446,6 +451,7 @@ def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("אפשר לבטל רק אירוע שפורסם")
+    # בשם בעלת האירוע; מי שפעלה בפועל (מזכירה, השותפה לקודש, מרכזת אחרת) ב-typed_by, וההודעה לבעלת האירוע לפיה
     svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
     db.commit()
     return {"ok": True}
@@ -587,8 +593,12 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
     elif filter == "missing_form":
-        from ..services.makeup_sessions import missing_forms
-        ids = {e.id for _, e, _ in missing_forms(db)}
+        from ..services.makeup_sessions import missing_forms, missing_forms_by_event
+        if scope == "mine" and has_role(user, Role.coordinator):
+            # למרכזת: רק מבחנים שהיא מרכזת המבחן שלהם, כמו המונה ואזור 1 במסך הבית (FIX56, החלטה 1260)
+            ids = set(missing_forms_by_event(db, acting_ids(db, user)))
+        else:
+            ids = {e.id for _, e, _ in missing_forms(db)}
         evs = [e for e in evs if e.id in ids]
     return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 

@@ -87,6 +87,7 @@ def find_login_user(db: Session, identifier: str) -> User | None:
     elif "@" in ident:
         rows = [u for u in db.query(User).filter(func.lower(User.email) == ident.lower()).all()
                 if not u.has(Role.student)]
+        rows = [u for u in rows if u.active] or rows  # חשבון ישן מושבת עם אותו מייל לא חוסם את הפעיל (החלטה 1170)
     else:
         rows = db.query(User).filter(User.username == ident).all()
     return rows[0] if len(rows) == 1 else None
