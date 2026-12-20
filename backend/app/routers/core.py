@@ -26,6 +26,10 @@ from ..services.groups import group_name, group_students
 from ..services.history import changed_fields, record
 from ..services.lifecycle import membership_impact
 from ..services.notify import notify, users_with
+from ..services.input_rules import (
+    FirstName, FullName, GraduationYear, LastName, StudentEmail, StudentPhone, UserEmail, UserPerms, UserPhone,
+    UserRoles, Username,
+)
 from ..services.util import normalize_national_id, valid_national_id
 
 router = APIRouter()
@@ -380,14 +384,15 @@ def list_students(q: str = "", status: StudentStatus | None = None, home_class_i
 
 
 class StudentIn(BaseModel):
-    first_name: str
-    last_name: str
+    """קלט תלמידה. בדיקות תקינות ואורכי עמודות ב-`services/input_rules.py` (QA397/QA398): שגיאה היא 400 בעברית."""
+    first_name: FirstName
+    last_name: LastName
     national_id: str
-    phone: str | None = None
-    email: str | None = None
+    phone: StudentPhone = None
+    email: StudentEmail = None
     home_class_id: int | None = None
     specialization_ids: list[int] = []
-    graduation_year: int | None = None
+    graduation_year: GraduationYear = None
     stop_reminders: bool | None = None
 
 
@@ -559,13 +564,14 @@ def admin_users(user: User = Depends(SUPER), db: Session = Depends(get_db)):
 
 
 class UserIn(BaseModel):
-    username: str
-    full_name: str
+    """קלט משתמשת. בדיקות תקינות ואורכי עמודות ב-`services/input_rules.py` (QA397/QA398): שגיאה היא 400 בעברית."""
+    username: Username
+    full_name: FullName
     password: str | None = None
-    roles: list[str]
-    perms: list[str] = []
-    phone: str | None = None
-    email: str | None = None
+    roles: UserRoles
+    perms: UserPerms = []
+    phone: UserPhone = None
+    email: UserEmail = None
     specialization_ids: list[int] = []
 
 
