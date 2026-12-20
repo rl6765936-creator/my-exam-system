@@ -16,6 +16,7 @@ import html
 import logging
 import re
 import smtplib
+from collections.abc import Callable
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 
@@ -192,9 +193,11 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
            needs_action: bool = False, action_label: str | None = None, replace: bool = False,
-           any_day: bool = False) -> Notification | None:
+           any_day: bool = False,
+           merge: Callable[[Notification, str], str] | None = None) -> Notification | None:
     """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
-    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2)."""
+    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף.
+    merge=פונקציה: בהתאחדות, היא מקבלת את ההתראה הקיימת ואת השורה החדשה ומחזירה את הגוף המאוחד (#295)."""
     if to is None:
         return None
     user: User | None = None
@@ -224,11 +227,15 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             if n is not None:
                 # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
                 line = body or title
-                if replace:
+                if merge is not None:
+                    n.body = merge(n, line)
+                elif replace:
                     n.body = line
                 elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
-                n.title, n.kind = title, kind  # התווית בחלונית העדכונים לפי השינוי האחרון
+                n.title = title
+                if student is not None:
+                    n.kind = kind  # התווית בחלונית העדכונים של התלמידה לפי השינוי האחרון (#295: לא לצוות)
                 if link is not None:
                     n.link = link
                 n.created_at = now()
