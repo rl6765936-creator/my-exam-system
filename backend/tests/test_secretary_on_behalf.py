@@ -336,4 +336,6 @@ def test_postpone_list_marks_what_the_secretary_may_approve(client, as_, db):
     row = next(x for x in client.get("/api/postpone", headers=as_("sara")).json() if x["id"] == r.id)
     assert row["secretary_can_approve"] is True
     row = next(x for x in client.get("/api/postpone", headers=as_("miriam")).json() if x["id"] == r.id)
-    assert row["secretary_can_approve"] is False  # רק למזכירה
+    assert row["secretary_can_approve"] is False and row["can_decide"] is True  # רק למזכירה
+    row = next(x for x in client.get("/api/postpone", headers=as_("sara")).json() if x["id"] == r.id)
+    assert row["can_decide"] is False

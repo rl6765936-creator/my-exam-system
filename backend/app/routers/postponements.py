@@ -108,6 +108,7 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
                     "decision_note": r.decision_note, "urgent": r.urgent,
                     "by_secretary": r.submitted_by_id is not None,
+                    "can_decide": not sa.acts_as_secretary(user),  # מזכירה: רק "אישור בשם המרכזת", אם היא מורשית
                     # R2 (#241): מזכירה רשאית לאשר בשם מרכזת המקצוע, אם היא התירה בקשות דחייה
                     "secretary_can_approve": bool(sa.acts_as_secretary(user) and r.status == PostponeStatus.pending
                                                   and appr is not None
