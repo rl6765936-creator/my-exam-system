@@ -352,10 +352,17 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
     blocked = set()
     for e in evs:
         if e.type in EXAM_TYPES and e.status == EventStatus.published:
+            # FIX57 (#325): עוצרים בקצה התצוגה, כדי שמספר ימים עצום לא יתקע את מסך הבית
             for i in range(1, e.blocked_before + 1):
-                blocked.add(sd.add(e.date, -i))
+                day = sd.add(e.date, -i)
+                if day < start:
+                    break
+                blocked.add(day)
             for i in range(1, e.blocked_after + 1):
-                blocked.add(sd.add(e.date, i))
+                day = sd.add(e.date, i)
+                if day > end:
+                    break
+                blocked.add(day)
     subj = my_subject_ids(db, user)
     off = {d.date: d for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()}
     days_out = []
