@@ -16,6 +16,8 @@ export type LoadQuery = {
   type?: string
   blockedBefore?: number | ''
   blockedAfter?: number | ''
+  time?: string // U3: שעה ומשך – שני מבחנים באותו יום בשעות שלא חופפות הם עומס, לא התנגשות
+  durationMinutes?: number | null
 }
 
 /** בלי קבוצה ובלי אירוע אין למי לחשב עומס. */
@@ -36,6 +38,10 @@ export function loadMapUrl(month: string, q: LoadQuery): string {
     p.set('type', q.type)
     if (q.blockedBefore !== undefined && q.blockedBefore !== '') p.set('blocked_before', String(q.blockedBefore))
     if (q.blockedAfter !== undefined && q.blockedAfter !== '') p.set('blocked_after', String(q.blockedAfter))
+    if (q.time && q.durationMinutes) {
+      p.set('time', q.time)
+      p.set('duration_minutes', String(q.durationMinutes))
+    }
   }
   return `/conflicts/load-map?${p.toString()}`
 }

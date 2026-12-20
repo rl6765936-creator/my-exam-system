@@ -1,13 +1,20 @@
 """נוכחות ותוצאות של המבחן המקורי (מודול attendance, טכנולוגי §2.2, §4.5; עסקי §6.1.5, §6.2.4).
 
-משימות 019 (ייבוא), 020 (מסך ותיקון ידני), 021 (אישור רשימה ותזכורת), 056 (צד התלמידה) – Issue #144.
+משימות 019 (ייבוא), 020 (מסך ותיקון ידני), 021 (תזכורת), 056 (צד התלמידה) – Issue #144.
+U1 (#184, הצעת אפיון 18.12 §4): שני שלבים של המזכירה, בלי אישור רשימה של המרכזת (החלטות 620–629).
+
+1. **נוכחות** (ביום המבחן): נכחה / נעדרה לכל משתתפת (ייבוא או ידני). list_status: none → pending.
+   "נעדרה" נכנסת לתוקף מיד: AttendanceStatusCorrected, ומודול ההשלמות פותח חובה; התלמידה רואה
+   "לא עשתה מבחן, יש להשלים". תיקון ל"נכחה" מבטל את החובה.
+2. **רשימת מי שלא עברה** (enter_failed): רק ת"ז של מי שלא עברה. הן "לא עברה", וכל שאר מי שנכחו "עברה".
+   list_status: pending → approved (= התוצאות סופיות), שורה ב-result_list_approvals (מי הזינה ומתי)
+   ו-AttendanceListApproved (חובה לכל מי שלא עברה). התלמידות רואות "עברה בהצלחה" / "לא עברה".
 
 - כל כתיבה לנוכחות ולתוצאה עוברת כאן (UML §11: "כל כתיבה דרך פונקציה אחת של המודול שבבעלותו"):
-  set_attendance (ייבוא ותיקון ידני) ו-mark_postponed (בקשת דחייה שאושרה).
+  set_attendance (ייבוא ותיקון ידני), enter_failed ו-mark_postponed (בקשת דחייה שאושרה).
 - "נדחה באישור" לא משתנה בייבוא (ממצא F3): השורה מוצגת בתצוגה המקדימה כאזהרה ולא נשמרת.
-- אישור הרשימה (approve_list) שומר שורה ב-result_list_approvals ושולח AttendanceListApproved.
-  יצירת החובות היא של מודול ההשלמות, שמאזין לאירוע (ממצא F1); המודול הזה לא כותב לטבלאות שלו.
-- התלמידה רואה את התוצאה רק אחרי האישור, בלי ציון (student_results).
+- יצירת החובות היא של מודול ההשלמות, שמאזין לאירועים (ממצא F1); המודול הזה לא כותב לטבלאות שלו.
+- התלמידה רואה תוצאה בלי ציון (student_results).
 """
 from __future__ import annotations
 
@@ -19,7 +26,7 @@ from ..clock import now, today
 from ..models import (
     EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, Student, User,
 )
-from ..security import acting_ids, bad
+from ..security import bad
 from . import app_settings, bus
 from .groups import participant_ids
 from .history import record
@@ -29,12 +36,14 @@ from .school_calendar import SchoolDays
 from .util import ATT_LABEL, fmt_date
 
 PRESENCE = {"נכחה": "present", "נעדרה": "absent"}
-RESULT = {"עברה": "passed", "לא עברה": "failed"}
-TEMPLATE_COLUMNS = ["ת\"ז", "שם", "נוכחות", "תוצאה"]
-SCORE_COLUMN = "ציון"
-# מה תלמידה רואה (עסקי §6.2.4): עברה / לא עברה / נעדרה, ובלי ציון
-STUDENT_LABEL = {AttStatus.passed: "עברה", AttStatus.failed: "לא עברה", AttStatus.absent: "נעדרה",
-                 AttStatus.present: "נכחה", AttStatus.postponed: "נדחה באישור"}
+TEMPLATE_COLUMNS = ["ת\"ז", "שם", "נוכחות"]  # U1: הקובץ של המורה הוא רק נוכחות (החלטה 622)
+# מה תלמידה רואה (הצעת אפיון 18.12 §4), בלי ציון
+STUDENT_LABEL = {AttStatus.passed: "עברה בהצלחה", AttStatus.failed: "לא עברה",
+                 AttStatus.absent: "לא עשתה מבחן, יש להשלים", AttStatus.present: "נכחה",
+                 AttStatus.postponed: "נדחה באישור"}
+# אילו מצבים אפשר להזין: לפני רשימת מי שלא עברה – רק נוכחות; אחריה – התוצאה הסופית (החלטה 621)
+BEFORE_FINAL = (AttStatus.present, AttStatus.absent)
+AFTER_FINAL = (AttStatus.passed, AttStatus.failed, AttStatus.absent)
 POSTPONED_WARNING = "לתלמידה יש דחייה מאושרת במבחן הזה. השורה לא תיקלט, והסטטוס נשאר \"נדחה באישור\""
 
 
@@ -79,14 +88,18 @@ def approver_for_list(db: Session, event: Event) -> User | None:
     return event.owner
 
 
-def can_approve(db: Session, user: User, event: Event) -> bool:
-    """מרכזת המקצוע, או מי שמחליפה אותה (acting_ids)."""
-    appr = approver_for_list(db, event)
-    return appr is not None and appr.id in acting_ids(db, user)
-
-
 def approval_of(db: Session, event: Event) -> ResultListApproval | None:
     return db.get(ResultListApproval, event.id)
+
+
+def is_final(event: Event) -> bool:
+    """הוזנה רשימת מי שלא עברה – התוצאות סופיות (U1). list_status "approved" נשאר שם הערך במסד."""
+    return event.list_status == ListStatus.approved
+
+
+def stage_of(event: Event) -> str:
+    """attendance – עוד לא הוזנה נוכחות; failed – הוזנה נוכחות, ממתינים לרשימת מי שלא עברה; done – סופי."""
+    return {ListStatus.none: "attendance", ListStatus.pending: "failed", ListStatus.approved: "done"}[event.list_status]
 
 
 def row_view(r: AttendanceResult) -> dict[str, Any]:
@@ -97,7 +110,7 @@ def row_view(r: AttendanceResult) -> dict[str, Any]:
 
 
 def results_view(db: Session, event: Event, user: User, status: AttStatus | None = None) -> dict[str, Any]:
-    """המסך (020): הסטטוס של הרשימה, המונים, ושורה לכל משתתפת. status – סינון (למשל "טרם הוזן")."""
+    """המסך: השלב (stage), המונים, ושורה לכל משתתפת. status – סינון (למשל "טרם הוזן")."""
     res = results_for(db, event)
     counts = {s.value: 0 for s in AttStatus}
     for r in res:
@@ -106,9 +119,10 @@ def results_view(db: Session, event: Event, user: User, status: AttStatus | None
     rows = [row_view(r) for r in sorted(res, key=lambda r: r.student.full_name)
             if status is None or r.outcome == status]
     return {
-        "event_id": event.id, "list_status": event.list_status.value,
-        "can_approve": event.list_status == ListStatus.pending and can_approve(db, user, event),
-        "approver": (a.full_name if (a := approver_for_list(db, event)) else None),
+        "event_id": event.id, "list_status": event.list_status.value, "stage": stage_of(event),
+        # אפשר להזין את רשימת מי שלא עברה כשכל המשתתפות סומנו נכחה / נעדרה / נדחה באישור
+        "can_enter_failed": event.list_status == ListStatus.pending and counts["not_entered"] == 0,
+        "allowed_statuses": [s.value for s in (AFTER_FINAL if is_final(event) else BEFORE_FINAL)],
         "approved_by": appr.approved_by.full_name if appr else None,
         "approved_at": appr.approved_at.isoformat() if appr else None,
         "store_score": bool(app_settings.get("results.store_score", db)),
@@ -128,20 +142,10 @@ def _row(db: Session, event: Event, student_id: int, actor: User | None) -> Atte
     return r
 
 
-def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus, actor: User, source: str,
-                   score: float | None = None, import_row_id: int | None = None,
-                   reason: str | None = None) -> AttendanceResult | None:
-    """עדכון נוכחות ותוצאה של תלמידה אחת (ייבוא או תיקון ידני). מחזירה None אם השורה לא שונתה בגלל
-    דחייה מאושרת בייבוא (F3). שינוי נרשם בהיסטוריה של המבחן, ואחרי אישור הרשימה – AttendanceStatusCorrected."""
-    status = AttStatus(status)
-    if status == AttStatus.postponed:
-        bad("\"נדחה באישור\" נקבע רק מבקשת דחייה")
-    r = _row(db, event, student_id, actor)
+def _apply(db: Session, event: Event, r: AttendanceResult, status: AttStatus, actor: User | None, source: str,
+           score: float | None, import_row_id: int | None, reason: str | None, action: str,
+           publish: bool) -> None:
     old = r.outcome
-    if old == AttStatus.postponed:
-        if source == "import":
-            return None  # ממצא F3: ייבוא לא משנה "נדחה באישור"
-        bad("לתלמידה יש דחייה מאושרת במבחן הזה")
     if not app_settings.get("results.store_score", db):
         score = None  # ⏳ שאלה 11: ציון נשמר רק אם הוגדר
     r.set_outcome(status)
@@ -154,15 +158,35 @@ def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus
     r.updated_at = now()
     r.updated_by_id = actor.id if actor else None
     if old != status:
-        record(db, "event", event.id, "תיקון נוכחות/תוצאה" if source == "manual" else "ייבוא נוכחות/תוצאה",
-               actor=actor, reason=reason,
-               old={"student_id": student_id, "student": r.student.full_name if r.student else None,
-                    "status": ATT_LABEL[old.value]},
-               new={"student_id": student_id, "student": r.student.full_name if r.student else None,
-                    "status": ATT_LABEL[status.value]})
-        if event.list_status == ListStatus.approved:
-            # תיקון אחרי האישור – עדכון למודול ההשלמות (ביטול או יצירת חובה, עסקי §6.1.5.5)
+        name = r.student.full_name if r.student else None
+        record(db, "event", event.id, action, actor=actor, reason=reason,
+               old={"student_id": r.student_id, "student": name, "status": ATT_LABEL[old.value]},
+               new={"student_id": r.student_id, "student": name, "status": ATT_LABEL[status.value]})
+        if publish:
+            # U1: הנוכחות בתוקף מיד – "נעדרה" פותחת חובה, ותיקון ל"נכחה" מבטל אותה (מודול ההשלמות מאזין)
             bus.publish(db, bus.AttendanceStatusCorrected(event=event, result=r, old_status=old, actor=actor))
+
+
+def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus, actor: User, source: str,
+                   score: float | None = None, import_row_id: int | None = None,
+                   reason: str | None = None) -> AttendanceResult | None:
+    """נוכחות של תלמידה אחת (ייבוא או ידני), ואחרי שהתוצאות סופיות – תיקון התוצאה. מחזירה None אם השורה
+    לא שונתה בגלל דחייה מאושרת בייבוא (F3). כל שינוי נרשם בהיסטוריה ונשלח למודול ההשלמות מיד."""
+    status = AttStatus(status)
+    if status == AttStatus.postponed:
+        bad("\"נדחה באישור\" נקבע רק מבקשת דחייה")
+    r = _row(db, event, student_id, actor)
+    if r.outcome == AttStatus.postponed:
+        if source == "import":
+            return None  # ממצא F3: ייבוא לא משנה "נדחה באישור"
+        bad("לתלמידה יש דחייה מאושרת במבחן הזה")
+    if is_final(event):
+        if status not in AFTER_FINAL:
+            bad("התוצאות כבר הוזנו. אפשר לתקן ל: עברה / לא עברה / נעדרה")
+    elif status not in BEFORE_FINAL:
+        bad("קודם מזינים נוכחות (נכחה / נעדרה). מי שלא עברה מוזנת ברשימת מי שלא עברה")
+    action = ("תיקון נוכחות/תוצאה" if source == "manual" else "ייבוא נוכחות") if not is_final(event) else "תיקון תוצאה"
+    _apply(db, event, r, status, actor, source, score, import_row_id, reason, action, publish=True)
     return r
 
 
@@ -184,31 +208,51 @@ def mark_postponed(db: Session, event: Event, student_id: int, actor: User | Non
 
 
 def mark_list_pending(db: Session, event: Event) -> None:
-    """אחרי ייבוא או תיקון: הרשימה "ממתינה לאישור מרכזת" (אם עוד לא אושרה)."""
+    """אחרי הזנת נוכחות: ממתינים לרשימת מי שלא עברה (אם התוצאות עוד לא סופיות)."""
     if event.list_status == ListStatus.none:
         event.list_status = ListStatus.pending
         event.list_pending_since = today()
         event.list_secretary_reminded = False
 
 
-def notify_list_pending(db: Session, event: Event) -> None:
-    """התראה למרכזת בפעמון. פעם אחת ביום לכל מבחן (group_key). בסיכום היומי הרשימה מופיעה מהספק
-    "list" של "בקשות ממתינות", ולכן לא נשלחת כאן בערוץ digest (החלטה 203)."""
-    owner = approver_for_list(db, event)
-    if owner and event.list_status == ListStatus.pending:
-        notify(db, owner, "list_pending", f"רשימת נוכחות ממתינה לאישור: {event.title}",
-               body=fmt_date(event.date), link=f"/events/{event.id}?tab=attendance",
-               group_key=f"list-pending-{event.id}", ref_type="event", ref_id=event.id)
+def students_by_national_ids(db: Session, event: Event, national_ids: list[str]) -> tuple[list[Student], list[str]]:
+    """(משתתפות שזוהו, ת"ז שלא זוהו). זיהוי לפי ת"ז בלבד, רק מבין משתתפות המבחן (ייתכנו שמות זהים)."""
+    parts = participant_ids(event)
+    found: dict[int, Student] = {}
+    unknown = []
+    for raw in national_ids:
+        if not str(raw or "").strip():
+            continue
+        st = student_by_nid(db, raw)
+        if st is None or st.id not in parts:
+            unknown.append(str(raw).strip())
+        else:
+            found[st.id] = st
+    return list(found.values()), unknown
 
 
-def approve_list(db: Session, event: Event, actor: User) -> dict[str, int]:
-    """אישור רשימת הנעדרות ומי שלא עברו (021). נשמר ב-result_list_approvals ונשלח AttendanceListApproved.
-    המודול הזה לא יוצר חובות: מודול ההשלמות מאזין לאירוע (ממצא F1)."""
-    if event.list_status == ListStatus.approved or approval_of(db, event) is not None:
-        bad("הרשימה כבר אושרה")
+def enter_failed(db: Session, event: Event, failed_ids: set[int], actor: User) -> dict[str, int]:
+    """שלב 2 (U1): מי שברשימה – "לא עברה", כל שאר מי שנכחו – "עברה". אחרי זה התוצאות סופיות.
+    רשימה ריקה = כולן עברו. נשמר ב-result_list_approvals (מי הזינה) ונשלח AttendanceListApproved."""
+    if is_final(event) or approval_of(db, event) is not None:
+        bad("רשימת מי שלא עברה כבר הוזנה. תיקון – בשורה של התלמידה")
     if event.list_status != ListStatus.pending:
-        bad("אין עדיין רשימה לאשר. קודם מייבאים או מזינים נוכחות")
+        bad("קודם מזינים נוכחות")
     res = results_for(db, event)
+    by_sid = {r.student_id: r for r in res}
+    missing = [r.student.full_name for r in res if r.outcome == AttStatus.not_entered]
+    if missing:
+        bad(f"עוד לא הוזנה נוכחות ל-{len(missing)} תלמידות. קודם משלימות את הנוכחות")
+    not_present = sorted(by_sid[s].student.full_name for s in failed_ids
+                         if s in by_sid and by_sid[s].outcome != AttStatus.present)
+    if not_present:
+        bad("ברשימה יש מי שלא נכחה במבחן: " + ", ".join(not_present))
+    for r in res:
+        if r.outcome != AttStatus.present:
+            continue
+        status = AttStatus.failed if r.student_id in failed_ids else AttStatus.passed
+        # בלי AttendanceStatusCorrected לכל שורה: החובות של מי שלא עברה נפתחות מ-AttendanceListApproved
+        _apply(db, event, r, status, actor, "manual", None, None, None, "רשימת מי שלא עברה", publish=False)
     counts = {s.value: 0 for s in AttStatus}
     for r in res:
         counts[r.outcome.value] += 1
@@ -216,8 +260,8 @@ def approve_list(db: Session, event: Event, actor: User) -> dict[str, int]:
     db.add(ResultListApproval(event_id=event.id, approved_by_id=actor.id, approved_at=now(),
                               absent_count=counts["absent"], failed_count=counts["failed"]))
     db.flush()
-    record(db, "event", event.id, "אישור רשימת נעדרות ולא-עברו", actor=actor,
-           new={"absent": counts["absent"], "failed": counts["failed"], "not_entered": counts["not_entered"]})
+    record(db, "event", event.id, "הוזנה רשימת מי שלא עברה", actor=actor,
+           new={"absent": counts["absent"], "failed": counts["failed"], "passed": counts["passed"]})
     bus.publish(db, bus.AttendanceListApproved(event=event, results=res, actor=actor))
     return counts
 
@@ -225,8 +269,8 @@ def approve_list(db: Session, event: Event, actor: User) -> dict[str, int]:
 # ---------------- תזכורת למזכירות (021, משימה attendance.unapproved_lists) ----------------
 
 def remind_unapproved_lists(db: Session) -> int:
-    """רשימה שממתינה attendance.list_reminder_school_days ימי לימודים ← התראה לכל המזכירות, פעם אחת לרשימה.
-    רק ביום לימודים (כמו הסיכום היומי). בלי commit – תשתית המשימות עושה commit (החלטה 205)."""
+    """נוכחות שהוזנה לפני attendance.list_reminder_school_days ימי לימודים, ועוד אין רשימת מי שלא עברה ←
+    התראה לכל המזכירות, פעם אחת למבחן. רק ביום לימודים. בלי commit – תשתית המשימות עושה commit (החלטה 205)."""
     sd = SchoolDays(db)
     if not sd.is_school_day(today()):
         return 0
@@ -236,10 +280,10 @@ def remind_unapproved_lists(db: Session) -> int:
                                     Event.list_secretary_reminded.is_(False)).all():
         if e.list_pending_since is None or sd.add(e.list_pending_since, days) > today():
             continue
-        appr = approver_for_list(db, e)
+        owner = approver_for_list(db, e)
         for s in secretaries(db):
-            notify(db, s, "list_not_approved", f"רשימה לא אושרה {days} ימי לימודים: {e.title}",
-                   body=f"{fmt_date(e.date)} · מרכזת: {appr.full_name if appr else '-'}",
+            notify(db, s, "list_not_approved", f"עוד לא הוזנה רשימת מי שלא עברה ({days} ימי לימודים): {e.title}",
+                   body=f"{fmt_date(e.date)} · מרכזת: {owner.full_name if owner else '-'}",
                    link=f"/events/{e.id}?tab=attendance", group_key=f"list-not-approved-{e.id}",
                    ref_type="event", ref_id=e.id)
         e.list_secretary_reminded = True
@@ -247,61 +291,45 @@ def remind_unapproved_lists(db: Session) -> int:
     return n
 
 
-# ---------------- צד התלמידה (056) ----------------
+# ---------------- צד התלמידה (056, U1) ----------------
 
 def student_results(db: Session, student_id: int) -> list[dict[str, Any]]:
-    """נוכחות ותוצאה בכל מבחן – רק אחרי שהמרכזת אישרה את הרשימה, ובלי ציון (עסקי §6.2.4)."""
+    """"לא עשתה מבחן" – מיד כשהוזנה נוכחות. "עברה בהצלחה" / "לא עברה" – כשהוזנה רשימת מי שלא עברה.
+    "נכחה" לפני כן לא מוצג (עוד לא ידוע אם עברה). בלי ציון. locked – עברה: המבחן נעול, בלי פעולות."""
     rows = (db.query(AttendanceResult, Event).join(Event, Event.id == AttendanceResult.event_id)
-            .join(ResultListApproval, ResultListApproval.event_id == Event.id)
-            .filter(AttendanceResult.student_id == student_id, Event.list_status == ListStatus.approved)
+            .filter(AttendanceResult.student_id == student_id, Event.list_status != ListStatus.none)
             .order_by(Event.date.desc(), Event.id.desc()).all())
     out = []
     for r, e in rows:
-        if r.outcome == AttStatus.not_entered:
+        st = r.outcome
+        if st in (AttStatus.not_entered, AttStatus.present):
+            continue
+        if st in (AttStatus.passed, AttStatus.failed) and not is_final(e):
             continue
         out.append({"event_id": e.id, "title": e.title, "date": e.date.isoformat(),
                     "subject": e.subject.name if e.subject else None,
-                    "status": r.outcome.value, "result": STUDENT_LABEL[r.outcome]})
+                    "status": st.value, "result": STUDENT_LABEL[st], "locked": st == AttStatus.passed})
     return out
 
 
 # ---------------- תבנית הייבוא (019) ----------------
 
-def status_from_row(presence: str | None, result: str | None) -> tuple[AttStatus | None, str | None]:
-    """(מצב, שגיאה). עברה / לא עברה = נכחה עם תוצאה; נעדרה בלי תוצאה; נכחה בלי תוצאה = "נכחה"."""
+def status_from_row(presence: str | None) -> tuple[AttStatus | None, str | None]:
+    """(מצב, שגיאה). הקובץ הוא רק נוכחות: נכחה / נעדרה (U1)."""
     p = (presence or "").strip()
-    res = (result or "").strip()
-    if p and p not in PRESENCE:
+    if not p:
+        return None, "חסרה נוכחות (התלמידה נשארת \"טרם הוזן\")"
+    if p not in PRESENCE:
         return None, "נוכחות חייבת להיות: נכחה / נעדרה"
-    if res and res not in RESULT:
-        return None, "תוצאה חייבת להיות: עברה / לא עברה"
-    if not p and not res:
-        return None, "חסרים נוכחות ותוצאה (התלמידה נשארת \"טרם הוזן\")"
-    if p == "נעדרה":
-        if res:
-            return None, "נעדרה, ובכל זאת יש תוצאה"
-        return AttStatus.absent, None
-    if res:
-        return AttStatus(RESULT[res]), None
-    return AttStatus.present, None
-
-
-def _score(v: Any) -> tuple[float | None, str | None]:
-    s = str(v or "").strip()
-    if not s:
-        return None, None
-    try:
-        return float(s), None
-    except ValueError:
-        return None, "ציון לא תקין"
+    return AttStatus(PRESENCE[p]), None
 
 
 @register
 class AttendanceTemplate(Template):
-    """נוכחות ותוצאות במבחן המקורי. context: {"event_id": ...}. זיהוי לפי ת"ז, רק מבין משתתפות המבחן;
+    """נוכחות במבחן המקורי. context: {"event_id": ...}. זיהוי לפי ת"ז, רק מבין משתתפות המבחן;
     ת"ז שאינה משתתפת – לתור הטיפול הידני."""
     kind = "attendance"
-    title = "נוכחות ותוצאות במבחן"
+    title = "נוכחות במבחן"
     columns = TEMPLATE_COLUMNS
 
     def classify(self, db, row, ctx):
@@ -311,15 +339,10 @@ class AttendanceTemplate(Template):
             return "unknown", "ת\"ז לא קיימת במערכת"
         if st.id not in participant_ids(event):
             return "unknown", "התלמידה אינה משתתפת במבחן"
-        status, err = status_from_row(row.get("נוכחות"), row.get("תוצאה"))
+        status, err = status_from_row(row.get("נוכחות"))
         if status is None:
             return "error", err
-        score = None
-        if app_settings.get("results.store_score", db) and status in (AttStatus.passed, AttStatus.failed):
-            score, err = _score(row.get(SCORE_COLUMN))
-            if err:
-                return "error", err
-        data = {"student_id": st.id, "status": status.value, "score": score, "name": st.full_name}
+        data = {"student_id": st.id, "status": status.value, "score": None, "name": st.full_name}
         cur = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=st.id).first()
         if cur is not None and cur.outcome == AttStatus.postponed:
             data["warning"] = POSTPONED_WARNING  # F3: מוצג כאזהרה ולא נשמר
@@ -328,14 +351,14 @@ class AttendanceTemplate(Template):
     def save(self, db, items, ctx, user):
         event = db.get(Event, ctx["event_id"])
         check_results_event(event)
+        check_attendance_stage(event)
         saved = 0
         for it in items:
             r = set_attendance(db, event, it["student_id"], AttStatus(it["status"]), user, "import",
-                               it.get("score"), import_row_id=it.get("_row_id"))
+                               import_row_id=it.get("_row_id"))
             saved += r is not None
         if saved:
             mark_list_pending(db, event)
-            notify_list_pending(db, event)
         results_for(db, event)
         return saved
 
@@ -344,12 +367,18 @@ class AttendanceTemplate(Template):
         return template_rows(db, event) if event else []
 
 
+def check_attendance_stage(event: Event) -> None:
+    """ייבוא קובץ הנוכחות – רק לפני שהוזנה רשימת מי שלא עברה (אחר כך: תיקון בשורה)."""
+    if is_final(event):
+        bad("התוצאות כבר הוזנו. תיקון נוכחות – בשורה של התלמידה")
+
+
 def template_columns(db: Session) -> list[str]:
-    return TEMPLATE_COLUMNS + ([SCORE_COLUMN] if app_settings.get("results.store_score", db) else [])
+    return list(TEMPLATE_COLUMNS)
 
 
 def template_rows(db: Session, event: Event) -> list[list]:
-    """תבנית ריקה למבחן: שם ות"ז של כל משתתפת, ועמודות ריקות למילוי המורה."""
+    """תבנית ריקה למבחן: שם ות"ז של כל משתתפת, ועמודת נוכחות ריקה למילוי."""
     extra = len(template_columns(db)) - 2
     sts = db.query(Student).filter(Student.id.in_(participant_ids(event))).all() if participant_ids(event) else []
     return sorted(([s.national_id, s.full_name] + [""] * extra for s in sts), key=lambda r: r[1])

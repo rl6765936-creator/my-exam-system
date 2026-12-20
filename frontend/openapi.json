@@ -816,6 +816,17 @@
             ],
             "title": "Internal Notes"
           },
+          "max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Advance Days"
+          },
           "max_postpone_days": {
             "anyOf": [
               {
@@ -837,6 +848,11 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "partial_class": {
+            "default": false,
+            "title": "Partial Class",
+            "type": "boolean"
           },
           "postponable": {
             "default": false,
@@ -1258,6 +1274,17 @@
             ],
             "title": "Internal Notes"
           },
+          "max_advance_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Advance Days"
+          },
           "max_postpone_days": {
             "anyOf": [
               {
@@ -1279,6 +1306,11 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "partial_class": {
+            "default": false,
+            "title": "Partial Class",
+            "type": "boolean"
           },
           "postponable": {
             "default": false,
@@ -1363,6 +1395,20 @@
         ],
         "title": "EventType",
         "type": "string"
+      },
+      "FailedIn": {
+        "properties": {
+          "national_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "National Ids",
+            "type": "array"
+          }
+        },
+        "title": "FailedIn",
+        "type": "object"
       },
       "ForgotPasswordIn": {
         "properties": {
@@ -3965,6 +4011,39 @@
               "title": "Blocked After",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "duration_minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Minutes"
+            }
           }
         ],
         "responses": {
@@ -5265,10 +5344,10 @@
         "summary": "Results"
       }
     },
-    "/api/events/{eid}/results/approve": {
+    "/api/events/{eid}/results/failed": {
       "post": {
-        "description": "אישור רשימת הנעדרות ומי שלא עברו (021): רק מרכזת המקצוע או המחליפה שלה.",
-        "operationId": "approve_results_api_events__eid__results_approve_post",
+        "description": "שלב 2 (U1): רשימת מי שלא עברה, לפי ת\"ז. כל שאר מי שנכחו – \"עברה\", והתוצאות סופיות.\nמי שמזינה: מזכירה, או מרכזת שהמבחן שלה (אותן הרשאות כמו בהזנת הנוכחות).",
+        "operationId": "enter_failed_api_events__eid__results_failed_post",
         "parameters": [
           {
             "in": "path",
@@ -5280,6 +5359,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailedIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -5305,7 +5394,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Approve Results"
+        "summary": "Enter Failed"
       }
     },
     "/api/events/{eid}/results/import": {
@@ -8581,7 +8670,7 @@
     },
     "/api/results/{rid}": {
       "patch": {
-        "description": "תיקון ידני של שורה אחת (020). נרשם בהיסטוריה; אחרי אישור הרשימה – גם עדכון למודול ההשלמות.",
+        "description": "נוכחות או תיקון ידני של שורה אחת (020). נרשם בהיסטוריה ונשלח מיד למודול ההשלמות (U1).",
         "operationId": "patch_result_api_results__rid__patch",
         "parameters": [
           {
