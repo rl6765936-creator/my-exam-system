@@ -398,6 +398,8 @@ def student_impact(body: StudentIn, student_id: int | None = None,
     if student_id is None:
         return {"events_added": 0, "events_removed": 0, "clashes": []}
     s = db.get(Student, student_id)
+    if s is None:
+        raise HTTPException(404, "לא נמצא")
     return membership_impact(db, s, body.home_class_id, set(body.specialization_ids))
 
 
@@ -459,10 +461,16 @@ def _set_membership(db: Session, s: Student, home_class_id, spec_ids, user):
     old = {("home_class", s.home_class_id)} if s.home_class_id else set()
     old |= {("specialization", x.id) for x in s.specializations}
     before = _membership_snapshot(s)
+    # מזהה שלא קיים נדחה לפני כל שינוי, ולא נשלח ב-GroupMembershipChanged כאילו שויכה (FIX62, החלטה 1323)
+    if home_class_id is not None and db.get(HomeClass, home_class_id) is None:
+        bad("כיתת האם לא נמצאה")
+    found = db.query(Specialization).filter(Specialization.id.in_(spec_ids or [])).all()
+    if len(found) != len(set(spec_ids or [])):
+        bad("התמחות לא נמצאה")
     s.home_class_id = home_class_id
-    s.specializations = db.query(Specialization).filter(Specialization.id.in_(spec_ids or [])).all()
+    s.specializations = found
     new = {("home_class", home_class_id)} if home_class_id else set()
-    new |= {("specialization", x) for x in (spec_ids or [])}
+    new |= {("specialization", x.id) for x in found}
     db.flush()
     if old != new:
         old_diff, new_diff = changed_fields(before, _membership_snapshot(s))

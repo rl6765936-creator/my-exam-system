@@ -13,6 +13,7 @@ export type LoadQuery = {
   exclude?: number[]
   add?: number[]
   eventId?: number
+  excludeEventId?: number // עריכה: לפי המשתתפות שבטופס, בלי האירוע הנערך עצמו (FIX67)
   type?: string
   blockedBefore?: number | ''
   blockedAfter?: number | ''
@@ -33,6 +34,7 @@ export function loadMapUrl(month: string, q: LoadQuery): string {
     if (gid) p.set('group_id', gid)
     for (const id of q.exclude || []) p.append('exclude_ids', String(id))
     for (const id of q.add || []) p.append('add_ids', String(id))
+    if (q.excludeEventId) p.set('exclude_event_id', String(q.excludeEventId))
   }
   if (q.type) {
     p.set('type', q.type)

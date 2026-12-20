@@ -306,7 +306,8 @@ def test_joining_a_specialization_gives_all_its_events_and_one_notice(world, cli
     assert set(world.events) <= got  # כל אירועי ההתמחות מופיעים מיד (ואיתם אירועי כל המוסד שעוד יתקיימו)
     rows = world.db.query(Notification).filter(Notification.student_id == s.id).all()
     assert [n.kind for n in rows] == ["joined_group"]  # התראה אחת בלבד, ולא אחת לכל אירוע
-    assert str(len(got)) in rows[0].body and sp.name in rows[0].title
+    # המספר סופר רק את אירועי ההתמחות, ולא את אירועי כל המוסד שנוספו איתם (FIX62, החלטה 1326)
+    assert rows[0].body.startswith(f"{len(world.events)} ") and sp.name in rows[0].title
 
 
 # ======================= הרשאות =======================
