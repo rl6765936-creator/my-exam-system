@@ -101,7 +101,8 @@ def test_regular_move_when_hours_allow_both_needs_kodesh_approval_and_student_ma
 def test_external_exam_moved_onto_kodesh_day_moves_now_with_makeups(client, as_, db, no_availability):
     """מבחן חיצוני שהגוף החיצוני הזיז: אין בקשת אישור, ולכן ההשלמות נפתחות מיד."""
     d = _days(db, 8)
-    a = _event(db, "miriam", d[1], type=EventType.external_exam, fixed=True, time=time(10, 0), duration_minutes=60)
+    a = _event(db, "miriam", d[1], type=EventType.external_exam, fixed=True, postponable=False,
+               allow_advance=False, time=time(10, 0), duration_minutes=60)
     k = _kodesh(db, d[3], time=time(8, 0), duration_minutes=60)
     out = _change(client, as_, a, d[3])
     assert out["saved"] and out["status"] == "published", out
