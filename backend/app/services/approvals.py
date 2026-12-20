@@ -36,11 +36,11 @@ from ..models import (
     History, User,
 )
 from ..security import bad, can_manage_event, forbid, has_role, is_secretary
-from . import app_settings, rest_days
+from . import app_settings, bus, rest_days
 from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed
 from . import clash as engine
 from .history import record
-from .notify import notify
+from .notify import mark_handled, notify
 from .school_calendar import SchoolDays
 from .util import REQ_KIND_LABEL, fmt_date, fmt_datetime
 
@@ -730,8 +730,9 @@ def recheck_others(db: Session, done: ApprovalRequest, actor: User | None) -> in
     return n
 
 
-def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
-    """כולן אישרו: בדיקה חוזרת (F5), ואז ביצוע. אם המצב השתנה – הבקשה מתבטלת וכולן מקבלות הודעה."""
+def execute(db: Session, req: ApprovalRequest, approver: User | None, *, no_clash: bool = False) -> bool:
+    """כולן אישרו: בדיקה חוזרת (F5), ואז ביצוע. אם המצב השתנה – הבקשה מתבטלת וכולן מקבלות הודעה.
+    no_clash: לא נשאר מי שצריכה לאשר, כי ההתנגשויות ירדו (FIX79, החלטה 1510). ההודעה למבקשת אומרת זאת."""
     ex = EXECUTORS.get(req.kind)
     event = req.event
     stale = ex.recheck(db, req) if ex and ex.recheck else None
@@ -742,10 +743,58 @@ def execute(db: Session, req: ApprovalRequest, approver: User | None) -> bool:
     req.closed_at = now()
     if ex:
         ex.apply(db, req, approver)
-    notify(db, req.requester, "approval_result", f"הבקשה אושרה: {event.title}", body=fmt_date(_target_date(req)),
+    title = f"אין עוד התנגשות, הבקשה בוצעה: {event.title}" if no_clash else f"הבקשה אושרה: {event.title}"
+    notify(db, req.requester, "approval_result", title, body=fmt_date(_target_date(req)),
            link=request_link(req), ref_type="approval", ref_id=req.id)
     recheck_others(db, req, approver)
     return True
+
+
+def _still_needed(db: Session, req: ApprovalRequest) -> set[int]:
+    """מי עוד צריכה לאשר: מאשרות ההתנגשויות שנשארו, ובשרשרת גם בעלות המבחנים שזזים (שלא בוטלו)."""
+    ids = {c["approver_id"] for c in (req.clashes or []) if c.get("kind") == engine.CLASH and c.get("approver_id")}
+    row = _chain(db, req)
+    if row is not None:
+        for s in [*(row.steps or []), *(row.kodesh_makeups or [])]:
+            e = db.get(Event, int(s["event_id"]))
+            if e is not None and e.status != EventStatus.cancelled:
+                ids.add(e.owner_id)
+    return ids
+
+
+def drop_cancelled_clash(db: Session, cancelled: Event, actor: User | None) -> int:
+    """אירוע בוטל (FIX79, #369, החלטה 1510): בבקשות פתוחות אחרות שהוא היה בהן התנגשות, ההתנגשות יורדת,
+    והקול הפתוח של מי שכבר לא נפגעת מוסר (וההתראות שלה על הבקשה נסגרות). אם לא נשאר קול פתוח – הבדיקה
+    החוזרת והביצוע הרגילים. זה לא אישור אוטומטי (עסקי §8.2 #7): אין עוד התנגשות שמישהי צריכה לאשר.
+    בלי commit. מחזירה כמה בקשות השתנו."""
+    n = 0
+    for req in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending,
+                                                 ApprovalRequest.event_id != cancelled.id).all():
+        gone = [c for c in (req.clashes or []) if c.get("event_id") == cancelled.id]
+        if not gone:
+            continue
+        req.clashes = [c for c in (req.clashes or []) if c.get("event_id") != cancelled.id]
+        needed = _still_needed(db, req)
+        dropped = [v for v in req.decisions if v.decision is None and v.approver_id not in needed]
+        for v in dropped:
+            for uid in {v.approver_id, v.acting_id} - {None}:
+                mark_handled(db, "approval", req.id, actor, user_id=uid)  # ההתראות שלה על הבקשה
+            req.decisions.remove(v)
+        record(db, "approval", req.id, "ההתנגשות ירדה: המבחן המתנגש בוטל", actor=actor,
+               old={"event_id": cancelled.id, "title": cancelled.title,
+                    "approvers": [v.approver.full_name for v in dropped]})
+        n += 1
+        db.flush()
+        if req.decisions and any(v.decision is None for v in req.decisions):
+            continue  # מחכים רק למי שעוד נפגעת
+        execute(db, req, None, no_clash=True)
+    db.flush()
+    return n
+
+
+@bus.subscribe(bus.EventCancelled)
+def _on_event_cancelled(db: Session, ev: bus.EventCancelled) -> None:
+    drop_cancelled_clash(db, ev.event, ev.actor)
 
 
 def cancel_by_requester(db: Session, req: ApprovalRequest, user: User) -> None:

@@ -258,10 +258,15 @@ def add_comment(db: Session, s: MakeupSlot, text: str, actor: User) -> SlotComme
 
 # ---------------- טופס מבחן השלמה (036) ----------------
 
-def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[MakeupForm, bool]:
-    """טופס אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה. מחזיר (טופס, האם הוחלף)."""
+def require_exam(event: Event) -> None:
+    """טופס השלמה רק למבחן. נבדק בנקודת הקצה לפני שהקובץ נשמר באחסון (FIX61), ושוב ב-save_form."""
     if event.type not in EXAM_TYPES:
         bad("טופס השלמה אפשר להעלות רק למבחן")
+
+
+def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[MakeupForm, bool]:
+    """טופס אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה. מחזיר (טופס, האם הוחלף)."""
+    require_exam(event)
     form = db.get(MakeupForm, event.id)
     replaced = form is not None
     old = {"file": form.file.name} if form else None

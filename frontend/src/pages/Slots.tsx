@@ -65,7 +65,7 @@ export function Slots() {
       {!data ? <Loading error={error} /> : !data.length ? <Empty>{S.empty}</Empty> : (
         <div className="grid3">
           {data.map((s) => (
-            <Link key={s.id} to={`/slots/${s.id}`} className="card" style={{ textDecoration: 'none', color: 'inherit', opacity: s.status === 'cancelled' ? 0.5 : 1 }}>
+            <Link key={s.id} to={`/slots/${s.id}`} className={'card' + (s.status === 'cancelled' ? ' dimmed' : '')} style={{ textDecoration: 'none', color: 'inherit' }}>
               <div className="row spread">
                 <h3><HDate d={s.date} long /></h3>
                 <span className="num" style={{ fontSize: 22 }}>{s.time}</span>
