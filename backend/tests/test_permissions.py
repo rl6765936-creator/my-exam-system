@@ -63,6 +63,9 @@ MATRIX = [
     ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
     # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
     ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),
+    # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
+    ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
+    ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
 ]
 
 

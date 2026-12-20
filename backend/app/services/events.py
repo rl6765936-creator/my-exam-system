@@ -9,12 +9,12 @@ from datetime import date, datetime, timedelta
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, selectinload
 
-from ..clock import now, today
+from ..clock import today
 from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ParticipantOrigin, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
 )
-from ..security import active_substitute, bad, is_kodesh_domain
+from ..security import bad, is_kodesh_domain
 from . import bus
 from . import clash as engine
 from .groups import participant_ids
@@ -212,195 +212,57 @@ def notify_draft_owners(db: Session, event: Event) -> None:
 # ---------------- בקשות אישור (069–072) ----------------
 
 def route_approver(db: Session, user_id: int) -> tuple[int, int | None]:
-    """מאשרת "לא זמינה עד" – הבקשה מנותבת למחליפה."""
-    sub = active_substitute(db, user_id)
-    return user_id, (sub.id if sub else None)
+    """מאשרת "לא זמינה עד" – הבקשה מנותבת למחליפה. המימוש: services/approvals (E4)."""
+    from . import approvals
+    return user_id, approvals.acting_for(db, user_id)
 
 
-def request_due(event_date: date, urgent_flag: bool) -> tuple[bool, datetime]:
-    urgent = urgent_flag or (event_date - today()).days < app_settings.get("approval.urgent_if_days_before")
-    hours = app_settings.get("approval.response_hours.urgent" if urgent else "approval.response_hours.normal")
-    return urgent, now() + timedelta(hours=hours)
+# שאר הפונקציות של בקשות אישור עברו למודול services/approvals (E4, #154). השמות כאן נשארו כדי שקוראות
+# קיימות (הטופס, שינוי תאריך, שרשרת, ייבוא) לא ישתנו; קוד חדש קורא ישירות ל-approvals.
+
+def request_due(db: Session, event_date: date, urgent_flag: bool) -> tuple[bool, datetime]:
+    from . import approvals
+    return approvals.response_due(db, event_date, urgent_flag)
 
 
 def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int]:
-    """התנגשות עם אירוע של המרכזת עצמה – היא מאשרת במקום (070)."""
-    return {f.approver_id for f in findings if f.kind == "clash" and f.approver_id and f.approver_id != requester.id}
+    from . import approvals
+    return approvals.approvers_needed(findings, requester)
 
 
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
                    approver_ids: set[int] | None = None, target_date: date | None = None) -> ApprovalRequest:
-    approvers = approver_ids if approver_ids is not None else approvers_needed(findings, requester)
-    urgent, due = request_due(target_date or event.date, urgent_flag)
-    req = ApprovalRequest(event_id=event.id, kind=kind, old_value=old, new_value=new, reason=reason, urgent=urgent,
-                          requester_id=requester.id, due_at=due, clashes=[f.as_dict() for f in findings])
-    db.add(req)
-    db.flush()
-    for uid in sorted(approvers):
-        orig, acting = route_approver(db, uid)
-        db.add(ApprovalDecision(request_id=req.id, approver_id=orig, acting_id=acting))
-    db.flush()
-    for d in req.decisions:
-        target = db.get(User, d.acting_id or d.approver_id)
-        channels = ["in_app"]
-        if urgent or (target.settings or {}).get("approval_email", "now") == "now":
-            channels.append("email")
-        kind_label = {"create": "יצירה", "date": "שינוי תאריך", "list": "שינוי רשימה", "chain": "שרשרת"}.get(kind.value, "")
-        notify(db, target, "approval_request", f"בקשת אישור על התנגשות: {event.title}" + (" (דחוף)" if urgent else ""),
-               body=f"{requester.full_name} מבקשת {kind_label} ל-{fmt_date(target_date or event.date)}",
-               link="/", channels=tuple(channels), urgent=urgent, ref_type="approval", ref_id=req.id)
-    record(db, "event", event.id, f"נשלחה בקשת אישור ({kind.value})", actor=requester, old=old, new=new,
-           reason=reason)
-    return req
+    from . import approvals
+    return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
+                                             reason=reason, urgent=urgent_flag, old=old, new=new,
+                                             approver_ids=approver_ids, target_date=target_date)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
-    if user.id in (d.approver_id, d.acting_id):
-        return True
-    # ברכה ופסי: כל אחת רשאית לאשר התנגשות עם אירוע בתחום כיתות האם וכל המוסד
-    if user.has_perm("kodesh"):
-        approver = db.get(User, d.approver_id)
-        if approver and approver.has_perm("kodesh"):
-            return True
-    return False
+    from . import approvals
+    return approvals.can_vote(db, user, d)
 
 
 def decide(db: Session, req: ApprovalRequest, user: User, decision: str, note: str | None) -> ApprovalRequest:
-    if req.status != RequestStatus.pending:
-        who = None
-        for d in req.decisions:
-            if d.decided_at and d.acting_id:
-                who = db.get(User, d.acting_id).full_name
-        bad("כבר טופל" + (f" על ידי {who}" if who else ""))
-    mine = [d for d in req.decisions if d.decision is None and can_decide(db, user, d)]
-    if not mine:
-        bad("הבקשה לא ממתינה לאישור שלך")
-    if decision == "rejected" and not (note or "").strip():
-        bad("דחייה מחייבת נימוק")
-    for d in mine:
-        d.decision = decision
-        d.note = note
-        d.decided_at = now()
-        d.recorded_by_id = user.id
-        d.acting_id = user.id if user.id != d.approver_id else d.acting_id
-    approver = user
-    record(db, "approval", req.id, "אישור" if decision == "approved" else "דחייה", actor=user, reason=note,
-           approver=approver)
-    event = req.event
-    if decision == "rejected":
-        req.status = RequestStatus.rejected
-        _on_rejected(db, req, user, note)
-    elif all(d.decision == "approved" for d in req.decisions):
-        req.status = RequestStatus.approved
-        apply_request(db, req, approver)
-        notify(db, req.requester, "approval_result", f"הבקשה אושרה: {event.title}",
-               body=f"{fmt_date(event.date)}", link=event_link(event), ref_type="event", ref_id=event.id)
-    db.flush()
-    return req
-
-
-def _on_rejected(db: Session, req: ApprovalRequest, user: User, note: str | None) -> None:
-    event = req.event
-    alts = []
-    if req.kind == RequestKind.create:
-        event.status = EventStatus.rejected
-        record(db, "event", event.id, "נדחה", actor=user, reason=note, approver=user)
-        alts = alternatives_for(db, event)
-    elif req.kind == RequestKind.list:
-        for p in event.participants:
-            if p.pending_add and p.student_id in (req.new_value or {}).get("add", []):
-                p.pending_add = False
-                p.manually_excluded = True
-    elif req.kind in (RequestKind.date, RequestKind.chain):
-        target = date.fromisoformat(req.new_value["date"]) if req.new_value and req.new_value.get("date") else event.date
-        alts = alternatives_for(db, event, target, allowed=date_rules_checker(db, event))
-        for c in db.query(Chain).filter_by(request_id=req.id).all():
-            c.fail_reason = f"{user.full_name} דחתה: {note}"
-    body = f"{user.full_name}: {note}"
-    if alts:
-        body += "\nמועדים חלופיים: " + ", ".join(fmt_date(date.fromisoformat(a["date"])) for a in alts)
-    notify(db, req.requester, "approval_result", f"הבקשה נדחתה: {event.title}", body=body,
-           link=event_link(event), ref_type="event", ref_id=event.id)
+    from . import approvals
+    return approvals.vote(db, req, user, decision, note)
 
 
 def apply_request(db: Session, req: ApprovalRequest, approver: User | None) -> None:
-    event = req.event
-    if req.kind == RequestKind.create:
-        publish(db, event, req.requester, approver=approver)
-    elif req.kind == RequestKind.date:
-        apply_date_change(db, event, date.fromisoformat(req.new_value["date"]), req.reason, req.requester,
-                          approver=approver)
-    elif req.kind == RequestKind.list:
-        add = set((req.new_value or {}).get("add", []))
-        for p in event.participants:
-            if p.student_id in add:
-                p.pending_add = False
-                p.manually_excluded = False
-        for s in students_of(db, add):
-            notify(db, s, "list_added", f"נוספת למבחן: {event.title}",
-                   body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event))
-        record(db, "event", event.id, "שינוי רשימה אושר", actor=req.requester, new=req.new_value,
-               reason=req.reason, approver=approver)
-    elif req.kind == RequestKind.chain:
-        chain = db.query(Chain).filter_by(request_id=req.id).first()
-        # הכול או כלום: כל ההזזות בטרנזקציה אחת (ה-commit של הבקשה)
-        for step in chain.steps:
-            ev = db.get(Event, step["event_id"])
-            apply_date_change(db, ev, date.fromisoformat(step["to"]), req.reason or "שרשרת החלפות", req.requester,
-                              approver=approver, by_chain=True)
+    from . import approvals
+    req.status = RequestStatus.approved
+    approvals.EXECUTORS[req.kind].apply(db, req, approver)
 
 
 def cancel_request(db: Session, req: ApprovalRequest, user: User) -> None:
-    if req.requester_id != user.id:
-        bad("רק המבקשת יכולה לבטל את הבקשה")
-    if req.status != RequestStatus.pending:
-        bad("הבקשה כבר לא ממתינה")
-    req.status = RequestStatus.cancelled
-    if req.kind == RequestKind.create:
-        req.event.status = EventStatus.draft  # חוזר לטיוטה כדי שאפשר יהיה לבחור מועד אחר
-    if req.kind == RequestKind.list:
-        for p in req.event.participants:
-            if p.pending_add:
-                p.pending_add = False
-                p.manually_excluded = True
-    record(db, "approval", req.id, "בוטלה על ידי המבקשת", actor=user)
+    from . import approvals
+    approvals.cancel_by_requester(db, req, user)
 
 
 def expire_and_remind(db: Session) -> dict:
-    """תזכורת באמצע הזמן, ופקיעה בסוף. אין אישור אוטומטי בשום מקרה (071)."""
-    reminded = expired = 0
-    for req in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).all():
-        total = req.due_at - req.created_at
-        if now() >= req.due_at:
-            req.status = RequestStatus.expired
-            event = req.event
-            if req.kind == RequestKind.create:
-                event.status = EventStatus.expired
-            if req.kind == RequestKind.list:
-                for p in event.participants:
-                    if p.pending_add:
-                        p.pending_add = False
-                        p.manually_excluded = True
-            target = date.fromisoformat(req.new_value["date"]) if req.new_value and req.new_value.get("date") else event.date
-            alts = alternatives_for(db, event, target)
-            names = ", ".join(db.get(User, d.approver_id).full_name for d in req.decisions if d.decision is None)
-            notify(db, req.requester, "approval_expired", f"הבקשה בוטלה כי לא נענתה: {event.title}",
-                   body=f"לא ענו: {names}. מועדים חלופיים: " + (", ".join(fmt_date(date.fromisoformat(a['date'])) for a in alts) or "אין תאריך פנוי בטווח"),
-                   link=event_link(event), ref_type="event", ref_id=event.id)
-            record(db, "approval", req.id, "בוטלה – עבר הזמן")
-            expired += 1
-        elif not req.reminded and now() >= req.created_at + total / 2:
-            req.reminded = True
-            for d in req.decisions:
-                if d.decision is None:
-                    target = db.get(User, d.acting_id or d.approver_id)
-                    notify(db, target, "approval_reminder", f"תזכורת: בקשת אישור ממתינה – {req.event.title}",
-                           body=f"נותרו עד {req.due_at.strftime('%d.%m %H:%M')}", link="/",
-                           channels=("in_app", "email"), urgent=req.urgent)
-            reminded += 1
-    db.commit()
-    return {"reminded": reminded, "expired": expired}
+    from . import approvals
+    return approvals.tick(db)
 
 
 # ---------------- שינוי תאריך (082, 083) ----------------

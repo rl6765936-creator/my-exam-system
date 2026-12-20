@@ -168,12 +168,12 @@ class Note(Base):
 
 
 class Availability(Base):
-    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה)."""
-    __tablename__ = "availability"
+    """זמינות מרכזת: לא זמינה עד, ומחליפה (חובה). טכנולוגי §4.1 – הטבלה coordinator_availability (E4, החלטה 501)."""
+    __tablename__ = "coordinator_availability"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
     unavailable_until: Mapped[date] = mapped_column(Date)
-    substitute_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    substitute_id: Mapped[int] = mapped_column("substitute_user_id", ForeignKey("users.id"), nullable=False)
     substitute: Mapped[User] = relationship(foreign_keys=[substitute_id])
 
 
@@ -632,13 +632,18 @@ class ApprovalRequest(Base):
     status: Mapped[RequestStatus] = mapped_column(E(RequestStatus), default=RequestStatus.pending)
     clashes: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # E4 (#154): מתי התזכורת (חצי מזמן התגובה, בשעות של ימי לימודים), ומתי ולמה נסגרה
+    reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    close_reason: Mapped[str | None] = mapped_column(Text)
     event: Mapped[Event] = relationship()
     requester: Mapped[User] = relationship()
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
 
 
 class ApprovalDecision(Base):
-    __tablename__ = "approval_decisions"
+    """קול של מאשרת בבקשה. טכנולוגי §4.4 – הטבלה approval_votes (E4, החלטה 501)."""
+    __tablename__ = "approval_votes"
     id: Mapped[int] = mapped_column(primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     approver_id: Mapped[int] = mapped_column(ForeignKey("users.id"))  # המאשרת המקורית

@@ -67,7 +67,7 @@ def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
                 "approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {ev.title}",
                 (f"מול {', '.join(c['title'] for c in my_events)} · " if my_events else "")
                 + f"{fmt_date(date.fromisoformat(target))} · {affected} תלמידות מושפעות",
-                urgent=r.urgent, due=r.due_at, link=f"/events/{ev.id}", actions=["approve", "reject", "details"],
+                urgent=r.urgent, due=r.due_at, link=f"/approvals/{r.id}", actions=["approve", "reject", "details"],
                 data={"kind": r.kind.value, "requester_phone": r.requester.phone},
                 for_name=_for_name(db, user, d.approver_id), created=r.created_at))
             break
@@ -416,6 +416,9 @@ def secretary_today(db: Session) -> list[dict]:
     rows = queue_query(db).count()
     rem = db.query(GradReminder).filter(GradReminder.status == "prepared").count()
     lists = db.query(Event).filter(Event.list_status == ListStatus.pending, Event.list_secretary_reminded.is_(True)).count()
+    from .approvals import secretary_may_approve
+    overdue = sum(1 for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).all()
+                  if secretary_may_approve(db, r))
     return [
         {"key": "missing_forms", "label": "מועדים קרובים בלי טופס", "value": len(missing_forms(db)), "link": "/makeup-sessions"},
         {"key": "no_results", "label": "מועדים שעברו ואין להם תוצאות", "value": past, "link": "/makeup-sessions"},
@@ -424,4 +427,7 @@ def secretary_today(db: Session) -> list[dict]:
         # U1: נוכחות שהוזנה ועוד אין רשימת מי שלא עברה, אחרי התזכורת (attendance.list_reminder_school_days)
         {"key": "lists", "label": "מבחנים שעוד אין להם רשימת מי שלא עברה", "value": lists,
          "link": "/board"},
+        # E4 (#154, החלטה 505): מרכזת שלא ענתה בזמן – המזכירה רשאית לאשר במקומה
+        {"key": "approvals_overdue", "label": "בקשות אישור שהמרכזת לא ענתה בזמן", "value": overdue,
+         "link": "/approvals"},
     ]

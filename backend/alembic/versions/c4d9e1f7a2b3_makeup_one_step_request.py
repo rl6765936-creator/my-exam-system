@@ -10,7 +10,7 @@
 (אין דרך לדעת מי הייתה ממתינה לאישור מזכירה), וזה תקין גם במכונת המצבים הישנה.
 
 Revision ID: c4d9e1f7a2b3
-Revises: b3d61f0a2c97
+Revises: e4a1b2c3d154
 Create Date: 2026-12-20 10:00:00
 
 """
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'c4d9e1f7a2b3'
-down_revision: Union[str, Sequence[str], None] = 'b3d61f0a2c97'
+down_revision: Union[str, Sequence[str], None] = 'e4a1b2c3d154'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
