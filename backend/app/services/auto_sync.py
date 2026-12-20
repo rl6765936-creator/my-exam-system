@@ -292,15 +292,14 @@ def _affected(e: Event, changed: set[date], calendars: Iterable[SchoolDays]) -> 
     לפי הלוח הישן או החדש. לכן נבדקים רק אירועים ש-c בתוך החסימה שלהם, או שחלים ביום c עצמו (החלטה 546)."""
     if e.date in changed:
         return True
+    # FIX57 (#325): c בתוך החסימה כשמספר ימי הלימודים שבינו לבין האירוע קטן ממספר הימים החסומים. סופרים רק עד c,
+    # ולא את כל החסימה, כדי שמספר ימים עצום לא יגלוש מתחום התאריכים
+    day = timedelta(days=1)
     for sd in calendars:
-        if e.blocked_before:
-            lo = sd.add(e.date, -e.blocked_before)
-            if any(lo <= c < e.date for c in changed):
-                return True
-        if e.blocked_after:
-            hi = sd.add(e.date, e.blocked_after)
-            if any(e.date < c <= hi for c in changed):
-                return True
+        if any(c < e.date and sd.between(c + day, e.date) < e.blocked_before for c in changed):
+            return True
+        if any(c > e.date and sd.between(e.date + day, c) < e.blocked_after for c in changed):
+            return True
     return False
 
 

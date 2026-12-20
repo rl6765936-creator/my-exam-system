@@ -14,13 +14,13 @@ from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
-from ..security import bad, is_kodesh_domain
+from ..security import bad, is_kodesh, is_kodesh_domain, is_secretary
 from . import bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
-from .event_edit import record_change
+from .event_edit import check_limits, record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time
@@ -40,8 +40,13 @@ NON_SCHOOL_DAY_TYPES_KEY = "events.non_school_day_types"  # ⏳ החלטה 182
 def normalize_fields(data: dict) -> dict:
     """אוכף את כללי הטופס לפי סוג, גם בשרת: שדות חובה, טווחים, ושדות שלא שייכים לסוג מתאפסים."""
     t = EventType(data["type"])
-    if not (data.get("title") or "").strip():
+    # FIX57 (#325): השם נשמר בלי רווחים בקצוות (כמו בתיקון פרטים), ואורך ומספרים נבדקים מול גבולות המסד
+    data["title"] = (data.get("title") or "").strip()
+    if isinstance(data.get("teacher_name"), str):
+        data["teacher_name"] = data["teacher_name"].strip() or None
+    if not data["title"]:
         bad("שם או מקצוע הוא שדה חובה")
+    check_limits(data)
     if data.get("date") is None or data.get("time") is None:
         bad("תאריך ושעה הם שדות חובה")
     if data.get("group_type") is None:
@@ -148,6 +153,22 @@ def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str) -> 
     if is_kodesh_domain(event) and event.owner_id != actor.id and event.owner and event.owner.has_perm("kodesh"):
         notify(db, event.owner, "kodesh_partner", f"{actor.full_name} {what}: {event.title}",
                body=fmt_date(event.date), link=event_link(event), channels=("in_app",))
+
+
+def _notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: User | None, what: str,
+                            body: str | None) -> None:
+    """FIX57 (#325, החלטה 1270): הודעה לבעלת האירוע כשמישהי אחרת ביטלה או שינתה תאריך. actor הוא בשם מי (בעלת
+    האירוע), ו-typed_by היא מי שפעלה בפועל. השותפה לקודש (ברכה / פסי) – הודעת kodesh_partner בשמה, בלי "בשמך",
+    כמו בתיקון פרטים. מזכירה – "מזכירה ... בשמך". מרכזת אחרת (מחליפה, או שקיבלה את המקצוע) – "בשמך" עם שמה."""
+    if typed_by is None or typed_by.id == event.owner_id:
+        notify_kodesh_partner(db, event, actor, what)
+        return
+    if is_kodesh(typed_by) and is_kodesh_domain(event):
+        notify_kodesh_partner(db, event, typed_by, what)
+        return
+    who = "מזכירה" if is_secretary(typed_by) else typed_by.full_name
+    notify(db, event.owner, "on_behalf", f"{who} {what} בשמך: {event.title}", body=body, link=event_link(event),
+           channels=("digest",))
 
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
@@ -372,11 +393,8 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
                link=f"/board?date={new_date.isoformat()}", channels=("digest",), ref_type="event", ref_id=event.id)
-    notify_kodesh_partner(db, event, actor, "שינתה תאריך")
-    if typed_by and typed_by.id != event.owner_id:
-        notify(db, event.owner, "on_behalf", f"מזכירה שינתה תאריך בשמך: {event.title}",
-               body=f"{typed_by.full_name}: {fmt_date(old)} ← {fmt_date(new_date)}", link=event_link(event),
-               channels=("digest",))
+    _notify_owner_of_change(db, event, actor, typed_by, "שינתה תאריך",
+                            f"{typed_by.full_name if typed_by else actor.full_name}: {fmt_date(old)} ← {fmt_date(new_date)}")
     # הימים החסומים זזים עם המבחן (מחושבים מהתאריך). בדיקה חוזרת לטיוטות:
     notify_draft_owners(db, event)
     # התאמת תוצאות/בקשות דחייה ממתינות – נשארות על המבחן
@@ -405,10 +423,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
-    notify_kodesh_partner(db, event, actor, "ביטלה")
-    if typed_by and typed_by.id != event.owner_id:
-        notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
-               link=event_link(event), channels=("digest",))
+    _notify_owner_of_change(db, event, actor, typed_by, "ביטלה", reason)
     bus.publish(db, bus.EventCancelled(event=event, reason=reason, actor=actor))
 
 

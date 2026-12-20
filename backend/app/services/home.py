@@ -365,10 +365,17 @@ def two_weeks(db: Session, user: User, days: int = 10) -> dict:
     # ימים חסומים ועומס – כמו המנוע: מבחנים שפורסמו וגם ממתינים לאישור, ומבחני השלמה (החלטה 1153)
     for e in evs:
         if e.type in EXAM_TYPES and e.status in engine.ACTIVE:
+            # FIX57 (#325): עוצרים בקצה התצוגה, כדי שמספר ימים עצום לא יתקע את מסך הבית
             for i in range(1, e.blocked_before + 1):
-                blocked.add(sd.add(e.date, -i))
+                day = sd.add(e.date, -i)
+                if day < start:
+                    break
+                blocked.add(day)
             for i in range(1, e.blocked_after + 1):
-                blocked.add(sd.add(e.date, i))
+                day = sd.add(e.date, i)
+                if day > end:
+                    break
+                blocked.add(day)
     off = {d.date: d for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all()}
     scores = engine.load_by_day(db, start, end, my_students)
     slots_by_day = _board_makeup_slots(db, user, start, end)
