@@ -507,6 +507,9 @@ def admin_create_user(body: UserIn, user: User = Depends(SUPER), db: Session = D
         bad("שם המשתמשת תפוס")
     if not body.password:
         bad("יש לקבוע סיסמה ראשונית")
+    problem = auth_security.password_problem(db, body.password)  # FIX32, החלטה 1028
+    if problem:
+        bad(problem)
     # הסיסמה שנקבעת כאן היא זמנית: חובה להחליף בכניסה הראשונה (משימה 107)
     u = User(username=body.username, full_name=body.full_name, password_hash=hash_password(body.password),
              must_change_password=True, roles=[r for r in body.roles if r in Role._value2member_map_ and r != "student"],
@@ -524,6 +527,10 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
     u = db.get(User, uid)
     if u is None:
         raise HTTPException(404, "לא נמצא")
+    if body.password:
+        problem = auth_security.password_problem(db, body.password)  # FIX32, החלטה 1028
+        if problem:
+            bad(problem)
     new_roles = [r for r in body.roles if r in Role._value2member_map_ and r != "student"]
     if Role.super_role.value in (u.roles or []) and Role.super_role.value not in new_roles:
         if len(users_with(db, Role.super_role)) <= 2:
