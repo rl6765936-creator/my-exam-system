@@ -24,6 +24,7 @@ from ..models import Channel, Delivery, DigestRun, Notification, User
 from ..security import has_role
 from .notify import render_email, render_email_text, send_email, users_with
 from .school_calendar import SchoolDays
+from .util import plural_he
 
 
 @dataclass
@@ -99,7 +100,8 @@ def render(items: list[DigestItem]) -> tuple[str, str]:
         lines.append(f"{label} ({len(part)}):")
         lines += ["• " + it.title + (f" – {it.detail}" if it.detail else "") for it in part]
     urgent = sum(1 for it in items if it.urgent)
-    title = f"סיכום יומי – {len(items)} פריטים" + (f", מהם {urgent} דחופים" if urgent else "")
+    title = f"סיכום יומי – {plural_he(len(items), 'פריט אחד', 'פריטים')}" + (
+        f", מהם {plural_he(urgent, 'דחוף אחד', 'דחופים')}" if urgent else "")
     return title, "\n".join(lines)
 
 

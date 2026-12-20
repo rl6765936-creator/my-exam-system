@@ -32,7 +32,7 @@ from .events import can_decide
 from .groups import group_name, participant_ids
 from .makeup import old_duty_cutoff, slot_examinees, subject_coordinator
 from .school_calendar import SchoolDays
-from .util import REQ_KIND_LABEL, fmt_date, fmt_time
+from .util import REQ_KIND_LABEL, fmt_date, fmt_time, plural_he
 
 
 def _item(type_, id_, title, subtitle=None, *, urgent=False, due=None, link=None, actions=(), data=None,
@@ -150,7 +150,7 @@ def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> lis
                                                                   app_settings.get("makeups.eligibility_reminder_days", db))
         overdue = sum(1 for r in rows if r["overdue"])
         one = len(rows) == 1
-        count = "בקשת השלמה אחת" if one else f"{len(rows)} בקשות השלמה"
+        count = plural_he(len(rows), "בקשת השלמה אחת", "בקשות השלמה")
         # FIX70 (#358, החלטה 1425): בסיכום היומי – שורה לכל בקשה עם שם התלמידה, המבחן, היום והסיבה. במסך הבית
         # הפרטים מוצגים בטבלה (data.rows), ולכן הם לא נכנסים לשורת המשנה
         detail = "; ".join(_eligibility_line(r) for r in rows)
@@ -227,7 +227,7 @@ def p_missing_forms(db: Session, user: User, ids: set[int]) -> list[dict]:
         first = slots[0][0]
         when = (f"מועד ההשלמה {fmt_date(first.date)}" if len(slots) == 1
                 else "מועדי ההשלמה " + ", ".join(fmt_date(s.date) for s, _ in slots))
-        out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}", f"{when} · {total} נבחנות",
+        out.append(_item("missing_form", e.id, f"חסר טופס השלמה: {e.title}", f"{when} · {plural_he(total, 'נבחנת אחת', 'נבחנות')}",
                          due=datetime.combine(first.date, datetime.min.time()), link=f"/events/{e.id}?tab=files",
                          actions=["upload"], for_name=_for_name(db, user, exam_coordinator_id(e)),
                          data={"examinees": total, "slots": [{"id": s.id, "date": s.date.isoformat(), "examinees": n}
@@ -246,7 +246,7 @@ def p_import_clashes(db: Session, user: User, ids: set[int]) -> list[dict]:
         label = {"import": "התנגשות מהלוח המיובא", "calendar": "התנגשות אחרי שינוי בלוח המוסד",
                  "join": "התנגשות אחרי צירוף תלמידה"}[c.source]
         out.append(_item("import_clash", c.id, f"{label}: {e.title} מול {other.title if other else ''}",
-                         f"{fmt_date(e.date)} · {len(c.student_ids or [])} תלמידות", link=f"/events/{e.id}",
+                         f"{fmt_date(e.date)} · {plural_he(len(c.student_ids or []), 'תלמידה אחת', 'תלמידות')}", link=f"/events/{e.id}",
                          actions=["move", "keep"], created=c.created_at))
     return out
 
@@ -547,7 +547,8 @@ def _s_makeup_days(db: Session) -> list[dict]:
         n = len(slot_examinees(db, s, ASSIGNED))
         miss = missing.get(s.id, 0)
         out.append(_item("makeup_day", s.id, f"יום השלמה {fmt_date(s.date)} {fmt_time(s.time)}",
-                         f"{n} נבחנות" + (f" · חסר טופס ל-{miss} מבחנים" if miss else ""),
+                         plural_he(n, "נבחנת אחת", "נבחנות") + (
+                         f" · חסר טופס ל{plural_he(miss, 'מבחן אחד', '-' + str(miss) + ' מבחנים')}" if miss else ""),
                          link=f"/slots/{s.id}", actions=["open"], due=datetime.combine(s.date, datetime.min.time()),
                          tag="חסר טופס" if miss else None, data={"examinees": n, "missing_forms": miss}))
     return out
