@@ -73,6 +73,9 @@ _DEFS: list[SettingDef] = [
     # ---- בקשות דחייה ----
     SettingDef("postponement.secretary_review", False, "bool", "בקשת דחייה עוברת קודם בדיקת מזכירות", "⏳ שאלה 7",
                "בקשות דחייה"),
+    SettingDef("postponement.urgent_days", 3, "int",
+               "בקשת דחייה דחופה (התראה מיידית) כשמוגשת פחות מ- (ימים) לפני המבחן", "ממצא F2; החלטה 741",
+               "בקשות דחייה", minimum=0, maximum=60),
     SettingDef("history.secretary_view", "all", "choice", "מה המזכירות רואות בהיסטוריית השינויים", "⏳ שאלה 9",
                "היסטוריה", choices=(("all", "הכול"),)),
     SettingDef("postponement.reasons", ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"], "str_list",

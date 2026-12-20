@@ -670,14 +670,33 @@ class Chain(Base):
 # ---------------- נושא 2: אחרי המבחן ----------------
 
 class PostponeStatus(str, enum.Enum):
-    pending = "pending"
-    approved = "approved"
-    rejected = "rejected"
-    cancelled = "cancelled"
+    pending = "pending"  # ממתינה
+    approved = "approved"  # אושרה
+    rejected = "rejected"  # נדחתה
+    cancelled = "cancelled"  # בוטלה (התלמידה, או המבחן בוטל)
+    expired = "expired"  # לא טופלה: ביום המבחן המרכזת עוד לא החליטה, והמבחן מתקיים במועדו (P1, F2)
+
+
+# מכונת המצבים של בקשת דחייה (UML §10.3). None = יצירה. כל מעבר אחר אסור (409), והבדיקה רצה בכל השמה ל-status.
+POSTPONE_TRANSITIONS: dict[PostponeStatus | None, frozenset[PostponeStatus]] = {
+    None: frozenset({PostponeStatus.pending}),
+    PostponeStatus.pending: frozenset({PostponeStatus.approved, PostponeStatus.rejected, PostponeStatus.cancelled,
+                                       PostponeStatus.expired}),
+    PostponeStatus.approved: frozenset(),
+    PostponeStatus.rejected: frozenset(),
+    PostponeStatus.cancelled: frozenset(),
+    PostponeStatus.expired: frozenset(),
+}
+# בקשה פעילה = ממתינה או שאושרה: אחת לכל מבחן ותלמידה (טכנולוגי §4.5). אחרי ביטול אפשר להגיש שוב, אחרי דחייה לא
+ACTIVE_POSTPONE_SQL = "status IN ('pending', 'approved')"
 
 
 class PostponeRequest(Base):
     __tablename__ = "postpone_requests"
+    __table_args__ = (
+        Index("uq_postpone_requests_active", "event_id", "student_id", unique=True,
+              postgresql_where=text(ACTIVE_POSTPONE_SQL)),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"))
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
@@ -685,12 +704,17 @@ class PostponeRequest(Base):
     reason_text: Mapped[str | None] = mapped_column(Text)
     submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מזכירה שהגישה בשם התלמידה
     status: Mapped[PostponeStatus] = mapped_column(E(PostponeStatus), default=PostponeStatus.pending)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # הוגשה קרוב למבחן (F2)
     decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     decision_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime)
     student: Mapped[Student] = relationship()
     event: Mapped[Event] = relationship()
+
+    @validates("status")
+    def _check_status(self, _key: str, new: PostponeStatus | str) -> PostponeStatus:
+        return _checked("postpone", PostponeStatus, POSTPONE_TRANSITIONS, self.status, new)
 
 
 class AttStatus(str, enum.Enum):

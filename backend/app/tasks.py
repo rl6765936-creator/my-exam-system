@@ -105,3 +105,11 @@ def voice_plan_tomorrow(db):
 def voice_dispatch(db):
     """שליחת צינתוקים שהגיע זמנם דרך ספק השיחות (§6, §5.7). אידמפוטנטית: שיחה שנשלחה לא נשלחת שוב."""
     return voice_calls.dispatch(db)
+
+
+@job("postponements.expire_unhandled", daily_at=daily_jobs_time)
+def postponements_expire_unhandled(db):
+    """בקשת דחייה שהמרכזת לא טיפלה בה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו (P1, ממצא F2).
+    אידמפוטנטית: רק בקשות שעדיין ממתינות."""
+    from .services.postponements import expire_unhandled
+    return expire_unhandled(db)

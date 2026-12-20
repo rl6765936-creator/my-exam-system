@@ -1,3 +1,12 @@
+# עדכון: P1 בקשות דחייה (#161, נבנה מעל PR #192)
+
+- הלוגיקה עברה מ-`services/after_exam.py` ל-`services/postponements.py` (הנתיבים והלקוח לא השתנו). `after_exam` כבר לא מייצא `submit_postpone` / `cancel_postpone` / `decide_postpone` / `postpone_state`.
+- מיגרציה `f1a9d2c7b3e5`: עמודה `postpone_requests.urgent`, אינדקס ייחודי חלקי (בקשה פעילה אחת לכל מבחן ותלמידה), הגדרה `postponement.urgent_days`.
+- סטטוס חדש `expired` ("לא טופלה") ומשימה יומית `postponements.expire_unhandled`. מעברי הסטטוס נבדקים במודל (409).
+- ביטול מבחן מבטל גם בקשות דחייה ממתינות. שינוי תאריך של מבחן עם בקשות – שייך ל-C1 (#163).
+
+---
+
 # עדכון: איחוד גל 13 ל-main (18.12.2026)
 
 ## מה נכנס
