@@ -597,7 +597,7 @@ def test_kodesh_students_go_to_makeup_after_everyone_approved(client, as_, db, n
 
 
 def test_kodesh_students_are_recomputed_when_the_lists_changed_while_waiting(client, as_, db, no_availability):
-    """FIX35 (החלטה 1051): בזמן ההמתנה תלמידה נוספה למבחן שזז ואחרת הוצאה ממבחן הקודש. בביצוע הנוספת עוברת
+    """#303 (החלטה 1051): בזמן ההמתנה תלמידה נוספה למבחן שזז ואחרת הוצאה ממבחן הקודש. בביצוע הנוספת עוברת
     להשלמה, ולמי שהוצאה לא נפתחת חובה."""
     d, a, b, k, rid = _kodesh_chain(client, as_, db)
     shared = participant_ids(a) & participant_ids(k)
@@ -618,7 +618,7 @@ def test_kodesh_students_are_recomputed_when_the_lists_changed_while_waiting(cli
 
 
 def test_kodesh_return_option_follows_the_hours_at_execution(client, as_, db, no_availability):
-    """FIX35 (החלטה 1051): השעות השתנו בזמן ההמתנה ועכשיו חופפות – אי אפשר לחזור ליום המקורי."""
+    """#303 (החלטה 1051): השעות השתנו בזמן ההמתנה ועכשיו חופפות – אי אפשר לחזור ליום המקורי."""
     hour = {"time": time(10, 0), "duration_minutes": 60}
     d, a, b, k, rid = _kodesh_chain(client, as_, db, a=hour, b=hour, k={"time": time(8, 0), "duration_minutes": 60})
     db.get(Event, k.id).time = time(10, 0)

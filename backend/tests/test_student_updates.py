@@ -338,7 +338,7 @@ def test_requires_login(client):
 
 
 def test_move_keeps_the_unread_details_update_without_the_old_date(world, client, as_):
-    """FIX35 (החלטה 1050): פרטים עודכנו, ולפני שנקרא המבחן הוזז – נשאר מה עודכן, והתאריך הקודם לא."""
+    """#303 (החלטה 1050): פרטים עודכנו, ולפני שנקרא המבחן הוזז – נשאר מה עודכן, והתאריך הקודם לא."""
     e = world.event()
     old, new = e.date, world.day()
     r = client.patch(f"/api/events/{e.id}/details", headers=as_(COORD), json={"teacher_name": "המורה לאה"})
@@ -355,7 +355,7 @@ def test_move_keeps_the_unread_details_update_without_the_old_date(world, client
 
 
 def test_move_keeps_that_the_student_was_added_to_the_list(world):
-    """FIX35 (החלטה 1050): נוספה לרשימה, ולפני שקראה המבחן הוזז – ההודעה עדיין אומרת שנוספה."""
+    """#303 (החלטה 1050): נוספה לרשימה, ולפני שקראה המבחן הוזז – ההודעה עדיין אומרת שנוספה."""
     e = world.event()
     world.db.query(Notification).filter_by(group_key=f"event-change-{e.id}").delete()
     added = f"נוספת למבחן פנימי: {e.title}"

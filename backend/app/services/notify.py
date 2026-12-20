@@ -192,9 +192,11 @@ def _mergeable(db: Session, group_key: str | None, user: User | None, student: S
 def notify(db: Session, to: User | Student | None, kind: str, title: str, body: str | None = None,
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
-           needs_action: bool = False, action_label: str | None = None, keep: Callable[[Notification], list[str]] | None = None,
+           needs_action: bool = False, action_label: str | None = None, replace: bool = False,
+           keep: Callable[[Notification], list[str]] | None = None,
            any_day: bool = False) -> Notification | None:
     """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
+    replace=True: בהתאחדות להתראה שלא נקראה, כל הגוף מוחלף (ההתראה מתארת רק את המצב עכשיו).
     keep: בהתאחדות להתראה שלא נקראה, אילו שורות מהגוף הקודם נשארות לפני השורה החדשה. בלי keep כולן נשארות
     (שינוי תאריך: בלי התאריך הקודם, אבל עם מה שעוד נכון – החלטות 812, 1050)."""
     if to is None:
@@ -228,6 +230,8 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
                 line = body or title
                 if keep is not None:
                     n.body = "\n".join([*keep(n), line])
+                elif replace:
+                    n.body = line
                 elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
                 n.title, n.kind = title, kind  # התווית בחלונית העדכונים לפי השינוי האחרון

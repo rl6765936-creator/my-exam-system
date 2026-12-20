@@ -198,7 +198,7 @@ describe('מקלדת ופוקוס', () => {
     expect(document.activeElement).toBe(opener)
   })
 
-  it('חלונית עם שדה autoFocus: הפוקוס נשאר בשדה, ובסגירה חוזר לכפתור שפתח (FIX35)', () => {
+  it('חלונית עם שדה autoFocus: הפוקוס נשאר בשדה, ובסגירה חוזר לכפתור שפתח (#303)', () => {
     const Host = () => {
       const [open, setOpen] = useState(false)
       return <><button onClick={() => setOpen(true)}>פתיחה</button>{open && <Modal title="כותרת" onClose={() => setOpen(false)}><input aria-label="סיבה" autoFocus /></Modal>}</>
