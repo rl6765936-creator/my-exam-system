@@ -64,6 +64,8 @@ def set_mr_status(db: Session, mr: MakeupRequest, new: MRStatus, actor: User | N
     if old == MRStatus.awaiting_session_choice and new != old:
         # אחרי "לא הגעת": התלמידה בחרה יום (או שהבקשה בוטלה), וההתראה טופלה (החלטה 1033)
         close_result_alerts(db, [mr], actor)
+    if old == MRStatus.placed and new != old:
+        complete_if_empty(db, mr.slot, actor)
 
 
 def close_result_alerts(db: Session, mrs, actor: User | None) -> None:
@@ -83,6 +85,13 @@ def set_session_status(db: Session, slot: MakeupSlot, new: SlotStatus, actor: Us
         record(db, "slot", slot.id, f"סטטוס מועד: {SLOT_STATUS_LABEL[new.value]}", actor=actor,
                old={"status": old}, new={"status": new}, reason=reason)
     db.flush()
+
+
+def complete_if_empty(db: Session, slot: MakeupSlot | None, actor: User | None) -> None:
+    """מועד "התקיים – ממתין לתוצאות" שלא נשארה בו אף נבחנת משובצת עובר ל"הושלם": אין לו יותר תוצאה להזין
+    (החלטות 175, 1330). למשל: הנבחנת האחרונה בוטלה בסגירה ידנית של החובה או בתיקון נוכחות."""
+    if slot is not None and slot.status == SlotStatus.held and not slot_examinees(db, slot):
+        set_session_status(db, slot, SlotStatus.completed, actor)
 
 
 def shown_status(mr: MakeupRequest) -> MRStatus:
