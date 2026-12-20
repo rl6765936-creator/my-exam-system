@@ -1,12 +1,12 @@
 from datetime import datetime, time, timedelta
 
 from app.clock import frozen, today
-from app.models import (AttStatus, Debt, DebtStatus, Event, MakeupRequest, MakeupSlot, MRStatus, PostponeRequest,
-                        User)
+from app.models import (AttStatus, Debt, DebtStatus, Event, MakeupRequest, MakeupSlot, MRStatus, User)
 from app.services import after_exam as ae
 from app.services import digest
 from app.services import makeup as mk
 from app.services.school_calendar import SchoolDays
+from tests.test_postponements import _exam, _pending
 
 
 def test_approved_list_created_debts(db):
@@ -30,7 +30,8 @@ def test_correction_cancels_debt(db):
 
 
 def test_postpone_approved_makes_request_eligible(client, as_, db):
-    r = db.query(PostponeRequest).filter_by(status="pending").first()
+    # בקשה משלה: בהרצה מלאה בדיקות קודמות כבר מכריעות בבקשת הדמו היחידה (FIX12)
+    r = _pending(db, _exam(db, days=25))
     res = client.post(f"/api/postpone/{r.id}/decide", headers=as_("miriam"), json={"approve": True})
     assert res.status_code == 200, res.text
     db.expire_all()
