@@ -360,7 +360,7 @@ def student_impact(body: StudentIn, student_id: int | None = None,
                    user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
     """הצגת השפעה לפני שמירת שיוך."""
     if student_id is None:
-        return {"events_added": 0, "events_removed": 0}
+        return {"events_added": 0, "events_removed": 0, "clashes": []}
     s = db.get(Student, student_id)
     return membership_impact(db, s, body.home_class_id, set(body.specialization_ids))
 

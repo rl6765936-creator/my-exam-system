@@ -9,6 +9,8 @@ type PreviewRow = { line: number; row: Record<string, string>; reason?: string; 
 
 export type ImportView = {
   import_id: number
+  /** סוג הייבוא (quiz, viewing, attendance...). השרת תמיד מחזיר */
+  kind?: string
   title: string
   status: 'preview' | 'committed' | 'cancelled'
   processing?: boolean

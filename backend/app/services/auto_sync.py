@@ -83,7 +83,32 @@ def membership_impact(db: Session, student: Student, new_home_class: int | None,
     old = _groups(student.home_class_id, (s.id for s in student.specializations))
     new = _groups(new_home_class, new_specs)
     add, remove = plan_membership(db, student, new - old, old - new)
-    return {"events_added": len(add), "events_removed": len({p.event_id for p in remove})}
+    return {"events_added": len(add), "events_removed": len({p.event_id for p in remove}),
+            "clashes": _preview_join_clashes(db, student, add, remove)}
+
+
+def _preview_join_clashes(db: Session, student: Student, add: list[Event],
+                          remove: list[EventParticipant]) -> list[dict]:
+    """ההתנגשויות שהשמירה תיצור, בלי לכתוב כלום (FIX60, החלטה 1301).
+
+    השינוי בשיוך מוחל בתוך savepoint שמבוטל בסוף, כדי שהמנוע יראה בדיוק את מה שהמאזין יראה אחרי השמירה:
+    התלמידה כבר באירועים שנוספו ולא באלה שהיא עוזבת.
+    """
+    if not add:
+        return []
+    sp = db.begin_nested()
+    try:
+        for e in add:
+            db.add(EventParticipant(event_id=e.id, student_id=student.id, origin=ParticipantOrigin.group))
+        for p in remove:
+            db.delete(p)
+        db.flush()
+        found = find_join_clashes(db, student, add)
+        out = [{"event_id": e.id, "event": e.title, "existing_event_id": f.event_id, "existing_event": f.title,
+                "date": e.date.isoformat(), "subkind": f.subkind} for e, f in found]
+    finally:
+        sp.rollback()
+    return out
 
 
 @bus.subscribe(bus.GroupMembershipChanged)
@@ -119,10 +144,25 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
 
 
 def _join_clashes(db: Session, student: Student, added: list[Event]) -> None:
-    """בדיקת התנגשויות לתלמידה שנכנסה (עסקי §8.1 "רצה... בשינוי שיוך"), והודעה לבעלות ולמאשרות בסיכום.
+    """בדיקת התנגשויות לתלמידה שנכנסה (עסקי §8.1 "רצה... בשינוי שיוך"), והודעה לבעלות ולמאשרות בסיכום."""
+    for e, f in find_join_clashes(db, student, added):
+        db.add(Clash(event_id=e.id, existing_event_id=f.event_id, kind=engine.CLASH, subkind=f.subkind,
+                     student_ids=[student.id], source="join"))
+        lo, hi = sorted((e.id, f.event_id))
+        for uid in {e.owner_id, f.approver_id}:
+            notify(db, db.get(User, uid), "join_clash", f"התנגשות אחרי צירוף תלמידה: {student.full_name}",
+                   body=f"{e.title} ({fmt_date(e.date)}) מול {f.title} ({fmt_date(f.date)}) · "
+                        f"{engine.SUBKIND_LABEL[f.subkind]}",
+                   link=f"/events/{e.id}", channels=("digest",), group_key=f"join-clash-{student.id}-{lo}-{hi}")
+
+
+def find_join_clashes(db: Session, student: Student, added: list[Event]) -> list[tuple[Event, engine.Finding]]:
+    """ההתנגשויות החדשות של תלמידה שנכנסה לאירועים: (האירוע שנוסף, הממצא). לא כותבת כלום.
 
     זוג שני האירועים בו נכנסו עכשיו מאותה קבוצה כבר התנגש לכל הקבוצה (ואושר כשנקבע) – לא חדש (החלטה 544).
+    משותפת למאזין ולתצוגת ההשפעה (FIX60), כדי שהמזכירה תראה מראש בדיוק מה שייווצר.
     """
+    out: list[tuple[Event, engine.Finding]] = []
     by_id = {e.id: e for e in added}
     seen: set[frozenset[int]] = set()
     for e in added:
@@ -136,14 +176,8 @@ def _join_clashes(db: Session, student: Student, added: list[Event]) -> None:
             if pair in seen or (other is not None and (other.group_type, other.group_id) == (e.group_type, e.group_id)):
                 continue
             seen.add(pair)
-            db.add(Clash(event_id=e.id, existing_event_id=f.event_id, kind=engine.CLASH, subkind=f.subkind,
-                         student_ids=[student.id], source="join"))
-            lo, hi = sorted(pair)
-            for uid in {e.owner_id, f.approver_id}:
-                notify(db, db.get(User, uid), "join_clash", f"התנגשות אחרי צירוף תלמידה: {student.full_name}",
-                       body=f"{e.title} ({fmt_date(e.date)}) מול {f.title} ({fmt_date(f.date)}) · "
-                            f"{engine.SUBKIND_LABEL[f.subkind]}",
-                       link=f"/events/{e.id}", channels=("digest",), group_key=f"join-clash-{student.id}-{lo}-{hi}")
+            out.append((e, f))
+    return out
 
 
 # ====================== 079: שינוי בלוח המוסד ======================
