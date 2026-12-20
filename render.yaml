@@ -36,6 +36,9 @@ projects:
             envVars:
               - key: APP_ENV
                 value: staging
+              # הפרוקסי של Render מוסיף את הכתובת האמיתית בסוף X-Forwarded-For (FIX58, החלטה 1280)
+              - key: TRUSTED_PROXY_HOPS
+                value: "1"
               - key: PYTHON_VERSION
                 value: 3.13.1
               - key: DATABASE_URL
@@ -139,6 +142,9 @@ projects:
             envVars:
               - key: APP_ENV
                 value: production
+              # הפרוקסי של Render מוסיף את הכתובת האמיתית בסוף X-Forwarded-For (FIX58, החלטה 1280)
+              - key: TRUSTED_PROXY_HOPS
+                value: "1"
               - key: PYTHON_VERSION
                 value: 3.13.1
               - key: DATABASE_URL
