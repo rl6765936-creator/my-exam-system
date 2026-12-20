@@ -48,7 +48,7 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
         out["postpone"] += 1
         record(db, "postpone", p.id, f"הבקשה בוטלה: {what}", actor=actor, new={"status": p.status})
         notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
-               body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me/events/{event.id}",
+               body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me?event={event.id}" if event.status == EventStatus.published else "/me",
                ref_type="event", ref_id=event.id)
     if app_settings.get("changes.cancel_approved_postponement_duties", db):
         dq = db.query(Debt).filter(Debt.event_id == event.id, Debt.reason == DebtReason.postponement_approved,

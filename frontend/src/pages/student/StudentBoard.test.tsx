@@ -246,3 +246,20 @@ describe('מסך הבית של התלמידה', () => {
     expect(fetchMock.mock.calls.length).toBe(calls)
   })
 })
+
+describe('תגיות "חדש" ו"הוזז" (S2 #168)', () => {
+  it('אירוע חדש מסומן "חדש", אירוע שהוזז מסומן "הוזז", ובלי תאריך קודם בשום מקום', () => {
+    const items = [ev({ id: 11, title: 'מבחן חדש', is_new: true }), ev({ id: 12, title: 'מבחן שהוזז', moved: true, time: '10:00' })]
+    renderCalendar(items)
+    const week = screen.getByTestId('week')
+    expect(within(week).getByText('חדש')).toBeTruthy()
+    expect(within(week).getByText('הוזז')).toBeTruthy()
+    expect(week.textContent).not.toMatch(/במקור|קודם|היה/)
+  })
+
+  it('בחלונית הפרטים של אירוע שהוזז יש "הוזז" ולא תאריך קודם', () => {
+    render(<EventDetails e={ev({ id: 12, title: 'מבחן שהוזז', moved: true })} />)
+    expect(screen.getByText('הוזז')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/במקור|היה אמור/)
+  })
+})

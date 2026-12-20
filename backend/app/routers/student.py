@@ -114,7 +114,8 @@ def my_event(eid: int, user: User = Depends(require_roles(Role.student)), db: Se
     d = cal.event_view(db, e, p)
     if p.seen_at is None:
         p.seen_at = now()  # תגית "חדש" נעלמת בפתיחה
-        db.commit()
+    cal.mark_event_updates_read(db, st, e)  # וההתראות על האירוע נקראות (טכנולוגי §7.2: "חדש" = התראה שלא נקראה)
+    db.commit()
     d["postpone"] = postpone_state(db, e, st.id)
     return d
 

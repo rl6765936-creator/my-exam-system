@@ -109,6 +109,26 @@ export const T = {
   student: {
     debtsTitle: 'החובות שלי',
     debtsEmpty: 'כאן יופיעו החובות שלך',
+    // חלונית העדכונים (S2 #168, עסקי §5.2.3)
+    updates: {
+      title: (n: number) => (n === 1 ? 'עדכון חדש אחד' : `${n} עדכונים חדשים`),
+      listLabel: 'העדכונים שלא נקראו',
+      accept: 'קיבלתי',
+      open: 'לפתיחה',
+      closeHint: 'סגירה ב-X משאירה את העדכונים במונה',
+      kinds: {
+        event_new: 'אירוע חדש',
+        event_moved: 'הוזז',
+        event_cancelled: 'בוטל',
+        event_details: 'פרטים עודכנו',
+        list_added: 'נוספת לרשימה',
+        list_removed: 'הוסרת מהרשימה',
+        joined_group: 'צורפת להתמחות',
+        postpone_cancelled: 'בקשת דחייה בוטלה',
+        makeup_auto_moved: 'יום ההשלמה השתנה',
+        default: 'עדכון',
+      } as Record<string, string>,
+    },
     // הלוח של התלמידה (S1 #149, עסקי §5.2.1–§5.2.2)
     board: {
       hello: (name: string) => `שלום ${name}`,
