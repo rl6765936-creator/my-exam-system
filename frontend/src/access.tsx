@@ -59,6 +59,9 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/admin/settings': ADMIN,
   // E8 (#157): התנגשויות מהלוח המיובא (F12). מזכירות – הכול; מרכזת – שלה
   '/import-clashes': WORKERS,
+  // בקשות אישור על התנגשות (E4)
+  '/approvals': WORKERS,
+  '/approvals/:id': WORKERS,
 }
 
 /** מסכים שנפתחים בלי התחברות (משימה 107). הם לא בטבלה, כי אין בהם מידע של אף משתמשת. */

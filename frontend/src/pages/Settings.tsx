@@ -4,12 +4,14 @@ import { useAuth } from '../auth'
 import { long } from '../dates'
 import { useApi } from '../hooks'
 import { Field, PageHead, Seg, useAct } from '../ui'
+import { T } from '../texts'
+import { approvalEmailValue } from './Approvals'
 
 export default function Settings() {
   const { me, has, refresh } = useAuth()
   const act = useAct()
   const base = useApi<any>(has('coordinator') ? '/basedata' : null)
-  const [s, setS] = useState<Record<string, any>>({ landing: 'home', board_days: 10, sort: 'urgency', board_filter: 'all', board_view: 'week', approval_email: 'immediate', collapsed: {}, ...(me?.settings || {}) })
+  const [s, setS] = useState<Record<string, any>>({ landing: 'home', board_days: 10, sort: 'urgency', board_filter: 'all', board_view: 'week', approval_email: 'digest', collapsed: {}, ...(me?.settings || {}) })
   const [until, setUntil] = useState('')
   const [sub, setSub] = useState('')
   const save = async () => { if (await act(() => put('/me/settings', { settings: s }), 'ההגדרות נשמרו')) refresh() }
@@ -26,7 +28,7 @@ export default function Settings() {
             <Field label="טווח הלוח במסך הבית"><Seg value={Number(s.board_days)} onChange={(v) => setS({ ...s, board_days: v })} options={[[5, '5 ימים'], [10, '10 ימים'], [20, '20 ימים']]} /></Field>
             <Field label="מיון 'דורש טיפול'"><Seg value={s.sort} onChange={(v) => setS({ ...s, sort: v })} options={[['urgency', 'לפי דחיפות'], ['type', 'לפי סוג']]} /></Field>
             <Field label="אזורים במסך הבית"><div className="row wrap"><Z k="sent" l="בקשות ששלחתי" /><Z k="board" l="הלוח" /><Z k="counters" l="תמונת מצב" /></div></Field>
-            <Field label="מייל על בקשת אישור"><Seg value={s.approval_email} onChange={(v) => setS({ ...s, approval_email: v })} options={[['immediate', 'מיד'], ['digest', 'רק בסיכום היומי']]} /></Field>
+            <Field label="מייל על בקשת אישור רגילה" hint={T.approvals.emailHint}><Seg value={approvalEmailValue(s.approval_email)} onChange={(v) => setS({ ...s, approval_email: v })} options={[['immediate', 'מיד'], ['digest', 'רק בסיכום היומי']]} /></Field>
             <Field label="סינון ברירת מחדל בלוח"><Seg value={s.board_filter} onChange={(v) => setS({ ...s, board_filter: v })} options={[['mine', 'המבחנים שלי'], ['my_students', 'התלמידות שלי'], ['my_spec', 'ההתמחות שלי'], ['all', 'כל המוסד']]} /></Field>
           </>
         )}

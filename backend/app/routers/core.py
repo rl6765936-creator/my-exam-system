@@ -209,38 +209,16 @@ class AvailabilityIn(BaseModel):
 @router.put("/me/availability")
 def set_availability(body: AvailabilityIn, user: User = Depends(require_roles(Role.coordinator)),
                      db: Session = Depends(get_db)):
+    """"לא זמינה עד" ומחליפה (072). המימוש: services/approvals.set_availability (E4)."""
     from datetime import date
-    av = db.query(Availability).filter_by(user_id=user.id).first()
-    if body.until is None:
-        if av:
-            # "חזרתי מוקדם": הודעה חד-פעמית על מה שהמחליפה החליטה
-            decided = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
-                                                        ApprovalDecision.acting_id == av.substitute_id,
-                                                        ApprovalDecision.decided_at.isnot(None)).count()
-            if decided:
-                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/")
-            record(db, "user", user.id, "חזרה מהיעדרות", actor=user)
-            db.delete(av)
-        db.commit()
-        return {"ok": True}
-    if not body.substitute_id:
-        bad("אי אפשר לסמן \"לא זמינה\" בלי לבחור מרכזת מחליפה")
-    sub = db.get(User, body.substitute_id)
-    if sub is None or not sub.has(Role.coordinator) or sub.id == user.id or not sub.active:
-        bad("יש לבחור מרכזת מחליפה אחרת")
-    until = date.fromisoformat(body.until)
-    if av is None:
-        av = Availability(user_id=user.id, unavailable_until=until, substitute_id=sub.id)
-        db.add(av)
-    else:
-        av.unavailable_until, av.substitute_id = until, sub.id
-    # בקשות שכבר ממתינות – מנותבות למחליפה
-    for d in db.query(ApprovalDecision).join(ApprovalRequest).filter(
-            ApprovalDecision.approver_id == user.id, ApprovalDecision.decision.is_(None),
-            ApprovalRequest.status == RequestStatus.pending).all():
-        d.acting_id = sub.id
-    record(db, "user", user.id, "לא זמינה עד", actor=user, new={"until": until, "substitute": sub.full_name})
-    notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {until.strftime('%d.%m.%Y')}", link="/")
+    from ..services import approvals
+    until = None
+    if body.until:
+        try:
+            until = date.fromisoformat(body.until)
+        except ValueError:
+            bad("תאריך לא תקין")
+    approvals.set_availability(db, user, until, body.substitute_id)
     db.commit()
     return {"ok": True}
 

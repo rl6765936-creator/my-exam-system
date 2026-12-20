@@ -67,3 +67,9 @@ def _start_scheduler():
     if settings.enable_scheduler:
         from .worker import start_background
         start_background()
+
+
+# בקשות אישור על התנגשות (E4, #154)
+from .routers import approvals as _approvals_router  # noqa: E402
+
+app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
