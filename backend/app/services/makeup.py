@@ -367,10 +367,10 @@ def cancel_calls_for(db: Session, mr: MakeupRequest) -> None:
             db.delete(item)
     db.flush()
     for call in calls:
+        # קודם מרעננים את items: אחרת המחיקה המדורגת של הצינתוק מנסה למחוק שוב פריט שכבר נמחק (SAWarning)
+        db.expire(call, ["items"])
         if not db.query(CallItem).filter(CallItem.call_id == call.id).count():
             db.delete(call)
-        else:
-            db.expire(call, ["items"])
 
 
 def set_call_pref(db: Session, mr: MakeupRequest, pref: CallPref) -> None:

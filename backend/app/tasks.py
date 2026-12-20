@@ -77,3 +77,11 @@ def attendance_unapproved_lists(db):
     """רשימת נוכחות שלא אושרה attendance.list_reminder_school_days ימי לימודים ← תזכורת למזכירות (§6).
     אידמפוטנטית: רשימה שכבר קיבלה תזכורת מסומנת (list_secretary_reminded) ולא מקבלת שוב."""
     return {"reminded": attendance.remind_unapproved_lists(db)}
+
+
+@job("makeups.expire_requests", daily_at=daily_jobs_time)
+def makeups_expire_requests(db):
+    """בקשת השלמה שהמרכזת לא אישרה עד יום ההשלמה – פגה, והתלמידה לא באה (M4, הצעה §6.3). גם בקשת החלפת
+    יום שלא אושרה עד היום החדש. אידמפוטנטית: רק בקשות שעדיין ממתינות (החלטה 316)."""
+    from .services.makeup_placement import expire_pending
+    return expire_pending(db)

@@ -42,12 +42,12 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/coordinator/debts': COORDINATOR,
   '/coordinator/calls': COORDINATOR,
   '/coordinator/missing': COORDINATOR,
-  '/coordinator/eligibility': COORDINATOR, // M3: אישור זכאות
+  '/coordinator/eligibility': COORDINATOR, // M3, M4: אישור בקשות השלמה (יום וסיבה)
+  '/coordinator/makeup-lookup': COORDINATOR, // M4: "חובה להגיע אליה" – בקשות של תלמידה לפי ת"ז
   '/coordinator/settings': COORDINATOR, // U2: ההגדרות שלי – כל מרכזת רק את שלה
   '/postpone': WORKERS, // הרשימה בשרת פתוחה גם למזכירות; ההחלטה עצמה רק למרכזת
   // מזכירות
   '/secretary/today': SECRETARY,
-  '/secretary/assignments': SECRETARY,
   '/secretary/queue': SECRETARY,
   '/secretary/imports': SECRETARY,
   '/secretary/graduates': SECRETARY,

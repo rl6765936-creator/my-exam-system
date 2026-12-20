@@ -36,8 +36,9 @@ def test_register_provider_adds_and_replaces(sample_provider):
 
 
 def test_all_existing_request_types_are_providers():
-    assert {"approval", "postpone", "list", "eligibility", "exception", "draft", "missing_form",
-            "import_clash"} <= {p.type for p in hm.PROVIDERS}
+    # M4: "exception" הוסר (אין חריגה), ונוספו בקשות "להגיע אלייך" והחלפת יום (החלטות 313, 314, 317)
+    assert {"approval", "postpone", "list", "eligibility", "eligibility_in_person", "makeup_change", "draft",
+            "missing_form", "import_clash"} <= {p.type for p in hm.PROVIDERS}
 
 
 def test_sample_provider_reaches_coordinator_screen(client, as_, sample_provider):
