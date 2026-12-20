@@ -30,11 +30,11 @@ export default function Debts({ mine }: { mine?: boolean }) {
         <Seg value={status} onChange={setStatus} options={[['open', T.debts.open], ['all', T.debts.all]]} />
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>
-        <select value={subject} onChange={(e) => setSubject(e.target.value)}>
+        <select aria-label={T.reports.colSubject} value={subject} onChange={(e) => setSubject(e.target.value)}>
           <option value="">{T.debts.allSubjects}</option>
           {subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <input type="search" placeholder={T.debts.search} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" aria-label={T.debts.search} placeholder={T.debts.search} value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="faint">{T.debts.count(rows.length)}</span>
       </div>
       {!data ? <Loading error={error} /> : !rows.length ? <Empty>{T.debts.empty}</Empty> : (

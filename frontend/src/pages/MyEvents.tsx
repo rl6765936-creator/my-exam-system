@@ -1,5 +1,5 @@
 // "האירועים שלי" (משימה 017): כל האירועים שהמרכזת מנהלת. הסינון לפי תחום האחריות נעשה בשרת.
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { long } from '../dates'
 import { eventStatusTag } from '../eventStatus'
 import { useApi } from '../hooks'
@@ -37,7 +37,8 @@ export default function MyEvents() {
             </tr></thead>
             <tbody>{data.map((e) => (
               <tr key={e.id} onClick={() => nav(`/events/${e.id}`)} style={{ cursor: 'pointer' }}>
-                <td><b>{e.title}</b></td>
+                {/* הקישור נותן גישה במקלדת (FIX73); הלחיצה על השורה נשארת קיצור לעכבר, ולא מנווטת פעמיים */}
+                <td><Link to={`/events/${e.id}`} onClick={(x) => x.stopPropagation()}><b>{e.title}</b></Link></td>
                 <td><TypeTag type={e.type} /></td>
                 <td>{long(e.date)} <span className="num faint">{e.time}</span></td>
                 <td>{e.group}</td>
