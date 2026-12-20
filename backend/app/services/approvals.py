@@ -381,6 +381,8 @@ def transfer_votes(db: Session, event_ids: set[int], frm: User, to: User, actor:
     for v in votes:
         req = v.request
         affected = _affected_event_ids(db, req)
+        if not affected and req.event_id:  # בקשה בלי פירוט התנגשויות: האירוע של הבקשה עצמה
+            affected = {req.event_id}
         moved = affected & event_ids
         if not moved:
             continue
@@ -396,8 +398,8 @@ def transfer_votes(db: Session, event_ids: set[int], frm: User, to: User, actor:
             v.approver_id, v.acting_id = to.id, acting
         req.clashes = [{**c, "approver_id": to.id, "owner_name": to.full_name} if c.get("event_id") in moved else c
                        for c in (req.clashes or [])]
-        record(db, "approval", req.id, "הועברה עם המקצוע", actor=actor, old={"approver": frm.full_name},
-               new={"approver": to.full_name})
+        record(db, "approval", req.id, "המאשרת הוחלפה (העברת מקצוע)", actor=actor, old={"approver_id": frm.id},
+               new={"approver_id": to.id})
         n += 1
         if has_open:
             continue  # היא כבר קיבלה הודעה על הבקשה הזו
