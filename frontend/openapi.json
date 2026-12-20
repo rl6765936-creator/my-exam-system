@@ -731,6 +731,11 @@
             ],
             "title": "Blocked Before"
           },
+          "confirm_friday": {
+            "default": false,
+            "title": "Confirm Friday",
+            "type": "boolean"
+          },
           "confirm_load": {
             "default": false,
             "title": "Confirm Load",
@@ -1013,6 +1018,11 @@
       },
       "DateIn": {
         "properties": {
+          "confirm_friday": {
+            "default": false,
+            "title": "Confirm Friday",
+            "type": "boolean"
+          },
           "date": {
             "format": "date",
             "title": "Date",
@@ -1262,6 +1272,11 @@
               }
             ],
             "title": "Blocked Before"
+          },
+          "confirm_friday": {
+            "default": false,
+            "title": "Confirm Friday",
+            "type": "boolean"
           },
           "confirm_load": {
             "default": false,
@@ -1880,6 +1895,11 @@
       },
       "PublishDraftIn": {
         "properties": {
+          "confirm_friday": {
+            "default": false,
+            "title": "Confirm Friday",
+            "type": "boolean"
+          },
           "confirm_load": {
             "default": false,
             "title": "Confirm Load",

@@ -3004,6 +3004,11 @@ export interface components {
             /** Blocked Before */
             blocked_before?: number | null;
             /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
+            /**
              * Confirm Load
              * @default false
              */
@@ -3116,6 +3121,11 @@ export interface components {
         /** DateIn */
         DateIn: {
             /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
+            /**
              * Date
              * Format: date
              */
@@ -3217,6 +3227,11 @@ export interface components {
             blocked_after?: number | null;
             /** Blocked Before */
             blocked_before?: number | null;
+            /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
             /**
              * Confirm Load
              * @default false
@@ -3454,6 +3469,11 @@ export interface components {
         };
         /** PublishDraftIn */
         PublishDraftIn: {
+            /**
+             * Confirm Friday
+             * @default false
+             */
+            confirm_friday: boolean;
             /**
              * Confirm Load
              * @default false

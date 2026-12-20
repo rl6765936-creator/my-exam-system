@@ -25,10 +25,28 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..clock import now
-from ..models import Setting, User
+from ..models import Role, Setting, User
 from .util import EVENT_TYPE_LABEL
 
 CACHE_SECONDS = 60
+
+EXAM_EXCEPTIONAL_WEEKDAYS_KEY = "events.exam_exceptional_weekdays"
+# ימי הלימודים בשבוע, בסדר הישראלי (לבחירה בהגדרה); date.weekday(): שני = 0 ... ראשון = 6
+SCHOOL_WEEKDAYS: tuple[tuple[str, str], ...] = (
+    ("sun", "ראשון"), ("mon", "שני"), ("tue", "שלישי"), ("wed", "רביעי"), ("thu", "חמישי"), ("fri", "שישי"),
+)
+PY_WEEKDAY = {6: "sun", 0: "mon", 1: "tue", 2: "wed", 3: "thu", 4: "fri"}
+
+# FIX36 (#289, החלטה 1060): הגדרות שגם מזכירה (לא רק תפקיד-על) רשאית לראות ולשנות.
+# תשובת המרכזות 20.12 (ט62): המזכירה קובעת מתי יוצא צינתוק סוף השנה
+SECRETARY_EDITABLE = frozenset({"voice.year_end_enabled", "voice.year_end_school_days_before"})
+
+
+def can_edit(user: User, key: str) -> bool:
+    """תפקיד-על – כל ההגדרות; מזכירה – רק אלה שב-SECRETARY_EDITABLE."""
+    if user.has(Role.super_role):
+        return True
+    return user.has(Role.secretary) and key in SECRETARY_EDITABLE
 
 
 @dataclass(frozen=True)
@@ -151,6 +169,10 @@ _DEFS: list[SettingDef] = [
     SettingDef("events.non_school_day_types", [], "choice_list",
                "סוגי אירוע שמותר לקבוע ביום שאינו יום לימודים (ריק = אף סוג)", "טכנולוגי §5.1; ⏳ החלטה 182",
                "אירועים", choices=tuple(EVENT_TYPE_LABEL.items())),
+    # FIX36 (#289): תשובת המרכזות 20.12 (ח3) – מבחן ביום שישי רק במקרה חריג
+    SettingDef(EXAM_EXCEPTIONAL_WEEKDAYS_KEY, ["fri"], "choice_list",
+               "ימים שבהם קביעה או הזזה של מבחן היא מקרה חריג ודורשת אישור מפורש (ריק = בלי אישור)",
+               "תשובת המרכזות 20.12 (ח3); החלטה 1060", "אירועים", choices=SCHOOL_WEEKDAYS),
     # ---- לוח עומס צבוע (E3, החלטה 401) ----
     SettingDef("load.medium_from_percent", 50, "int",
                "לוח עומס: עומס בינוני מ- (ניקוד עומס באחוזים ממספר המשתתפות)", "עסקי §5.1.1; החלטה 5", "לוח עומס",

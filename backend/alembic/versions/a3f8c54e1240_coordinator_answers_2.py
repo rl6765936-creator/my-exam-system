@@ -10,7 +10,7 @@
 אחורה: העמודה והמפתחות החדשים יורדים, הסף חוזר ל-3 (אם הוא 2), ו"צרכי הסמינר" יוצאת מהרשימה.
 
 Revision ID: a3f8c54e1240
-Revises: c2b7d4e19a30
+Revises: f36c0a1d2e60
 Create Date: 2026-12-20 20:00:00
 
 """
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'a3f8c54e1240'
-down_revision: Union[str, Sequence[str], None] = 'c2b7d4e19a30'
+down_revision: Union[str, Sequence[str], None] = 'f36c0a1d2e60'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

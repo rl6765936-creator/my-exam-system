@@ -76,6 +76,7 @@ SETTINGS_MIGRATIONS = {
     "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
     "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
     "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
+    "f36c0a1d2e60_exam_exceptional_weekdays.py": "NEW_SETTINGS",  # FIX36: מבחן בשישי – מקרה חריג (ח3)
     "a3f8c54e1240_coordinator_answers_2.py": "NEW_SETTINGS",  # FIX54: תשובות המרכזות לטופס השני
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
@@ -140,13 +141,14 @@ def test_cache_is_refreshed_after_change(db, as_, client, restore):
     ("talmida", 403),  # תלמידה
     ("miriam", 403),  # מרכזת
     ("bracha", 403),  # אחראית קודש
-    ("sara", 403),  # מזכירה
+    ("sara", 403),  # מזכירה: רק הגדרות צינתוק סוף השנה (FIX36) – tests/test_permissions.py
     ("leah", 200),  # תפקיד-על
     ("rivka", 200),  # מזכירת-על = admin
 ])
 def test_permissions_per_role(client, as_, username, code, restore):
     h = as_(username)
-    assert client.get("/api/settings", headers=h).status_code == code
+    get_code = 200 if username == "sara" else code  # מזכירה רואה רשימה מסוננת (החלטה 1060)
+    assert client.get("/api/settings", headers=h).status_code == get_code
     r = client.put("/api/settings/chain.max_swaps", json={"value": 4}, headers=h)
     assert r.status_code == code
     if code == 403:
@@ -306,7 +308,7 @@ def test_coordinator_answers_migration_keeps_changed_values(restore):
     cfg.set_main_option("script_location", os.path.join(ROOT, "alembic"))
 
     def migrate(days, reasons):
-        command.downgrade(cfg, "c2b7d4e19a30")
+        command.downgrade(cfg, "f36c0a1d2e60")
         with engine.begin() as c:
             for k, v in (("postponement.urgent_days", days), ("postponement.reasons", reasons)):
                 c.execute(text("UPDATE settings SET value = CAST(:v AS json) WHERE key = :k"), {"k": k, "v": json.dumps(v)})
