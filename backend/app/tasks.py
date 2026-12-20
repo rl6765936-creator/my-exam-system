@@ -54,7 +54,12 @@ def digest_daily(db, force: bool = False):
     return run_digest(db, force=force)
 
 
-@job("imports.process")
+def _import_abandoned(db, payload: dict) -> None:
+    """הפענוח ברקע נעצר באמצע פעמיים (החלטה 1360): הייבוא מבוטל עם הודעה ולא נשאר "בפענוח" לתמיד."""
+    importer.abandon(db, payload.get("import_id"))
+
+
+@job("imports.process", on_abandon=_import_abandoned)
 def imports_process(db, import_id: int):
     """פענוח קובץ ייבוא גדול ברקע (אפיון טכנולוגי §6, §9). אידמפוטנטית: ייבוא שכבר פוענח מדולג."""
     return importer.process(db, import_id)

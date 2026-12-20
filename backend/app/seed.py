@@ -3,6 +3,7 @@
 הרצה:  python -m app.seed          (רק אם המסד ריק)
         python -m app.seed --reset  (מוחק הכול ובונה מחדש)
 הסיסמה של כל משתמשות הדמו נלקחת מ-SEED_PASSWORD (ברירת מחדל: demo1234).
+בייצור (APP_ENV=production) ה-seed לא רץ בכלל, וב-staging רק עם SEED_PASSWORD חזקה (החלטות 1361–1362).
 """
 import os
 import random
@@ -12,6 +13,7 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import text
 
 from .clock import today
+from .config import settings
 from .db import Base, SessionLocal, engine
 from .models import (
     AttStatus, DayType, Debt, Event, EventSource, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow, ImportStatus,
@@ -32,7 +34,8 @@ from .services.history import record
 from .services.school_calendar import SchoolDays, rebuild_school_days
 from .services.util import with_check_digit
 
-PASSWORD = os.environ.get("SEED_PASSWORD", "demo1234")
+DEFAULT_PASSWORD = "demo1234"
+PASSWORD = os.environ.get("SEED_PASSWORD", DEFAULT_PASSWORD)
 
 FIRST = ["אסתי", "חיה", "רבקי", "מלכי", "שירה", "נחמה", "יעל", "טובי", "בתיה", "אילה", "הדסה", "מיכל", "רחלי",
          "שולמית", "פייגי", "צירי", "גיטי", "חני", "דבורי", "נעמי", "אביגיל", "תמר", "שפרה", "ברכי", "יהודית",
@@ -63,7 +66,20 @@ def rebuild_tables(eng=engine):
     Base.metadata.create_all(eng)
 
 
+def check_environment() -> None:
+    """נקרא לפני כל נגיעה במסד. ייצור: אין נתוני דמו ואין reset (כמו כלי הדמו, החלטה 1026).
+    staging (פתוחה באינטרנט): הסיסמה של משתמשות הדמו, כולל תפקיד-על, לא יכולה להיות הסיסמה הידועה מהמאגר."""
+    if settings.app_env == "production":
+        raise SystemExit("נתוני דמו לא נטענים בסביבת ייצור (APP_ENV=production). המסד לא השתנה")
+    if settings.is_deployed:
+        min_len = int(app_settings.REGISTRY["auth.password_min_length"].default)
+        if PASSWORD == DEFAULT_PASSWORD or len(PASSWORD) < min_len:
+            raise SystemExit(f"ב-{settings.app_env} חובה להגדיר SEED_PASSWORD (לא {DEFAULT_PASSWORD}, "
+                             f"לפחות {min_len} תווים). המסד לא השתנה")
+
+
 def reset():
+    check_environment()
     rebuild_tables(engine)
     cfg_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "alembic.ini")
     from alembic import command
@@ -75,6 +91,7 @@ def reset():
 
 
 def run():
+    check_environment()
     random.seed(7)
     db = SessionLocal()
     if db.query(User).count():
@@ -349,7 +366,8 @@ def run():
                           student_id=st.id, present=j % 2 == 0))
 
     db.commit()
-    print("נוצרו נתוני דמו.", "הסיסמה: כפי שהוגדרה ב-SEED_PASSWORD" if "SEED_PASSWORD" in os.environ else "סיסמה: demo1234")
+    print("נוצרו נתוני דמו.", "הסיסמה: כפי שהוגדרה ב-SEED_PASSWORD" if "SEED_PASSWORD" in os.environ
+          else f"סיסמה: {DEFAULT_PASSWORD}")
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@
 |---|---|---|
 | `JWT_SECRET` | Render, שרת | נוצר אוטומטית (`generateValue`) |
 | `DATABASE_URL` | Render, שרת | מחובר אוטומטית למסד של אותה סביבה |
-| `SEED_PASSWORD` | Render, `exam-api-staging` | סיסמת משתמשות הדמו ב-staging |
+| `SEED_PASSWORD` | Render, `exam-api-staging` | סיסמת משתמשות הדמו ב-staging. **חובה:** בלעדיה (או עם `demo1234`, או קצרה מ-8 תווים) `python -m app.seed` נכשל ו-staging לא עולה. בייצור ה-seed לא רץ בכלל, גם לא `--reset` (החלטות 1361–1362) |
 | `SENTRY_DSN` | Render, שרת | כתובת פרויקט Sentry של השרת |
 | `VITE_SENTRY_DSN` | Render, לקוח | כתובת פרויקט Sentry של הלקוח (נכנסת לבנייה) |
 | `SECRETARY_PHONE` | Render, `exam-api-production` | טלפון המזכירות האמיתי |

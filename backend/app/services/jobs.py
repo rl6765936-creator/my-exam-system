@@ -5,6 +5,8 @@
 - `run_job(name)` מריץ משימה עכשיו ורושם את הריצה ב-`job_runs`. `at=` מריץ עם שעון מזויף.
 - `enqueue(db, name, **payload)` מוסיף משימה לתור (באותה טרנזקציה של הקוראת); `run_queued()` מריץ את התור.
 - `catch_up()` מריץ משימה יומית שזמנה עבר היום ולא רצה בהצלחה (למשל ה-Worker היה למטה).
+- `recover_stale()` (בתחילת כל סבב של התור): ריצה שנשארה `running` אחרי שהתהליך שלה מת חוזרת לתור או נכשלת
+  (החלטה 1360).
 
 אידמפוטנטיות: משימה יומית מתוזמנת רצה בהצלחה פעם אחת ליום (מפתח `name:YYYY-MM-DD`),
 ושתי ריצות של אותה משימה לא רצות במקביל (נעילת advisory ב-PostgreSQL).
@@ -18,13 +20,14 @@ import traceback
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .. import clock
+from ..config import settings
 from ..db import SessionLocal, engine
 from ..models import JobRun
 
@@ -34,6 +37,8 @@ SCHEDULED_TRIGGERS = ("schedule", "catch_up")
 
 
 DailyAt = time | Callable[[], time]
+# נקרא כשריצה מהתור ננטשה סופית (התהליך מת באמצעה פעמיים): מקבל Session ואת ה-payload, והקוראת עושה commit
+OnAbandon = Callable[[Session, dict], None]
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,7 @@ class JobSpec:
     fn: Callable[..., Any]
     every_minutes: int | None = None
     daily_at: DailyAt | None = None
+    on_abandon: OnAbandon | None = None
 
     @property
     def daily_time(self) -> time | None:
@@ -63,13 +69,15 @@ class JobSpec:
 _registry: dict[str, JobSpec] = {}
 
 
-def job(name: str, *, every_minutes: int | None = None, daily_at: DailyAt | None = None):
-    """רישום משימה. הפונקציה מקבלת Session ואת ה-payload כ-kwargs, ומחזירה תוצאה שאפשר לשמור כ-JSON."""
+def job(name: str, *, every_minutes: int | None = None, daily_at: DailyAt | None = None,
+        on_abandon: OnAbandon | None = None):
+    """רישום משימה. הפונקציה מקבלת Session ואת ה-payload כ-kwargs, ומחזירה תוצאה שאפשר לשמור כ-JSON.
+    `on_abandon`: מה עושים כשריצה מהתור ננטשה סופית (recover_stale), למשל לבטל ייבוא שנשאר "בפענוח"."""
     if every_minutes and daily_at:
         raise ValueError("every_minutes או daily_at, לא שניהם")
 
     def deco(fn):
-        _registry[name] = JobSpec(name, fn, every_minutes, daily_at)
+        _registry[name] = JobSpec(name, fn, every_minutes, daily_at, on_abandon)
         return fn
     return deco
 
@@ -130,6 +138,7 @@ def run_queued(*, at: datetime | None = None, limit: int | None = None) -> list[
     with clock.frozen(at):
         if _rest_time():  # שבת וחג: התור מחכה למוצאי שבת או חג (החלטה 900)
             return done
+        recover_stale()
         busy: set[int] = set()  # ריצות שאותה משימה רצה עכשיו במקום אחר: נשארות בתור לסבב הבא
         while limit is None or len(done) < limit:
             with ExitStack() as held:
@@ -152,6 +161,64 @@ def run_queued(*, at: datetime | None = None, limit: int | None = None) -> list[
                     continue
                 done.append(_execute(spec, run))
     return done
+
+
+STALE_ERROR = "התהליך שהריץ את המשימה נעצר באמצע (פריסה, קריסה או חוסר זיכרון)"
+
+
+def recover_stale() -> list[int]:
+    """ריצות שנשארו `running` אחרי שהתהליך שלהן מת (החלטה 1360). מחזיר את המזהים שטופלו.
+
+    ריצה "מתה" כשהתחילה לפני יותר מ-`settings.job_stale_minutes` דקות וגם נעילת השם שלה פנויה: run_job ו-run_queued
+    מחזיקים את הנעילה כל זמן הריצה, ולכן נעילה פנויה אומרת שאף תהליך לא מריץ אותה עכשיו.
+    - ריצה מהתור חוזרת לתור פעם אחת (המשימות בתור אידמפוטנטיות). נתקעה שוב: נכשלת, ו-`on_abandon` של המשימה רץ,
+      כדי שמשימה שמפילה את התהליך לא תרוץ שוב ושוב.
+    - ריצה מתוזמנת או ידנית נכשלת. המתזמן ו-catch_up מריצים אותה שוב, כי רק ריצה מוצלחת חוסמת את run_key.
+    """
+    limit = clock.now() - timedelta(minutes=settings.job_stale_minutes)
+    with SessionLocal() as s:
+        candidates = s.scalars(select(JobRun.id).where(JobRun.status == "running", JobRun.started_at < limit)
+                               .order_by(JobRun.id)).all()
+    handled: list[int] = []
+    for rid in candidates:
+        abandon: tuple[JobSpec, int, dict] | None = None
+        with SessionLocal() as s:
+            run = s.scalars(select(JobRun).where(JobRun.id == rid, JobRun.status == "running")
+                            .with_for_update(skip_locked=True)).first()
+            if run is None:
+                continue
+            with _lock(run.name) as free:
+                if not free:
+                    continue  # תהליך אחר מריץ את המשימה עכשיו
+                recovered = int((run.result or {}).get("recovered", 0)) if isinstance(run.result, dict) else 0
+                if run.trigger == "queue" and recovered < 1:
+                    log.warning("ריצה %s (%s) נתקעה אחרי שהתהליך נעצר. חוזרת לתור", run.id, run.name)
+                    run.status, run.started_at, run.result = "queued", None, {"recovered": recovered + 1}
+                else:
+                    log.error("ריצה %s (%s) נתקעה אחרי שהתהליך נעצר. מסומנת כנכשלה", run.id, run.name)
+                    run.status, run.error, run.finished_at = "failed", STALE_ERROR, clock.now()
+                    spec = _registry.get(run.name)
+                    if run.trigger == "queue" and spec is not None and spec.on_abandon is not None:
+                        abandon = (spec, run.id, dict(run.payload or {}))
+                s.commit()
+                handled.append(rid)
+        if abandon:
+            _abandon(*abandon)
+    return handled
+
+
+def _abandon(spec: JobSpec, run_id: int, payload: dict) -> None:
+    """on_abandon אחרי שהריצה כבר נשמרה כנכשלה, בטרנזקציה נפרדת: כישלון בו רק נרשם ביומן."""
+    db = SessionLocal()
+    try:
+        assert spec.on_abandon is not None
+        spec.on_abandon(db, payload)
+        db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("on_abandon של %s נכשל (ריצה %s)", spec.name, run_id)
+    finally:
+        db.close()
 
 
 def catch_up(*, at: datetime | None = None) -> list[JobRun]:
