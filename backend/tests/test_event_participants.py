@@ -266,7 +266,8 @@ def on_behalf_event(client):
     try:
         miriam = _user(db, "miriam")
         r = client.post("/api/events", headers=login(client, "sara"),
-                        json=_exam(db, "לקויות למידה", "חינוך מיוחד", _day(db, 243), on_behalf_of=miriam.id))
+                        json=_exam(db, "לקויות למידה", "חינוך מיוחד", _day(db, 243), on_behalf_of=miriam.id,
+                                   confirm_friday=True))  # FIX36: פיקסצ'ר של מודול רץ לפני הכיבוי ב-conftest
         assert r.status_code == 200, r.text
         return r.json()["event"]["id"]
     finally:
