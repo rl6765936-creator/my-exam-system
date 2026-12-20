@@ -638,3 +638,128 @@ def test_cancel_or_close_duty_marks_eligibility_reminder_handled(db, monkeypatch
     assert mr.status == MRStatus.cancelled
     assert not _open_reminders(db, coord, mr)
     db.rollback()
+
+
+# ---------------- "לא עברת" / "לא הגעת" נסגרות כשהטיפול הסתיים (FIX33, החלטה 1033) ----------------
+
+def _result_alert(db, mr: MakeupRequest) -> Notification:
+    [n] = [n for n in _notes(db, mr.debt.student, "result") if n.ref_id == mr.id and n.needs_action]
+    return n
+
+
+def test_failed_alert_handled_when_a_new_request_is_opened(db):
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    mk.set_result(db, mr, "failed", _user(db, SEC))
+    n = _result_alert(db, mr)
+    assert n.handled_at is None and mr.debt.status == DebtStatus.open
+    pl.request_makeup(db, mr.debt, _slot(db), "מחלה", None, _user(db, SEC))
+    assert n.handled_at is not None
+    db.rollback()
+
+
+def test_no_show_alert_handled_when_a_day_is_picked(db):
+    mr = _pending(db)
+    pl.decide(db, [mr], _user(db, COORD), True, None)
+    mk.set_result(db, mr, "no_show", _user(db, SEC), reason="חולה")
+    n = _result_alert(db, mr)
+    assert n.handled_at is None
+    pl.pick(db, mr, _slot(db), _user(db, SEC))
+    assert n.handled_at is not None
+    db.rollback()
+
+
+@pytest.mark.parametrize("how", ["cancel", "close"])
+def test_result_alert_handled_when_the_duty_is_closed(db, how):
+    mr = _pending(db)
+    coord = _user(db, COORD)
+    pl.decide(db, [mr], coord, True, None)
+    mk.set_result(db, mr, "failed", _user(db, SEC))
+    n = _result_alert(db, mr)
+    if how == "cancel":
+        mk.cancel_debt(db, mr.debt, _user(db, SEC), "בוטל")
+    else:
+        mk.close_manually(db, mr.debt, coord, "פטור")
+    assert n.handled_at is not None
+    db.rollback()
+
+
+# ---------------- התראה למרכזת על בקשת השלמה (FIX33, החלטות 1035, 1036) ----------------
+
+def _clean_request_notes(db):
+    db.query(Notification).filter(Notification.kind == "makeup_request_new").delete()
+    db.flush()
+
+
+def test_regular_request_is_once_in_the_daily_digest(db):
+    """החלטה 205: הבקשה מופיעה בסיכום היומי פעם אחת, דרך "בקשות ממתינות", ולא גם כהתראה."""
+    from app.services import digest
+    _clean_request_notes(db)
+    mr = _pending(db)
+    coord = _user(db, COORD)
+    [n] = _notes(db, coord, "makeup_request_new")
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    assert mr.id in {r["id"] for a in home.action_items(db, coord) if a["type"] == "eligibility"
+                     for r in a["data"]["rows"]}
+    db.rollback()
+
+
+def test_requests_of_two_students_merge_with_names_and_a_general_title(db):
+    _clean_request_notes(db)
+    mr1, mr2 = _pending(db, reason="מחלה"), _pending(db, reason="מחלה")
+    [n] = _notes(db, _user(db, COORD), "makeup_request_new")
+    lines = (n.body or "").splitlines()
+    assert n.title == "בקשות השלמה חדשות"
+    assert len(lines) == 2
+    assert lines[0].startswith(mr1.debt.student.full_name) and lines[1].startswith(mr2.debt.student.full_name)
+    db.rollback()
+
+
+def test_single_request_keeps_the_student_name_in_the_title(db):
+    _clean_request_notes(db)
+    mr = _pending(db)
+    [n] = _notes(db, _user(db, COORD), "makeup_request_new")
+    assert n.title == f"בקשת השלמה: {mr.debt.student.full_name}"
+def test_substitute_of_substitute_gets_the_request(db):
+    """FIX35 (החלטה 1045): מרים לא זמינה ← דבורה, וגם דבורה לא זמינה ← אסתר. הבקשה מגיעה לאסתר והיא מאשרת."""
+    from app.security import acting_ids
+    from app.services import makeup_requests as mreq
+    miriam, dvora, esther = (_user(db, u) for u in (COORD, "dvora", "esther"))
+    db.query(Availability).delete()
+    until = today() + timedelta(days=3)
+    db.add(Availability(user_id=miriam.id, unavailable_until=until, substitute_id=dvora.id))
+    db.add(Availability(user_id=dvora.id, unavailable_until=until, substitute_id=esther.id))
+    db.flush()
+    mr = _pending(db)
+    assert [u.id for u in pl.approvers(db, mr.debt)] == [miriam.id, dvora.id, esther.id]
+    assert [u.id for u in mreq._approvers(db, mr.debt)] == [miriam.id, dvora.id, esther.id]
+    assert _notes(db, esther, "makeup_request_new")
+    ids = acting_ids(db, esther)
+    assert {miriam.id, dvora.id} <= ids
+    assert any(r["id"] == mr.id for it in home.p_eligibility(db, esther, ids) for r in it["data"]["rows"])
+    pl.decide(db, [mr], esther, True, None)
+    assert mr.status == MRStatus.placed
+    db.rollback()
+
+
+# ---------------- בקשת החלפה או ביטול של שיבוץ: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+@pytest.mark.parametrize("how", ["change", "cancel"])
+def test_slot_change_request_is_once_in_the_daily_digest(db, how):
+    from app.services import digest
+    mr = _pending(db)
+    coord = _user(db, COORD)
+    pl.decide(db, [mr], coord, True, None)
+    db.query(Notification).filter(Notification.kind == "makeup_change_new").delete()
+    db.flush()
+    if how == "change":
+        assert pl.pick(db, mr, _slot(db), _user(db, SEC))["result"] == "change_requested"
+    else:
+        assert pl.withdraw(db, mr, _user(db, SEC), "לא אוכל")["result"] == "change_requested"
+    [n] = _notes(db, coord, "makeup_change_new")
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    cr = pl.pending_change(db, mr)
+    assert any(it["type"] == "makeup_change" and it["id"] == cr.id for it in home.action_items(db, coord))
+    db.rollback()

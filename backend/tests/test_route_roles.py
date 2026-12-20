@@ -77,6 +77,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/secretary/calls": ("/api/voice-calls", False),
     "/secretary/calendar": ("/api/calendar", False),
     "/secretary/students": ("/api/students", False),
+    "/secretary/on-behalf": ("/api/makeup-requests/on-behalf", True),  # R2 (#241)
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", True),

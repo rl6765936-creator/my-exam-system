@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..db import get_db
 from ..models import (
     CallLog, Debt, EmailOutbox, Event, ImportJob, ImportRow,
@@ -314,7 +315,13 @@ def download_signed(key: str, exp: int, sig: str, db: Session = Depends(get_db))
 
 # ---------------- כלי דמו: הרצת המשימות היומיות ותיבת דואר ----------------
 
-@router.post("/demo/run-daily")
+def demo_only():
+    """כלי הדמו לא קיימים בסביבה פרוסה (FIX32, החלטה 1026): 404 עוד לפני בדיקת ההתחברות."""
+    if settings.is_deployed:
+        raise HTTPException(404, "Not Found")
+
+
+@router.post("/demo/run-daily", dependencies=[Depends(demo_only)])
 def demo_run_daily(user: User = Depends(require_roles(*WORKERS))):
     """הרצה ידנית של המשימות היומיות והסיכום, דרך תשתית משימות הרקע (כל ריצה נרשמת ב-job_runs)."""
     daily = run_job("lifecycle.daily", trigger="manual")
@@ -326,7 +333,7 @@ def demo_run_daily(user: User = Depends(require_roles(*WORKERS))):
     return res
 
 
-@router.get("/demo/outbox")
+@router.get("/demo/outbox", dependencies=[Depends(demo_only)])
 def demo_outbox(user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     return {
         "emails": [{"id": m.id, "to": m.to, "subject": m.subject, "html": m.html, "at": m.created_at.isoformat()}
