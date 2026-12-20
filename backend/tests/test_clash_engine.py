@@ -479,6 +479,10 @@ def test_performance_under_200ms(tx, sun):
              for i, eid in enumerate(ev_ids) for j in range(100)]
     tx.execute(insert(EventParticipant), parts)
     tx.flush()
+    # הסטטיסטיקה של המתכנן מעודכנת, כמו במסד אמיתי עם 60,000 שורות. בלי זה, בהרצה המלאה (אחרי שכבר רץ ANALYZE
+    # אוטומטי על הטבלאות הקטנות של הבדיקות הקודמות) המתכנן העריך שורה אחת במקום 60,000 ובחר לולאה מקוננת:
+    # כ-1,000 מ"ש במקום כ-30 (FIX81, החלטה 1530). ANALYZE בתוך הטרנזקציה רואה את השורות שלה
+    tx.execute(text("ANALYZE events, event_participants"))
     sd = SchoolDays(tx)
     p = ProposedEvent(date=sun, student_ids=ids, type=EventType.internal_exam, blocked_before=2, blocked_after=2)
     best = calib = float("inf")
