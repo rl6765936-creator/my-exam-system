@@ -375,7 +375,7 @@ def test_she_can_still_pick_the_makeup_day_of_the_exam_herself(client, as_, db, 
     db.expire_all()
     mr = db.get(MakeupRequest, mr.id)
     placement.pick(db, mr, db.get(MakeupSlot, slot.id), _user(db, "sara"))
-    assert mr.status == MRStatus.awaiting_placement
+    assert mr.status == MRStatus.placed  # אחרי M4 הבחירה משבצת מיד
 
 
 def test_auto_move_can_be_turned_off(client, as_, db, calls, setting, no_availability, clean_slots):
