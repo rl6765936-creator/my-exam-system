@@ -20,6 +20,7 @@ from ..security import bad
 from . import bus
 from .history import record
 from .notify import notify, secretaries
+from .rest_days import last_open_day_before
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date, fmt_time
 
 
@@ -331,12 +332,12 @@ def default_call_pref() -> CallPref:
     return CallPref(timing) if timing in {p.value for p in CallPref} - {"none"} else CallPref.one_day
 
 
-def call_send_date(slot_date: date, pref: CallPref) -> tuple[date, bool]:
-    if pref == CallPref.two_days:
-        return slot_date - timedelta(days=2), False
+def call_send_date(db: Session, slot_date: date, pref: CallPref) -> tuple[date, bool]:
+    """יום לפני / יומיים לפני / בבוקר. יום שנופל בשבת או בחג – הצינתוק יוצא ביום שלפניו (החלטה 900)."""
     if pref == CallPref.morning:
         return slot_date, True
-    return slot_date - timedelta(days=1), False
+    days = 2 if pref == CallPref.two_days else 1
+    return last_open_day_before(db, slot_date - timedelta(days=days)), False
 
 
 def schedule_call(db: Session, mr: MakeupRequest) -> None:
@@ -348,7 +349,7 @@ def schedule_call(db: Session, mr: MakeupRequest) -> None:
         pref = CallPref.one_day  # בוגרת: צינתוק יום לפני
     if pref == CallPref.none:
         return
-    send, morning = call_send_date(mr.slot.date, pref)
+    send, morning = call_send_date(db, mr.slot.date, pref)
     call = db.query(Call).filter_by(student_id=student.id, send_date=send, send_morning=morning,
                                     status="scheduled").first()
     if call is None:
