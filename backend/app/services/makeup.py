@@ -20,7 +20,7 @@ from ..security import bad
 from . import bus
 from .history import record
 from .notify import notify, secretaries
-from .voice_calls import cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
+from .voice_calls import call_send_date, cancel_calls_for, default_call_pref, schedule_call  # noqa: F401 (מיוצאים למודולים אחרים)
 from .util import ATT_LABEL, DEBT_REASON_LABEL, DEBT_STATUS_LABEL, MR_STATUS_LABEL, SLOT_STATUS_LABEL, fmt_date
 
 
