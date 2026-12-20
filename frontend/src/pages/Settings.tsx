@@ -29,7 +29,7 @@ export default function Settings() {
             <Field label="מיון 'דורש טיפול'"><Seg value={s.sort} onChange={(v) => setS({ ...s, sort: v })} options={[['urgency', 'לפי דחיפות'], ['type', 'לפי סוג']]} /></Field>
             <Field label="אזורים במסך הבית"><div className="row wrap"><Z k="sent" l="בקשות ששלחתי" /><Z k="board" l="הלוח" /><Z k="counters" l="תמונת מצב" /></div></Field>
             <Field label="מייל על בקשת אישור רגילה" hint={T.approvals.emailHint}><Seg value={approvalEmailValue(s.approval_email)} onChange={(v) => setS({ ...s, approval_email: v })} options={[['immediate', 'מיד'], ['digest', 'רק בסיכום היומי']]} /></Field>
-            <Field label="סינון ברירת מחדל בלוח"><Seg value={s.board_filter} onChange={(v) => setS({ ...s, board_filter: v })} options={[['my_students', 'התלמידות שלי'], ['my_spec', 'ההתמחות שלי'], ['all', 'כל המוסד']]} /></Field>
+            <Field label="סינון ברירת מחדל בלוח"><Seg value={s.board_filter} onChange={(v) => setS({ ...s, board_filter: v })} options={[['mine', 'המבחנים שלי'], ['my_students', 'התלמידות שלי'], ['my_spec', 'ההתמחות שלי'], ['all', 'כל המוסד']]} /></Field>
           </>
         )}
         <Field label="תצוגת לוח"><Seg value={s.board_view} onChange={(v) => setS({ ...s, board_view: v })} options={[['week', 'שבועית'], ['month', 'חודשית']]} /></Field>
