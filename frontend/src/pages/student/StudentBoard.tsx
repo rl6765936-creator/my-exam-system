@@ -26,13 +26,15 @@ export function BoardChip({ it, onOpen, full, showSpec }: { it: BoardItem; onOpe
     )
   }
   return (
-    <button className="ev" style={{ ['--c' as string]: color(it) }} onClick={() => onOpen(it)} data-kind={it.kind}>
+    <button className="ev" style={{ ['--c' as string]: it.pending ? '#9a9a9a' : color(it), opacity: it.pending ? 0.6 : 1 }}
+      onClick={() => onOpen(it)} data-kind={it.kind} data-pending={it.pending ? 'true' : undefined}>
       <div className="ev-t"><Icon name={itemIcon(it)} /> <span>{it.title}</span></div>
       <div className="ev-s">
         {it.time}{full && it.group ? ` · ${it.group}` : ''}
         {showSpec && it.specialization && <span className="tag spec-tag" data-testid="spec-tag">{it.specialization}</span>}
         {it.is_new && <span className="tag mark small-tag">{B.tagNew}</span>}
         {it.moved && <span className="tag small-tag">{B.tagMoved}</span>}
+        {it.pending && <span className="tag small-tag">{T.makeups.pendingNote}</span>}
       </div>
     </button>
   )

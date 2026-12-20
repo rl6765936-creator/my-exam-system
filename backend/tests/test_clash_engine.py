@@ -380,11 +380,13 @@ def _placed_makeup(db, student: Student, d: date, status=MRStatus.placed, slot_s
     slot = MakeupSlot(date=d, time=time(14, 0))
     db.add_all([debt, slot])
     db.flush()
-    mr = MakeupRequest(debt_id=debt.id, attempt_no=1, status=MRStatus.awaiting_session_choice, slot_id=slot.id)
+    first = MRStatus.awaiting_eligibility if status == MRStatus.awaiting_eligibility else MRStatus.awaiting_session_choice
+    mr = MakeupRequest(debt_id=debt.id, attempt_no=1, status=first, slot_id=slot.id)
     db.add(mr)
     db.flush()
-    path = {MRStatus.awaiting_placement: [MRStatus.awaiting_placement],
-            MRStatus.placed: [MRStatus.awaiting_placement, MRStatus.placed],
+    # M4: אין שלב אישור מזכירה; awaiting_eligibility = ממתינה לאישור המרכזת עם יום (לא נספרת)
+    path = {MRStatus.awaiting_eligibility: [],
+            MRStatus.placed: [MRStatus.placed],
             MRStatus.cancelled: [MRStatus.cancelled]}[status]
     for s in path:
         mr.status = s
@@ -405,7 +407,7 @@ def test_exam_vs_placed_makeup_session_is_load(tx, sun):
     assert clash.check(tx, ProposedEvent(date=sun, student_ids={a.id}, type=EventType.trip)) == []
 
 
-@pytest.mark.parametrize("status,slot_status", [(MRStatus.awaiting_placement, SlotStatus.published),
+@pytest.mark.parametrize("status,slot_status", [(MRStatus.awaiting_eligibility, SlotStatus.published),
                                                 (MRStatus.cancelled, SlotStatus.published),
                                                 (MRStatus.placed, SlotStatus.cancelled)])
 def test_makeup_counts_only_when_placed(tx, sun, status, slot_status):

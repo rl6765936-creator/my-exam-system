@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from ..models import (
-        AttendanceResult, AttStatus, Debt, Event, MakeupRequest, PostponeRequest, Student, User,
+        AttendanceResult, AttStatus, Debt, Event, MakeupRequest, MakeupSlot, PostponeRequest, Student, User,
     )
 
 
@@ -121,9 +121,26 @@ class DutyClosed(SystemEvent):
     actor: User | None = None
 
 
+@dataclass(frozen=True)
+class DutyCreated(SystemEvent):
+    """makeups (חובות) → makeups/placement: נוצרה חובת השלמה. בעילה "לא עברה" – שיבוץ אוטומטי ליום ההשלמה
+    הבא בתור (M4, הצעה §4). נשלח מ-makeup.create_debt, בכל מקום שיוצר חובה (גם U1)."""
+    debt: Debt
+    actor: User | None = None
+
+
+@dataclass(frozen=True)
+class MakeupSessionPublished(SystemEvent):
+    """מועדי השלמה → makeups/placement: פורסם יום השלמה חדש. מי שלא עברה ועוד לא שובצה (אין יום מתאים)
+    משובצת אליו אוטומטית (M4)."""
+    slot: MakeupSlot
+    actor: User | None = None
+
+
 ALL_EVENTS: tuple[type[SystemEvent], ...] = (
     EventPublished, AttendanceListApproved, AttendanceStatusCorrected, PostponementApproved, EventDateChanged,
     EventCancelled, InstitutionCalendarChanged, GroupMembershipChanged, MakeupResultEntered, DutyClosed,
+    DutyCreated, MakeupSessionPublished,
 )
 
 Handler = Callable[["Session", Any], None]

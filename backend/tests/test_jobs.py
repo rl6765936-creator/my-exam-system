@@ -182,7 +182,7 @@ def test_demo_run_daily_goes_through_jobs(client, as_, db, monkeypatch, username
     r = client.post("/api/demo/run-daily", headers=as_(username))
     assert r.status_code == 200, r.text
     assert r.json() == {"approvals": {"expired": 0}, "digest": 4}
-    runs = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).all()
+    runs = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).order_by(JobRun.id).all()
     assert len(runs) == before + 2 and {x.trigger for x in runs[-2:]} == {"manual"}
 
 

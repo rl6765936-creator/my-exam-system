@@ -20,7 +20,8 @@ from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
-from .published_changes import drop_student_requests, record_published_change
+from .event_edit import record_change
+from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
 from .util import EVENT_TYPE_LABEL, fmt_date, fmt_time
 
@@ -331,7 +332,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
     adj = adjacent_coordinators(db, event, [old, new_date])
     event.date = new_date
     event.moved = True
-    record_published_change(db, event, "שינוי תאריך" + (" (שרשרת)" if by_chain else ""), actor=actor,
+    record_change(db, event, "date", "שינוי תאריך" + (" (שרשרת)" if by_chain else ""), actor=actor,
                             typed_by=typed_by, old={"date": old}, new={"date": new_date}, reason=reason,
                             approver=approver)
     # הודעה לתלמידות: רק התאריך החדש, כמה שינויים מאוחדים להודעה אחת. הקדמה: גם צינתוק (הצעת 18.12 §6)
@@ -364,7 +365,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     adj = adjacent_coordinators(db, event, [event.date])
     old = event.status
     event.status = EventStatus.cancelled
-    record_published_change(db, event, "ביטול", actor=actor, typed_by=typed_by, old={"status": old},
+    record_change(db, event, "cancel", "ביטול", actor=actor, typed_by=typed_by, old={"status": old},
                             new={"status": event.status}, reason=reason)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_cancelled", f"{event.title} בוטל", body=f"היה אמור להתקיים ב-{fmt_date(event.date)}",
@@ -427,7 +428,7 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
         notify(db, s, "list_added", f"נוספת ל{EVENT_TYPE_LABEL[event.type.value]}: {event.title}",
                body=f"{fmt_date(event.date)} בשעה {fmt_time(event.time)}", link=student_event_link(event),
                group_key=f"event-change-{event.id}")
-    record_published_change(db, event, "שינוי רשימת נבחנות", actor=actor, typed_by=typed_by,
+    record_change(db, event, "participants", "שינוי רשימת נבחנות", actor=actor, typed_by=typed_by,
                             new={"added": added, "removed": removed, "pending": pending}, reason=reason)
     req = None
     if pending:

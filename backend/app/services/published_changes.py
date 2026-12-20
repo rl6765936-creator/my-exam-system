@@ -11,8 +11,7 @@
 - `EventPublished` / `EventDateChanged` של טיול או מחנה: מרכזות של מבחנים שנפגעים מקבלות התראה, בלי הזזה
   אוטומטית. כל מקרה לגופו (החלטה 20.12, #183 פרק ט; החלטה 765).
 
-`record_published_change` היא נקודת הרישום היחידה של שלושת השינויים בהיסטוריה. כש-E6 (#155) ימוזג,
-מחליפים את גוף הפונקציה (או את הקריאות אליה) ב-`services/event_edit.record_change` (החלטה 766).
+רישום השינויים בהיסטוריה ובטבלת `event_changes` נעשה ב-`services/event_edit.record_change` (E6, החלטה 766).
 """
 from __future__ import annotations
 
@@ -30,15 +29,6 @@ from .groups import participant_ids
 from .history import record
 from .notify import notify
 from .util import fmt_date, fmt_time
-
-
-# ---------------- רישום ----------------
-
-def record_published_change(db: Session, event: Event, action: str, *, actor: User | None, typed_by: User | None = None,
-                            old=None, new=None, reason: str | None = None, approver: User | None = None) -> None:
-    """רושמת שינוי באירוע שפורסם (תאריך, ביטול, רשימה) בהיסטוריה, באותה טרנזקציה. להחלפה ב-`record_change` של E6."""
-    record(db, "event", event.id, action, actor=actor, typed_by=typed_by, old=old, new=new, reason=reason,
-           approver=approver)
 
 
 # ---------------- בקשות של תלמידות על מבחן שזז או בוטל ----------------

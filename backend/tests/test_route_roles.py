@@ -69,10 +69,10 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/coordinator/calls": ("/api/calls", False),
     "/coordinator/missing": ("/api/reports/missing", False),
     "/coordinator/eligibility": ("/api/makeup-requests/eligibility", True),  # M3
+    "/coordinator/makeup-lookup": ("/api/makeup-requests/eligibility", True),  # M4: אותו תחום כמו התור
     "/coordinator/settings": ("/api/me/coordinator-settings", True),  # U2: ההגדרות שלי
     "/postpone": ("/api/postpone", False),
     "/secretary/today": ("/api/home/secretary", True),
-    "/secretary/assignments": ("/api/assignments", True),
     "/makeup-sessions": ("/api/makeup-sessions", True),
     "/secretary/queue": ("/api/imports/queue", True),
     "/secretary/imports": ("/api/imports", True),

@@ -35,7 +35,7 @@ describe('תפריט הצוות לפי תפקיד', () => {
 
   it('מזכירה רואה את אזור המזכירות, בלי מסך הבית של המרכזת ובלי ניהול משתמשות', () => {
     const { hrefs, sections } = links(user(['secretary']))
-    expect(hrefs).toEqual(expect.arrayContaining(['/secretary/today', '/secretary/assignments', '/makeup-sessions', '/secretary/imports', '/events/new', '/board']))
+    expect(hrefs).toEqual(expect.arrayContaining(['/secretary/today', '/makeup-sessions', '/secretary/imports', '/events/new', '/board']))
     expect(hrefs).not.toContain('/home')
     expect(hrefs).not.toContain('/admin')
     expect(hrefs).not.toContain('/admin/settings')
