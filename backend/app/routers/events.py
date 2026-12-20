@@ -63,6 +63,7 @@ class EventIn(BaseModel):
     send_request: bool = False
     urgent: bool = False
     confirm_load: bool = False
+    confirm_friday: bool = False  # FIX36: אישור מפורש של "מקרה חריג" – מבחן ביום שישי (החלטה 1060)
 
 
 FIELDS = ["type", "title", "subject_id", "group_type", "group_id", "date", "time", "prep_start", "duration_minutes",
@@ -124,6 +125,11 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
     data = svc.normalize_fields(body.model_dump())
     _validate_scope(db, owner, body)
     svc.check_school_day(db, body.type, body.date)
+    # FIX36 (#289): מבחן ביום שישי רק במקרה חריג – לא נשמר בלי אישור מפורש. מועד לא סופי נשמר, והאישור נדרש בפרסום
+    exc = None if body.draft else svc.exceptional_day(db, body.type, body.date)
+    if exc and not body.confirm_friday:
+        db.rollback()
+        return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     if existing is None:
         e = Event(owner_id=owner.id, typed_by_id=(typed_by or owner).id, status=EventStatus.draft)
         db.add(e)
@@ -157,6 +163,8 @@ def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | N
         return {"saved": False, **a}
     record(db, "event", e.id, "יצירה" if existing is None else "עריכה לפני פרסום", actor=owner, typed_by=typed_by,
            new=svc.creation_snapshot(e))
+    if exc:
+        svc.record_exceptional_day(db, e, e.date, owner, typed_by)
     _notify_on_behalf(db, owner, typed_by, e, existing is None)
     if other_approvers:
         e.status = EventStatus.pending_approval
@@ -249,6 +257,7 @@ class PublishDraftIn(BaseModel):
     send_request: bool = False
     urgent: bool = False
     confirm_load: bool = False
+    confirm_friday: bool = False  # FIX36 (החלטה 1060)
 
 
 @router.post("/events/{eid}/publish")
@@ -259,6 +268,9 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
     svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
+    exc = svc.exceptional_day(db, e.type, e.date)  # FIX36: מבחן ביום שישי – רק באישור מפורש
+    if exc and not body.confirm_friday:
+        return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     findings = svc.check_event(db, e)
     a = _analysis(db, user, e, findings)
     others = svc.approvers_needed(findings, e.owner)
@@ -266,6 +278,8 @@ def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_r
         return {"saved": False, **a}
     if a["load_only"] and not body.confirm_load:
         return {"saved": False, **a}
+    if exc:
+        svc.record_exceptional_day(db, e, e.date, e.owner, user if user.id != e.owner_id else None)
     if others:
         e.status = EventStatus.pending_approval
         req = svc.create_request(db, event=e, kind=svc.RequestKind.create, findings=findings, requester=e.owner,
@@ -312,6 +326,7 @@ class DateIn(BaseModel):
     reason: str | None = None
     send_request: bool = False
     urgent: bool = False
+    confirm_friday: bool = False  # FIX36: הזזה ליום שישי – רק באישור מפורש (החלטה 1060)
 
 
 @router.post("/events/{eid}/change-date/preview")
@@ -325,6 +340,7 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
     return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
             "chain_explanation": explanation,
+            "exceptional_day": svc.exceptional_day(db, e.type, body.date),
             **published_changes.count_student_requests(db, e),
             "makeups_on_new_day": len(published_changes.makeups_on_day_of(db, e, body.date))}
 
@@ -341,6 +357,9 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
     err = svc.date_rules_error(db, e, body.date)
     if err:
         bad(err)
+    exc = svc.exceptional_day(db, e.type, body.date)
+    if exc and not body.confirm_friday:
+        return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     findings = svc.check_event(db, e, on_date=body.date)
     requester = e.owner
     # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
@@ -349,6 +368,8 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
             return {"saved": False, **a}
+        if exc:
+            svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
                                  new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by)
@@ -356,6 +377,8 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
     approvals.record_self_approval(db, e, findings, requester, typed_by)
+    if exc:
+        svc.record_exceptional_day(db, e, body.date, requester, typed_by)
     svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
