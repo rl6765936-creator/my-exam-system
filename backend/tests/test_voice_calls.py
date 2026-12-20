@@ -87,7 +87,16 @@ def _setting(monkeypatch, **over):
 
 
 def _slot_date(db, days=10):
-    return SchoolDays(db).next_school_day(today() + timedelta(days=days))
+    """יום לימודים בעוד כ-days ימים, שבימים שלפניו אין חופשה (בחופשה הצינתוק זז לסוף החופשה, החלטה 1102)."""
+    sd = SchoolDays(db)
+    d = sd.next_school_day(today() + timedelta(days=days))
+    for _ in range(60):
+        prev = sd.add(d, -2)
+        if all(g.weekday() in (4, 5) or sd.is_school_day(g)
+               for g in (prev + timedelta(days=i) for i in range(1, (d - prev).days))):
+            return d
+        d = sd.next_school_day(d + timedelta(days=1))
+    return d
 
 
 def _slot(db, subjects, day=None) -> MakeupSlot:
@@ -221,13 +230,15 @@ def test_call_missed_because_of_shabbat_expires_after_the_exam_time(tx, fake, re
     assert call.status == VoiceCallStatus.cancelled and fake.sent == []
 
 
-def test_call_missed_on_an_open_day_still_expires(tx, fake, rest_on):
-    """צינתוק שהוחמץ ביום פתוח (למשל ה-Worker היה למטה) – כמו קודם: פג ביום המועד (החלטה 723)."""
+def test_call_missed_on_an_open_day_goes_out_on_the_exam_morning(tx, fake, rest_on):
+    """צינתוק שהוחמץ ביום פתוח (למשל ה-Worker היה למטה) כבר לא פג ביום המועד: יוצא בבוקר, לפני המבחן (החלטה 1103)."""
     mr, call, sunday = _friday_call(tx)
     call.send_date = sunday - timedelta(days=3)  # יום חמישי
+    with clock.frozen(datetime.combine(sunday, time(7, 20))):
+        assert voice_calls.dispatch(tx)["sent"] == 0
     with clock.frozen(datetime.combine(sunday, time(7, 31))):
-        assert voice_calls.dispatch(tx)["expired"] == 1
-    assert fake.sent == []
+        assert voice_calls.dispatch(tx)["sent"] == 1
+    assert len(fake.sent) == 1
 
 
 @pytest.mark.parametrize("pref,morning,offset", [("2_days", False, -2), ("morning", True, 0)])
@@ -663,3 +674,254 @@ def test_coordinator_turning_the_setting_off_later_drops_her_exam(tx, fake):
     with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
         assert voice_calls.dispatch(tx)["sent"] == 0
     assert fake.sent == []
+
+
+# ---------------- FIX37–40 (#290–#293): צינתוק שלא הולך לאיבוד ----------------
+
+def _reschedule(db, mrs, at: datetime, prefs=None):
+    """שיבוץ אמיתי דרך schedule_call ברגע `at` (שעון מזויף): מבטלות את הצינתוקים ומתזמנות מחדש, לפי הסדר."""
+    from app.models import CallPref
+    with clock.frozen(at):
+        for mr in mrs:
+            voice_calls.cancel_calls_for(db, mr)
+        for i, mr in enumerate(mrs):
+            if prefs and prefs[i]:
+                mr.call_pref = CallPref(prefs[i])
+            voice_calls.schedule_call(db, mr)
+    db.flush()
+    calls = {_call_of(db, mr) for mr in mrs}
+    return calls.pop() if len(calls) == 1 else calls
+
+
+def _second_exam(db, st, slot, coordinator=OTHER_COORD):
+    e2, _ = _approved_exam(db, [AttStatus.failed], coordinator)
+    (d2,) = _duties(db, e2, st)
+    if e2.subject not in slot.subjects:
+        slot.subjects.append(e2.subject)
+    return _place_debt(db, d2, slot)
+
+
+def _friday_placement(db, exam_time=time(8, 0)):
+    sunday = _sunday_after_open_friday(db)
+    slot = _slot(db, [], sunday)
+    slot.time = exam_time
+    mr, st, slot = _placed(db, slot=slot)
+    return mr, st, sunday - timedelta(days=2), sunday
+
+
+def test_friday_morning_placement_calls_on_saturday_night(tx, fake, rest_on):
+    """#290: שובצה ביום שישי בבוקר למבחן ביום ראשון ב-08:00 – הצינתוק יוצא במוצאי שבת, והתצוגה מראה את מוצאי שבת."""
+    from app.routers.voice_calls import _call_out
+    mr, st, friday, sunday = _friday_placement(tx)
+    saturday = friday + timedelta(days=1)
+    call = _reschedule(tx, [mr], datetime.combine(friday, time(9, 0)))
+    assert call.send_date == saturday and not call.send_morning
+    assert voice_calls.send_at(tx, call) == datetime.combine(saturday, time(21, 0))  # rest.end_time
+    assert voice_calls.planned_call_date(tx, mr) == saturday.isoformat()
+    out = _call_out(tx, call, None)
+    assert out["send_date"] == saturday.isoformat() and out["send_time"] == "21:00"
+    coord = _user(tx, COORD)
+    with clock.frozen(datetime.combine(friday, time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    note = _alerts(tx, coord)[-1]
+    assert voice_calls.fmt_date(saturday) in note.title and "במוצאי" in note.body
+    with clock.frozen(datetime.combine(saturday, time(20, 59))):
+        assert voice_calls.dispatch(tx)["sent"] == 0
+    # הרצה ראשונה אחרי הפתיחה, גם כש-rest.end_time הוא סוף חלון השליחה (21:00)
+    with clock.frozen(datetime.combine(saturday, time(21, 4))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+    assert call.status == VoiceCallStatus.sent and mr.debt.event.title in fake.sent[0][1]
+
+
+def test_friday_placement_after_daily_planning_alerts_before_shabbat(tx, fake, rest_on):
+    """#290: שיבוץ ביום שישי אחרי plan_tomorrow – ההתראה למרכזת יוצאת עוד לפני 13:00, והשיחה במוצאי שבת."""
+    mr, st, friday, sunday = _friday_placement(tx)
+    call = _reschedule(tx, [mr], datetime.combine(friday, time(12, 30)))
+    t = datetime.combine(friday, time(12, 35))
+    with clock.frozen(t):
+        assert voice_calls.dispatch(tx)["alerted"] == 1
+    assert call.coordinator_notified_at == t
+    with clock.frozen(datetime.combine(friday + timedelta(days=1), time(21, 3))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_friday_placement_before_a_sunday_holiday_calls_when_the_holiday_ends(tx, fake, rest_on):
+    """#290: שבת ואחריה חג ביום ראשון – הצינתוק למבחן ביום שני יוצא במוצאי החג."""
+    from app.models import DayType
+    from app.services.school_calendar import set_period
+    sunday = _sunday_after_open_friday(tx)
+    friday, monday = sunday - timedelta(days=2), sunday + timedelta(days=1)
+    set_period(tx, sunday, sunday, DayType.holiday, "חג בדיקה FIX37", None)
+    assert SchoolDays(tx).is_school_day(monday)
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], monday))
+    call = _reschedule(tx, [mr], datetime.combine(friday, time(9, 0)))
+    assert voice_calls.send_at(tx, call) == datetime.combine(sunday, time(21, 0))
+    with clock.frozen(datetime.combine(friday, time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    with clock.frozen(datetime.combine(friday + timedelta(days=1), time(21, 4))):
+        assert voice_calls.dispatch(tx)["sent"] == 0  # מוצאי שבת: עוד חג
+    with clock.frozen(datetime.combine(sunday, time(21, 4))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_saturday_night_call_in_winter_goes_out_when_the_system_opens(tx, fake, rest_on, monkeypatch):
+    """#290: rest.end_time מוקדם מסוף החלון (חורף, 17:30) – יוצא ב-17:30, לא מחכה ל-voice.send_time."""
+    _setting(monkeypatch, **{"rest.end_time": "17:30"})
+    mr, st, friday, sunday = _friday_placement(tx)
+    saturday = friday + timedelta(days=1)
+    call = _reschedule(tx, [mr], datetime.combine(friday, time(9, 0)))
+    assert voice_calls.send_at(tx, call) == datetime.combine(saturday, time(17, 30))
+    with clock.frozen(datetime.combine(friday, time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    with clock.frozen(datetime.combine(saturday, time(17, 32))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_friday_placement_with_rest_layer_off_calls_on_friday(tx, fake, rest_on, monkeypatch):
+    """#290: שכבת שבת וחג כבויה (rest.enabled) – הצינתוק נשאר ביום שישי ב-voice.send_time."""
+    _setting(monkeypatch, **{"rest.enabled": False})
+    mr, st, friday, sunday = _friday_placement(tx)
+    call = _reschedule(tx, [mr], datetime.combine(friday, time(9, 0)))
+    assert voice_calls.send_at(tx, call) == datetime.combine(friday, time(17, 0))
+    with clock.frozen(datetime.combine(friday, time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    with clock.frozen(datetime.combine(friday, time(17, 1))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_missed_friday_call_and_exam_morning_call_are_one_call(tx, fake, rest_on):
+    """#291: צינתוק שהוחמץ ביום שישי (יוצא במוצאי שבת) ו"בבוקר המבחן" למבחן אחר ביום ראשון – שיחה אחת."""
+    mr1, st, friday, sunday = _friday_placement(tx, exam_time=time(10, 0))
+    mr2 = _second_exam(tx, st, mr1.slot)
+    call = _reschedule(tx, [mr1, mr2], datetime.combine(friday, time(9, 0)), prefs=[None, "morning"])
+    assert isinstance(call, VoiceCall), "שתי שיחות לאותה תלמידה"
+    (planned,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert sorted(planned.request_ids) == sorted([mr1.id, mr2.id])
+    assert voice_calls.send_at(tx, planned) == datetime.combine(friday + timedelta(days=1), time(21, 0))
+    with clock.frozen(datetime.combine(friday, time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    with clock.frozen(datetime.combine(friday + timedelta(days=1), time(21, 4))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+    with clock.frozen(datetime.combine(sunday, time(7, 31))):
+        assert voice_calls.dispatch(tx)["sent"] == 0
+    assert len(fake.sent) == 1
+    assert mr1.debt.event.title in fake.sent[0][1] and mr2.debt.event.title in fake.sent[0][1]
+
+
+@pytest.mark.parametrize("order", ["earlier_first", "later_first"])
+def test_exams_on_adjacent_days_make_one_call(tx, fake, order):
+    """#291: מבחנים בימים סמוכים – לא שתי שיחות באותו יום ולא שתי שיחות ברצף. שיחה אחת, לפני המבחן הראשון."""
+    sd = SchoolDays(tx)
+    mr1, st, slot1 = _placed(tx)
+    slot2 = _slot(tx, [], sd.next_school_day(slot1.date + timedelta(days=1)))
+    mr2 = _second_exam(tx, st, slot2)
+    mrs = [mr1, mr2] if order == "earlier_first" else [mr2, mr1]
+    call = _reschedule(tx, mrs, datetime.combine(today(), time(9, 0)))
+    assert isinstance(call, VoiceCall), "שתי שיחות לאותה תלמידה"
+    (planned,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert sorted(planned.request_ids) == sorted([mr1.id, mr2.id])
+    assert planned.send_date == sd.add(slot1.date, -1)
+
+
+def test_earlier_exam_joining_a_call_moves_it_and_alerts_again(tx):
+    """#291: מבחן מוקדם שמצטרף לשיחה שכבר הותרעה – השיחה מוקדמת, נרשם בהיסטוריה, וההתראה למרכזות נשלחת מחדש.
+    כשהמבחן המוקדם יוצא מהשיחה – היא חוזרת למועד של המבחנים שנשארו."""
+    from app.models import History
+    sd = SchoolDays(tx)
+    mr1, st, slot1 = _placed(tx)
+    slot2 = _slot(tx, [], sd.next_school_day(slot1.date + timedelta(days=1)))
+    mr2 = _second_exam(tx, st, slot2)
+    voice_calls.cancel_calls_for(tx, mr1)
+    call = _reschedule(tx, [mr2], datetime.combine(today(), time(9, 0)))
+    assert call.request_ids == [mr2.id] and call.send_date == sd.add(slot2.date, -1)
+    call.coordinator_notified_at = datetime.combine(today(), time(12, 0))
+    voice_calls.schedule_call(tx, mr1)
+    assert _call_of(tx, mr1) is call and call.send_date == sd.add(slot1.date, -1)
+    assert call.coordinator_notified_at is None
+    assert tx.query(History).filter_by(entity_type="call", entity_id=call.id,
+                                       action="מועד הצינתוק הוקדם (מבחן נוסף)").count() == 1
+    # המבחן המוקדם בוטל: השיחה חוזרת למועד של המבחן שנשאר בה, לא יוצאת מוקדם מדי
+    voice_calls.cancel_calls_for(tx, mr1)
+    assert call.status == VoiceCallStatus.planned and call.send_date == sd.add(slot2.date, -1)
+
+
+def test_exam_after_a_long_vacation_is_called_on_the_last_vacation_day(tx):
+    """#292: מועד ביום הראשון אחרי חופשת פסח – הצינתוק ביום האחרון של החופשה, לא שבועיים לפני."""
+    from datetime import date
+    first = date(2027, 4, 30)  # חופשת פסח בלוח הדמו: 14.4–29.4
+    sd = SchoolDays(tx)
+    assert sd.is_school_day(first) and not sd.is_school_day(first - timedelta(days=1))
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], first))
+    assert _call_of(tx, mr).send_date == date(2027, 4, 29)
+
+
+def test_vacation_ending_on_shabbat_calls_on_thursday_or_saturday_night(tx, fake, rest_on):
+    """#292: חופשה שמסתיימת בשבת – הצינתוק ביום חמישי בחופשה (החלטה 930); ששובצה ביום שישי – במוצאי שבת."""
+    from app.models import DayType
+    from app.services.school_calendar import set_period
+    sunday = _sunday_after_open_friday(tx)
+    set_period(tx, sunday - timedelta(days=7), sunday - timedelta(days=1), DayType.vacation, "חופשת בדיקה", None)
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], sunday))
+    assert _call_of(tx, mr).send_date == sunday - timedelta(days=3)
+    call = _reschedule(tx, [mr], datetime.combine(sunday - timedelta(days=2), time(9, 0)))
+    assert voice_calls.send_at(tx, call) == datetime.combine(sunday - timedelta(days=1), time(21, 0))
+
+
+def _weekday_exam_day(db):
+    """יום מבחן (שני–חמישי) שהיום שלפניו יום לימודים רגיל."""
+    sd = SchoolDays(db)
+    d = _slot_date(db)
+    while not (d.weekday() in (0, 1, 2, 3) and sd.is_school_day(d - timedelta(days=1))):
+        d = sd.next_school_day(d + timedelta(days=1))
+    return d
+
+
+def test_late_approval_in_the_evening_calls_on_the_exam_morning(tx, fake):
+    """#293: אושר ב-20:30 בערב שלפני מבחן ב-10:00 – הצינתוק לא פג אלא יוצא בבוקר המבחן ב-07:30."""
+    day = _weekday_exam_day(tx)
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], day))
+    eve = day - timedelta(days=1)
+    call = _reschedule(tx, [mr], datetime.combine(eve, time(20, 30)))
+    with clock.frozen(datetime.combine(eve, time(20, 30))):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 0 and call.coordinator_notified_at is not None
+    with clock.frozen(datetime.combine(eve, time(21, 5))):
+        assert voice_calls.dispatch(tx)["sent"] == 0  # מחוץ לחלון
+    with clock.frozen(datetime.combine(day, time(7, 10))):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 0 and out["expired"] == 0
+    with clock.frozen(datetime.combine(day, time(7, 31))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+    assert call.status == VoiceCallStatus.sent
+
+
+def test_approval_on_the_exam_day_makes_no_call_and_no_error(tx, fake):
+    """#293: אושר ביום המבחן אחרי שעת הבוקר – אין צינתוק (אין טעם), ואין שגיאה."""
+    day = _weekday_exam_day(tx)
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], day))
+    with clock.frozen(datetime.combine(day, time(8, 0))):
+        voice_calls.cancel_calls_for(tx, mr)
+        assert voice_calls.schedule_call(tx, mr) is None
+        out = voice_calls.dispatch(tx)
+    assert out["sent"] == 0 and out["failed"] == 0
+    assert _calls(tx, st, VoiceCallStatus.planned) == [] and fake.sent == []
+
+
+def test_late_alert_reset_in_a_shared_call_still_sends(tx, fake):
+    """#293: איפוס מאוחר של זמן ההתראה ביום השליחה (מרכזת שהמבחן שלה הצטרף ב-20:30, החלטה 923 ב-#254) –
+    השיחה לא פגה אלא יוצאת בבוקר המבחן, גם עם המבחן של המרכזת שכבר הותרעה."""
+    day = _weekday_exam_day(tx)
+    mr1, st, slot = _placed(tx, slot=_slot(tx, [], day))
+    mr2 = _second_exam(tx, st, slot)
+    call = _call_of(tx, mr1)
+    assert _call_of(tx, mr2) is call
+    eve = call.send_date
+    _alerted(call, datetime.combine(eve - timedelta(days=1), time(12, 0)))
+    call.coordinator_notified_at = None  # האיפוס של 923: מבחן של מרכזת שעוד לא הותרעה הצטרף ב-20:30
+    with clock.frozen(datetime.combine(eve, time(20, 30))):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 0 and out["waiting"] == 1
+    with clock.frozen(datetime.combine(day, time(7, 31))):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 1 and out["expired"] == 0
+    assert mr1.debt.event.title in fake.sent[0][1] and mr2.debt.event.title in fake.sent[0][1]

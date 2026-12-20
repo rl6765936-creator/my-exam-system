@@ -22,6 +22,11 @@ describe('רשימת הצינתוקים', () => {
     expect(screen.getByText(new RegExp(T.voiceCalls.afternoon))).toBeTruthy()
   })
 
+  it('מציגה את שעת השליחה בפועל (מוצאי שבת, FIX37)', () => {
+    render(<CallsList calls={[call({ send_date: '2027-01-09', send_time: '21:00' })]} onCancel={() => {}} />)
+    expect(screen.getByText(new RegExp(T.voiceCalls.atTime('21:00')))).toBeTruthy()
+  })
+
   it('כפתור הביטול נגיש (שם עם שם התלמידה) וקורא ל-onCancel עם השיחה', () => {
     const onCancel = vi.fn()
     render(<CallsList calls={[call()]} onCancel={onCancel} />)

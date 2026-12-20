@@ -122,6 +122,6 @@ def p_postpone(db, user, ids):                         # ids = המרכזת ומ
 
 ## צינתוק לפני מבחן השלמה (M6, #159)
 
-- הכול ב-`services/voice_calls.py` (ישות `VoiceCall`, פריט לכל מבחן `VoiceCallItem`); שליחה דרך הספק ב-`services/voice.py` (`place_call`). שיבוץ בקשה קורא ל-`schedule_call`; שינוי או ביטול של שיבוץ, בקשה או חובה – `cancel_calls_for` ו-`bus.DutyClosed`. שיחה אחת ביום לתלמידה (אינדקס ייחודי חלקי).
+- הכול ב-`services/voice_calls.py` (ישות `VoiceCall`, פריט לכל מבחן `VoiceCallItem`); שליחה דרך הספק ב-`services/voice.py` (`place_call`). שיבוץ בקשה קורא ל-`schedule_call`; שינוי או ביטול של שיבוץ, בקשה או חובה – `cancel_calls_for` ו-`bus.DutyClosed`. שיחה מתוכננת אחת לתלמידה: מבחן נוסף מצטרף אליה, והיא יוצאת ברגע המוקדם מבין המבחנים (החלטה 1101). מועד השליחה בפועל רק דרך `send_at` (שבת וחג ← מוצאיהם, החלטה 1100); צינתוק שהוחמץ יוצא בהזדמנות הבאה עד שעת המבחן (1103).
 - משימות: `voice.plan_tomorrow` (שעה `voice.plan_time`: התראה למרכזות עם כפתור ביטול, וצינתוק סוף שנה) ו-`voice.dispatch` (כל כמה דקות, בשעות `voice.send_time` / `voice.morning_send_time`). ערכים עסקיים (שעות, מכסה `voice.daily_limit`) רק בהגדרות.
 - ביטול: `POST /voice-calls/{id}/cancel` (מרכזת בלבד, לפי המקצועות שלה); `GET /voice-calls`. התלמידה לא בוחרת ולא מקבלת הודעה על ביטול. בבדיקות: ספק מדומה דרך `voice.PROVIDERS` ושעון מזויף `clock.frozen` (`tests/test_voice_calls.py`).
