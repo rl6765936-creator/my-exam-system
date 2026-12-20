@@ -39,11 +39,11 @@ from ..models import (
     RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
-from . import app_settings
+from . import app_settings, bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
-from .notify import notify
+from .notify import mark_handled, notify
 from .school_calendar import SchoolDays
 from .util import fmt_date
 
@@ -321,6 +321,7 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
     approvers = {s["coordinator_id"] for s in chosen["steps"] if s["coordinator_id"]}
     approvers |= {k["coordinator_id"] for k in chosen["kodesh_makeups"] if k["coordinator_id"]}
     approvers -= {actor.id}
+    close_chain_again(db, event, actor)  # נשלחה שרשרת חדשה: ההצעה הקודמת טופלה (החלטה 1032)
     req = ev_svc.create_request(db, event=event, kind=RequestKind.chain, findings=[], requester=actor, reason=reason,
                                 urgent_flag=urgent, old={"date": event.date.isoformat()},
                                 new={"date": target.isoformat(), "exams": chosen["exams"]},
@@ -416,7 +417,8 @@ def _send_to_kodesh_makeup(db: Session, req: ApprovalRequest, k: dict, approver:
     ids: list[int] = []
     for s in ev_svc.students_of(db, k.get("student_ids", [])):
         attendance.mark_postponed(db, kodesh, s.id, req.requester)
-        debt = makeup.create_debt(db, s, kodesh, DebtReason.postponement_approved, req.requester)
+        # ההודעה לתלמידה היא "עבר להשלמה" שלמטה, בלי "נפתחה לך השלמה" נוספת (החלטה 1034)
+        debt = makeup.create_debt(db, s, kodesh, DebtReason.postponement_approved, req.requester, notify_student=False)
         if debt is None:
             continue
         ids.append(debt.id)
@@ -497,6 +499,23 @@ def propose_again(db: Session, req: ApprovalRequest, outcome: str) -> None:
            link=f"/events/{event.id}?change=1&date={target.isoformat()}", needs_action=bool(options),
            action_label="לשרשרת החדשה" if options else None, ref_type="approval", ref_id=req.id,
            group_key=f"chain-again-{req.id}")
+
+
+def close_chain_again(db: Session, event: Event, actor: User | None) -> None:
+    """ההתראות "שרשרת ההחלפות לא יצאה לפועל" של המבחן טופלו: נשלחה שרשרת חדשה, או שהמבחן זז או בוטל
+    (החלטות 144, 1032)."""
+    for (rid,) in db.query(ApprovalRequest.id).filter(ApprovalRequest.event_id == event.id).all():
+        mark_handled(db, "approval", rid, actor, kind="chain_again")
+
+
+@bus.subscribe(bus.EventDateChanged)
+def _on_date_changed(db: Session, ev: bus.EventDateChanged) -> None:
+    close_chain_again(db, ev.event, ev.actor)
+
+
+@bus.subscribe(bus.EventCancelled)
+def _on_cancelled(db: Session, ev: bus.EventCancelled) -> None:
+    close_chain_again(db, ev.event, ev.actor)
 
 
 # ======================= תצוגה =======================

@@ -24,7 +24,7 @@ from ..clock import now, today
 from ..models import (
     Debt, DebtReason, DebtStatus, MakeupRequest, MakeupSlot, MRStatus, SlotChangeRequest, SlotStatus, Student, User,
 )
-from ..security import active_substitute, bad
+from ..security import bad, substitute_chain
 from . import app_settings, approvals, bus, coordinator_prefs
 from .history import record
 from .makeup import (
@@ -46,12 +46,11 @@ def needs_approval(debt: Debt) -> bool:
 
 
 def approvers(db: Session, debt: Debt) -> list[User]:
-    """מרכזת המקצוע, ואם היא "לא זמינה" – גם המחליפה שלה (BR-04)."""
+    """מרכזת המקצוע, ואם היא "לא זמינה" – גם כל שרשרת המחליפות (BR-04, החלטות 510, 1045)."""
     coord = subject_coordinator(db, debt)
     if coord is None:
         return []
-    sub = active_substitute(db, coord.id)
-    return [coord] + ([sub] if sub and sub.id != coord.id else [])
+    return [coord] + substitute_chain(db, coord.id)
 
 
 def approval_mode(db: Session, debt: Debt) -> str:
@@ -118,14 +117,17 @@ def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:
     debt = mr.debt
     urgent = is_urgent(db, mr.slot)
     in_person = approval_mode(db, debt) == coordinator_prefs.APPROVAL_IN_PERSON
-    body = f"{debt.event.title}" + (f" · יום ההשלמה {_when(mr.slot)}" if mr.slot else "") + \
+    # שם התלמידה בכל שורה: בקשות של כמה תלמידות מתאחדות לשורה אחת ביום, וכותרת כללית (החלטה 1036)
+    body = f"{debt.student.full_name} · {debt.event.title}" + (f" · יום ההשלמה {_when(mr.slot)}" if mr.slot else "") + \
         (f" · סיבה: {mr.request_reason}" if mr.request_reason else "") + \
         (" · התלמידה צריכה להגיע אלייך" if in_person else "")
     for coord in approvers(db, debt):
+        # בקשה רגילה: בפעמון בלבד. בסיכום היומי היא מופיעה פעם אחת, דרך הספק eligibility (החלטות 205, 1035)
         notify(db, coord, "makeup_request_new", title, body=body,
                link="/coordinator/makeup-lookup" if in_person else "/coordinator/eligibility",
-               channels=("in_app", "email") if urgent else ("digest",), urgent=urgent,
-               group_key=None if urgent else f"makeup-req-{coord.id}-{today().isoformat()}")
+               channels=("in_app", "email") if urgent else ("in_app",), urgent=urgent,
+               group_key=None if urgent else f"makeup-req-{coord.id}-{today().isoformat()}",
+               merged_title="בקשות השלמה חדשות")
 
 
 # ---------------- שיבוץ ----------------

@@ -23,7 +23,7 @@ from . import bus
 from .makeup import (
     cancel_calls_for, makeups_on_day, schedule_call, set_mr_status, set_session_status, slot_examinees,
 )
-from .notify import coordinators, notify, notify_many, secretaries
+from .notify import coordinators, mark_handled, mark_handled_by_key, notify, notify_many, secretaries
 from .school_calendar import SchoolDays
 from .util import fmt_date, fmt_time
 
@@ -151,6 +151,9 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
     s.date, s.time = d, t
     s.subjects, s.events = subjects, events
     set_session_status(db, s, SlotStatus.changed, actor, reason)
+    if day_moved:
+        # ההתראה "חסר טופס" הייתה לתאריך הקודם. לקראת התאריך החדש נשלחת התראה חדשה אם עדיין חסר (החלטות 256, 1030)
+        mark_handled(db, "slot", s.id, actor, kind="missing_form")
     record(db, "slot", s.id, "שינוי מועד השלמה", actor=actor, old=old, reason=reason,
            new={"date": s.date, "time": fmt_time(s.time), "subjects": [x.name for x in subjects],
                 "exams": [x.title for x in events]})
@@ -190,6 +193,7 @@ def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
         raise InvalidMakeupTransition("makeup_session", s.status, SlotStatus.cancelled)
     released = slot_examinees(db, s, ASSIGNED)
     set_session_status(db, s, SlotStatus.cancelled, actor, reason)  # 409 אם המועד כבר התקיים או בוטל
+    mark_handled(db, "slot", s.id, actor, kind="missing_form")  # אין מועד, אין טופס חסר (החלטה 1030)
     for mr in released:
         _release(db, mr, actor, reason, f"מועד ההשלמה ב{mr.debt.event.title} בוטל")
     from .makeup_placement import release_pending
@@ -233,6 +237,8 @@ def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[Ma
     db.flush()
     record(db, "event", event.id, "החלפת טופס השלמה" if replaced else "העלאת טופס השלמה", actor=actor,
            old=old, new={"file": f.name})
+    # הטופס הועלה: ההתראות "חסר טופס השלמה" של המבחן, בכל המועדים, טופלו (החלטות 144, 1030)
+    mark_handled_by_key(db, "missing_form", f"missing-form-{event.id}-", actor)
     return form, replaced
 
 
@@ -267,8 +273,10 @@ def notify_missing_forms(db: Session) -> dict:
     """המשימה makeups.missing_forms (§6). התראה אחת למרכזת המבחן לכל מבחן, מועד ותאריך – גם בהרצה חוזרת.
     אם המועד נדחה לתאריך אחר, ההתראה נשלחת שוב לקראת התאריך החדש (החלטה 256)."""
     sent = 0
+    keys: set[str] = set()
     for s, e, n in missing_forms(db):
         key = f"missing-form-{e.id}-{s.id}-{s.date.isoformat()}"
+        keys.add(key)
         if db.query(Notification.id).filter(Notification.group_key == key).first():
             continue
         coord = exam_coordinator(db, e)
@@ -278,7 +286,14 @@ def notify_missing_forms(db: Session) -> dict:
                body=f"מועד ההשלמה {_when(s)}, {n} נבחנות", link=f"/slots/{s.id}", group_key=key,
                needs_action=True, action_label="להעלאת טופס", ref_type="slot", ref_id=s.id)
         sent += 1
-    return {"notified": sent}
+    # רשת ביטחון: התראה פתוחה שהמצב שלה כבר לא "חסר טופס" (למשל הנבחנות שוחררו מהמועד) – טופלה (החלטה 1030)
+    stale = [n for n in db.query(Notification).filter(Notification.kind == "missing_form",
+                                                      Notification.needs_action.is_(True),
+                                                      Notification.handled_at.is_(None)).all()
+             if n.group_key and n.group_key not in keys]
+    for n in stale:
+        mark_handled_by_key(db, "missing_form", n.group_key or "-", None)
+    return {"notified": sent, "closed": len(stale)}
 
 
 def exam_coordinator(db: Session, e: Event) -> User | None:
