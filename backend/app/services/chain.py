@@ -384,7 +384,7 @@ def stale_reason(db: Session, req: ApprovalRequest) -> str | None:
 
 
 def _kodesh_now(db: Session, steps: list[dict]) -> list[dict]:
-    """תלמידות הקודש שעוברות להשלמה לפי הרשימות והשעות ברגע הביצוע, ולא לפי מה שנשמר בשליחה (החלטה 1011).
+    """תלמידות הקודש שעוברות להשלמה לפי הרשימות והשעות ברגע הביצוע, ולא לפי מה שנשמר בשליחה (החלטה 1051).
     מחושב לפני ההזזות. מבחן קודש שלא היה בבקשה לא מגיע לכאן: `stale_reason` מבטלת אותה קודם."""
     moves = {int(s["event_id"]): date.fromisoformat(s["to"]) for s in steps}
     first = db.get(Event, steps[0]["event_id"])

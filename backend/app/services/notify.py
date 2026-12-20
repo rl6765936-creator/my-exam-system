@@ -196,7 +196,7 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
            any_day: bool = False) -> Notification | None:
     """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
     keep: בהתאחדות להתראה שלא נקראה, אילו שורות מהגוף הקודם נשארות לפני השורה החדשה. בלי keep כולן נשארות
-    (שינוי תאריך: בלי התאריך הקודם, אבל עם מה שעוד נכון – החלטות 812, 1010)."""
+    (שינוי תאריך: בלי התאריך הקודם, אבל עם מה שעוד נכון – החלטות 812, 1050)."""
     if to is None:
         return None
     user: User | None = None

@@ -336,7 +336,7 @@ def change_date_impact(db: Session, event: Event, new_date: date) -> dict:
 
 def _lines_without_date(n: Notification, old: date) -> list[str]:
     """מה נשאר מהודעה שלא נקראה כשהמבחן זז: מה שעוד נכון (אילו פרטים עודכנו, שנוספה לרשימה), בלי התאריך הקודם
-    בשום מקום (עסקי §5.2.5, החלטות 812, 1010)."""
+    בשום מקום (עסקי §5.2.5, החלטות 812, 1050)."""
     kept = [n.title] if n.kind == "list_added" else []
     for line in (n.body or "").splitlines():
         before, found, _ = line.partition(fmt_date(old))
