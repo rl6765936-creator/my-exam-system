@@ -1506,6 +1506,46 @@
         "title": "ForgotPasswordIn",
         "type": "object"
       },
+      "GraduateIn": {
+        "description": "עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id}).",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "stop_reminders": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reminders"
+          }
+        },
+        "title": "GraduateIn",
+        "type": "object"
+      },
       "GroupType": {
         "enum": [
           "home_class",
@@ -6091,6 +6131,7 @@
     },
     "/api/graduates/transition": {
       "post": {
+        "description": "מעבר מרוכז. מחזירה כמה עברו בפועל; מי שכבר בוגרת מדולגת (החלטה 1401).",
         "operationId": "grads_transition_api_graduates_transition_post",
         "requestBody": {
           "content": {
@@ -6128,6 +6169,58 @@
           }
         ],
         "summary": "Grads Transition"
+      }
+    },
+    "/api/graduates/{sid}": {
+      "patch": {
+        "operationId": "grad_update_api_graduates__sid__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GraduateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Grad Update"
       }
     },
     "/api/graduates/{sid}/assign": {
@@ -6223,6 +6316,49 @@
           }
         ],
         "summary": "Grad Cert"
+      }
+    },
+    "/api/graduates/{sid}/debts": {
+      "get": {
+        "description": "החובות של בוגרת, לרישום להשלמה ממסך הבוגרות (045).",
+        "operationId": "grad_debts_api_graduates__sid__debts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Grad Debts"
       }
     },
     "/api/groups/{group_type}/{group_id}/students": {
