@@ -271,6 +271,8 @@ export interface paths {
         /**
          * Change Password
          * @description החלפת סיסמה. חובה בכניסה הראשונה עם סיסמה זמנית (משימה 107).
+         *
+         *     ניחוש הסיסמה הנוכחית נספר כמו בהתחברות: הגבלת קצב, ונעילה אחרי auth.lockout_attempts (FIX58, החלטה 1281).
          */
         post: operations["change_password_api_auth_change_password_post"];
         delete?: never;
@@ -325,6 +327,8 @@ export interface paths {
         /**
          * Forgot Password
          * @description שכחתי סיסמה – צוות: קישור במייל. התשובה זהה תמיד, כדי לא לגלות מי רשומה (משימה 107).
+         *
+         *     הקישור והמייל נוצרים אחרי שהתשובה נשלחה, כדי שגם זמן התגובה לא יגלה מי רשומה (FIX58, החלטה 1280).
          */
         post: operations["forgot_password_api_auth_reset_request_post"];
         delete?: never;
@@ -1889,6 +1893,7 @@ export interface paths {
         /**
          * Correct Result
          * @description תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+         *     המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403.
          */
         post: operations["correct_result_api_makeup_sessions__sid__results__rid__correct_post"];
         delete?: never;
@@ -3232,6 +3237,11 @@ export interface components {
             ids: number[];
             /** Note */
             note?: string | null;
+            /**
+             * Show Note To Student
+             * @default false
+             */
+            show_note_to_student: boolean;
         };
         /**
          * ErrorOut
@@ -3744,6 +3754,11 @@ export interface components {
             /** Stop Reminders */
             stop_reminders?: boolean | null;
         };
+        /**
+         * StudentStatus
+         * @enum {string}
+         */
+        StudentStatus: "active" | "graduate";
         /** SubjectIn */
         SubjectIn: {
             /**
@@ -6207,7 +6222,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                group_type: string;
+                group_type: components["schemas"]["GroupType"];
                 group_id: number;
             };
             cookie?: never;
@@ -8561,7 +8576,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
-                status?: string | null;
+                status?: components["schemas"]["StudentStatus"] | null;
                 home_class_id?: number | null;
                 specialization_id?: number | null;
             };

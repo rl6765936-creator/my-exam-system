@@ -70,6 +70,17 @@ describe('תור אישור הזכאות', () => {
     fireEvent.change(screen.getByLabelText(M.rejectLabel), { target: { value: 'לא הציגה אישור' } })
     fireEvent.click(send)
     await waitFor(() => expect(posts()).toHaveLength(1))
-    expect(posts()[0].body).toEqual({ ids: [11], approve: false, note: 'לא הציגה אישור' })
+    expect(posts()[0].body).toEqual({ ids: [11], approve: false, note: 'לא הציגה אישור', show_note_to_student: false })
+  })
+
+  it('דחייה עם נימוק שהתלמידה תראה (FIX54)', async () => {
+    const { posts } = setup()
+    fireEvent.click(screen.getAllByRole('button', { name: M.reject })[0])
+    fireEvent.change(screen.getByLabelText(M.rejectLabel), { target: { value: 'חסר אישור רפואי' } })
+    fireEvent.click(screen.getByLabelText(M.showNoteToStudent))
+    const send = screen.getAllByRole('button', { name: M.reject }).find((b) => b.className.includes('danger')) as HTMLButtonElement
+    fireEvent.click(send)
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0].body).toEqual({ ids: [11], approve: false, note: 'חסר אישור רפואי', show_note_to_student: true })
   })
 })
