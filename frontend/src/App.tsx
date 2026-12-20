@@ -33,6 +33,7 @@ import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
 import Admin from './pages/Admin'
 import SystemSettings from './pages/SystemSettings'
+import SuperRequests from './pages/SuperRequests'
 import { OldDebts } from './pages/Reports'
 import Settings from './pages/Settings'
 import Postpones from './pages/Postpones'
@@ -113,6 +114,7 @@ export default function App() {
             <Route path="/import-clashes" element={<RequireRole pattern="/import-clashes"><ImportClashes /></RequireRole>} />
             <Route path="/approvals" element={<RequireRole pattern="/approvals"><ApprovalsList /></RequireRole>} />
             <Route path="/approvals/:id" element={<RequireRole pattern="/approvals/:id"><ApprovalPage /></RequireRole>} />
+            <Route path="/super/requests" element={<RequireRole pattern="/super/requests"><SuperRequests /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Shell>

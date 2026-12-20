@@ -19,7 +19,7 @@ from app.services import makeup_sessions as ms
 from app.services.notify import coordinators, secretaries
 from app.services.school_calendar import SchoolDays
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"
 
@@ -255,12 +255,12 @@ def test_change_moves_voice_call(db):
     s = _session(db)
     mr = _placed(db, s)
     db.commit()
-    from app.models import CallItem
-    before = {i.call.send_date for i in db.query(CallItem).filter_by(request_id=mr.id)}
+    from app.models import VoiceCallItem
+    before = {i.call.send_date for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
     new_day = _day(db)
     ms.change_session(db, s, new_day, s.time, [x.id for x in s.subjects], [], "שינוי", _user(db, SEC))
     db.commit()
-    after = {i.call.send_date for i in db.query(CallItem).filter_by(request_id=mr.id)}
+    after = {i.call.send_date for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
     if before:  # צינתוק דלוק כברירת מחדל (voice.enabled_by_default)
         assert after and after != before and max(after) < new_day
 
@@ -332,8 +332,8 @@ def test_cancel_returns_all_assignments_to_session_choice(client, as_, db):
     students = {n.student_id for n in _notes(db, "session_cancelled") if n.student_id}
     assert {placed.debt.student_id, waiting.debt.student_id} <= students
     assert {n.user_id for n in _notes(db, "session_cancelled", s.id)} == {c.id for c in coordinators(db)}
-    from app.models import CallItem
-    assert db.query(CallItem).filter_by(request_id=placed.id).count() == 0
+    from app.models import VoiceCallItem
+    assert db.query(VoiceCallItem).filter_by(request_id=placed.id, cancelled=False).count() == 0
 
 
 def test_cancel_twice_or_held_session_is_409(client, as_, db):

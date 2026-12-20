@@ -19,7 +19,7 @@ from app.services import notify as notify_mod
 from app.services.notify import EmailProvider
 
 URL = "/api/me/coordinator-settings"
-ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "hanhala")
+ALL = ("talmida", "miriam", "bracha", "sara", "rivka", "leah")
 COORDS = {"miriam", "bracha"}
 
 # יום ראשון בעתיד הרחוק, שבוע חדש לכל בדיקה (digest_runs: מייל אחד למרכזת ליום)

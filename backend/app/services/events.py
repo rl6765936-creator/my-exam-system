@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, PostponeRequest, PostponeStatus, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
@@ -270,6 +270,11 @@ def expire_and_remind(db: Session) -> dict:
 # ---------------- שינוי תאריך (082, 083) ----------------
 
 def date_rules_error(db: Session, event: Event, new_date: date) -> str | None:
+    # FIX11 (#228): לא מזיזים אירוע שכבר התקיים, ולא מזיזים אל היום או אל העבר (תלמידות היו מקבלות "הוקדם")
+    if event.date < today():
+        return "האירוע כבר התקיים ואי אפשר להזיז אותו"
+    if new_date <= today():
+        return "התאריך החדש חייב להיות אחרי היום"
     day_err = school_day_error(db, event.type, new_date)
     if day_err:
         return day_err
@@ -341,7 +346,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
         notify(db, s, "event_moved", f"{event.title} הוזז" if new_date > old else f"{event.title} הוקדם",
                body=f"המועד החדש: {fmt_date(new_date)} בשעה {fmt_time(event.time)}",
                link=student_event_link(event), channels=channels, group_key=f"event-change-{event.id}",
-               ref_type="event", ref_id=event.id, replace=True)
+               ref_type="event", ref_id=event.id, replace=True, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
@@ -369,7 +374,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
                             new={"status": event.status}, reason=reason)
     for s in students_of(db, participant_ids(event)):
         notify(db, s, "event_cancelled", f"{event.title} בוטל", body=f"היה אמור להתקיים ב-{fmt_date(event.date)}",
-               link="/me", group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)
+               link="/me", group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך בוטל: {event.title}", body=fmt_date(event.date),
                channels=("digest",), ref_type="event", ref_id=event.id)
@@ -379,11 +384,6 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
-    for p in db.query(PostponeRequest).filter_by(event_id=event.id, status=PostponeStatus.pending).all():
-        p.status = PostponeStatus.cancelled  # המבחן בוטל: הבקשה מתבטלת (P1; מכונת המצבים במודל)
-        record(db, "postpone", p.id, "הבקשה בוטלה: המבחן בוטל", actor=actor, new={"status": p.status})
-        notify(db, p.student, "postpone_decision", f"בקשת הדחייה ב{event.title} בוטלה", body="המבחן בוטל",
-               ref_type="postpone", ref_id=p.id)
     notify_kodesh_partner(db, event, actor, "ביטלה")
     if typed_by and typed_by.id != event.owner_id:
         notify(db, event.owner, "on_behalf", f"מזכירה ביטלה בשמך: {event.title}", body=reason,
@@ -444,87 +444,16 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
 
 
 # ---------------- שרשרת החלפות (086, 087) ----------------
+# הלוגיקה ב-`services/chain.py` (C2, #166). כאן נשארו נקודות הכניסה שמהן הנתיבים והבדיקות קוראים.
 
-def _movable(e: Event) -> bool:
-    return e.type in EXAM_TYPES and e.postponable and not e.fixed and e.status == EventStatus.published
-
-
-def chain_search(db: Session, event: Event, target: date, max_swaps: int | None = None, limit: int = 3) -> list[dict]:
-    """מבחן 1 עובר למקום של מבחן 2, ומבחן 2 למקום של מבחן 3 (או לתאריך פנוי). לא משנה נתונים."""
-    max_swaps = max_swaps or app_settings.get("chain.max_swaps", db)
-    sd = SchoolDays(db)
-    results: list[dict] = []
-
-    def blockers(ev: Event, d: date, overrides: dict[int, date], moving: set[int]) -> list[engine.Finding] | None:
-        f = engine.check(db, engine.ProposedEvent.from_event(ev, on_date=d), overrides=overrides, sd=sd)
-        return [x for x in f if x.kind == "clash"]
-
-    def candidate_dates(ev: Event) -> list[date]:
-        out = []
-        for delta in range(1, 30):
-            for d in (ev.date + timedelta(days=delta), ev.date - timedelta(days=delta)):
-                if d <= today() or not sd.is_school_day(d):
-                    continue
-                if date_rules_error(db, ev, d) is None:
-                    out.append(d)
-        return out
-
-    def search(steps: list[tuple[Event, date]], overrides: dict[int, date], swaps: int):
-        if len(results) >= limit:
-            return
-        ev, d = steps[-1]
-        cl = blockers(ev, d, overrides, {e.id for e, _ in steps})
-        # אחרי ההזזות, המבחן האחרון לא מתנגש וגם המבחנים הקודמים לא מתנגשים
-        if not cl:
-            ok = True
-            for e2, d2 in steps[:-1]:
-                if blockers(e2, d2, overrides, set()):
-                    ok = False
-                    break
-            if ok and len(steps) > 1:
-                results.append(_chain_view(db, steps))
-            return
-        if swaps >= max_swaps:
-            return
-        others = {f.event_id for f in cl}
-        if len(others) != 1:
-            return
-        blocker = db.get(Event, others.pop())
-        if blocker is None or not _movable(blocker) or blocker.id in {e.id for e, _ in steps}:
-            return
-        for d2 in candidate_dates(blocker):
-            new_over = dict(overrides)
-            new_over[blocker.id] = d2
-            search(steps + [(blocker, d2)], new_over, swaps + 1)
-            if len(results) >= limit:
-                return
-
-    search([(event, target)], {event.id: target}, 0)
-    return results
+def chain_search(db: Session, event: Event, target: date, max_swaps: int | None = None,
+                 limit: int | None = None) -> list[dict]:
+    """שרשראות אפשריות להזזת המבחן ליום תפוס (לא משנה נתונים). עד chain.max_swaps מבחנים, כולל הראשון."""
+    from . import chain
+    return chain.search(db, event, target, max_exams=max_swaps, limit=limit)
 
 
-def _chain_view(db: Session, steps: list[tuple[Event, date]]) -> dict:
-    return {
-        "steps": [{"event_id": e.id, "title": e.title, "from": e.date.isoformat(), "to": d.isoformat(),
-                   "coordinator": e.owner.full_name, "students": len(participant_ids(e))} for e, d in steps],
-        "coordinators": sorted({e.owner.full_name for e, _ in steps}),
-        "students": len(set().union(*[participant_ids(e) for e, _ in steps])),
-    }
-
-
-def chain_request(db: Session, event: Event, steps: list[dict], reason: str, actor: User, urgent: bool) -> ApprovalRequest:
-    # אימות מחדש: השרשרת עדיין תקפה
-    target = date.fromisoformat(steps[0]["to"])
-    options = chain_search(db, event, target, limit=10)
-    if not any([s["event_id"] for s in o["steps"]] == [s["event_id"] for s in steps]
-               and [s["to"] for s in o["steps"]] == [s["to"] for s in steps] for o in options):
-        bad("השרשרת כבר לא אפשרית. נסי שוב")
-    approvers = {db.get(Event, s["event_id"]).owner_id for s in steps} - {actor.id}
-    req = create_request(db, event=event, kind=RequestKind.chain, findings=[], requester=actor, reason=reason,
-                         urgent_flag=urgent, old={"date": event.date.isoformat()}, new={"date": target.isoformat()},
-                         approver_ids=approvers, target_date=target)
-    db.add(Chain(request_id=req.id, steps=[{"event_id": s["event_id"], "from": s["from"], "to": s["to"]} for s in steps]))
-    if not approvers:
-        req.status = RequestStatus.approved
-        apply_request(db, req, actor)
-    return req
+def chain_request(db: Session, event: Event, steps: list[dict], reason: str, actor: User, urgent: bool,
+                  typed_by: User | None = None) -> ApprovalRequest:
+    from . import chain
+    return chain.request(db, event, steps, reason, actor, urgent, typed_by=typed_by)

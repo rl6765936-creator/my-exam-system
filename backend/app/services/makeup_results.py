@@ -2,7 +2,7 @@
 
 פונקציה אחת להזנה: `enter` משמשת את מסך התוצאות ואת ייבוא האקסל (`MakeupResultsTemplate`), כך שהם זהים.
 הזיהוי הוא לפי ת"ז בלבד (הצעת האפיון 18.12), או לפי מזהה בקשה כשהמזכירה לוחצת על שורה במסך.
-תיקון תוצאה שהוזנה בטעות (F10, החלטה 700): חזרה ל"שובצה" עם נימוק חובה, והזנה מחדש. הכול בהיסטוריה.
+תיקון תוצאה שהוזנה בטעות (F10, החלטה 710): חזרה ל"שובצה" עם נימוק חובה, והזנה מחדש. הכול בהיסטוריה.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def ensure_open_for_results(slot: MakeupSlot) -> None:
 
 
 def find_request(db: Session, slot: MakeupSlot, e: Entry) -> MakeupRequest:
-    """הנבחנת המשובצת במועד לפי מזהה בקשה או ת"ז. שורה שלא מתאימה: שגיאה (לא תור, החלטה 701)."""
+    """הנבחנת המשובצת במועד לפי מזהה בקשה או ת"ז. שורה שלא מתאימה: שגיאה (לא תור, החלטה 711)."""
     if e.request_id is not None:
         mr = db.get(MakeupRequest, e.request_id)
         if mr is None or mr.slot_id != slot.id or mr.status != MRStatus.placed:
@@ -111,9 +111,14 @@ def enter(db: Session, slot: MakeupSlot, entries: list[Entry], actor: User) -> i
 
 # ---------------- תיקון תוצאה (F10) ----------------
 
+def is_latest_attempt(mr: MakeupRequest) -> bool:
+    """הבקשה היא הניסיון האחרון של החובה (גם ניסיון מאוחר שכבר נסגר שולל תיקון של ניסיון ישן)."""
+    return all(r.id <= mr.id for r in mr.debt.requests)
+
+
 def correctable(mr: MakeupRequest, slot: MakeupSlot) -> bool:
     """אפשר לתקן רק את התוצאה האחרונה של הבקשה, במועד שבו הוזנה, כל עוד לא נפתח ניסיון חדש."""
-    if mr.slot_id != slot.id or mr.result is None:
+    if mr.slot_id != slot.id or mr.result is None or not is_latest_attempt(mr):
         return False
     if mr.status == MRStatus.awaiting_session_choice:
         return mr.result == MRResult.no_show
@@ -133,6 +138,8 @@ def correct(db: Session, slot: MakeupSlot, mr: MakeupRequest, new_result: str, r
         bad("המועד בוטל")
     if mr.slot_id != slot.id:
         bad("הנבחנת לא שייכת למועד")
+    if not is_latest_attempt(mr):
+        bad("אי אפשר לתקן: כבר נפתח ניסיון חדש, ואפשר לתקן תוצאה רק של הבקשה האחרונה של התלמידה בחובה הזו")
     if not correctable(mr, slot):
         bad("אי אפשר לתקן: כבר נפתח ניסיון חדש, או שאין תוצאה לתקן")
     old = mr.result.value if mr.result else None

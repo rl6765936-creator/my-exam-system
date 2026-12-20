@@ -9,29 +9,33 @@ M4 (#153): הבקשה כוללת יום וסיבה, והאישור משבץ (ה�
 - POST /makeup-requests/{id}/see-me            – "תגשי אליי"
 - POST /makeup-requests/changes/{id}/decide    – החלפת יום או ביטול של שיבוץ מאושר
 - GET  /makeup-requests/by-student?national_id – "חובה להגיע אליה": הבקשות של תלמידה לפי ת"ז
+
+FIX7 (#207): המזכירות פותחת בשם תלמידה באותו מסלול של התלמידה (יום וסיבה, החלטה 312), ולא ב-POST /makeup-requests
+הישן, שנשאר לתלמידה בלבד ומסומן כמיושן (החלטה 795):
+- GET  /makeup-requests/duties/{id}/slots    – הימים האפשריים לחובה, ורשימת הסיבות
+- POST /makeup-requests/duties/{id}/request  – בקשה בשם התלמידה: יום וסיבה בשלב אחד
 """
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Debt, MakeupRequest, Role, SlotChangeRequest, Student, User
-from ..security import acting_ids, bad, forbid, has_role, in_coordinator_scope, my_subject_ids, require_roles
+from ..models import Debt, MakeupRequest, MakeupSlot, Role, SlotChangeRequest, User
+from ..security import acting_ids, bad, forbid, in_coordinator_scope, my_subject_ids, require_roles
 from ..services import makeup_placement as placement
 from ..services import makeup_requests as svc
 from ..services.school_calendar import SchoolDays
-from ..services.util import CALL_PREF_LABEL, MR_STATUS_LABEL
+from ..services.util import MR_STATUS_LABEL
 
 router = APIRouter()
 STUDENT = require_roles(Role.student)
-OPENERS = require_roles(Role.student, Role.secretary)  # מזכירת-על נחשבת מזכירה
+SECRETARY = require_roles(Role.secretary)  # מזכירת-על נחשבת מזכירה
 COORD = require_roles(Role.coordinator)
 
 
 def _cards(db: Session, user: User) -> dict:
     from ..services.makeup_placement import OTHER_REASON, reasons
     return {"cards": [svc.duty_card(db, d) for d in svc.open_duties(db, user.student_id)],
-            "call_options": [{"value": k, "label": v} for k, v in CALL_PREF_LABEL.items()],
             "reasons": reasons(db), "other_reason": OTHER_REASON}
 
 
@@ -49,7 +53,7 @@ def my_makeups_legacy(user: User = Depends(STUDENT), db: Session = Depends(get_d
 
 class OpenIn(BaseModel):
     duty_ids: list[int]
-    student_id: int | None = None  # מזכירה: בשם איזו תלמידה. תלמידה: לא נדרש
+    student_id: int | None = None  # נשאר לתאימות: תלמידה פותחת רק לעצמה
 
 
 def request_out(mr: MakeupRequest) -> dict:
@@ -58,31 +62,54 @@ def request_out(mr: MakeupRequest) -> dict:
             "opened_by": mr.opened_by.full_name if mr.opened_by else None, "created_at": mr.created_at.isoformat()}
 
 
-@router.post("/makeup-requests")
-def open_requests(body: OpenIn, user: User = Depends(OPENERS), db: Session = Depends(get_db)):
-    """בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום."""
-    if has_role(user, Role.student):
-        if body.student_id not in (None, user.student_id):
-            forbid()
-        student_id = user.student_id
-    else:
-        if body.student_id is None:
-            bad("יש לבחור תלמידה")
-        if db.get(Student, body.student_id) is None:
-            raise HTTPException(404, "התלמידה לא נמצאה")
-        student_id = body.student_id
+@router.post("/makeup-requests", deprecated=True)
+def open_requests(body: OpenIn, user: User = Depends(STUDENT), db: Session = Depends(get_db)):
+    """המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
+    המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795)."""
+    if body.student_id not in (None, user.student_id):
+        forbid()
     if not body.duty_ids:
         bad("יש לסמן חובות")
     duties = db.query(Debt).filter(Debt.id.in_(body.duty_ids)).all()
     if len(duties) != len(set(body.duty_ids)):
         raise HTTPException(404, "חובה לא נמצאה")
-    if any(d.student_id != student_id for d in duties):
-        if has_role(user, Role.student):
-            forbid()
-        bad("החובה אינה של התלמידה שנבחרה")
+    if any(d.student_id != user.student_id for d in duties):
+        forbid()
     mrs = svc.open_requests(db, duties, user)
     db.commit()
     return {"batch_id": mrs[0].batch_id, "requests": [request_out(m) for m in mrs]}
+
+
+# ---------------- FIX7: המזכירות פותחת בשם התלמידה במסלול של M4 ----------------
+
+def _duty(db: Session, did: int) -> Debt:
+    d = db.get(Debt, did)
+    if d is None:
+        raise HTTPException(404, "חובה לא נמצאה")
+    return d
+
+
+@router.get("/makeup-requests/duties/{did}/slots")
+def duty_slots(did: int, user: User = Depends(SECRETARY), db: Session = Depends(get_db)):
+    """מה שהתלמידה רואה בכפתור "השלמה": הימים שכוללים את המבחן (יום מלא מסומן), והסיבות לבחירה."""
+    return {"slots": placement.slot_options(db, _duty(db, did)), "reasons": placement.reasons(db),
+            "other_reason": placement.OTHER_REASON}
+
+
+class OnBehalfIn(BaseModel):
+    slot_id: int
+    reason: str | None = None  # מהרשימה (postponement.reasons)
+    reason_text: str | None = None  # סיבה חופשית, או פירוט ל"אחר"
+
+
+@router.post("/makeup-requests/duties/{did}/request")
+def request_on_behalf(did: int, body: OnBehalfIn, user: User = Depends(SECRETARY), db: Session = Depends(get_db)):
+    """המזכירות פותחת בשם התלמידה בדיוק כמו התלמידה (החלטה 312): "נעדרה" – ממתינה לאישור המרכזת עם היום
+    והסיבה; "לא עברה" ו"דחייה מאושרת" – שובצה מיד. ההיסטוריה וההודעה לתלמידה רושמות שהמזכירות פתחה."""
+    mr = placement.request_makeup(db, _duty(db, did), db.get(MakeupSlot, body.slot_id), body.reason,
+                                  body.reason_text, user)
+    db.commit()
+    return {"request_id": mr.id, "status": mr.status.value}
 
 
 @router.get("/makeup-requests/eligibility")

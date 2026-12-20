@@ -386,7 +386,7 @@ export interface paths {
          * @description הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
          *
          *     `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
-         *     `my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.
+         *     `my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.
          */
         get: operations["central_calendar_api_calendar_central_get"];
         put?: never;
@@ -430,40 +430,6 @@ export interface paths {
         post?: never;
         /** Calendar Delete */
         delete: operations["calendar_delete_api_calendar__did__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/calls": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Calls */
-        get: operations["list_calls_api_calls_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/calls/items/{iid}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel Call */
-        post: operations["cancel_call_api_calls_items__iid__cancel_post"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -757,6 +723,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/{eid}/chain/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chain Preview
+         * @description תחזית שרשרת החלפות להזזת המבחן ליום תפוס: השרשראות האפשריות (מבחנים, מרכזות, תלמידות, השלמות קודש), או
+         *     הסבר ומועדים פנויים כשאין. לא משנה כלום (עסקי §6.1.2 סעיף 4).
+         */
+        post: operations["chain_preview_api_events__eid__chain_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/{eid}/change-date": {
         parameters: {
             query?: never;
@@ -900,7 +887,7 @@ export interface paths {
         put?: never;
         /**
          * Event Note
-         * @description הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.
+         * @description הערת תפקיד-על על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.
          */
         post: operations["event_note_api_events__eid__notes_post"];
         delete?: never;
@@ -1495,7 +1482,9 @@ export interface paths {
         put?: never;
         /**
          * Open Requests
-         * @description בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום.
+         * @deprecated
+         * @description המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).
+         *     המזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).
          */
         post: operations["open_requests_api_makeup_requests_post"];
         delete?: never;
@@ -1538,6 +1527,47 @@ export interface paths {
          * @description מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317).
          */
         post: operations["change_decide_api_makeup_requests_changes__cid__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/duties/{did}/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request On Behalf
+         * @description המזכירות פותחת בשם התלמידה בדיוק כמו התלמידה (החלטה 312): "נעדרה" – ממתינה לאישור המרכזת עם היום
+         *     והסיבה; "לא עברה" ו"דחייה מאושרת" – שובצה מיד. ההיסטוריה וההודעה לתלמידה רושמות שהמזכירות פתחה.
+         */
+        post: operations["request_on_behalf_api_makeup_requests_duties__did__request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-requests/duties/{did}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Duty Slots
+         * @description מה שהתלמידה רואה בכפתור "השלמה": הימים שכוללים את המבחן (יום מלא מסומן), והסיבות לבחירה.
+         */
+        get: operations["duty_slots_api_makeup_requests_duties__did__slots_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1940,23 +1970,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/me/makeups/{did}/call-pref": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Call Pref */
-        post: operations["call_pref_api_me_makeups__did__call_pref_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/me/makeups/{did}/pick": {
         parameters: {
             query?: never;
@@ -1991,6 +2004,27 @@ export interface paths {
          * @description כפתור "השלמה": יום וסיבה בשלב אחד (M4, הצעה §4). "נעדרה" – ממתינה לאישור המרכזת; אחרת – שובצה.
          */
         post: operations["request_makeup_api_me_makeups__did__request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/makeups/{did}/return-to-original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return To Original
+         * @description C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת
+         *     ליום המקורי. החובה מתבטלת.
+         */
+        post: operations["return_to_original_api_me_makeups__did__return_to_original_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2333,7 +2367,7 @@ export interface paths {
         };
         /**
          * Quiz Records
-         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.
+         * @description רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.
          *     q: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.
          */
         get: operations["quiz_records_api_quiz_records_get"];
@@ -2355,7 +2389,7 @@ export interface paths {
         /**
          * Old Debts
          * @description 049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.
-         *     מזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
+         *     מזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).
          */
         get: operations["old_debts_api_reports_old_debts_get"];
         put?: never;
@@ -2556,6 +2590,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/super/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requests
+         * @description can_decide=false: הבקשה רגילה, והמרכזת עוד בתוך זמן התגובה, או שבעלת התפקיד שלחה אותה.
+         */
+        get: operations["requests_api_super_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/super/requests/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_super_requests_decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Voice Calls
+         * @description planned – הצינתוקים המתוכננים; recent – גם מה שנשלח, נכשל או בוטל ב-14 הימים האחרונים.
+         *     מרכזת רואה רק מבחנים במקצועות שלה (גם כשהיא מחליפה), מזכירה רואה הכול.
+         */
+        get: operations["list_voice_calls_api_voice_calls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice-calls/{call_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Voice Call
+         * @description המרכזת מבטלת את הצינתוק של המבחנים שלה (042). לא נשלחת הודעה לתלמידה.
+         */
+        post: operations["cancel_voice_call_api_voice_calls__call_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2717,16 +2829,6 @@ export interface components {
              */
             file: string;
         };
-        /**
-         * CallPref
-         * @description voice_timing (§4.6): מתי יוצא הצינתוק.
-         * @enum {string}
-         */
-        CallPref: "2_days" | "1_day" | "morning" | "none";
-        /** CallPrefIn */
-        CallPrefIn: {
-            pref: components["schemas"]["CallPref"];
-        };
         /** CentralEventOut */
         CentralEventOut: {
             /** Blocked After */
@@ -2812,6 +2914,14 @@ export interface components {
              * @default false
              */
             urgent: boolean;
+        };
+        /** ChainPreviewIn */
+        ChainPreviewIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
         };
         /** ChangeDecideIn */
         ChangeDecideIn: {
@@ -3197,6 +3307,15 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** OnBehalfIn */
+        OnBehalfIn: {
+            /** Reason */
+            reason?: string | null;
+            /** Reason Text */
+            reason_text?: string | null;
+            /** Slot Id */
+            slot_id: number;
+        };
         /** OpenIn */
         OpenIn: {
             /** Duty Ids */
@@ -3563,6 +3682,20 @@ export interface components {
             approve: boolean;
             /** Note */
             note?: string | null;
+        };
+        /** DecideIn */
+        app__routers__super_role__DecideIn: {
+            /** Approve */
+            approve: boolean;
+            /** Id */
+            id: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "approval" | "postpone" | "eligibility" | "makeup_change";
         };
     };
     responses: never;
@@ -4419,66 +4552,6 @@ export interface operations {
             };
         };
     };
-    list_calls_api_calls_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    cancel_call_api_calls_items__iid__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                iid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     keep_clash_api_clashes__cid__keep_post: {
         parameters: {
             query?: never;
@@ -5048,6 +5121,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChainIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    chain_preview_api_events__eid__chain_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainPreviewIn"];
             };
         };
         responses: {
@@ -6455,6 +6563,72 @@ export interface operations {
             };
         };
     };
+    request_on_behalf_api_makeup_requests_duties__did__request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnBehalfIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    duty_slots_api_makeup_requests_duties__did__slots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     eligibility_queue_api_makeup_requests_eligibility_get: {
         parameters: {
             query?: never;
@@ -7255,41 +7429,6 @@ export interface operations {
             };
         };
     };
-    call_pref_api_me_makeups__did__call_pref_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                did: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CallPrefIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description שגיאה בפורמט {code, message_he, details} */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     pick_api_me_makeups__did__pick_post: {
         parameters: {
             query?: never;
@@ -7339,6 +7478,37 @@ export interface operations {
                 "application/json": components["schemas"]["MakeupRequestIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    return_to_original_api_me_makeups__did__return_to_original_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -8363,6 +8533,130 @@ export interface operations {
             header?: never;
             path: {
                 sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    requests_api_super_requests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    decide_api_super_requests_decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__routers__super_role__DecideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_voice_calls_api_voice_calls_get: {
+        parameters: {
+            query?: {
+                status?: "planned" | "recent";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    cancel_voice_call_api_voice_calls__call_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: number;
             };
             cookie?: never;
         };

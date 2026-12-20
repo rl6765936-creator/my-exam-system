@@ -11,7 +11,7 @@ from app.models import Clash, EventParticipant, History, HomeClass, Notification
 from app.services import bus
 from app.services.util import with_check_digit
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 WRITERS = {SEC, SUPER}  # מזכירת-על יורשת את הרשאות המזכירה
 
@@ -168,7 +168,7 @@ def test_write_endpoints_only_for_secretaries(client, as_, db, who):
         assert r.status_code == expected, f"{who} {method} {url}: {r.status_code} {r.text[:200]}"
 
 
-def test_super_secretary_adds_and_edits(client, as_, db, cleanup):
+def test_secretary_with_super_role_adds_and_edits(client, as_, db, cleanup):
     """מזכירת-על יורשת את ההוספה והעריכה של המזכירה."""
     h = as_(SUPER)
     r = client.post("/api/students", headers=h, json=_body())

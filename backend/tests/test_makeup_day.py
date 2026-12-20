@@ -1,6 +1,6 @@
 """יום ההשלמה ואחריו (M5, #158): ערכת PDF, הזנת תוצאות, תיקון, ייבוא והתראות לתלמידה.
 
-עסקי §7.1.5, §7.1.7, §7.2.4; טכנולוגי §5.6, §6, §9, §10.2; UML §10.5, F10; החלטות 700–709.
+עסקי §7.1.5, §7.1.7, §7.2.4; טכנולוגי §5.6, §6, §9, §10.2; UML §10.5, F10; החלטות 710–719.
 """
 import io
 import json
@@ -8,6 +8,7 @@ from datetime import datetime, time
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import update
 from pypdf import PdfReader, PdfWriter
 
 from app import clock
@@ -298,6 +299,36 @@ def test_cannot_correct_without_a_result_or_after_a_new_attempt(client, as_, db)
     assert r.status_code == 400 and "ניסיון חדש" in r.json()["message_he"]
 
 
+def test_cannot_correct_an_old_attempt_after_a_later_one_was_closed(client, as_, db):
+    """FIX13 (#231): גם כשהניסיון המאוחר כבר נסגר (עברה), אי אפשר לתקן ניסיון ישן שלו."""
+    s, (a,) = _ready(db)
+    with _day_of(s):
+        _post(client, as_, SEC, s.id, [_by_id(a, "failed")])
+    s2 = _session(db)
+    db.refresh(a)
+    later = placement.request_makeup(db, a.debt, s2, "מחלה", None, _user(db, SEC))
+    later_id = later.id
+    # מצב מוצא: הניסיון המאוחר עבר (בעדכון ישיר, כי מעברי הסטטוס מוגנים במודל)
+    db.execute(update(MakeupRequest).where(MakeupRequest.id == later_id).values(status=MRStatus.passed))
+    db.execute(update(Debt).where(Debt.id == a.debt_id).values(status=DebtStatus.closed_passed))
+    db.commit()
+    with _day_of(s):
+        r = _correct(client, as_, SEC, s, a, "no_show", "טעות")
+    assert r.status_code == 400 and "הבקשה האחרונה" in r.json()["message_he"], r.text
+    db.expire_all()
+    assert db.get(MakeupRequest, a.id).status == MRStatus.failed
+    assert db.get(MakeupRequest, later_id).debt.status == DebtStatus.closed_passed
+
+
+def test_the_latest_attempt_stays_correctable_and_old_one_is_flagged_not_correctable(client, as_, db):
+    s, (a,) = _ready(db)
+    with _day_of(s):
+        _post(client, as_, SEC, s.id, [_by_id(a, "failed")])
+        db.expire_all()
+        a = db.get(MakeupRequest, a.id)
+        assert mkr.correctable(a, s) is True  # הניסיון היחיד: אפשר לתקן
+
+
 @pytest.mark.parametrize("who,code", [(SEC, 200), (SUPER, 200), (COORD, 403), (KODESH, 403), (MGMT, 403), (STUDENT, 403)])
 def test_only_the_secretary_corrects(client, as_, db, who, code):
     s, (mr,) = _ready(db)
@@ -352,18 +383,20 @@ def test_correction_sends_a_separate_notification(client, as_, db):
 
 
 def test_the_student_never_sees_a_grade(client, as_, db):
-    """אין ציון בשום מקום אצל התלמידה: לא בהודעה, לא בכרטיס, וגם לא כששרת קיבל ציון (החלטה 702)."""
+    """אין ציון בשום מקום אצל התלמידה: לא בהודעה, לא בכרטיס, וגם לא כששרת קיבל ציון (החלטה 712).
+    הציון ייחודי (913.27): "57.5" נמצא במקרה בחותמות זמן (שניות עם שבריר), ולכן הבדיקה נפלה מדי פעם (#244)."""
+    grade = "913.27"
     s, (mr,) = _ready(db)
     st_user = db.query(User).filter(User.student_id == mr.debt.student_id).first()
     with _day_of(s):
-        mk.set_result(db, mr, "failed", _user(db, SEC), grade=57.5)
+        mk.set_result(db, mr, "failed", _user(db, SEC), grade=float(grade))
         db.commit()
     texts = json.dumps([(n.title, n.body, n.link) for n in _notes(db, mr)], ensure_ascii=False)
-    assert "57.5" not in texts and "ציון" not in texts
+    assert grade not in texts and "ציון" not in texts
     if st_user is not None:
         for path in ("/api/me/duties", "/api/me/notifications"):
             body = client.get(path, headers=as_(st_user.username)).text
-            assert "57.5" not in body and '"grade"' not in body and '"score"' not in body
+            assert grade not in body and '"grade"' not in body and '"score"' not in body
 
 
 # ---------------- ייבוא תוצאות מאקסל ----------------

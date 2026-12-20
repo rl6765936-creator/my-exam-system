@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from ..clock import now
 from ..db import get_db
 from ..models import (
-    CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, Role,
+    Debt, Event, EventStatus, MakeupSlot, Role,
     Student, User,
 )
 from ..security import bad, forbid, require_roles
-from ..services import coordinator_prefs
+from ..services import chain, coordinator_prefs
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import student_calendar as cal
@@ -154,6 +154,19 @@ def request_makeup(did: int, body: MakeupRequestIn, user: User = Depends(require
     return {"request_id": mr.id, "status": mr.status.value}
 
 
+@router.post("/makeups/{did}/return-to-original")
+def return_to_original(did: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    """C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת
+    ליום המקורי. החובה מתבטלת."""
+    d = db.get(Debt, did)
+    if d is None or d.student_id != user.student_id:
+        forbid()
+    assert d is not None
+    chain.return_to_kodesh_day(db, d.student, d.event, user)
+    db.commit()
+    return {"ok": True}
+
+
 class PickIn(BaseModel):
     slot_id: int
 
@@ -185,18 +198,6 @@ def withdraw(did: int, body: WithdrawIn, user: User = Depends(require_roles(Role
     return res
 
 
-class CallPrefIn(BaseModel):
-    pref: CallPref
-
-
-@router.post("/makeups/{did}/call-pref")
-def call_pref(did: int, body: CallPrefIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    a = mk.active_request(_my_debt(db, user, did))
-    if a is None or a.status != MRStatus.placed:
-        bad("אפשר לבחור מועד צינתוק אחרי השיבוץ")
-    mk.set_call_pref(db, a, body.pref)
-    db.commit()
-    return {"ok": True}
 
 
 @router.get("/results")

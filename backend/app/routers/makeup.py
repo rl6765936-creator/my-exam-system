@@ -8,13 +8,12 @@ from sqlalchemy.orm import Session
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    Call, CallItem, Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
+    Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
     MakeupRequest, MakeupSlot, MRStatus, Role, Student,
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, has_role, in_coordinator_scope, is_secretary, my_subject_ids,
-    require_roles, scope_filter,
+    STAFF, bad, forbid, in_coordinator_scope, require_roles, scope_filter,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
@@ -119,33 +118,6 @@ class IdsIn(BaseModel):
     ids: list[int]
 
 
-# ---------------- צינתוק (042) ----------------
-
-@router.get("/calls")
-def list_calls(user: User = Depends(require_roles(Role.coordinator, Role.secretary)), db: Session = Depends(get_db)):
-    subj = my_subject_ids(db, user) if has_role(user, Role.coordinator) else None
-    out = []
-    for call in db.query(Call).filter(Call.status == "scheduled").order_by(Call.send_date).all():
-        for it in call.items:
-            mr = it.request
-            if subj is not None and not is_secretary(user) and mr.debt.subject_id not in subj:
-                continue
-            out.append({"item_id": it.id, "student": call.student.full_name, "send_date": call.send_date.isoformat(),
-                        "morning": call.send_morning, "event": mr.debt.event.title,
-                        "slot_date": mr.slot.date.isoformat() if mr.slot else None, "cancelled": it.cancelled})
-    return out
-
-
-@router.post("/calls/items/{iid}/cancel")
-def cancel_call(iid: int, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    it = db.get(CallItem, iid)
-    if it is None or it.request.debt.subject_id not in my_subject_ids(db, user):
-        forbid("רק מרכזת המבחן יכולה לבטל")
-    mk.cancel_call_item(db, it, user)
-    db.commit()
-    return {"ok": True}
-
-
 # ---------------- בוגרות (044–047) ----------------
 
 @router.get("/graduates")
@@ -241,21 +213,21 @@ def grad_reminder_send(rid: int, user: User = Depends(SEC), db: Session = Depend
     return {"sent": n}
 
 
-# ---------------- הערות הנהלה על תלמידה ----------------
+# ---------------- הערות תפקיד-על על תלמידה ----------------
 
 class NoteIn(BaseModel):
     text: str
 
 
 @router.post("/students/{sid}/notes")
-def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role.management)), db: Session = Depends(get_db)):
+def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role.super_role)), db: Session = Depends(get_db)):
     """מגיעה למרכזות של המקצועות שבהם יש לה חובות, בסיכום היומי."""
     s = db.get(Student, sid)
     db.add(Note(author_id=user.id, target_type="student", target_id=sid, text=body.text))
     subj_ids = {d.subject_id for d in db.query(Debt).filter(Debt.student_id == sid).all() if d.subject_id}
     coords = {x.coordinator_id for x in db.query(Subject).filter(Subject.id.in_(subj_ids)).all() if x.coordinator_id}
     for cid in coords:
-        notify(db, db.get(User, cid), "management_note", f"הערת הנהלה על {s.full_name}", body=body.text,
+        notify(db, db.get(User, cid), "management_note", f"הערת תפקיד-על על {s.full_name}", body=body.text,
                channels=("digest",))
     db.commit()
     return {"sent_to": len(coords)}

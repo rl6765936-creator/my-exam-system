@@ -10,7 +10,7 @@ from app.security import in_coordinator_scope, in_scope, scope_filter
 BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
 
 # תפקיד -> משתמשת דמו
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 # נקודת קצה -> מי מורשית (כל השאר מקבלות 403)
@@ -26,10 +26,12 @@ MATRIX = [
     ("/api/events?scope=mine", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
+    ("/api/voice-calls", {COORD, KODESH, SEC, SUPER}),
     ("/api/me/requests", {STUDENT}),  # P1: הבקשות שלי. הגשה, ביטול והחלטה – tests/test_postponements.py
-    ("/api/calls", {COORD, KODESH, SEC, SUPER}),
     # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
+    # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
+    # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
     ("/api/graduates", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
@@ -41,12 +43,15 @@ MATRIX = [
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
     # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
     # ו-/api/me/results נבדקות לכל תפקיד ב-test_attendance.py (צריכות מבחן חדש ושורות)
+    # שרשרת החלפות (C2 #166): POST /api/events/{id}/chain[/preview] ו-POST /api/me/makeups/{id}/return-to-original
+    # נבדקות לכל תפקיד ב-test_chain.py (צריכות אירוע בעלות מרכזת, ושרשרת שבוצעה)
     # נקודות הקצה של קבצים (009) נבדקות לכל תפקיד ב-test_files.py, כי הן צריכות אירוע וקובץ קיימים
     # E6 (#155): PATCH /api/events/{id}/details, DELETE /api/events/{id}/files/{fid} ו-GET /api/audit?entity=&entity_id=
     # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
-    ("/api/admin/users", {SUPER}),
+    ("/api/admin/users", {SUPER, MGMT}),  # תפקיד-על (R1 #201)
+    ("/api/super/requests", {SUPER, MGMT}),
     # ההגדרות האישיות של המרכזת (U2): רק המרכזת עצמה; PUT לכל תפקיד – tests/test_coordinator_settings.py
     ("/api/me/coordinator-settings", {COORD, KODESH}),
     ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)

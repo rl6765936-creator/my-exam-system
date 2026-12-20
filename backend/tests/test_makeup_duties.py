@@ -8,15 +8,15 @@ from openpyxl import load_workbook
 
 from app.clock import now, today
 from app.models import (
-    AttStatus, Call, CallItem, CallPref, Debt, DebtReason, DebtStatus, Event, EventParticipant, EventStatus,
-    History, MakeupRequest, MakeupSlot, MRStatus, Notification, Student, Subject, User,
+    AttStatus, CallPref, Debt, DebtReason, DebtStatus, Event, EventParticipant, EventStatus,
+    History, MakeupRequest, MakeupSlot, MRStatus, Notification, Student, Subject, User, VoiceCall, VoiceCallItem, VoiceCallStatus,
 )
 from app.services import after_exam as ae
 from app.services import app_settings, bus
 from app.services import makeup as mk
 from app.services import makeup_placement as placement
 
-COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "hanhala", "talmida"
+COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "leah", "talmida"
 
 
 def _user(db, username) -> User:
@@ -182,15 +182,15 @@ def test_correction_cancels_placement_and_call(tx):
     placement.decide(tx, [mr], coord, True, None)
     tx.flush()  # SessionLocal בלי autoflush
     assert mr.status == MRStatus.placed
-    assert tx.query(CallItem).filter_by(request_id=mr.id).count() == 1
-    call_id = tx.query(CallItem).filter_by(request_id=mr.id).one().call_id
+    assert tx.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False).count() == 1
+    call_id = tx.query(VoiceCallItem).filter_by(request_id=mr.id).one().call_id
     ae.set_attendance(tx, e, st.id, AttStatus.passed, coord, "manual")
     tx.flush()
     assert (d.status, mr.status) == (DebtStatus.cancelled, MRStatus.cancelled)
-    assert tx.query(CallItem).filter_by(request_id=mr.id).count() == 0
+    assert tx.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False).count() == 0
     assert mr not in mk.slot_examinees(tx, slot)
     tx.flush()
-    assert tx.get(Call, call_id) is None  # הצינתוק נשאר בלי פריטים – נמחק
+    assert tx.get(VoiceCall, call_id).status == VoiceCallStatus.cancelled  # נשאר בלי מבחנים פעילים – בוטל
 
 
 def test_correction_cancels_pending_request_and_slot_change(tx):

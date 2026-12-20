@@ -383,29 +383,6 @@
         "title": "Body_upload_form_api_events__eid__makeup_form_post",
         "type": "object"
       },
-      "CallPref": {
-        "description": "voice_timing (§4.6): מתי יוצא הצינתוק.",
-        "enum": [
-          "2_days",
-          "1_day",
-          "morning",
-          "none"
-        ],
-        "title": "CallPref",
-        "type": "string"
-      },
-      "CallPrefIn": {
-        "properties": {
-          "pref": {
-            "$ref": "#/components/schemas/CallPref"
-          }
-        },
-        "required": [
-          "pref"
-        ],
-        "title": "CallPrefIn",
-        "type": "object"
-      },
       "CentralEventOut": {
         "properties": {
           "blocked_after": {
@@ -659,6 +636,20 @@
           "reason"
         ],
         "title": "ChainIn",
+        "type": "object"
+      },
+      "ChainPreviewIn": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "ChainPreviewIn",
         "type": "object"
       },
       "ChangeDecideIn": {
@@ -1625,6 +1616,41 @@
           "text"
         ],
         "title": "NoteIn",
+        "type": "object"
+      },
+      "OnBehalfIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot_id"
+        ],
+        "title": "OnBehalfIn",
         "type": "object"
       },
       "OpenIn": {
@@ -2632,6 +2658,46 @@
         ],
         "title": "DecideIn",
         "type": "object"
+      },
+      "app__routers__super_role__DecideIn": {
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "type": {
+            "enum": [
+              "approval",
+              "postpone",
+              "eligibility",
+              "makeup_change"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "approve"
+        ],
+        "title": "DecideIn",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3595,7 +3661,7 @@
     },
     "/api/calendar/central": {
       "get": {
-        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות והנהלה רואות תמיד את כל המוסד.",
+        "description": "הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.\n\n`scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·\n`my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.",
         "operationId": "central_calendar_api_calendar_central_get",
         "parameters": [
           {
@@ -3866,79 +3932,6 @@
           }
         ],
         "summary": "Calendar Delete"
-      }
-    },
-    "/api/calls": {
-      "get": {
-        "operationId": "list_calls_api_calls_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Calls"
-      }
-    },
-    "/api/calls/items/{iid}/cancel": {
-      "post": {
-        "operationId": "cancel_call_api_calls_items__iid__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "iid",
-            "required": true,
-            "schema": {
-              "title": "Iid",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Cancel Call"
       }
     },
     "/api/clashes/{cid}/keep": {
@@ -4936,6 +4929,59 @@
         "summary": "Send Chain"
       }
     },
+    "/api/events/{eid}/chain/preview": {
+      "post": {
+        "description": "תחזית שרשרת החלפות להזזת המבחן ליום תפוס: השרשראות האפשריות (מבחנים, מרכזות, תלמידות, השלמות קודש), או\nהסבר ומועדים פנויים כשאין. לא משנה כלום (עסקי §6.1.2 סעיף 4).",
+        "operationId": "chain_preview_api_events__eid__chain_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChainPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chain Preview"
+      }
+    },
     "/api/events/{eid}/change-date": {
       "post": {
         "operationId": "change_date_api_events__eid__change_date_post",
@@ -5335,7 +5381,7 @@
     },
     "/api/events/{eid}/notes": {
       "post": {
-        "description": "הערת הנהלה על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.",
+        "description": "הערת תפקיד-על על אירוע – מגיעה למרכזת של האירוע בסיכום היומי.",
         "operationId": "event_note_api_events__eid__notes_post",
         "parameters": [
           {
@@ -6739,7 +6785,8 @@
     },
     "/api/makeup-requests": {
       "post": {
-        "description": "בקשה נפרדת לכל חובה שסומנה, עם batch_id משותף. הכול או כלום.",
+        "deprecated": true,
+        "description": "המסלול של M3: בקשה בלי יום ובלי סיבה. מיושן – הלקוח משתמש ב-/me/makeups/{id}/request (M4).\nהמזכירות כבר לא נכנסת כאן (403), כדי שבקשה בשם תלמידה לא תעקוף את כללי M4 (FIX7, החלטה 795).",
         "operationId": "open_requests_api_makeup_requests_post",
         "requestBody": {
           "content": {
@@ -6873,6 +6920,102 @@
           }
         ],
         "summary": "Change Decide"
+      }
+    },
+    "/api/makeup-requests/duties/{did}/request": {
+      "post": {
+        "description": "המזכירות פותחת בשם התלמידה בדיוק כמו התלמידה (החלטה 312): \"נעדרה\" – ממתינה לאישור המרכזת עם היום\nוהסיבה; \"לא עברה\" ו\"דחייה מאושרת\" – שובצה מיד. ההיסטוריה וההודעה לתלמידה רושמות שהמזכירות פתחה.",
+        "operationId": "request_on_behalf_api_makeup_requests_duties__did__request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnBehalfIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request On Behalf"
+      }
+    },
+    "/api/makeup-requests/duties/{did}/slots": {
+      "get": {
+        "description": "מה שהתלמידה רואה בכפתור \"השלמה\": הימים שכוללים את המבחן (יום מלא מסומן), והסיבות לבחירה.",
+        "operationId": "duty_slots_api_makeup_requests_duties__did__slots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Duty Slots"
       }
     },
     "/api/makeup-requests/eligibility": {
@@ -8017,58 +8160,6 @@
         "summary": "My Makeups Legacy"
       }
     },
-    "/api/me/makeups/{did}/call-pref": {
-      "post": {
-        "operationId": "call_pref_api_me_makeups__did__call_pref_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "did",
-            "required": true,
-            "schema": {
-              "title": "Did",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CallPrefIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "שגיאה בפורמט {code, message_he, details}"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Call Pref"
-      }
-    },
     "/api/me/makeups/{did}/pick": {
       "post": {
         "description": "בחירת יום או החלפת יום לבקשה פעילה. שיבוץ שהמרכזת אישרה – ההחלפה עוברת לאישורה (החלטה 317).",
@@ -8173,6 +8264,49 @@
           }
         ],
         "summary": "Request Makeup"
+      }
+    },
+    "/api/me/makeups/{did}/return-to-original": {
+      "post": {
+        "description": "C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת\nליום המקורי. החובה מתבטלת.",
+        "operationId": "return_to_original_api_me_makeups__did__return_to_original_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "did",
+            "required": true,
+            "schema": {
+              "title": "Did",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Return To Original"
       }
     },
     "/api/me/makeups/{did}/slots": {
@@ -8929,7 +9063,7 @@
     },
     "/api/quiz-records": {
       "get": {
-        "description": "רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות והנהלה – הכול.\nq: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.",
+        "description": "רשומות בחנים ונוכחות בצפייה שנקלטו (052). מרכזת – רק המקצועות שלה; מזכירות ותפקיד-על – הכול.\nq: חיפוש בשם הפריט או בשם התלמידה. total = כל מה שעונה לסינון, items = עד limit שורות.",
         "operationId": "quiz_records_api_quiz_records_get",
         "parameters": [
           {
@@ -9087,7 +9221,7 @@
     },
     "/api/reports/old-debts": {
       "get": {
-        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות והנהלה – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
+        "description": "049: חובות פתוחות (פתוחה או בתהליך) שנוצרו לפני יותר מ-makeups.old_duty_months חודשים.\nמזכירות ותפקיד-על – כל המוסד; מרכזת – רק המקצועות שלה (ושל מי שהיא מחליפה), בשאילתה (החלטה 307).",
         "operationId": "old_debts_api_reports_old_debts_get",
         "parameters": [
           {
@@ -9769,6 +9903,176 @@
           }
         ],
         "summary": "Reset Student Password"
+      }
+    },
+    "/api/super/requests": {
+      "get": {
+        "description": "can_decide=false: הבקשה רגילה, והמרכזת עוד בתוך זמן התגובה, או שבעלת התפקיד שלחה אותה.",
+        "operationId": "requests_api_super_requests_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Requests"
+      }
+    },
+    "/api/super/requests/decide": {
+      "post": {
+        "operationId": "decide_api_super_requests_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__routers__super_role__DecideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide"
+      }
+    },
+    "/api/voice-calls": {
+      "get": {
+        "description": "planned – הצינתוקים המתוכננים; recent – גם מה שנשלח, נכשל או בוטל ב-14 הימים האחרונים.\nמרכזת רואה רק מבחנים במקצועות שלה (גם כשהיא מחליפה), מזכירה רואה הכול.",
+        "operationId": "list_voice_calls_api_voice_calls_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "planned",
+              "enum": [
+                "planned",
+                "recent"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Voice Calls",
+        "tags": [
+          "voice-calls"
+        ]
+      }
+    },
+    "/api/voice-calls/{call_id}/cancel": {
+      "post": {
+        "description": "המרכזת מבטלת את הצינתוק של המבחנים שלה (042). לא נשלחת הודעה לתלמידה.",
+        "operationId": "cancel_voice_call_api_voice_calls__call_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Voice Call",
+        "tags": [
+          "voice-calls"
+        ]
       }
     },
     "/health": {

@@ -10,6 +10,8 @@ import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useToast } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
+import ChainOptions from '../components/ChainOptions'
+import { type ChainOption } from '../chain'
 import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
 import { cancelNotes, dateChangeNotes, isExternal, listChangeMessage } from '../publishedChanges'
@@ -41,7 +43,7 @@ export default function EventPage() {
     if (isExam && published) tabs.push(['attendance', 'נוכחות ותוצאות'])
     tabs.push(['files', 'קבצים, טופס השלמה והערות'])
     tabs.push(['history', 'היסטוריה'])
-  } else if (has('management')) tabs.push(['files', 'הערות הנהלה'])
+  } else if (has('super_role')) tabs.push(['files', 'הערות תפקיד-על'])
 
   return (
     <div>
@@ -90,7 +92,7 @@ export default function EventPage() {
       {tab === 'files' && <Files e={e} reload={reload} />}
       {tab === 'history' && <History id={e.id} />}
 
-      {modal === 'date' && <ChangeDate e={e} onClose={() => { setModal(null); reload() }} />}
+      {modal === 'date' && <ChangeDate e={e} initialDate={sp.get('date') || ''} onClose={() => { setModal(null); reload() }} />}
       {modal === 'cancel' && <CancelEvent e={e} onClose={() => { setModal(null); reload() }} />}
       {modal === 'details' && <EditDetails e={e} onClose={() => { setModal(null); reload() }} />}
       {modal === 'publish' && <PublishDraft e={e} onClose={() => { setModal(null); reload() }} />}
@@ -287,12 +289,12 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         </div>
       )}
       <div className="card stack-sm">
-        <h3>הערות הנהלה</h3>
+        <h3>הערות תפקיד-על</h3>
         {!e.notes?.length && <div className="faint">אין הערות</div>}
         {e.notes?.map((n: any, i: number) => (
           <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint">{dateTime(n.created_at)}</span><div>{n.text}</div></div>
         ))}
-        {has('management') && (
+        {has('super_role') && (
           <div className="stack-sm">
             <textarea placeholder="הערה למרכזת (תגיע אליה בסיכום היומי, התלמידות לא רואות)" value={note} onChange={(x) => setNote(x.target.value)} />
             <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), 'ההערה נשמרה')) { setNote(''); reload() } }}>שמירת הערה</button>
@@ -303,9 +305,9 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
   )
 }
 
-function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
+function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => void; initialDate?: string }) {
   const act = useAct()
-  const [d, setD] = useState('')
+  const [d, setD] = useState(initialDate)
   const [reason, setReason] = useState('')
   const [urgent, setUrgent] = useState(false)
   const [pv, setPv] = useState<any>(null)
@@ -321,8 +323,11 @@ function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
     setBusy(false)
     if (r?.saved) onClose()
   }
-  const sendChain = async (c: any) => {
-    if (await act(() => post(`/events/${e.id}/chain`, { steps: c.steps, reason, urgent }), 'נשלחה בקשה לשרשרת ההזזות')) onClose()
+  const sendChain = async (c: ChainOption) => {
+    setBusy(true)
+    const ok = await act(() => post(`/events/${e.id}/chain`, { steps: c.steps, reason, urgent }), 'נשלחה בקשה לשרשרת ההזזות')
+    setBusy(false)
+    if (ok) onClose()
   }
   return (
     <Modal title={`שינוי תאריך: ${e.title}`} onClose={onClose} wide>
@@ -343,19 +348,9 @@ function ChangeDate({ e, onClose }: { e: any; onClose: () => void }) {
               {dateChangeNotes(e, d, pv).map((n, i) => <div key={i} className={n.tone === 'plain' ? 'note plain' : 'note'}>{n.text}</div>)}
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
               <Alternatives a={pv} onPick={setD} />
-              {pv.chains?.length > 0 && (
-                <div className="stack-sm">
-                  <b>אפשר גם בשרשרת הזזות:</b>
-                  {pv.chains.map((c: any, i: number) => (
-                    <div key={i} className="card flat">
-                      {c.steps.map((s: any) => <div key={s.event_id}>{s.title} ({s.coordinator}): {short(s.from)} ← {short(s.to)}</div>)}
-                      <div className="row" style={{ marginTop: 6 }}>
-                        <span className="faint">{c.students} תלמידות · מאשרות: {c.coordinators.join(', ')}</span>
-                        <button className="btn sm" disabled={!reason.trim()} onClick={() => sendChain(c)}>שליחת השרשרת לאישור</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              {pv.has_clash && !isExternal(e) && (
+                <ChainOptions chains={pv.chains || []} ceiling={pv.chain_ceiling} explanation={pv.chain_explanation}
+                  canSend={!!reason.trim()} busy={busy} onSend={sendChain} />
               )}
               <div className="row">
                 {pv.has_clash && !isExternal(e) ? (

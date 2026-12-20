@@ -18,7 +18,7 @@ SPEC_14 = {
     "approval.urgent_if_days_before": 2,  # E4 (#154): הצעת האפיון 18.12 §3 (היה 3)
     "alternatives.count": 3,
     "alternatives.window_school_days": 20,
-    "chain.max_swaps": 2,
+    "chain.max_swaps": 3,
     "attendance.list_reminder_school_days": 3,
     "makeups.max_per_day": 2,
     "makeups.eligibility_reminder_days": 5,
@@ -70,10 +70,12 @@ SETTINGS_MIGRATIONS = {
     "d5f9a059e3c1_event_form_rules.py": "NEW_SETTINGS",
     "e3a7c150d4b2_load_map_settings.py": "NEW_SETTINGS",
     "b2c6d185a7e1_coordinator_preferences.py": "NEW_SETTINGS",  # U2: jobs.daily_time חדשה, digest.send_time ← 22:00
+    "d7a3f5c91b24_voice_calls.py": "NEW_SETTINGS",  # M6: מפתחות voice.* חדשים
     "f1a9d2c7b3e5_postponements_p1.py": "NEW_SETTINGS",  # P1: postponement.urgent_days
     "e4a1b2c3d154_approvals.py": "NEW_SETTINGS",
-    "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
     "a600b5ab7e01_rest_days_settings.py": "NEW_SETTINGS",  # שבת וחג (החלטה 900)
+    "c1a6e163b001_published_changes_settings.py": "NEW_SETTINGS",  # C1
+    "c2b7d4e19a30_chain_ceiling_and_kodesh_makeups.py": "NEW_SETTINGS",  # C2: chain.max_swaps ← 3
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {
@@ -111,20 +113,20 @@ def test_missing_row_falls_back_to_default(db, restore):
     db.delete(db.get(Setting, "chain.max_swaps"))
     db.commit()
     app_settings.invalidate()
-    assert app_settings.get("chain.max_swaps") == 2
+    assert app_settings.get("chain.max_swaps") == 3
     app_settings.ensure_defaults(db)
     db.commit()
-    assert db.get(Setting, "chain.max_swaps").value == 2
+    assert db.get(Setting, "chain.max_swaps").value == 3
 
 
 def test_cache_is_refreshed_after_change(db, as_, client, restore):
-    assert app_settings.get("chain.max_swaps") == 2
-    # שינוי ישיר בטבלה (לא דרך השירות) נראה רק אחרי ניקוי המטמון או פקיעתו
-    db.get(Setting, "chain.max_swaps").value = 3
-    db.commit()
-    assert app_settings.get("chain.max_swaps") == 2
-    app_settings.invalidate()
     assert app_settings.get("chain.max_swaps") == 3
+    # שינוי ישיר בטבלה (לא דרך השירות) נראה רק אחרי ניקוי המטמון או פקיעתו
+    db.get(Setting, "chain.max_swaps").value = 4
+    db.commit()
+    assert app_settings.get("chain.max_swaps") == 3
+    app_settings.invalidate()
+    assert app_settings.get("chain.max_swaps") == 4
     # שינוי דרך השירות נראה מיד
     r = client.put("/api/settings/chain.max_swaps", json={"value": 1}, headers=as_("rivka"))
     assert r.status_code == 200
@@ -138,16 +140,16 @@ def test_cache_is_refreshed_after_change(db, as_, client, restore):
     ("miriam", 403),  # מרכזת
     ("bracha", 403),  # אחראית קודש
     ("sara", 403),  # מזכירה
-    ("hanhala", 403),  # הנהלה
+    ("leah", 200),  # תפקיד-על
     ("rivka", 200),  # מזכירת-על = admin
 ])
 def test_permissions_per_role(client, as_, username, code, restore):
     h = as_(username)
     assert client.get("/api/settings", headers=h).status_code == code
-    r = client.put("/api/settings/chain.max_swaps", json={"value": 3}, headers=h)
+    r = client.put("/api/settings/chain.max_swaps", json={"value": 4}, headers=h)
     assert r.status_code == code
     if code == 403:
-        assert app_settings.get("chain.max_swaps") == 2
+        assert app_settings.get("chain.max_swaps") == 3
 
 
 def test_listing_has_everything_the_screen_needs(client, as_):

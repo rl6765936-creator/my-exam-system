@@ -28,9 +28,9 @@ def test_role_permissions(client, as_):
     assert client.get("/api/admin/users", headers=as_("miriam")).status_code == 403
     # מזכירת-על כן
     assert client.get("/api/admin/users", headers=as_("rivka")).status_code == 200
-    # הנהלה: צפייה בלוח, אך לא יצירת אירוע
-    assert client.get("/api/calendar/central?start=2026-01-01&end=2026-01-31", headers=as_("hanhala")).status_code == 200
-    assert client.post("/api/events", headers=as_("hanhala"), json={}).status_code in (403, 422)
+    # תפקיד-על: צפייה בלוח, אך לא יצירת אירוע
+    assert client.get("/api/calendar/central?start=2026-01-01&end=2026-01-31", headers=as_("leah")).status_code == 200
+    assert client.post("/api/events", headers=as_("leah"), json={}).status_code in (403, 422)
 
 
 # ---------- משימה 003: משתמשות, תפקידים והתחברות ----------
@@ -174,11 +174,11 @@ def test_me_returns_role_and_scopes(client, as_):
 ROLE_MATRIX = {
     "/api/home/coordinator": {"miriam", "bracha", "esther"},
     "/api/home/secretary": {"sara", "rivka", "esther"},
-    "/api/admin/users": {"rivka"},
-    "/api/debts": {"miriam", "bracha", "esther", "sara", "rivka", "hanhala"},
+    "/api/admin/users": {"rivka", "leah"},
+    "/api/debts": {"miriam", "bracha", "esther", "sara", "rivka", "leah"},
     "/api/me/events": {"talmida"},
 }
-USERS = ["miriam", "bracha", "esther", "sara", "rivka", "hanhala", "talmida"]
+USERS = ["miriam", "bracha", "esther", "sara", "rivka", "leah", "talmida"]
 
 
 @pytest.mark.parametrize("path", list(ROLE_MATRIX))

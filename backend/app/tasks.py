@@ -9,6 +9,7 @@ from .services import importer
 from .services.approvals import tick as approvals_tick_run
 from .services import auto_sync
 from .services import makeup_requests
+from .services import voice_calls
 from .services.jobs import job
 from .services.lifecycle import run_daily
 from .services.school_calendar import rebuild_school_days
@@ -87,6 +88,33 @@ def makeups_expire_requests(db):
     return expire_pending(db)
 
 
+def voice_plan_time() -> time:
+    """שעת התכנון היומי של הצינתוקים (voice.plan_time, ברירת מחדל 12:00)."""
+    h, m = (int(x) for x in app_settings.get("voice.plan_time").split(":"))
+    return time(h, m)
+
+
+@job("voice.plan_tomorrow", daily_at=voice_plan_time)
+def voice_plan_tomorrow(db):
+    """צינתוקים שיוצאים ביום הלימודים הבא ← התראה למרכזות עם אפשרות ביטול; בסוף השנה גם צינתוק לכל תלמידה עם
+    מבחנים להשלים (§6, §5.7). אידמפוטנטית: שיחה שהותרעתה לא מותרעת שוב."""
+    return voice_calls.plan_tomorrow(db)
+
+
+@job("voice.dispatch", every_minutes=settings.voice_dispatch_minutes)
+def voice_dispatch(db):
+    """שליחת צינתוקים שהגיע זמנם דרך ספק השיחות (§6, §5.7). אידמפוטנטית: שיחה שנשלחה לא נשלחת שוב."""
+    return voice_calls.dispatch(db)
+
+
+@job("postponements.expire_unhandled", daily_at=daily_jobs_time)
+def postponements_expire_unhandled(db):
+    """בקשת דחייה שהמרכזת לא טיפלה בה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו (P1, ממצא F2).
+    אידמפוטנטית: רק בקשות שעדיין ממתינות."""
+    from .services.postponements import expire_unhandled
+    return expire_unhandled(db)
+
+
 @job("pdf.session_kit")
 def pdf_session_kit(db, slot_id: int, user_id: int):
     """ערכת PDF למועד השלמה (M5, #158; טכנולוגי §6): נשמרת כקובץ של מי שביקשה, וההורדה דרך /files/{id}/url."""
@@ -107,11 +135,3 @@ def pdf_session_kit(db, slot_id: int, user_id: int):
             forms[m.debt.event_id] = f
     f = store_bytes(db, build_kit(slot, exs, forms), ".pdf", f"ערכת-השלמה-{slot.date.isoformat()}.pdf", user)
     return {"file_id": f.id, "examinees": len(exs), "slot_id": slot_id}
-
-
-@job("postponements.expire_unhandled", daily_at=daily_jobs_time)
-def postponements_expire_unhandled(db):
-    """בקשת דחייה שהמרכזת לא טיפלה בה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו (P1, ממצא F2).
-    אידמפוטנטית: רק בקשות שעדיין ממתינות."""
-    from .services.postponements import expire_unhandled
-    return expire_unhandled(db)

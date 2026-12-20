@@ -35,7 +35,7 @@ function setup() {
     if (init?.method === 'POST') return json({ status: 'awaiting_eligibility', result: 'pending' })
     if (String(url).includes('/slots')) return json(SLOTS)
     expect(String(url)).toContain('/me/duties')
-    return json({ cards: CARDS, call_options: [], reasons: ['מחלה', 'אחר'], other_reason: 'אחר' })
+    return json({ cards: CARDS, reasons: ['מחלה', 'אחר'], other_reason: 'אחר' })
   })
   vi.stubGlobal('fetch', fetchMock)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -114,5 +114,24 @@ describe('הקישור מההתראה על תוצאת השלמה (M5, #158)', ()
     setup()
     await screen.findByText('ממתינה לאישור המרכזת')
     expect(document.body.textContent).not.toMatch(/ציון|grade/)
+  })
+})
+
+describe('חזרה ליום המקורי של מבחן קודש (C2, #166)', () => {
+  it('הכפתור מופיע רק כשהשעות מאפשרות, ושולח לנקודה הנכונה', async () => {
+    const card: DutyCard = { ...base, id: 7, subject: 'השקפה', event: 'השקפה', reason: 'דחייה מאושרת', reason_code: 'postponement_approved',
+      status: 'awaiting_session_choice', status_label: 'אפשר לבחור מועד', next_action: 'pick', can_return_to_original: true }
+    const plain: DutyCard = { ...card, id: 8, subject: 'הלכה', event: 'הלכה', can_return_to_original: false }
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ ok: true })
+      return json({ cards: [card, plain], call_options: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ToastProvider><StudentMakeups /></ToastProvider></QueryClientProvider>)
+    const btns = await screen.findAllByRole('button', { name: T.makeups.returnToOriginal })
+    expect(btns).toHaveLength(1)
+    fireEvent.click(btns[0])
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/me/makeups/7/return-to-original') && (i as RequestInit)?.method === 'POST')).toBe(true))
   })
 })

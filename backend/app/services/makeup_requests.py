@@ -18,6 +18,7 @@ from ..models import ACTIVE_MR, OPEN_DEBT, Debt, DebtReason, DebtStatus, MakeupR
 from ..security import active_substitute, bad
 from . import app_settings
 from .history import record
+from . import voice_calls
 from .makeup import active_request, default_call_pref, set_debt_status, subject_coordinator
 from .notify import notify
 from .school_calendar import SchoolDays
@@ -68,11 +69,15 @@ def duty_card(db: Session, d: Debt) -> dict:
             "needs_approval": needs_approval(d),
             "in_person": needs_approval(d) and approval_mode(db, d) == APPROVAL_IN_PERSON,
             "request_reason": a.request_reason if a else None}
+    if d.reason == DebtReason.postponement_approved:
+        # C2 (#166): מבחן קודש שעבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים – אפשר לחזור
+        from . import chain
+        card["can_return_to_original"] = chain.can_return(db, d.student_id, d.event)
     if a and a.status in (MRStatus.placed, MRStatus.awaiting_eligibility) and a.slot:
         card["slot"] = {"id": a.slot.id, "date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time),
                         "pending": a.status != MRStatus.placed}
     if a and a.status == MRStatus.placed and a.slot:
-        card["call_pref"] = a.call_pref.value
+        card["call_date"] = voice_calls.planned_call_date(db, a)  # תזכורת טלפונית: לא בוחרות את המועד (M6)
         card["can_request_change"] = (a.slot.date - today()).days >= 1
         cr = pending_change(db, a)
         card["change_request_pending"] = cr is not None

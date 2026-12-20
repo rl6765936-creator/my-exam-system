@@ -15,10 +15,11 @@ export type DutyCard = {
   status: string | null; status_label: string; next_action: 'request' | 'pending' | 'pick' | 'assigned' | null
   attempts: number; request_opened_at: string | null; request_id: number | null
   needs_approval?: boolean; in_person?: boolean; request_reason?: string | null
-  slot?: { id?: number; date: string; time: string; pending?: boolean }; call_pref?: string
+  slot?: { id?: number; date: string; time: string; pending?: boolean }; call_date?: string | null
+  can_return_to_original?: boolean
   can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
 }
-type Duties = { cards: DutyCard[]; call_options: { value: string; label: string }[]; reasons?: string[]; other_reason?: string }
+type Duties = { cards: DutyCard[]; reasons?: string[]; other_reason?: string }
 type SlotOption = { id: number; date: string; time: string; full: boolean; current?: boolean }
 type Dialog = { card: DutyCard; mode: 'request' | 'pick' } | null
 
@@ -79,6 +80,12 @@ export default function StudentMakeups() {
                 )}
                 {c.next_action === 'pending' && c.in_person && <div className="note plain">{M.inPersonNote}</div>}
                 {c.request_reason && c.next_action === 'pending' && <div className="faint">{M.yourReason}: {c.request_reason}</div>}
+                {c.can_return_to_original && (
+                  <div className="note plain stack-sm">
+                    <div>{M.returnNote}</div>
+                    <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
+                  </div>
+                )}
                 {c.next_action === 'request' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
                 {c.next_action === 'pick' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'pick' })}>{M.pick}</button>}
                 {c.next_action === 'pending' && (
@@ -89,11 +96,7 @@ export default function StudentMakeups() {
                 )}
                 {c.next_action === 'assigned' && (
                   <div className="row wrap">
-                    <Field label={`צינתוק תזכורת: ${c.subject}`}>
-                      <select value={c.call_pref} onChange={async (e) => { if (await act(() => post(`/me/makeups/${c.id}/call-pref`, { pref: e.target.value }), 'נשמר')) reload() }}>
-                        {data.call_options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </select>
-                    </Field>
+                    {c.call_date && <span className="tag">{M.callReminder(long(c.call_date))}</span>}
                     {c.change_request_pending ? (
                       <>
                         <span className="tag mark">{c.change_to ? M.changePending(short(c.change_to.date)) : M.cancelPending}</span>
@@ -126,23 +129,35 @@ export default function StudentMakeups() {
   )
 }
 
-/** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה. */
-export function DayDialog({ card, mode, reasons, other, onClose }: {
-  card: DutyCard; mode: 'request' | 'pick'; reasons: string[]; other: string; onClose: () => void
+/** נתיבים של המזכירות בשם תלמידה (FIX7, #207): אותו טופס ואותם כללים, בנתיבים של `/makeup-requests/duties`. */
+export const onBehalfApi = (dutyId: number) => ({
+  slots: `/makeup-requests/duties/${dutyId}/slots`, request: `/makeup-requests/duties/${dutyId}/request`,
+})
+type SecretarySlots = { slots: SlotOption[]; reasons: string[]; other_reason: string }
+
+/** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה.
+ * `api` – המזכירות בשם תלמידה: הימים והסיבות מגיעים מהשרת (onBehalfApi), ורק בקשה חדשה. */
+export function DayDialog({ card, mode, reasons, other, api, onClose }: {
+  card: Pick<DutyCard, 'id' | 'subject' | 'next_action' | 'needs_approval'>; mode: 'request' | 'pick'
+  reasons?: string[]; other?: string; api?: { slots: string; request: string }; onClose: () => void
 }) {
   const act = useAct()
   const toast = useToast()
-  const { data } = useApi<SlotOption[]>(`/me/makeups/${card.id}/slots`)
+  const res = useApi<SlotOption[] | SecretarySlots>(api ? api.slots : `/me/makeups/${card.id}/slots`)
+  const data = !res.data ? undefined : Array.isArray(res.data) ? res.data : res.data.slots
+  const srv = res.data && !Array.isArray(res.data) ? res.data : null
+  const reasonList = srv ? srv.reasons : reasons ?? []
+  const otherReason = srv ? srv.other_reason : other ?? 'אחר'
   const [slot, setSlot] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
   const changing = card.next_action === 'assigned'
-  const reasonOk = mode === 'pick' || (reason && reason !== other) || text.trim()
+  const reasonOk = mode === 'pick' || (reason && reason !== otherReason) || text.trim()
   const send = async () => {
     if (slot == null) return
     if (mode === 'request') {
-      const r = await act(() => post<{ status: string }>(`/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
-      if (r) { toast(r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
+      const r = await act(() => post<{ status: string }>(api ? api.request : `/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
+      if (r) { toast(api ? (r.status === 'placed' ? M.onBehalfPlaced : M.onBehalfPending) : r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
     } else {
       const r = await act(() => post<{ result: string }>(`/me/makeups/${card.id}/pick`, { slot_id: slot }))
       if (r) { toast(r.result === 'change_requested' ? M.changeSent : r.result === 'pending' ? M.sentPending : M.changed); onClose() }
@@ -165,10 +180,10 @@ export function DayDialog({ card, mode, reasons, other, onClose }: {
               <Field label={M.chooseReason}>
                 <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label={M.chooseReason}>
                   <option value="">{M.reasonPlaceholder}</option>
-                  {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                  {reasonList.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               </Field>
-              <Field label={reason === other ? M.otherNeedsText : M.freeText}>
+              <Field label={reason === otherReason ? M.otherNeedsText : M.freeText}>
                 <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label={M.freeText} />
               </Field>
             </>
