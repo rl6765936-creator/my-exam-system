@@ -198,7 +198,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
           <thead><tr>{canChange && <th />}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th />}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
-              <tr key={p.student_id} style={p.manually_excluded ? { opacity: 0.5 } : undefined}>
+              <tr key={p.student_id} className={p.manually_excluded ? 'dimmed' : undefined}>
                 {canChange && <td>{!p.manually_excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
                 <td className="num">{maskNationalId(p.national_id)}</td>
