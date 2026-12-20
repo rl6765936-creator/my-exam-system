@@ -27,12 +27,14 @@ def _item_out(it: VoiceCallItem, mine: bool) -> dict:
 
 def _call_out(db: Session, call: VoiceCall, ids: set[int] | None) -> dict | None:
     """ids=None: רואה הכול (מזכירה). אחרת – רק המבחנים של המרכזת ושל מי שהיא מחליפה (`svc.owns_item`, אותה
-    בדיקה כמו ההתראה והביטול, החלטה 922); אין כאלה = לא מופיע."""
+    בדיקה כמו ההתראה והביטול, החלטה 922); אין כאלה = לא מופיע.
+    send_date ו-send_time: מועד השליחה בפועל, גם כשהוא זז למוצאי שבת או חג (החלטה 1100)."""
     items = [it for it in call.items if ids is None or svc.owns_item(db, ids, it)]
     if not items:
         return None
-    return {"id": call.id, "student": call.student.full_name, "send_date": call.send_date.isoformat(),
-            "morning": call.send_morning, "kind": call.kind.value, "status": call.status.value,
+    at = svc.send_at(db, call)
+    return {"id": call.id, "student": call.student.full_name, "send_date": at.date().isoformat(),
+            "send_time": fmt_time(at.time()), "morning": call.send_morning, "kind": call.kind.value, "status": call.status.value,
             "cancelled_by": call.cancelled_by_id, "error": call.error,
             "items": [_item_out(it, ids is not None) for it in items],
             "can_cancel": ids is not None and call.status == VoiceCallStatus.planned

@@ -491,6 +491,7 @@ export const T = {
     morning: 'בבוקר',
     afternoon: 'אחר הצהריים',
     goesOut: (when: string, part: string) => `יוצא ב${when}, ${part}`,
+    atTime: (t: string) => `בשעה ${t}`,
     yearEnd: 'סוף שנה: כל מה שנשאר להשלים',
     slotOn: (d: string) => `השלמה ב${d}`,
     status: { planned: 'מתוכנן', sent: 'נשלח', failed: 'לא יצא', cancelled: 'בוטל' } as Record<string, string>,
