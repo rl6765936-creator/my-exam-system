@@ -306,6 +306,8 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
         bad("השרשרת ריקה")
     if int(steps[0]["event_id"]) != event.id:
         bad("הצעד הראשון בשרשרת חייב להיות המבחן שמזיזים")
+    from . import approvals
+    approvals.lock_schedule(db)  # FIX68 (החלטה 1380): השרשרת מחושבת אחרי שיצירה או שינוי במקביל נשמרו
     target = date.fromisoformat(steps[0]["to"])
     options = search(db, event, target, limit=50, avoid=avoided_after_rejections(db, event, target))
     wanted = option_signature(steps)
