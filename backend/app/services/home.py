@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Callable
+from typing import Any, Callable
 
 from sqlalchemy.orm import Session, selectinload
 
@@ -460,7 +460,8 @@ def _s_overdue_requests(db: Session) -> list[dict]:
     for r in db.query(ApprovalRequest).filter(ApprovalRequest.status == RequestStatus.pending).order_by(ApprovalRequest.due_at).all():
         if not secretary_may_approve(db, r):
             continue
-        names = [u.full_name for d in r.decisions if d.decision is None and (u := db.get(User, d.acting_id or d.approver_id))]
+        waiting = [db.get(User, d.acting_id or d.approver_id) for d in r.decisions if d.decision is None]
+        names = [u.full_name for u in waiting if u is not None]
         out.append(_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
                          "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,
                          link=f"/approvals/{r.id}", actions=["approve"], created=r.created_at))
@@ -476,9 +477,9 @@ SECRETARY_SECTIONS: list[tuple[str, str, str, Callable[[Session], list[dict]]]] 
 
 
 def secretary_today(db: Session) -> dict:
-    sections = []
+    sections: list[dict[str, Any]] = []
     for key, title, link, fn in SECRETARY_SECTIONS:
         items = fn(db)
         sections.append({"key": key, "title": title, "link": link, "count": len(items), "items": items})
-    total = sum(s["count"] for s in sections)
+    total = sum(int(s["count"]) for s in sections)
     return {"sections": sections, "total": total, "empty": total == 0}
