@@ -18,6 +18,7 @@ from ..models import ACTIVE_MR, OPEN_DEBT, Debt, DebtReason, DebtStatus, MakeupR
 from ..security import active_substitute, bad
 from . import app_settings
 from .history import record
+from . import voice_calls
 from .makeup import active_request, default_call_pref, set_debt_status, subject_coordinator
 from .notify import notify
 from .school_calendar import SchoolDays
@@ -72,7 +73,7 @@ def duty_card(db: Session, d: Debt) -> dict:
         card["slot"] = {"id": a.slot.id, "date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time),
                         "pending": a.status != MRStatus.placed}
     if a and a.status == MRStatus.placed and a.slot:
-        card["call_pref"] = a.call_pref.value
+        card["call_date"] = voice_calls.planned_call_date(db, a)  # תזכורת טלפונית: לא בוחרות את המועד (M6)
         card["can_request_change"] = (a.slot.date - today()).days >= 1
         cr = pending_change(db, a)
         card["change_request_pending"] = cr is not None

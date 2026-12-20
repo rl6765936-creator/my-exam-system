@@ -18,7 +18,7 @@ from app.services import events as svc
 from app.services.school_calendar import SchoolDays
 from app.services.util import fmt_date, with_check_digit
 
-STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "hanhala"
+STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 NON_STUDENTS = (COORD, KODESH, SEC, SUPER, MGMT)
 
 _next = [0]

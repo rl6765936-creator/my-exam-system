@@ -1,0 +1,601 @@
+"""צינתוק לפני מבחן השלמה (#159, M6): יצירה ושליחה (041), התראה וביטול על ידי המרכזת (042).
+עסקי §7.1.6 ו-§7.2.3, טכנולוגי §4.6, §5.7, §6; הצעת האפיון 18.12 §6.4. בדיקות עם ספק מדומה ושעון מזויף."""
+from datetime import datetime, time, timedelta
+
+import pytest
+
+from app import clock
+from app.clock import today
+from app.models import (
+    AttStatus, CallLog, Debt, MakeupSlot, MRStatus, Notification, VoiceCall, VoiceCallItem,
+    VoiceCallKind, VoiceCallStatus,
+)
+from app.services import app_settings, bus, jobs, voice, voice_calls
+from app.services import makeup as mk
+from app.services import makeup_placement as placement
+from app.services.coordinator_prefs import set_values
+from app.services.notify import secretaries
+from app.services.school_calendar import SchoolDays
+from tests.test_makeup_duties import COORD, OTHER_COORD, SEC, _approved_exam, _duties, _user
+
+PHONE = "050-1234567"
+
+
+class RecordingProvider(voice.VoiceProvider):
+    """ספק מדומה: רושם כל שיחה שהתבקשה. fail = כמה פעמים להיכשל לפני שמצליח."""
+    name = "recording"
+    sent: list[tuple[str, str]] = []
+    fail = 0
+
+    def schedule_call(self, phone, message, at=None):
+        if type(self).fail > 0:
+            type(self).fail -= 1
+            raise voice.VoiceError("הספק לא זמין")
+        type(self).sent.append((phone, message))
+        return f"rec-{len(type(self).sent)}"
+
+    def get_status(self, provider_ref):
+        return voice.SENT
+
+
+@pytest.fixture()
+def fake(monkeypatch):
+    from app.config import settings
+    RecordingProvider.sent, RecordingProvider.fail = [], 0
+    monkeypatch.setitem(voice.PROVIDERS, "recording", RecordingProvider)
+    monkeypatch.setattr(settings, "caller_backend", "recording")
+    return RecordingProvider
+
+
+@pytest.fixture()
+def tx():
+    """כל בדיקה בטרנזקציה חיצונית שמתבטלת בסוף (גם commit של הנקודות קצה הופך ל-savepoint)."""
+    from sqlalchemy.orm import Session
+    from app.db import engine
+    conn = engine.connect()
+    outer = conn.begin()
+    s = Session(bind=conn, autoflush=False, expire_on_commit=False, join_transaction_mode="create_savepoint")
+    # בדיקות אחרות (שמבצעות commit) משאירות צינתוקים מתוכננים לתלמידות הדמו: מתחילות מטבלה ריקה, בתוך הטרנזקציה
+    s.query(VoiceCallItem).delete()
+    s.query(VoiceCall).delete()
+    s.flush()
+    yield s
+    s.close()
+    outer.rollback()
+    conn.close()
+
+
+@pytest.fixture()
+def api(tx):
+    """נקודות הקצה עובדות על אותה טרנזקציה של הבדיקה."""
+    from app.db import get_db
+    from app.main import app
+
+    def _db():
+        yield tx
+    app.dependency_overrides[get_db] = _db
+    yield
+    app.dependency_overrides.pop(get_db, None)
+
+
+def _setting(monkeypatch, **over):
+    real = app_settings.get
+
+    def get(key, db=None):
+        return over[key] if key in over else real(key, db)
+    monkeypatch.setattr(voice_calls.app_settings, "get", get)
+
+
+def _slot_date(db, days=10):
+    return SchoolDays(db).next_school_day(today() + timedelta(days=days))
+
+
+def _slot(db, subjects, day=None) -> MakeupSlot:
+    slot = MakeupSlot(date=day or _slot_date(db), time=time(10, 0), created_by_id=_user(db, SEC).id)
+    slot.subjects = list(subjects)
+    db.add(slot)
+    db.flush()
+    return slot
+
+
+def _place_debt(db, d: Debt, slot: MakeupSlot):
+    """משבצת חובה ליום: "לא עברה" כבר קיבלה בקשה (משובצת אוטומטית או ממתינה לבחירה, M4) – מעבירים אותה ליום."""
+    sec = _user(db, SEC)
+    mr = mk.active_request(d)
+    if mr is None:
+        return placement.request_makeup(db, d, slot, "מחלה", None, sec)
+    if mr.status == MRStatus.placed:
+        if mr.slot_id != slot.id:
+            placement._move(db, mr, slot, sec, "בדיקה")
+    else:
+        placement.pick(db, mr, slot, sec)
+    db.flush()
+    return mr
+
+
+def _placed(db, statuses=(AttStatus.failed,), coordinator=COORD, slot=None, students=None):
+    """מבחן שעבר, חובה ("לא עברה" – בלי אישור) ובקשה משובצת ליום השלמה. מחזיר (בקשה, תלמידה, יום)."""
+    e, studs = _approved_exam(db, list(statuses), coordinator)
+    st = studs[0]
+    st.phone = PHONE
+    (d,) = _duties(db, e, st)
+    slot = slot or _slot(db, [e.subject])
+    if e.subject not in slot.subjects:
+        slot.subjects.append(e.subject)
+    mr = _place_debt(db, d, slot)
+    db.flush()
+    assert mr.status == MRStatus.placed
+    return mr, st, slot
+
+
+def _calls(db, student, status=None):
+    q = db.query(VoiceCall).filter_by(student_id=student.id)
+    return q.filter_by(status=status).all() if status else q.all()
+
+
+def _call_of(db, mr):
+    """הצינתוק האחרון של הבקשה (גם אם בוטל). שיבוץ שהוחלף משאיר מאחוריו צינתוק מבוטל."""
+    db.flush()
+    item = db.query(VoiceCallItem).filter_by(request_id=mr.id).order_by(VoiceCallItem.id.desc()).first()
+    return item.call if item else None
+
+
+def _live(call):
+    return [i for i in call.items if not i.cancelled]
+
+
+# ---------------- 041: יצירה ----------------
+
+def test_call_is_created_with_placement_one_school_day_before(tx):
+    mr, st, slot = _placed(tx)
+    call = _call_of(tx, mr)
+    assert call.status == VoiceCallStatus.planned and call.kind == VoiceCallKind.reminder
+    assert call.send_date == SchoolDays(tx).add(slot.date, -1)  # יום לימודים לפני, ברירת המחדל
+    assert call.request_ids == [mr.id]
+    assert not call.send_morning and call.coordinator_notified_at is None
+
+
+def test_call_before_a_sunday_exam_goes_out_on_a_school_day(tx):
+    """"יום לפני" נספר בימי לימודים: למועד ביום ראשון הצינתוק לא יוצא בשבת אלא ביום הלימודים הקודם."""
+    sd = SchoolDays(tx)
+    sunday = next(d for d in (today() + timedelta(days=i) for i in range(10, 30)) if d.weekday() == 6
+                  and sd.is_school_day(d))
+    mr, st, slot = _placed(tx, slot=_slot(tx, [], sunday))
+    call = _call_of(tx, mr)
+    assert call.send_date.weekday() != 5 and sd.is_school_day(call.send_date)
+    assert call.send_date == sd.add(sunday, -1)
+
+
+@pytest.mark.parametrize("pref,morning,offset", [("2_days", False, -2), ("morning", True, 0)])
+def test_call_timing_follows_the_request_timing(tx, pref, morning, offset):
+    from app.models import CallPref
+    e, (st,) = _approved_exam(tx, [AttStatus.failed])
+    st.phone = PHONE
+    (d,) = _duties(tx, e)
+    slot = _slot(tx, [e.subject])
+    mr = _place_debt(tx, d, slot)
+    mr.call_pref = CallPref(pref)
+    voice_calls.cancel_calls_for(tx, mr)
+    voice_calls.schedule_call(tx, mr)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert call.send_morning is morning
+    assert call.send_date == SchoolDays(tx).add(slot.date, offset)
+
+
+def test_two_exams_on_the_same_day_make_one_call(tx):
+    mr1, st, slot = _placed(tx)
+    e2, _ = _approved_exam(tx, [AttStatus.failed], OTHER_COORD)
+    st2 = e2.participants[0].student
+    # אותה תלמידה: חובה שנייה באותו מבחן-תלמידה
+    (d2,) = _duties(tx, e2, st)
+    slot.subjects.append(e2.subject)
+    mr2 = _place_debt(tx, d2, slot)
+    assert st2 is not None
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert sorted(call.request_ids) == sorted([mr1.id, mr2.id])
+
+
+def test_default_off_or_coordinator_off_creates_no_call(tx, monkeypatch):
+    _setting(monkeypatch, **{"voice.enabled_by_default": False})
+    assert voice_calls.default_call_pref().value == "none"
+    monkeypatch.undo()
+    # מרכזת שכיבתה את הצינתוק בהגדרות האישיות (#185)
+    coord = _user(tx, COORD)
+    set_values(tx, coord, {"makeups.voice_reminder": False}, coord)
+    mr, st, _slot_ = _placed(tx)
+    assert _calls(tx, st) == []
+
+
+def test_no_call_for_a_day_that_is_today(tx):
+    e, (st,) = _approved_exam(tx, [AttStatus.failed])
+    (d,) = _duties(tx, e)
+    slot = _slot(tx, [e.subject], today())
+    mr = _place_debt(tx, d, slot)
+    assert mr.status == MRStatus.placed and _calls(tx, st, VoiceCallStatus.planned) == []
+
+
+# ---------------- ביטול שיבוץ, חובה או שינוי יום ----------------
+
+def test_cancelling_the_placement_cancels_the_call(tx):
+    mr, st, _slot_ = _placed(tx)
+    placement._cancel_placed(tx, mr, _user(tx, SEC), "ביטלה")
+    call = _call_of(tx, mr)
+    assert call.status == VoiceCallStatus.cancelled and call.cancelled_by_id is None
+    assert all(i.cancelled for i in call.items)
+
+
+def test_duty_closed_event_cancels_the_call(tx):
+    """הצינתוק מחובר ל-bus.DutyClosed (נקודת ההרחבה, החלטה 303)."""
+    mr, st, _slot_ = _placed(tx)
+    coord = _user(tx, COORD)
+    bus.publish(tx, bus.DutyClosed(debt=mr.debt, actor=coord))
+    call = _call_of(tx, mr)
+    assert call.status == VoiceCallStatus.cancelled and call.cancelled_by_id == coord.id
+
+
+def test_cancelling_the_duty_cancels_the_call(tx):
+    mr, st, _slot_ = _placed(tx)
+    mk.cancel_debt(tx, mr.debt, _user(tx, COORD), "תיקון סטטוס")
+    assert _calls(tx, st, VoiceCallStatus.planned) == []
+    assert _call_of(tx, mr).status == VoiceCallStatus.cancelled
+
+
+def test_moving_the_placement_moves_the_call(tx):
+    mr, st, slot = _placed(tx)
+    other = _slot(tx, [mr.debt.event.subject], SchoolDays(tx).add(slot.date, 5))
+    placement._move(tx, mr, other, _user(tx, SEC), "החלפה")
+    tx.flush()
+    planned = _calls(tx, st, VoiceCallStatus.planned)
+    assert [c.send_date for c in planned] == [SchoolDays(tx).add(other.date, -1)]
+    assert _call_of(tx, mr).send_date == planned[0].send_date and len(planned) == 1
+    assert len(_calls(tx, st, VoiceCallStatus.cancelled)) >= 1
+
+
+# ---------------- 042: התראה למרכזת וביטול ----------------
+
+def _alerts(db, user):
+    return db.query(Notification).filter_by(user_id=user.id, kind="call_tomorrow").all()
+
+
+def test_coordinator_is_alerted_a_day_before_sending_once(tx):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    coord = _user(tx, COORD)
+    before = len(_alerts(tx, coord))
+    day_before = SchoolDays(tx).add(call.send_date, -1)
+    with clock.frozen(datetime.combine(day_before, time(12, 0))):
+        assert voice_calls.plan_tomorrow(tx)["alerted"] >= 1
+        voice_calls.plan_tomorrow(tx)  # הרצה חוזרת: אותה התראה
+    notes = _alerts(tx, coord)
+    assert len(notes) == before + 1
+    n = notes[-1]
+    assert n.needs_action and n.link == "/coordinator/calls" and st.full_name in n.title
+    assert n.ref_type == "voice_call" and n.ref_id == call.id
+    assert call.coordinator_notified_at is not None
+    assert tx.query(Notification).filter_by(student_id=st.id, kind="call_tomorrow").count() == 0
+
+
+def test_call_far_in_the_future_is_not_alerted_yet(tx):
+    mr, st, _slot_ = _placed(tx)
+    voice_calls.plan_tomorrow(tx)
+    call = _call_of(tx, mr)
+    assert call.coordinator_notified_at is None
+
+
+def test_cancelled_call_is_not_alerted_or_sent(tx, fake):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    voice_calls.cancel_by_coordinator(tx, call, _user(tx, COORD), {mr.debt.subject_id})
+    with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
+        voice_calls.plan_tomorrow(tx)
+        assert voice_calls.dispatch(tx)["sent"] == 0
+    assert fake.sent == [] and call.coordinator_notified_at is None
+
+
+def test_coordinator_cancel_marks_who_and_does_not_notify_the_student(client, as_, tx, api):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    notes_before = tx.query(Notification).filter_by(student_id=st.id).count()
+    r = client.post(f"/api/voice-calls/{call.id}/cancel", headers=as_(COORD))
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "cancelled"
+    tx.expire_all()
+    call = tx.get(VoiceCall, call.id)
+    assert call.status == VoiceCallStatus.cancelled
+    assert call.cancelled_by_id == _user(tx, COORD).id and call.cancelled_at is not None
+    assert all(i.cancelled and i.cancelled_by_id == call.cancelled_by_id for i in call.items)
+    assert tx.query(Notification).filter_by(student_id=st.id).count() == notes_before
+    assert client.post(f"/api/voice-calls/{call.id}/cancel", headers=as_(COORD)).status_code == 409
+
+
+def test_cancel_permissions(client, as_, tx, api):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    url = f"/api/voice-calls/{call.id}/cancel"
+    assert client.post(url).status_code == 401
+    for user, code in [("talmida", 403), (SEC, 403), ("rivka", 403), ("leah", 403), (OTHER_COORD, 403)]:
+        assert client.post(url, headers=as_(user)).status_code == code, user
+    assert client.post("/api/voice-calls/99999999/cancel", headers=as_(COORD)).status_code == 404
+
+
+def test_coordinator_cancels_only_her_exam_in_a_shared_call(tx, fake):
+    """שתי מרכזות, שיחה אחת: הביטול של אחת מוציא את המבחן שלה, והשיחה יוצאת עם המבחן של השנייה."""
+    mr1, st, slot = _placed(tx, coordinator=COORD)
+    e2, _ = _approved_exam(tx, [AttStatus.failed], OTHER_COORD)
+    (d2,) = _duties(tx, e2, st)
+    slot.subjects.append(e2.subject)
+    mr2 = _place_debt(tx, d2, slot)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    cancelled = voice_calls.cancel_by_coordinator(tx, call, _user(tx, COORD), {mr1.debt.subject_id})
+    assert [i.request_id for i in cancelled] == [mr1.id]
+    assert call.status == VoiceCallStatus.planned and call.request_ids == [mr2.id]
+    with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
+        voice_calls.plan_tomorrow(tx)
+        voice_calls.dispatch(tx)  # מתריעה (שיחה שנוצרה היום)
+    call.coordinator_notified_at = datetime.combine(call.send_date, time(9, 0))
+    with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+    assert len(fake.sent) == 1 and e2.title in fake.sent[0][1] and mr1.debt.event.title not in fake.sent[0][1]
+    # מרכזת שאין לה מבחן בשיחה לא מבטלת
+    assert voice_calls.cancel_by_coordinator(tx, call, _user(tx, "bracha"), {-1}) == []
+
+
+def test_list_shows_each_coordinator_only_her_own_exams(client, as_, tx, api):
+    mr, st, _slot_ = _placed(tx, coordinator=COORD)
+    mine = client.get("/api/voice-calls", headers=as_(COORD)).json()
+    assert any(c["student"] == st.full_name and c["can_cancel"] for c in mine)
+    other = client.get("/api/voice-calls", headers=as_(OTHER_COORD)).json()
+    assert all(c["student"] != st.full_name for c in other)
+    sec = client.get("/api/voice-calls", headers=as_(SEC)).json()
+    row = next(c for c in sec if c["student"] == st.full_name)
+    assert row["can_cancel"] is False and row["items"][0]["event"] == mr.debt.event.title
+    assert client.get("/api/voice-calls", headers=as_("talmida")).status_code == 403
+    assert client.get("/api/voice-calls").status_code == 401
+
+
+# ---------------- שליחה ----------------
+
+def _alerted(call, at: datetime):
+    call.coordinator_notified_at = at
+
+
+def test_dispatch_sends_through_the_provider_at_send_time(tx, fake):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    with clock.frozen(datetime.combine(call.send_date, time(16, 59))):
+        assert voice_calls.dispatch(tx)["sent"] == 0  # עוד לא הגיעה השעה (voice.send_time = 17:00)
+    with clock.frozen(datetime.combine(call.send_date, time(17, 1))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+        assert voice_calls.dispatch(tx)["sent"] == 0  # אידמפוטנטית
+    assert call.status == VoiceCallStatus.sent and call.sent_at is not None
+    assert fake.sent == [(PHONE, voice_calls.call_text(call))]
+    assert mr.debt.event.title in fake.sent[0][1]
+    log = tx.query(CallLog).filter_by(ref=f"call-{call.id}").one()
+    assert call.provider_ref == log.provider_ref == "rec-1"
+
+
+def test_morning_call_waits_for_the_morning_time(tx, fake):
+    from app.models import CallPref
+    e, (st,) = _approved_exam(tx, [AttStatus.failed])
+    st.phone = PHONE
+    (d,) = _duties(tx, e)
+    slot = _slot(tx, [e.subject])
+    mr = _place_debt(tx, d, slot)
+    mr.call_pref = CallPref.morning
+    voice_calls.cancel_calls_for(tx, mr)
+    voice_calls.schedule_call(tx, mr)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    _alerted(call, datetime.combine(slot.date - timedelta(days=1), time(12, 0)))
+    with clock.frozen(datetime.combine(slot.date, time(7, 0))):
+        assert voice_calls.dispatch(tx)["sent"] == 0
+    with clock.frozen(datetime.combine(slot.date, time(7, 31))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_late_call_waits_for_the_coordinator_alert_lead_time(tx, fake):
+    """צינתוק שנוצר אחרי התכנון היומי: קודם התראה למרכזת, ורק אחרי voice.alert_lead_minutes – שליחה."""
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    coord = _user(tx, COORD)
+    before = len(_alerts(tx, coord))
+    t0 = datetime.combine(call.send_date, time(17, 5))
+    with clock.frozen(t0):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 0 and out["waiting"] == 1
+    assert len(_alerts(tx, coord)) == before + 1 and call.coordinator_notified_at == t0
+    with clock.frozen(t0 + timedelta(minutes=61)):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_provider_failure_marks_failed_and_reports_to_the_secretaries(tx, fake):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    fake.fail = 5
+    with clock.frozen(datetime.combine(call.send_date, time(17, 5))):
+        assert voice_calls.dispatch(tx)["failed"] == 1
+    assert call.status == VoiceCallStatus.failed and call.error
+    for sec in secretaries(tx):
+        assert tx.query(Notification).filter_by(user_id=sec.id, kind="call_failed").count() >= 1
+
+
+def test_student_without_a_phone_is_a_failure_not_a_send(tx, fake):
+    mr, st, _slot_ = _placed(tx)
+    st.phone = None
+    call = _call_of(tx, mr)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    with clock.frozen(datetime.combine(call.send_date, time(17, 5))):
+        out = voice_calls.dispatch(tx)
+    assert out["failed"] == 1 and out["sent"] == 0 and call.status == VoiceCallStatus.failed
+    assert "טלפון" in call.error and fake.sent == []
+
+
+def test_call_for_a_day_that_has_passed_expires(tx, fake):
+    mr, st, slot = _placed(tx)
+    call = _call_of(tx, mr)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    with clock.frozen(datetime.combine(slot.date + timedelta(days=1), time(9, 0))):
+        assert voice_calls.dispatch(tx)["expired"] == 1
+    assert call.status == VoiceCallStatus.cancelled and fake.sent == []
+
+
+def test_daily_limit_holds_back_the_rest(tx, fake, monkeypatch):
+    """המכסה היומית (⏳ שאלה ט4, הגדרה voice.daily_limit): מה שמעבר לה ממתין."""
+    _setting(monkeypatch, **{"voice.daily_limit": 1})
+    e, (st1, st2) = _approved_exam(tx, [AttStatus.failed, AttStatus.failed])
+    slot = _slot(tx, [e.subject])
+    for st in (st1, st2):
+        st.phone = PHONE
+        _place_debt(tx, _duties(tx, e, st)[0], slot)
+    calls = [c for s in (st1, st2) for c in _calls(tx, s, VoiceCallStatus.planned)]
+    assert len(calls) == 2
+    for c in calls:
+        _alerted(c, datetime.combine(c.send_date - timedelta(days=1), time(12, 0)))
+    with clock.frozen(datetime.combine(calls[0].send_date, time(18, 0))):
+        out = voice_calls.dispatch(tx)
+    assert out["sent"] == 1 and out["over_limit"] == 1
+    assert sorted(c.status.value for c in calls) == ["planned", "sent"]
+
+
+# ---------------- סוף שנה ----------------
+
+def test_year_end_call_lists_all_open_duties_once_per_year(tx, fake, monkeypatch):
+    e1, (st,) = _approved_exam(tx, [AttStatus.absent])
+    e2, _ = _approved_exam(tx, [AttStatus.absent], OTHER_COORD)
+    (d2,) = _duties(tx, e2, st)
+    st.phone = PHONE
+    monkeypatch.setattr(voice_calls, "_year_last_school_day", lambda db, d: SchoolDays(db).add(d, 2))
+    assert voice_calls.plan_year_end(tx)["year_end"] >= 1
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    assert call.kind == VoiceCallKind.year_end
+    assert {i.debt_id for i in call.items} >= {d.id for d in _duties(tx, e1, st)} | {d2.id}  # ועוד חובות הדמו שלה
+    assert e1.title in voice_calls.call_text(call) and e2.title in voice_calls.call_text(call)
+    voice_calls.plan_year_end(tx)  # פעם אחת בשנה
+    assert len(_calls(tx, st)) == 1
+    with clock.frozen(datetime.combine(today(), time(18, 0))):
+        voice_calls.dispatch(tx)
+    assert call.status == VoiceCallStatus.sent and (PHONE, voice_calls.call_text(call)) in fake.sent
+    # חובה שנסגרה לפני שיחת סוף שנה יוצאת – יוצאת בלי המבחן שלה (ראו הבדיקה הבאה)
+
+
+def test_year_end_call_drops_a_duty_that_closes_and_respects_the_setting(tx, monkeypatch):
+    e1, (st,) = _approved_exam(tx, [AttStatus.absent])
+    st.phone = PHONE
+    monkeypatch.setattr(voice_calls, "_year_last_school_day", lambda db, d: SchoolDays(db).add(d, 2))
+    _setting(monkeypatch, **{"voice.year_end_enabled": False})
+    voice_calls.plan_year_end(tx)
+    assert _calls(tx, st) == []
+    monkeypatch.undo()
+    monkeypatch.setattr(voice_calls, "_year_last_school_day", lambda db, d: SchoolDays(db).add(d, 2))
+    voice_calls.plan_year_end(tx)
+    (call,) = _calls(tx, st, VoiceCallStatus.planned)
+    (d,) = _duties(tx, e1, st)
+    mk.cancel_debt(tx, d, _user(tx, COORD), "תיקון")
+    tx.flush()
+    gone = next(i for i in call.items if i.debt_id == d.id)
+    assert gone.cancelled and "text" not in gone.cancel_reason
+    assert e1.title not in voice_calls.call_text(call)
+
+
+def test_year_end_is_quiet_before_the_end_of_the_year(tx):
+    e, (st,) = _approved_exam(tx, [AttStatus.absent])
+    voice_calls.plan_year_end(tx)  # היום רחוק מסוף השנה
+    assert _calls(tx, st) == []
+
+
+# ---------------- משימות מתוזמנות ----------------
+
+def test_jobs_are_registered_and_run(tx, fake):
+    import app.tasks  # noqa: F401
+    reg = jobs.registry()
+    assert reg["voice.plan_tomorrow"].daily_at is not None and reg["voice.dispatch"].every_minutes
+    assert reg["voice.plan_tomorrow"].daily_time == time(12, 0)
+    run = jobs.run_job("voice.plan_tomorrow", at=datetime.combine(today(), time(12, 0)))
+    assert run.status == "ok", run.error
+    run = jobs.run_job("voice.dispatch", at=datetime.combine(today(), time(17, 0)))
+    assert run.status == "ok", run.error
+    assert {"sent", "failed", "expired", "waiting", "over_limit"} <= run.result.keys()
+
+
+def test_settings_are_registered_with_the_decided_defaults():
+    got = {k: app_settings.REGISTRY[k].default for k in app_settings.REGISTRY if k.startswith("voice.")}
+    assert got["voice.enabled_by_default"] is True and got["voice.default_timing"] == "1_day"
+    assert got["voice.plan_time"] == "12:00" and got["voice.send_time"] == "17:00"
+    assert got["voice.daily_limit"] is None  # ⏳ שאלה ט4: בלי הגבלה עד שתתקבל תשובה
+
+
+def test_voice_call_cancel_is_recorded_in_history(client, as_, tx, api):
+    from app.models import History
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    client.post(f"/api/voice-calls/{call.id}/cancel", headers=as_(COORD))
+    tx.expire_all()
+    h = tx.query(History).filter_by(entity_type="call", entity_id=call.id).order_by(History.id).all()
+    assert [x.action for x in h][-2:] == ["ביטול צינתוק", "צינתוק בוטל"]
+    assert h[-1].actor_id == _user(tx, COORD).id
+
+
+# ---------------- חוסן השליחה, חלון שעות והגדרת המרכזת ----------------
+
+def _two_due_calls(tx):
+    e, (st1, st2) = _approved_exam(tx, [AttStatus.failed, AttStatus.failed])
+    slot = _slot(tx, [e.subject])
+    calls = []
+    for st in (st1, st2):
+        st.phone = PHONE
+        mr = _place_debt(tx, _duties(tx, e, st)[0], slot)
+        c = _call_of(tx, mr)
+        _alerted(c, datetime.combine(c.send_date - timedelta(days=1), time(12, 0)))
+        calls.append(c)
+    tx.commit()
+    return calls
+
+
+def test_failure_in_a_later_call_does_not_resend_the_earlier_ones(tx, fake, monkeypatch):
+    """כל שיחה נשמרת מיד: חריגה בשיחה השנייה לא מחזירה את הראשונה ל"מתוכננת" (אחרת הייתה יוצאת שוב כל 5 דקות)."""
+    c1, c2 = _two_due_calls(tx)
+    real = voice_calls.call_text
+    monkeypatch.setattr(voice_calls, "call_text", lambda c: (_ for _ in ()).throw(RuntimeError("boom")) if c.id == c2.id else real(c))
+    with clock.frozen(datetime.combine(c1.send_date, time(18, 0))):
+        out = voice_calls.dispatch(tx)
+        assert out["sent"] == 1 and out["failed"] == 1
+        again = voice_calls.dispatch(tx)
+    assert again["sent"] == 0 and len(fake.sent) == 1
+    tx.expire_all()
+    assert tx.get(VoiceCall, c1.id).status == VoiceCallStatus.sent
+    assert tx.get(VoiceCall, c2.id).status == VoiceCallStatus.failed
+
+
+def test_dispatching_twice_calls_the_provider_once(tx, fake):
+    (c1, _c2) = _two_due_calls(tx)
+    with clock.frozen(datetime.combine(c1.send_date, time(18, 0))):
+        voice_calls.dispatch(tx)
+        voice_calls.dispatch(tx)
+    assert len(fake.sent) == 2
+
+
+def test_no_calls_outside_the_allowed_hours(tx, fake):
+    """צינתוק שנוצר ב-23:30 לא יוצא ב-00:30 אלא כשנפתח החלון (voice.window_start)."""
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    _alerted(call, datetime.combine(call.send_date - timedelta(days=1), time(12, 0)))
+    for hh in (time(21, 30), time(23, 59)):
+        with clock.frozen(datetime.combine(call.send_date, hh)):
+            assert voice_calls.dispatch(tx)["sent"] == 0
+    assert fake.sent == []
+    with clock.frozen(datetime.combine(call.send_date + timedelta(days=0), time(20, 59))):
+        assert voice_calls.dispatch(tx)["sent"] == 1
+
+
+def test_coordinator_turning_the_setting_off_later_drops_her_exam(tx, fake):
+    mr, st, _slot_ = _placed(tx)
+    call = _call_of(tx, mr)
+    coord = _user(tx, COORD)
+    set_values(tx, coord, {"makeups.voice_reminder": False}, coord)
+    with clock.frozen(datetime.combine(SchoolDays(tx).add(call.send_date, -1), time(12, 0))):
+        voice_calls.plan_tomorrow(tx)
+    assert call.status == VoiceCallStatus.cancelled and call.coordinator_notified_at is None
+    with clock.frozen(datetime.combine(call.send_date, time(18, 0))):
+        assert voice_calls.dispatch(tx)["sent"] == 0
+    assert fake.sent == []
