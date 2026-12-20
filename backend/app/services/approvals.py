@@ -350,8 +350,10 @@ def reroute_votes(db: Session) -> int:
         kind = "approval_returned" if want is None else "approval_request"
         title = (f"בקשת אישור חזרה אלייך: {req.event.title}" if want is None
                  else f"בקשת אישור על התנגשות (במקום {v.approver.full_name}): {req.event.title}")
+        # כמו ביצירת הבקשה: דחופה – גם מייל מיד, גם למחליפה (החלטות 507, 1002)
+        channels = ("in_app", "email") if _wants_email(target, req.urgent) else ("in_app",)
         notify(db, target, kind, title, body=f"יעד לתשובה: {req.due_at.strftime('%d.%m %H:%M')}",
-               link=request_link(req), urgent=req.urgent, ref_type="approval", ref_id=req.id)
+               link=request_link(req), channels=channels, urgent=req.urgent, ref_type="approval", ref_id=req.id)
         n += 1
     db.flush()
     return n
@@ -578,18 +580,21 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
     return req
 
 
-def decide_instead(db: Session, req: ApprovalRequest, user: User, approve: bool, reason: str) -> None:
+def decide_instead(db: Session, req: ApprovalRequest, user: User, approve: bool, reason: str) -> bool:
     """תפקיד-על מכריעה בכל הקולות הפתוחים במקום המרכזות. ההרשאה, הסיבה, ההיסטוריה וההודעה למרכזת –
-    services/super_role. בלי commit."""
+    services/super_role. בלי commit.
+    מחזירה False כשהאישור לא בוצע: הבדיקה החוזרת (F5) מצאה שהמצב השתנה, והבקשה בוטלה (החלטות 502, 1001)."""
     for v in req.decisions:
         if v.decision is None:
             v.decision = "approved" if approve else "rejected"
             v.note, v.decided_at, v.recorded_by_id = reason, now(), user.id
     if approve:
-        execute(db, req, user)
+        done = execute(db, req, user)
     else:
         _reject(db, req, user, reason)
+        done = True
     db.flush()
+    return done
 
 
 def _reject(db: Session, req: ApprovalRequest, user: User, note: str | None) -> None:

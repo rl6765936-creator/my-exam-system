@@ -27,7 +27,7 @@ from . import app_settings, bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
-from .notify import notify
+from .notify import mark_handled, notify
 from .util import fmt_date, fmt_time
 
 
@@ -48,6 +48,8 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
         p.status = PostponeStatus.cancelled
         out["postpone"] += 1
         record(db, "postpone", p.id, f"הבקשה בוטלה: {what}", actor=actor, new={"status": p.status})
+        # הטיפול בבקשה הסתיים: ההתראה למרכזת לא נשארת "דורש טיפול" (החלטות 144, 1000)
+        mark_handled(db, "postpone", p.id, actor, kind="postpone_new")
         notify(db, p.student, "postpone_cancelled", f"בקשת הדחייה שלך ב{event.title} בוטלה",
                body=f"{what}. אפשר להגיש בקשה חדשה אם צריך", link=f"/me?event={event.id}" if event.status == EventStatus.published else "/me",
                ref_type="event", ref_id=event.id)
