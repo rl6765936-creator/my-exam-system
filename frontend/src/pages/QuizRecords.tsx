@@ -67,7 +67,7 @@ export function QuizRecords() {
           <h3>{Q.importTitle(Q.kinds[kind])}</h3>
           <div className="muted">{Q.importHint[kind]}</div>
           <div className="row wrap">
-            <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, `תבנית-${kind}.xlsx`))}>{Q.template}</button>
+            <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, T.imports.templateFile(kind)))}>{Q.template}</button>
             <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={['.xlsx']}
               label={T.imports.pick} hint={T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
               onUploaded={(p) => { setResult(null); setPreview(p as ImportView) }} />
