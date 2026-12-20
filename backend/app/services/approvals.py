@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
-    User,
+    History, User,
 )
 from ..security import bad, can_manage_event, forbid, has_role, is_secretary
 from . import app_settings, rest_days
@@ -266,17 +266,41 @@ def is_unavailable(db: Session, user_id: int) -> bool:
     return _active_availability(db, user_id) is not None
 
 
+_AWAY, _BACK = "לא זמינה עד", "חזרה מהיעדרות"  # פעולות ההיסטוריה של set_availability
+
+
+def _absence_started_at(db: Session, user_id: int) -> datetime | None:
+    """מתי התחילה ההיעדרות הנוכחית, לפי ההיסטוריה (FIX28, החלטה 1005). רשומת "לא זמינה עד" עם old היא עדכון
+    של היעדרות פעילה (הארכה או החלפת מחליפה), ובלי old – תחילת היעדרות. הולכות אחורה מהרשומה האחרונה עד
+    תחילת ההיעדרות, ולא עוברות את "חזרה מהיעדרות". None – אין רשומה (שורה שנוצרה בלי היסטוריה): סופרים הכול."""
+    rows = (db.query(History)
+            .filter(History.entity_type == "user", History.entity_id == user_id, History.action.in_((_AWAY, _BACK)))
+            .order_by(History.id.desc()).all())  # לפי סדר הרישום
+    start: datetime | None = None
+    for h in rows:
+        if h.action == _BACK:
+            break
+        start = h.created_at
+        if not h.old_value:
+            break
+    return start
+
+
 def set_availability(db: Session, user: User, until: date | None, substitute_id: int | None) -> None:
     """"לא זמינה עד" ומחליפה (עסקי §8.2 #9, BR-05, F6). until=None – "חזרתי". בלי commit."""
     av = db.query(Availability).filter_by(user_id=user.id).first()
     if until is None:
         if av:
-            decided = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
-                                                        ApprovalDecision.acting_id == av.substitute_id,
-                                                        ApprovalDecision.decided_at.isnot(None)).count()
+            # רק החלטות מההיעדרות הנוכחית (§8.2 #2, BR-05; FIX28)
+            q = db.query(ApprovalDecision).filter(ApprovalDecision.approver_id == user.id,
+                                                  ApprovalDecision.acting_id == av.substitute_id,
+                                                  ApprovalDecision.decided_at.isnot(None))
+            if (since := _absence_started_at(db, user.id)) is not None:
+                q = q.filter(ApprovalDecision.decided_at >= since)
+            decided = q.count()
             if decided:
                 notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/approvals")
-            record(db, "user", user.id, "חזרה מהיעדרות", actor=user)
+            record(db, "user", user.id, _BACK, actor=user)
             db.delete(av)
             db.flush()
             reroute_votes(db)
@@ -297,13 +321,16 @@ def set_availability(db: Session, user: User, until: date | None, substitute_id:
             bad("הבחירה יוצרת מעגל מחליפות")
         seen.add(cur)
         cur = nxt.substitute_id
+    # old רק כשמעדכנות היעדרות שעדיין פעילה; היעדרות חדשה (או אחרי שהקודמת פגה) – בלי old (_absence_started_at)
+    old = ({"until": av.unavailable_until, "substitute": av.substitute.full_name}
+           if av is not None and av.unavailable_until >= today() else None)
     if av is None:
         av = Availability(user_id=user.id, unavailable_until=until, substitute_id=sub.id)
         db.add(av)
     else:
         av.unavailable_until, av.substitute_id = until, sub.id
     db.flush()
-    record(db, "user", user.id, "לא זמינה עד", actor=user, new={"until": until, "substitute": sub.full_name})
+    record(db, "user", user.id, _AWAY, actor=user, old=old, new={"until": until, "substitute": sub.full_name})
     notify(db, sub, "substitute", f"את מחליפה את {user.full_name} עד {until.strftime('%d.%m.%Y')}", link="/approvals")
     reroute_votes(db)
 
