@@ -156,26 +156,24 @@ def _chain(db, req) -> Chain | None:
 
 
 def _chain_apply(db, req, approver):
-    chain = _chain(db, req)
-    for step in chain.steps if chain else []:  # הכול או כלום: באותה טרנזקציה
-        _events().apply_date_change(db, db.get(Event, step["event_id"]), date.fromisoformat(step["to"]),
-                                    req.reason or "שרשרת החלפות", req.requester, approver=approver, by_chain=True)
+    from . import chain  # הכול או כלום: כל ההזזות וההשלמות של מבחן הקודש באותה טרנזקציה
+    chain.apply(db, req, approver)
 
 
 def _chain_close(db, req, outcome, actor):
-    chain = _chain(db, req)
-    if chain is not None and not chain.fail_reason:
-        chain.fail_reason = CLOSE_TEXT.get(outcome, STATUS_LABEL.get(outcome, outcome))
+    from . import chain
+    row = _chain(db, req)
+    if row is not None and not row.fail_reason:
+        row.fail_reason = CLOSE_TEXT.get(outcome, STATUS_LABEL.get(outcome, outcome))
+    if outcome in (REJECTED, STALE):
+        db.flush()
+        chain.propose_again(db, req, outcome)  # מרכזת סירבה או שהמצב השתנה: מחפשים פתרון אחר (הצעת האפיון §6.2)
 
 
 def _chain_recheck(db, req):
-    """טכנולוגי §5.4: מבחן בשרשרת השתנה בינתיים – השרשרת נכשלת."""
-    chain = _chain(db, req)
-    for step in chain.steps if chain else []:
-        e = db.get(Event, step["event_id"])
-        if e is None or e.status != EventStatus.published or e.date.isoformat() != step["from"]:
-            return f"מבחן בשרשרת השתנה בינתיים{': ' + e.title if e else ''}"
-    return None
+    """טכנולוגי §5.4, F5: מבחן בשרשרת השתנה בינתיים, או נוצרה התנגשות חדשה – השרשרת נכשלת ומחושבת מחדש."""
+    from . import chain
+    return chain.stale_reason(db, req)
 
 
 register_executor(RequestKind.create, apply=_create_apply, close=_create_close, recheck=_create_recheck)
@@ -693,6 +691,9 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None) -
         "requester": _person(req.requester), "approvers": approvers, "clashes": clashes,
         "can_vote": False, "can_cancel": False, "approve_only": False,
     }
+    if req.kind == RequestKind.chain:
+        from . import chain
+        out["chain"] = chain.request_view(db, req)
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
         out["can_cancel"] = can_cancel(db, viewer, req)

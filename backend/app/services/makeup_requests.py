@@ -61,6 +61,10 @@ def duty_card(db: Session, d: Debt) -> dict:
             "reason_code": d.reason.value, "status": a.status.value if a else None, "status_label": label,
             "next_action": action, "attempts": len(d.requests),
             "request_opened_at": a.created_at.isoformat() if a else None, "request_id": a.id if a else None}
+    if d.reason == DebtReason.postponement_approved:
+        # C2 (#166): מבחן קודש שעבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים – אפשר לחזור
+        from . import chain
+        card["can_return_to_original"] = chain.can_return(db, d.student_id, d.event)
     if a and a.status in (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.awaiting_exception) and a.slot:
         card["slot"] = {"date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time)}
     if a and a.status == MRStatus.placed and a.slot:

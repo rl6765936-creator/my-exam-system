@@ -663,6 +663,9 @@ class Chain(Base):
     request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     steps: Mapped[list] = mapped_column(JSON)  # [{event_id, from, to}]
     fail_reason: Mapped[str | None] = mapped_column(Text)
+    # C2 (#166): תלמידות שמבחן הקודש שלהן נופל ביום שאליו מבחן בשרשרת זז. הן עוברות להשלמה של מבחן הקודש
+    # (מבחני קודש לא זזים). [{event_id, student_ids, can_return, debt_ids (אחרי הביצוע)}]
+    kodesh_makeups: Mapped[list | None] = mapped_column(JSON)
 
 
 # ---------------- נושא 2: אחרי המבחן ----------------

@@ -12,7 +12,7 @@ from ..models import (
     Student, User,
 )
 from ..security import bad, forbid, require_roles
-from ..services import coordinator_prefs
+from ..services import chain, coordinator_prefs
 from ..services import makeup as mk
 from ..services import student_calendar as cal
 from ..services.after_exam import (
@@ -172,6 +172,19 @@ def slots_for_debt(did: int, user: User = Depends(require_roles(Role.student)), 
     return [{"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time),
              "needs_approval": len(mk.makeups_on_day(db, d.student_id, s.date)) >= 2}
             for s in mk.slots_for(db, d)]
+
+
+@router.post("/makeups/{did}/return-to-original")
+def return_to_original(did: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    """C2 (#166): מבחן הקודש שלי עבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים: אני חוזרת
+    ליום המקורי. החובה מתבטלת."""
+    d = db.get(Debt, did)
+    if d is None or d.student_id != user.student_id:
+        forbid()
+    assert d is not None
+    chain.return_to_kodesh_day(db, d.student, d.event, user)
+    db.commit()
+    return {"ok": True}
 
 
 class PickIn(BaseModel):

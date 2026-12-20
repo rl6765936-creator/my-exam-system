@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import today
 from . import app_settings
 from ..models import (
-    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Chain, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
+    EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
 from ..security import bad, is_kodesh_domain
 from . import bus
@@ -438,87 +438,16 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
 
 
 # ---------------- שרשרת החלפות (086, 087) ----------------
+# הלוגיקה ב-`services/chain.py` (C2, #166). כאן נשארו נקודות הכניסה שמהן הנתיבים והבדיקות קוראים.
 
-def _movable(e: Event) -> bool:
-    return e.type in EXAM_TYPES and e.postponable and not e.fixed and e.status == EventStatus.published
-
-
-def chain_search(db: Session, event: Event, target: date, max_swaps: int | None = None, limit: int = 3) -> list[dict]:
-    """מבחן 1 עובר למקום של מבחן 2, ומבחן 2 למקום של מבחן 3 (או לתאריך פנוי). לא משנה נתונים."""
-    max_swaps = max_swaps or app_settings.get("chain.max_swaps", db)
-    sd = SchoolDays(db)
-    results: list[dict] = []
-
-    def blockers(ev: Event, d: date, overrides: dict[int, date], moving: set[int]) -> list[engine.Finding] | None:
-        f = engine.check(db, engine.ProposedEvent.from_event(ev, on_date=d), overrides=overrides, sd=sd)
-        return [x for x in f if x.kind == "clash"]
-
-    def candidate_dates(ev: Event) -> list[date]:
-        out = []
-        for delta in range(1, 30):
-            for d in (ev.date + timedelta(days=delta), ev.date - timedelta(days=delta)):
-                if d <= today() or not sd.is_school_day(d):
-                    continue
-                if date_rules_error(db, ev, d) is None:
-                    out.append(d)
-        return out
-
-    def search(steps: list[tuple[Event, date]], overrides: dict[int, date], swaps: int):
-        if len(results) >= limit:
-            return
-        ev, d = steps[-1]
-        cl = blockers(ev, d, overrides, {e.id for e, _ in steps})
-        # אחרי ההזזות, המבחן האחרון לא מתנגש וגם המבחנים הקודמים לא מתנגשים
-        if not cl:
-            ok = True
-            for e2, d2 in steps[:-1]:
-                if blockers(e2, d2, overrides, set()):
-                    ok = False
-                    break
-            if ok and len(steps) > 1:
-                results.append(_chain_view(db, steps))
-            return
-        if swaps >= max_swaps:
-            return
-        others = {f.event_id for f in cl}
-        if len(others) != 1:
-            return
-        blocker = db.get(Event, others.pop())
-        if blocker is None or not _movable(blocker) or blocker.id in {e.id for e, _ in steps}:
-            return
-        for d2 in candidate_dates(blocker):
-            new_over = dict(overrides)
-            new_over[blocker.id] = d2
-            search(steps + [(blocker, d2)], new_over, swaps + 1)
-            if len(results) >= limit:
-                return
-
-    search([(event, target)], {event.id: target}, 0)
-    return results
+def chain_search(db: Session, event: Event, target: date, max_swaps: int | None = None,
+                 limit: int | None = None) -> list[dict]:
+    """שרשראות אפשריות להזזת המבחן ליום תפוס (לא משנה נתונים). עד chain.max_swaps מבחנים, כולל הראשון."""
+    from . import chain
+    return chain.search(db, event, target, max_exams=max_swaps, limit=limit)
 
 
-def _chain_view(db: Session, steps: list[tuple[Event, date]]) -> dict:
-    return {
-        "steps": [{"event_id": e.id, "title": e.title, "from": e.date.isoformat(), "to": d.isoformat(),
-                   "coordinator": e.owner.full_name, "students": len(participant_ids(e))} for e, d in steps],
-        "coordinators": sorted({e.owner.full_name for e, _ in steps}),
-        "students": len(set().union(*[participant_ids(e) for e, _ in steps])),
-    }
-
-
-def chain_request(db: Session, event: Event, steps: list[dict], reason: str, actor: User, urgent: bool) -> ApprovalRequest:
-    # אימות מחדש: השרשרת עדיין תקפה
-    target = date.fromisoformat(steps[0]["to"])
-    options = chain_search(db, event, target, limit=10)
-    if not any([s["event_id"] for s in o["steps"]] == [s["event_id"] for s in steps]
-               and [s["to"] for s in o["steps"]] == [s["to"] for s in steps] for o in options):
-        bad("השרשרת כבר לא אפשרית. נסי שוב")
-    approvers = {db.get(Event, s["event_id"]).owner_id for s in steps} - {actor.id}
-    req = create_request(db, event=event, kind=RequestKind.chain, findings=[], requester=actor, reason=reason,
-                         urgent_flag=urgent, old={"date": event.date.isoformat()}, new={"date": target.isoformat()},
-                         approver_ids=approvers, target_date=target)
-    db.add(Chain(request_id=req.id, steps=[{"event_id": s["event_id"], "from": s["from"], "to": s["to"]} for s in steps]))
-    if not approvers:
-        req.status = RequestStatus.approved
-        apply_request(db, req, actor)
-    return req
+def chain_request(db: Session, event: Event, steps: list[dict], reason: str, actor: User, urgent: bool,
+                  typed_by: User | None = None) -> ApprovalRequest:
+    from . import chain
+    return chain.request(db, event, steps, reason, actor, urgent, typed_by=typed_by)
