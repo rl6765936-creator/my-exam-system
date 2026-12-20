@@ -24,7 +24,8 @@ WIN = (date(2027, 6, 1), date(2027, 6, 30))  # חלון בדיקה בתוך הש
 D1 = date(2027, 6, 14)
 
 ALLOWED_KEYS = {"id", "kind", "type", "type_label", "title", "date", "time", "group", "group_type", "group_id", "tab",
-                "specialization", "is_new", "moved", "duration_minutes", "teacher_name", "description", "work_period"}
+                "specialization", "is_new", "moved", "duration_minutes", "teacher_name", "description", "work_period",
+                "pending"}  # pending: השלמה שממתינה לאישור המרכזת – באפור (M4)
 
 
 def _user(db, username) -> User:
@@ -114,13 +115,11 @@ def _placed(db, st: Student, slot: MakeupSlot, status=MRStatus.placed) -> tuple[
     debt = Debt(student_id=st.id, event_id=orig.id, reason=DebtReason.absent)
     db.add(debt)
     db.flush()
-    mr = MakeupRequest(debt_id=debt.id, attempt_no=1, status=MRStatus.awaiting_session_choice, slot_id=slot.id)
+    # M4: placed, או awaiting_eligibility = ממתינה לאישור המרכזת עם יום (באפור)
+    mr = MakeupRequest(debt_id=debt.id, attempt_no=1, slot_id=slot.id,
+                       status=MRStatus.awaiting_eligibility if status == MRStatus.awaiting_eligibility
+                       else MRStatus.placed)
     db.add(mr)
-    db.flush()
-    for s in (MRStatus.awaiting_placement, MRStatus.placed):
-        mr.status = s
-        if s == status:
-            break
     db.flush()
     return orig, mr
 
@@ -148,13 +147,17 @@ def test_her_placement_appears_as_her_exam_with_makeup_suffix(tx):
     assert f"slot-{slot.id}" not in _ids(items, "makeup_general")
 
 
-def test_placement_not_yet_approved_is_only_a_general_session(tx):
+def test_request_not_yet_approved_appears_grey(tx):
+    """M4 (הצעה §4): עד שהמרכזת מאשרת, היום שבחרה מוצג אצלה באפור (pending), ולא כמועד כללי."""
     st = _me(tx)
     slot = _session(tx)
-    _, mr = _placed(tx, st, slot, status=MRStatus.awaiting_placement)
+    _, mr = _placed(tx, st, slot, status=MRStatus.awaiting_eligibility)
     items = _items(tx, st)
-    assert f"mk-{mr.id}" not in _ids(items, "makeup_mine")
-    assert f"slot-{slot.id}" in _ids(items, "makeup_general")
+    mine = next(i for i in items if i["id"] == f"mk-{mr.id}")
+    assert mine["pending"] is True
+    assert f"slot-{slot.id}" not in _ids(items, "makeup_general")
+    _, placed = _placed(tx, st, _session(tx))
+    assert next(i for i in _items(tx, st) if i["id"] == f"mk-{placed.id}")["pending"] is False
 
 
 def test_another_students_placement_is_not_hers(tx):

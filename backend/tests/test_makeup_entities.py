@@ -16,6 +16,7 @@ from app.models import (
     can_transition_session,
 )
 from app.services import makeup as mk
+from app.services import makeup_placement as placement
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 D, R, S = DebtStatus, MRStatus, SlotStatus
@@ -28,16 +29,15 @@ DUTY_ALLOWED = {  # UML §10.4
     D.in_progress: {D.open, D.closed_passed, D.closed_manual, D.cancelled},
     D.closed_passed: set(), D.closed_manual: set(), D.cancelled: set(),
 }
-ACTIVE = {R.awaiting_eligibility, R.awaiting_session_choice, R.awaiting_exception, R.awaiting_placement, R.placed}
-REQUEST_ALLOWED = {  # UML §10.5 + ביטול מכל מצב פעיל כשהחובה מתבטלת או נסגרת (עסקי §7.1.2)
-    None: {R.awaiting_eligibility, R.awaiting_session_choice},
-    R.awaiting_eligibility: {R.eligibility_rejected, R.awaiting_session_choice, R.cancelled},
-    R.awaiting_session_choice: {R.awaiting_placement, R.awaiting_exception, R.cancelled},
-    R.awaiting_exception: {R.awaiting_placement, R.awaiting_session_choice, R.cancelled},
-    R.awaiting_placement: {R.placed, R.awaiting_session_choice, R.cancelled},
+ACTIVE = {R.awaiting_eligibility, R.awaiting_session_choice, R.placed}
+REQUEST_ALLOWED = {  # UML §10.5 אחרי M4 (החלטה 311): בקשה בשלב אחד, אישור המרכזת משבץ, בלי אישור מזכירה וחריגה
+    None: {R.awaiting_eligibility, R.awaiting_session_choice, R.placed},
+    R.awaiting_eligibility: {R.eligibility_rejected, R.awaiting_session_choice, R.placed, R.expired, R.cancelled},
+    R.awaiting_session_choice: {R.placed, R.cancelled},
+    R.awaiting_exception: set(), R.awaiting_placement: set(),  # לא בשימוש מאז M4
     R.placed: {R.passed, R.failed, R.no_show, R.awaiting_session_choice, R.cancelled},
     R.no_show: {R.awaiting_session_choice},
-    R.eligibility_rejected: set(), R.passed: set(), R.failed: set(), R.cancelled: set(),
+    R.eligibility_rejected: set(), R.passed: set(), R.failed: set(), R.cancelled: set(), R.expired: set(),
 }
 SESSION_ALLOWED = {  # עסקי §10: פורסם / שונה / בוטל / התקיים – ממתין לתוצאות / הושלם
     None: {S.published},
@@ -117,7 +117,7 @@ def test_status_values_are_those_of_the_spec():
     # §4.6 + "ממתינה לאישור חריגה" מתרשים UML §10.5
     assert {m.value for m in MRStatus} == {
         "awaiting_eligibility", "eligibility_rejected", "awaiting_session_choice", "awaiting_exception",
-        "awaiting_placement", "placed", "passed", "failed", "no_show", "cancelled"}
+        "awaiting_placement", "placed", "passed", "failed", "no_show", "cancelled", "expired"}  # expired: M4
     assert {m.value for m in SlotStatus} == {"published", "changed", "cancelled", "held", "completed"}
     from app.models import CallPref
     assert {m.value for m in CallPref} == {"2_days", "1_day", "morning", "none"}
@@ -160,9 +160,10 @@ def test_every_allowed_transition_can_be_assigned():
     (Debt, D.closed_passed, D.open),  # נסגרה – עברה היא מצב סופי
     (Debt, D.cancelled, D.open),  # בוטלה – סופי
     (Debt, D.open, D.closed_passed),  # "עברה" רק מתוך "בתהליך"
-    (MakeupRequest, R.awaiting_eligibility, R.placed),  # אין דילוג על בחירת מועד ואישור שיבוץ
-    (MakeupRequest, R.awaiting_session_choice, R.placed),  # אין שיבוץ בלי אישור המזכירות
-    (MakeupRequest, R.awaiting_placement, R.passed),  # תוצאה רק למשובצת
+    (MakeupRequest, R.awaiting_eligibility, R.passed),  # תוצאה רק למשובצת
+    (MakeupRequest, R.awaiting_session_choice, R.awaiting_placement),  # אין אישור שיבוץ של המזכירות (M4)
+    (MakeupRequest, R.awaiting_session_choice, R.awaiting_exception),  # אין חריגה (M4)
+    (MakeupRequest, R.expired, R.awaiting_eligibility),  # פגה ← בקשה חדשה
     (MakeupRequest, R.failed, R.awaiting_session_choice),  # לא עברה ← ניסיון חדש, לא אותה בקשה
     (MakeupRequest, R.eligibility_rejected, R.awaiting_session_choice),
     (MakeupRequest, R.no_show, R.placed),
@@ -178,7 +179,7 @@ def test_illegal_transition_raises(cls, old, new):
 
 
 @pytest.mark.parametrize("cls,first", [
-    (Debt, D.in_progress), (MakeupRequest, R.placed), (MakeupRequest, R.passed), (MakeupSlot, S.held),
+    (Debt, D.in_progress), (MakeupRequest, R.passed), (MakeupRequest, R.expired), (MakeupSlot, S.held),
 ])
 def test_entity_cannot_be_born_in_a_late_status(cls, first):
     with pytest.raises(InvalidMakeupTransition):
@@ -225,9 +226,15 @@ def test_request_and_session_transitions_are_recorded(tx):
 
 # ---------- כללים עסקיים ----------
 
-def test_absent_or_failed_duty_starts_open_without_request(tx):
-    d = _fresh_duty(tx, DebtReason.failed)
+def test_absent_duty_starts_open_without_request(tx):
+    d = _fresh_duty(tx, DebtReason.absent)
     assert d.status == D.open and d.requests == []
+
+
+def test_failed_duty_starts_with_an_automatic_request(tx):
+    """M4 (הצעה §4): "לא עברה" משובצת אוטומטית ליום הבא בתור, ואם אין – בקשה ב"לבחור מועד" (החלטה 318)."""
+    d = _fresh_duty(tx, DebtReason.failed)
+    assert d.status == D.in_progress and [r.status for r in d.requests] in ([R.placed], [R.awaiting_session_choice])
 
 
 def test_postponement_duty_starts_with_request_choosing_a_session(tx):
@@ -279,9 +286,9 @@ def _placed(tx, d=None):
     mk.decide_eligibility(tx, [mr], mk.subject_coordinator(tx, d), True, None)
     s = _session(tx)
     s.events = [d.event]
-    mk.pick_slot(tx, mr, s, sec)
-    mk.approve_assignment(tx, mr, sec)
-    assert mr.status == R.placed and mr.placement_approved_by_id == sec.id and mr.placement_approved_at
+    tx.flush()
+    placement.pick(tx, mr, s, sec)  # M4: אחרי אישור המרכזת – שיבוץ בלי אישור מזכירה
+    assert mr.status == R.placed and mr.slot_id == s.id
     return d, mr, sec
 
 
@@ -313,8 +320,8 @@ def test_no_show_keeps_eligibility_and_returns_to_session_choice(tx):
     assert list(zip(old, new))[-2:] == [("placed", "no_show"), ("no_show", "awaiting_session_choice")]
 
 
-def test_third_makeup_on_a_day_waits_for_exception(tx):
-    """BR-16: עד שני מבחני השלמה ביום; שלישי – ממתינה לאישור חריגה של מרכזת המבחן."""
+def test_third_makeup_on_a_day_is_blocked(tx):
+    """הצעה §6.3: עד שתי השלמות ביום. יום עם שתיים לא ניתן לבחירה, ואין בקשת חריגה (M4, החלטה 313)."""
     sec = _user(tx, "sara")
     day = _session(tx, days=25)
     first = _fresh_duty(tx)
@@ -327,31 +334,14 @@ def test_third_makeup_on_a_day_waits_for_exception(tx):
         if not tx.query(Debt).filter_by(student_id=student.id, event_id=e.id).first():
             duties.append(mk.create_debt(tx, student, e, DebtReason.absent, sec))
     day.events = [d.event for d in duties]
-    reqs = []
-    for d in duties:
-        mr = mk.open_requests(tx, [d], sec)[0]
-        mk.decide_eligibility(tx, [mr], mk.subject_coordinator(tx, d), True, None)
-        mk.pick_slot(tx, mr, day, sec)
-        reqs.append(mr)
-    assert [r.status for r in reqs] == [R.awaiting_placement, R.awaiting_placement, R.awaiting_exception]
-    ex = tx.query(ExceptionRequest).filter_by(request_id=reqs[2].id).one()
-    mk.decide_exception(tx, ex, mk.subject_coordinator(tx, duties[2]), False, "יותר מדי")
-    assert (reqs[2].status, reqs[2].slot_id) == (R.awaiting_session_choice, None)
-
-
-def test_exception_approved_moves_to_awaiting_placement(tx):
-    d = _fresh_duty(tx)
-    sec = _user(tx, "sara")
-    mr = mk.open_requests(tx, [d], sec)[0]
-    mk.decide_eligibility(tx, [mr], mk.subject_coordinator(tx, d), True, None)
-    s = _session(tx)
-    mr.slot_id = s.id
-    mk.set_mr_status(tx, mr, R.awaiting_exception, sec)
-    ex = ExceptionRequest(request_id=mr.id)
-    tx.add(ex)
     tx.flush()
-    mk.decide_exception(tx, ex, mk.subject_coordinator(tx, d), True, None)
-    assert mr.status == R.awaiting_placement
+    for d in duties[:2]:
+        placement.request_makeup(tx, d, day, "מחלה", None, sec)
+    with pytest.raises(Exception) as err:
+        placement.request_makeup(tx, duties[2], day, "מחלה", None, sec)
+    assert "מבחני השלמה" in str(err.value.detail)
+    assert tx.query(ExceptionRequest).count() == tx.query(ExceptionRequest).filter(
+        ExceptionRequest.status != "pending").count()
 
 
 def test_cancelling_a_duty_cancels_the_active_request(tx):
@@ -370,8 +360,8 @@ def test_manual_close_cancels_the_active_request(tx):
 
 def test_cancelled_session_releases_placements(tx):
     d, mr, sec = _placed(tx)
-    mk.set_session_status(tx, mr.slot, S.cancelled, sec, "אין מורה")
-    mk.release_slot_assignments(tx, mr.slot, sec, "המועד בוטל")
+    from app.services import makeup_sessions as ms
+    ms.cancel_session(tx, mr.slot, "אין מורה", sec)
     assert (mr.status, mr.slot_id) == (R.awaiting_session_choice, None)
 
 
@@ -447,13 +437,12 @@ def test_migration_round_trip_keeps_rows_and_values(db):
 
     with engine.connect() as c:
         before = snapshot(c, "makeup_duties", "makeup_requests", "status", "reason")
-    assert before[1].get("placed") and before[1].get("awaiting_placement")
+    assert before[1].get("placed") and before[1].get("awaiting_eligibility")
     try:
         command.downgrade(cfg, "d8f2a018c3e5")  # המיגרציה שלפני 022
         with engine.connect() as c:
             down = snapshot(c, "debts", "makeup_requests", "status", "reason")
             assert down[1].get("assigned") == before[1]["placed"]
-            assert down[1].get("pending_assignment") == before[1]["awaiting_placement"]
             assert sum(down[0].values()) == sum(before[0].values())
     finally:
         command.upgrade(cfg, "head")

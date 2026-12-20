@@ -11,29 +11,27 @@ from __future__ import annotations
 import uuid
 from typing import Iterable
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
+from ..clock import today
 from ..models import ACTIVE_MR, OPEN_DEBT, Debt, DebtReason, DebtStatus, MakeupRequest, MRStatus, Notification, User
 from ..security import active_substitute, bad
 from . import app_settings
 from .history import record
-from .makeup import active_request, default_call_pref, set_debt_status, set_mr_status, subject_coordinator
-from .notify import mark_handled, notify
+from .makeup import active_request, default_call_pref, set_debt_status, subject_coordinator
+from .notify import notify
 from .school_calendar import SchoolDays
 from .util import DEBT_REASON_LABEL, DEBT_REASON_STUDENT, MR_STATUS_LABEL, fmt_time
 
 # ---------------- 028: הכרטיס של התלמידה ----------------
 
 NO_REQUEST = ("טרם הוגשה בקשה", "request")
-# הסטטוסים של 3א בניסוח שפונה לתלמידה (עסקי §7.2.1 #3), והפעולה הבאה בכרטיס.
-# request = הגשת בקשה, pick = בחירת מועד, assigned = פרטי השיבוץ (צינתוק, בקשת שינוי). None = אין מה לעשות כרגע.
+# הסטטוסים בניסוח שפונה לתלמידה (עסקי §7.2.1 #3), והפעולה הבאה בכרטיס (M4, החלטה 320).
+# request = כפתור "השלמה" (יום וסיבה), pending = ממתינה לאישור המרכזת (היום באפור; אפשר להחליף יום או לבטל),
+# pick = בחירת יום, assigned = פרטי השיבוץ (צינתוק, החלפת יום, ביטול).
 STUDENT_STATUS: dict[MRStatus, tuple[str, str | None]] = {
-    MRStatus.awaiting_eligibility: ("ממתינה לאישור המרכזת", None),
-    MRStatus.awaiting_session_choice: ("אפשר לבחור מועד", "pick"),
-    MRStatus.awaiting_exception: ("ממתינה לאישור המרכזת", None),  # מבחן שלישי ביום (BR-16, החלטה 172)
-    MRStatus.awaiting_placement: ("ממתינה לאישור המזכירות", None),
+    MRStatus.awaiting_eligibility: ("ממתינה לאישור המרכזת", "pending"),
+    MRStatus.awaiting_session_choice: ("אפשר לבחור יום השלמה", "pick"),
     MRStatus.placed: ("שובצת", "assigned"),
 }
 RESULT_LABEL = {"passed": "עברה", "failed": "לא עברה", "no_show": "לא הגיעה"}
@@ -42,7 +40,11 @@ RESULT_LABEL = {"passed": "עברה", "failed": "לא עברה", "no_show": "ל�
 def student_status(debt: Debt) -> tuple[str, str | None]:
     """המיפוי היחיד מהסטטוס הפנימי לניסוח לתלמידה ולפעולה הבאה. חובה בלי בקשה פעילה: אפשר להגיש בקשה."""
     a = active_request(debt)
-    return NO_REQUEST if a is None else STUDENT_STATUS[a.status]
+    if a is None:
+        return NO_REQUEST
+    if a.status == MRStatus.awaiting_eligibility and a.see_me_at is not None:
+        return ("המרכזת מבקשת שתגשי אליה", "pending")
+    return STUDENT_STATUS[a.status]
 
 
 def open_duties(db: Session, student_id: int) -> list[Debt]:
@@ -52,22 +54,30 @@ def open_duties(db: Session, student_id: int) -> list[Debt]:
 
 
 def duty_card(db: Session, d: Debt) -> dict:
-    """כרטיס חובה לתלמידה (עסקי §7.2.1 #1). בלי היסטוריית ניסיונות ובלי נימוקים פנימיים."""
-    from ..models import SlotChangeRequest
+    """כרטיס חובה לתלמידה (עסקי §7.2.1 #1). בלי היסטוריית ניסיונות ובלי נימוקים פנימיים.
+    slot.pending = היום עוד לא אושר (מוצג באפור, הצעה §4)."""
+    from .makeup_placement import approval_mode, needs_approval, pending_change
+    from .coordinator_prefs import APPROVAL_IN_PERSON
     label, action = student_status(d)
     a = active_request(d)
     card = {"id": d.id, "subject": d.subject.name if d.subject else d.event.title, "event": d.event.title,
             "event_date": d.event.date.isoformat(), "reason": DEBT_REASON_STUDENT[d.reason.value],
             "reason_code": d.reason.value, "status": a.status.value if a else None, "status_label": label,
             "next_action": action, "attempts": len(d.requests),
-            "request_opened_at": a.created_at.isoformat() if a else None, "request_id": a.id if a else None}
-    if a and a.status in (MRStatus.placed, MRStatus.awaiting_placement, MRStatus.awaiting_exception) and a.slot:
-        card["slot"] = {"date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time)}
+            "request_opened_at": a.created_at.isoformat() if a else None, "request_id": a.id if a else None,
+            "needs_approval": needs_approval(d),
+            "in_person": needs_approval(d) and approval_mode(db, d) == APPROVAL_IN_PERSON,
+            "request_reason": a.request_reason if a else None}
+    if a and a.status in (MRStatus.placed, MRStatus.awaiting_eligibility) and a.slot:
+        card["slot"] = {"id": a.slot.id, "date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time),
+                        "pending": a.status != MRStatus.placed}
     if a and a.status == MRStatus.placed and a.slot:
         card["call_pref"] = a.call_pref.value
         card["can_request_change"] = (a.slot.date - today()).days >= 1
-        card["change_request_pending"] = db.query(SlotChangeRequest).filter_by(
-            request_id=a.id, status="pending").first() is not None
+        cr = pending_change(db, a)
+        card["change_request_pending"] = cr is not None
+        if cr is not None and cr.new_slot is not None:
+            card["change_to"] = {"date": cr.new_slot.date.isoformat(), "time": fmt_time(cr.new_slot.time)}
     return card
 
 
@@ -160,7 +170,10 @@ def queue_row(db: Session, mr: MakeupRequest, sd: SchoolDays | None = None) -> d
             "previous": previous_attempts(mr), "opened_by": mr.opened_by.full_name if mr.opened_by else None,
             "by_secretary": mr.opened_by is not None and mr.opened_by.student_id != st.id,
             "created_at": mr.created_at.isoformat(), "waiting_school_days": waiting,
-            "overdue": waiting >= app_settings.get("makeups.eligibility_reminder_days", db)}
+            "overdue": waiting >= app_settings.get("makeups.eligibility_reminder_days", db),
+            # M4: היום והסיבה שהתלמידה בחרה, ו"תגשי אליי"
+            "slot": {"id": mr.slot.id, "date": mr.slot.date.isoformat(), "time": fmt_time(mr.slot.time)} if mr.slot else None,
+            "request_reason": mr.request_reason, "see_me": mr.see_me_at is not None}
 
 
 def eligibility_queue(db: Session, subject_ids: set[int], owner_ids: set[int]) -> list[MakeupRequest]:
@@ -174,34 +187,10 @@ def eligibility_queue(db: Session, subject_ids: set[int], owner_ids: set[int]) -
 def decide_eligibility(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None) -> None:
     """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה (עסקי §7.1.3 #3).
 
-    באישור: "אפשר לבחור מועד" והתראה לתלמידה. בדחייה: הנימוק נשמר (eligibility_note והיסטוריה), וההתראה
-    לתלמידה בלי הנימוק (§12 #14). החובה חוזרת ל"פתוחה" (החלטה 173). התזכורת על הבקשה מסומנת "טופל".
+    מאז M4 זה אישור בקשת ההשלמה עצמה (יום וסיבה): באישור – שובצה ליום שבחרה (makeup_placement.decide).
     """
-    note = (note or "").strip() or None
-    if not approve:
-        if note is None:
-            bad("דחייה מחייבת נימוק")
-        if len(mrs) != 1:
-            bad("דחייה – בקשה אחת בכל פעם")
-    for mr in mrs:
-        if mr.status != MRStatus.awaiting_eligibility:
-            raise HTTPException(409, "הבקשה כבר טופלה")
-    for mr in mrs:
-        mr.eligibility_by_id = actor.id
-        mr.eligibility_at = now()
-        mr.eligibility_note = note
-        title = mr.debt.event.title
-        if approve:
-            set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, note)
-            notify(db, mr.debt.student, "eligibility", f"הזכאות להשלמה ב{title} אושרה",
-                   body="אפשר לבחור מועד", link="/me/makeups", action_label="לבחירת מועד")
-        else:
-            set_mr_status(db, mr, MRStatus.eligibility_rejected, actor, note)
-            if mr.debt.status == DebtStatus.in_progress:
-                set_debt_status(db, mr.debt, DebtStatus.open, actor)
-            notify(db, mr.debt.student, "eligibility", f"בקשת ההשלמה ב{title} לא אושרה",
-                   body="לפרטים אפשר לפנות למזכירות", link="/me/makeups")
-        mark_handled(db, "makeup_request", mr.id, actor, kind="eligibility_reminder")
+    from .makeup_placement import decide
+    decide(db, mrs, actor, approve, note)
 
 
 # ---------------- 048: תזכורת ----------------

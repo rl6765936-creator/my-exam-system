@@ -75,12 +75,12 @@ def _debt_with(status: DebtStatus, *request_statuses: MRStatus) -> Debt:
     ((), "טרם הוגשה בקשה", "request"),
     ((MRStatus.eligibility_rejected,), "טרם הוגשה בקשה", "request"),
     ((MRStatus.failed,), "טרם הוגשה בקשה", "request"),
-    ((MRStatus.awaiting_eligibility,), "ממתינה לאישור המרכזת", None),
-    ((MRStatus.awaiting_session_choice,), "אפשר לבחור מועד", "pick"),
-    ((MRStatus.awaiting_exception,), "ממתינה לאישור המרכזת", None),
-    ((MRStatus.awaiting_placement,), "ממתינה לאישור המזכירות", None),
+    # M4 (החלטה 320): ממתינה לאישור – אפשר להחליף יום או לבטל; אין יותר "ממתינה לאישור המזכירות"
+    ((MRStatus.awaiting_eligibility,), "ממתינה לאישור המרכזת", "pending"),
+    ((MRStatus.awaiting_session_choice,), "אפשר לבחור יום השלמה", "pick"),
+    ((MRStatus.expired,), "טרם הוגשה בקשה", "request"),
     ((MRStatus.placed,), "שובצת", "assigned"),
-    ((MRStatus.failed, MRStatus.awaiting_eligibility), "ממתינה לאישור המרכזת", None),
+    ((MRStatus.failed, MRStatus.awaiting_eligibility), "ממתינה לאישור המרכזת", "pending"),
 ])
 def test_student_status_is_one_mapping(statuses, label, action):
     """הסטטוסים בניסוח לתלמידה ממופים מהסטטוסים הפנימיים בפונקציה אחת (עסקי §7.2.1 #3)."""
@@ -135,7 +135,7 @@ def test_student_opens_one_request_per_duty_with_shared_batch(client, as_, db):
     assert {x.opened_by_id for x in reqs} == {_user(db, STUDENT).id}
     assert db.get(Debt, a.id).status == DebtStatus.in_progress
     card = _card(client, as_, a.id)
-    assert card["status_label"] == "ממתינה לאישור המרכזת" and card["next_action"] is None
+    assert card["status_label"] == "ממתינה לאישור המרכזת" and card["next_action"] == "pending"
     assert card["attempts"] == 1 and card["request_opened_at"]
 
 
@@ -153,7 +153,7 @@ def test_no_second_request_while_one_is_active(client, as_, db):
 def test_postponement_duty_needs_no_request(client, as_, db):
     d = _duty(db, reason=DebtReason.postponement_approved)
     card = _card(client, as_, d.id)
-    assert card["status_label"] == "אפשר לבחור מועד" and card["next_action"] == "pick"
+    assert card["status_label"] == "אפשר לבחור יום השלמה" and card["next_action"] == "pick"
     assert card["reason"] == "דחייה מאושרת"
     r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [d.id]})
     assert r.status_code == 400
@@ -272,7 +272,6 @@ def test_queue_shows_previous_attempts_and_results(client, as_, db):
     mr_svc.decide_eligibility(db, [first], _user(db, COORD), True, None)
     # ניסיון ראשון: שובצה ולא עברה
     first.slot_id = None
-    mk.set_mr_status(db, first, MRStatus.awaiting_placement, _user(db, SEC))
     mk.set_mr_status(db, first, MRStatus.placed, _user(db, SEC))
     mk.set_result(db, first, "failed", _user(db, SEC))
     db.commit()
@@ -299,7 +298,8 @@ def test_bulk_approve(client, as_, db):
         n = db.query(Notification).filter_by(student_id=a.student_id, kind="eligibility").order_by(
             Notification.id.desc()).first()
         assert n is not None and "אושרה" in n.title
-    assert _card(client, as_, a.id)["status_label"] == "אפשר לבחור מועד"
+    # בקשה בלי יום (נפתחה במסלול הישן): באישור – בוחרת יום בלי אישור נוסף
+    assert _card(client, as_, a.id)["status_label"] == "אפשר לבחור יום השלמה"
 
 
 def test_reject_needs_reason_one_at_a_time_and_student_does_not_see_it(client, as_, db):

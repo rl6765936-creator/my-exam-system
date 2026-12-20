@@ -60,6 +60,9 @@ for r in (core.router, calendar.router, events.router, makeup.router, ops.router
 app.include_router(makeup_requests.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # M3
 app.include_router(staff_calendar.router, prefix="/api", responses=errors.ERROR_RESPONSES)  # E5
 
+from .routers import event_edit  # noqa: E402  E6 (#155): תיקון פרטים, קבצים והיסטוריה לפי ישות
+app.include_router(event_edit.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
 
 @app.on_event("startup")
 def _start_scheduler():

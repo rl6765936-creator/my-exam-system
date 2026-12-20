@@ -9,15 +9,16 @@ from sqlalchemy.orm import Session
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    Call, CallItem, Debt, DebtStatus, Event, ExceptionRequest, GradReminder, GradReminderRecipient, GradStatus,
-    MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotChangeRequest, Student,
+    Call, CallItem, Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
+    MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, Student,
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, acting_ids, bad, forbid, has_role, in_coordinator_scope, is_secretary, my_subject_ids,
+    STAFF, bad, forbid, has_role, in_coordinator_scope, is_secretary, my_subject_ids,
     require_roles, scope_filter,
 )
 from ..services import makeup as mk
+from ..services import makeup_placement as placement
 from .makeup_sessions import session_out
 from ..services.history import record
 from ..services.importer import template_xlsx
@@ -107,21 +108,7 @@ def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get
 
 
 # ---------------- חריגות (034) ----------------
-
-class DecideIn(BaseModel):
-    approve: bool
-    note: str | None = None
-
-
-@router.post("/exceptions/{xid}/decide")
-def exception_decide(xid: int, body: DecideIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
-    ex = db.get(ExceptionRequest, xid)
-    if ex is None or ex.approver_id not in acting_ids(db, user):
-        forbid()
-    mk.decide_exception(db, ex, user, body.approve, body.note)
-    db.commit()
-    return {"ok": True}
-
+# אין יותר בקשת חריגה למבחן שלישי ביום: יום מלא פשוט לא ניתן לבחירה (M4, החלטה 313).
 
 # ---------------- מועדי השלמה ----------------
 # יצירה, צפייה, שינוי, ביטול, הערות וטופס מבחן: routers/makeup_sessions.py (/makeup-sessions, M2 #147).
@@ -179,39 +166,11 @@ def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(
 
 
 # ---------------- שיבוצים (033, 035) ----------------
-
-@router.get("/assignments")
-def pending_assignments(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    out = []
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_placement).all():
-        ex = mk.pending_exception(db, mr)
-        out.append({**mr_out(mr), "student": mr.debt.student.full_name, "event": mr.debt.event.title,
-                    "clean": ex is None, "exception": None if ex is None else {"status": ex.status, "reason": ex.reason}})
-    changes = [{"id": r.id, "kind": r.kind, "reason": r.reason, "student": r.request.debt.student.full_name,
-                "event": r.request.debt.event.title,
-                "slot": {"date": r.request.slot.date.isoformat(), "time": fmt_time(r.request.slot.time)} if r.request.slot else None}
-               for r in db.query(SlotChangeRequest).filter(SlotChangeRequest.status == "pending").all()]
-    return {"assignments": out, "changes": changes}
+# אין אישור שיבוץ של המזכירות (M4, החלטה 311). החלפת יום וביטול עוברים למרכזת: routers/makeup_requests.py.
 
 
 class IdsIn(BaseModel):
     ids: list[int]
-
-
-@router.post("/assignments/approve")
-def approve_assignments(body: IdsIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    for mr in db.query(MakeupRequest).filter(MakeupRequest.id.in_(body.ids)).all():
-        mk.approve_assignment(db, mr, user)
-    db.commit()
-    return {"ok": True}
-
-
-@router.post("/slot-changes/{rid}/decide")
-def slot_change_decide(rid: int, body: DecideIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    r = db.get(SlotChangeRequest, rid)
-    mk.decide_slot_change(db, r, user, body.approve)
-    db.commit()
-    return {"ok": True}
 
 
 # ---------------- צינתוק (042) ----------------
@@ -276,14 +235,13 @@ class RegisterIn(BaseModel):
 
 @router.post("/graduates/{sid}/assign")
 def grad_assign(sid: int, body: RegisterIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """בוגרת: המזכירות בוחרת מועד ומשבצת בפעולה אחת (045)."""
+    """בוגרת: המזכירות בוחרת יום ומשבצת בפעולה אחת (045). רק בקשה שכבר אושרה (לבחור מועד)."""
     mr = db.get(MakeupRequest, body.request_id)
     if mr is None or mr.debt.student_id != sid:
         bad("בקשה לא נמצאה")
-    slot = db.get(MakeupSlot, body.slot_id)
-    res = mk.pick_slot(db, mr, slot, user)
-    if not res["exception"]:
-        mk.approve_assignment(db, mr, user)
+    if mr.status != MRStatus.awaiting_session_choice:
+        bad("אפשר לשבץ רק בקשה שאושרה וממתינה ליום")
+    res = placement.pick(db, mr, db.get(MakeupSlot, body.slot_id), user)
     db.commit()
     return {"ok": True, **res}
 
@@ -291,8 +249,9 @@ def grad_assign(sid: int, body: RegisterIn, user: User = Depends(SEC), db: Sessi
 @router.get("/debts/{did}/slots")
 def debt_slots(did: int, user: User = Depends(require_roles(Role.secretary)), db: Session = Depends(get_db)):
     d = db.get(Debt, did)
-    return [{"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time),
-             "needs_approval": len(mk.makeups_on_day(db, d.student_id, s.date)) >= 2} for s in mk.slots_for(db, d)]
+    if d is None:
+        raise HTTPException(404, "לא נמצא")
+    return placement.slot_options(db, d)
 
 
 @router.post("/graduates/{sid}/certificate")
@@ -344,12 +303,10 @@ class NoteIn(BaseModel):
 
 @router.post("/students/{sid}/notes")
 def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role.management)), db: Session = Depends(get_db)):
-    """מגיעה למרכזות של המקצועות שבהם יש לה חוסרים, בסיכום היומי."""
-    from ..services.after_exam import missing_for_student
+    """מגיעה למרכזות של המקצועות שבהם יש לה חובות, בסיכום היומי."""
     s = db.get(Student, sid)
     db.add(Note(author_id=user.id, target_type="student", target_id=sid, text=body.text))
-    subj_ids = {m["subject_id"] for m in missing_for_student(db, sid) if m["subject_id"]}
-    subj_ids |= {d.subject_id for d in db.query(Debt).filter(Debt.student_id == sid).all() if d.subject_id}
+    subj_ids = {d.subject_id for d in db.query(Debt).filter(Debt.student_id == sid).all() if d.subject_id}
     coords = {x.coordinator_id for x in db.query(Subject).filter(Subject.id.in_(subj_ids)).all() if x.coordinator_id}
     for cid in coords:
         notify(db, db.get(User, cid), "management_note", f"הערת הנהלה על {s.full_name}", body=body.text,

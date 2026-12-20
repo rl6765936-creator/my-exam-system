@@ -98,7 +98,8 @@ def board_items(db: Session, st: Student, start: date, end: date) -> list[dict]:
     mine: set[int] = set()
     placed = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
               .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
-              .filter(Debt.student_id == st.id, MakeupRequest.status == MRStatus.placed,
+              .filter(Debt.student_id == st.id,
+                      MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_eligibility]),
                       MakeupSlot.status != SlotStatus.cancelled, MakeupSlot.date.between(start, end)).all())
     for mr in placed:
         slot, orig = mr.slot, mr.debt.event
@@ -107,7 +108,8 @@ def board_items(db: Session, st: Student, start: date, end: date) -> list[dict]:
         # כמבחן שלה: שם המבחן המקורי עם "- השלמה", ובלשונית של הקבוצה של המבחן המקורי (החלטה 241)
         items.append({"id": f"mk-{mr.id}", "kind": "makeup_mine", "type": "makeup", "type_label": "מבחן השלמה",
                       "title": orig.title + MAKEUP_SUFFIX, "date": slot.date.isoformat(), "time": fmt_time(slot.time),
-                      **_group_fields(db, orig)})
+                      # M4: עד שהמרכזת מאשרת, היום מוצג באפור (הצעה §4)
+                      "pending": mr.status == MRStatus.awaiting_eligibility, **_group_fields(db, orig)})
 
     for s in (db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status.in_(VISIBLE_SESSION))
               .order_by(MakeupSlot.date, MakeupSlot.time).all()):

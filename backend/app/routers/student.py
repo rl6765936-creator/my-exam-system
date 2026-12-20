@@ -1,11 +1,11 @@
-"""צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי, החוסרים והתוצאות (089–103)."""
+"""צד התלמידה: הלוח שלי, פרטי אירוע, בקשת דחייה, ההשלמות שלי והתוצאות (089–103)."""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from ..clock import now, today
+from ..clock import now
 from ..db import get_db
 from ..models import (
     CallPref, Debt, Event, EventStatus, MakeupSlot, MRStatus, PostponeRequest, PostponeStatus, Role,
@@ -14,12 +14,12 @@ from ..models import (
 from ..security import bad, forbid, require_roles
 from ..services import coordinator_prefs
 from ..services import makeup as mk
+from ..services import makeup_placement as placement
 from ..services import student_calendar as cal
 from ..services.after_exam import (
-    cancel_postpone, missing_for_student, my_results, postpone_state, submit_postpone,
+    cancel_postpone, my_results, postpone_state, submit_postpone,
 )
-from ..services.school_calendar import school_year_bounds
-from ..services.util import POSTPONE_STATUS_LABEL, fmt_time
+from ..services.util import POSTPONE_STATUS_LABEL
 
 router = APIRouter(prefix="/me")
 STUDENT = require_roles(Role.student, Role.secretary)
@@ -59,6 +59,7 @@ class BoardItemOut(BaseModel):
     specialization: str | None = None  # לתגית ההתמחות בלשונית "הכול"
     is_new: bool = False
     moved: bool = False
+    pending: bool = False  # מבחן השלמה שעוד ממתין לאישור המרכזת – באפור (M4)
     duration_minutes: int | None = None
     teacher_name: str | None = None
     description: str | None = None
@@ -165,14 +166,33 @@ def my_requests(user: User = Depends(require_roles(Role.student)), db: Session =
 # כרטיסי החובות (GET /me/duties) ופתיחת בקשה (POST /makeup-requests): routers/makeup_requests.py (M3).
 
 
-@router.get("/makeups/{did}/slots")
-def slots_for_debt(did: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+def _my_debt(db: Session, user: User, did: int) -> Debt:
     d = db.get(Debt, did)
     if d is None or d.student_id != user.student_id:
         forbid()
-    return [{"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time),
-             "needs_approval": len(mk.makeups_on_day(db, d.student_id, s.date)) >= 2}
-            for s in mk.slots_for(db, d)]
+    return d
+
+
+@router.get("/makeups/{did}/slots")
+def slots_for_debt(did: int, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
+    """ימי ההשלמה האפשריים לחובה (רק כאלה שכוללים את המבחן). יום מלא מסומן full ולא ניתן לבחירה (M4)."""
+    return placement.slot_options(db, _my_debt(db, user, did))
+
+
+class MakeupRequestIn(BaseModel):
+    slot_id: int
+    reason: str | None = None  # מהרשימה (postponement.reasons)
+    reason_text: str | None = None  # סיבה חופשית, או פירוט ל"אחר"
+
+
+@router.post("/makeups/{did}/request")
+def request_makeup(did: int, body: MakeupRequestIn, user: User = Depends(require_roles(Role.student)),
+                   db: Session = Depends(get_db)):
+    """כפתור "השלמה": יום וסיבה בשלב אחד (M4, הצעה §4). "נעדרה" – ממתינה לאישור המרכזת; אחרת – שובצה."""
+    d = _my_debt(db, user, did)
+    mr = placement.request_makeup(db, d, db.get(MakeupSlot, body.slot_id), body.reason, body.reason_text, user)
+    db.commit()
+    return {"request_id": mr.id, "status": mr.status.value}
 
 
 class PickIn(BaseModel):
@@ -181,13 +201,27 @@ class PickIn(BaseModel):
 
 @router.post("/makeups/{did}/pick")
 def pick(did: int, body: PickIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    d = db.get(Debt, did)
-    if d is None or d.student_id != user.student_id:
-        forbid()
-    a = mk.active_request(d)
+    """בחירת יום או החלפת יום לבקשה פעילה. שיבוץ שהמרכזת אישרה – ההחלפה עוברת לאישורה (החלטה 317)."""
+    a = mk.active_request(_my_debt(db, user, did))
     if a is None:
         bad("אין בקשה פעילה")
-    res = mk.pick_slot(db, a, db.get(MakeupSlot, body.slot_id), user)
+    res = placement.pick(db, a, db.get(MakeupSlot, body.slot_id), user)
+    db.commit()
+    return res
+
+
+class WithdrawIn(BaseModel):
+    reason: str | None = None
+
+
+@router.post("/makeups/{did}/withdraw")
+def withdraw(did: int, body: WithdrawIn, user: User = Depends(require_roles(Role.student)),
+             db: Session = Depends(get_db)):
+    """ביטול: בקשת החלפה שממתינה, בקשה שממתינה לאישור, או שיבוץ (שיבוץ מאושר – באישור המרכזת, עם סיבה)."""
+    a = mk.active_request(_my_debt(db, user, did))
+    if a is None:
+        bad("אין בקשה פעילה")
+    res = placement.withdraw(db, a, user, body.reason)
     db.commit()
     return res
 
@@ -198,39 +232,12 @@ class CallPrefIn(BaseModel):
 
 @router.post("/makeups/{did}/call-pref")
 def call_pref(did: int, body: CallPrefIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    d = db.get(Debt, did)
-    if d is None or d.student_id != user.student_id:
-        forbid()
-    a = mk.active_request(d)
+    a = mk.active_request(_my_debt(db, user, did))
     if a is None or a.status != MRStatus.placed:
         bad("אפשר לבחור מועד צינתוק אחרי השיבוץ")
     mk.set_call_pref(db, a, body.pref)
     db.commit()
     return {"ok": True}
-
-
-class ChangeIn(BaseModel):
-    kind: str
-    reason: str
-
-
-@router.post("/makeups/{did}/change")
-def change_request(did: int, body: ChangeIn, user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    d = db.get(Debt, did)
-    if d is None or d.student_id != user.student_id:
-        forbid()
-    a = mk.active_request(d)
-    if a is None:
-        bad("אין שיבוץ")
-    mk.request_slot_change(db, a, body.kind, body.reason, user)
-    db.commit()
-    return {"ok": True}
-
-
-@router.get("/missing")
-def my_missing(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
-    ys, ye = school_year_bounds(today())
-    return missing_for_student(db, user.student_id, ys, ye)
 
 
 @router.get("/results")

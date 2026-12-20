@@ -4,14 +4,20 @@
 - POST /makeup-requests              – פתיחת בקשה לחובה אחת או כמה: התלמידה, או המזכירות בשמה (029, 030)
 - GET  /makeup-requests/eligibility  – הבקשות שממתינות לזכאות בתחום של המרכזת (031)
 - POST /makeup-requests/eligibility  – אישור מרוכז, או דחייה אחת עם נימוק (031)
+
+M4 (#153): הבקשה כוללת יום וסיבה, והאישור משבץ (החלטה 310). נוספו:
+- POST /makeup-requests/{id}/see-me            – "תגשי אליי"
+- POST /makeup-requests/changes/{id}/decide    – החלפת יום או ביטול של שיבוץ מאושר
+- GET  /makeup-requests/by-student?national_id – "חובה להגיע אליה": הבקשות של תלמידה לפי ת"ז
 """
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Debt, MakeupRequest, Role, Student, User
+from ..models import Debt, MakeupRequest, Role, SlotChangeRequest, Student, User
 from ..security import acting_ids, bad, forbid, has_role, in_coordinator_scope, my_subject_ids, require_roles
+from ..services import makeup_placement as placement
 from ..services import makeup_requests as svc
 from ..services.school_calendar import SchoolDays
 from ..services.util import CALL_PREF_LABEL, MR_STATUS_LABEL
@@ -23,8 +29,10 @@ COORD = require_roles(Role.coordinator)
 
 
 def _cards(db: Session, user: User) -> dict:
+    from ..services.makeup_placement import OTHER_REASON, reasons
     return {"cards": [svc.duty_card(db, d) for d in svc.open_duties(db, user.student_id)],
-            "call_options": [{"value": k, "label": v} for k, v in CALL_PREF_LABEL.items()]}
+            "call_options": [{"value": k, "label": v} for k, v in CALL_PREF_LABEL.items()],
+            "reasons": reasons(db), "other_reason": OTHER_REASON}
 
 
 @router.get("/me/duties")
@@ -106,3 +114,51 @@ def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD), db: Ses
     svc.decide_eligibility(db, mrs, user, body.approve, body.note)
     db.commit()
     return {"ok": True, "count": len(mrs)}
+
+
+# ---------------- M4: "תגשי אליי", החלפת יום, חיפוש לפי ת"ז ----------------
+
+def _coord_request(db: Session, user: User, rid: int) -> MakeupRequest:
+    mr = db.get(MakeupRequest, rid)
+    if mr is None:
+        raise HTTPException(404, "בקשה לא נמצאה")
+    if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
+        forbid("הבקשה אינה במקצוע שלך")
+    return mr
+
+
+@router.post("/makeup-requests/{rid}/see-me")
+def see_me(rid: int, user: User = Depends(COORD), db: Session = Depends(get_db)):
+    """"תגשי אליי": הבקשה נשארת ממתינה, והתלמידה מקבלת הודעה להגיע למרכזת."""
+    placement.see_me(db, _coord_request(db, user, rid), user)
+    db.commit()
+    return {"ok": True}
+
+
+class ChangeDecideIn(BaseModel):
+    approve: bool
+    note: str | None = None
+
+
+@router.post("/makeup-requests/changes/{cid}/decide")
+def change_decide(cid: int, body: ChangeDecideIn, user: User = Depends(COORD), db: Session = Depends(get_db)):
+    """מרכזת המקצוע (או המחליפה) מאשרת או דוחה החלפת יום או ביטול של שיבוץ שאישרה (החלטה 317)."""
+    cr = db.get(SlotChangeRequest, cid)
+    if cr is None:
+        raise HTTPException(404, "בקשה לא נמצאה")
+    _coord_request(db, user, cr.request_id)
+    placement.decide_change(db, cr, user, body.approve, body.note)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/makeup-requests/by-student")
+def by_student(national_id: str, user: User = Depends(COORD), db: Session = Depends(get_db)):
+    """"חובה להגיע אליה": המרכזת פותחת לפי ת"ז את הבקשות הממתינות של התלמידה, בתחום שלה בלבד."""
+    st, mrs = placement.requests_for_national_id(db, user, national_id)
+    if st is None:
+        return {"student": None, "requests": []}  # ת"ז לא מוכרת: אין מה להראות (ולא חושפים כלום)
+    sd = SchoolDays(db)
+    return {"student": {"id": st.id, "name": st.full_name, "national_id": st.national_id,
+                        "home_class": st.home_class.name if st.home_class else None},
+            "requests": [svc.queue_row(db, mr, sd) for mr in mrs]}
