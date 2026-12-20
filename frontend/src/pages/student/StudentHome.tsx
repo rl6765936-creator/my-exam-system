@@ -40,7 +40,7 @@ export default function StudentHome() {
       </div>
       {Array.isArray(messages) && messages.length > 0 && <SubjectMessages items={messages} />}
       <UpcomingStrip items={data.items} today={t} onOpen={open} />
-      <StudentCalendar items={data.items} tabs={data.tabs} year={data.year} today={t} onOpen={open} />
+      <StudentCalendar items={data.items} tabs={data.tabs} year={data.year} today={t} student={data.student} onOpen={open} />
       {/* אזור החובות: התוכן נבנה במשימה 028 (#29) */}
       <section className="stack-sm" aria-labelledby="my-debts">
         <h2 id="my-debts">{T.student.debtsTitle}</h2>
