@@ -65,10 +65,17 @@ export default function EventForm() {
 
   const groups = useMemo(() => {
     if (!base.data) return []
+    // התמחות שהורדה מהבחירה לא מוצעת, חוץ מהקבוצה שכבר נבחרה באירוע הזה (FIX71, החלטה 1431)
+    const selectableSpec = (sid: number | null | undefined) => {
+      if (sid == null) return true
+      const s = base.data.specializations.find((x: any) => x.id === sid)
+      return !s || s.active !== false || f.group === `specialization:${sid}`
+    }
     const out: { v: string; l: string }[] = []
     if (!otherOwner && me) {
       for (const g of me.groups) {
         if (g.group_type === 'institution' && EXAM_TYPES.includes(f.type)) continue
+        if (!selectableSpec(g.group_type === 'specialization' ? g.group_id : null)) continue
         out.push({ v: `${g.group_type}:${g.group_id ?? ''}`, l: g.name })
       }
       return out
@@ -77,16 +84,17 @@ export default function EventForm() {
     if (!c) return out
     for (const sid of c.specialization_ids) {
       const s = base.data.specializations.find((x: any) => x.id === sid)
-      if (s) out.push({ v: `specialization:${s.id}`, l: s.name })
+      if (s && selectableSpec(s.id)) out.push({ v: `specialization:${s.id}`, l: s.name })
     }
     if (c.kodesh) {
       for (const h of base.data.home_classes) out.push({ v: `home_class:${h.id}`, l: h.name })
       if (!EXAM_TYPES.includes(f.type)) out.push({ v: 'institution:', l: T.eventForm.institution })
     }
     return out
-  }, [base.data, me, otherOwner, ownerId, f.type])
+  }, [base.data, me, otherOwner, ownerId, f.type, f.group])
 
-  const subjects = (base.data?.subjects || []).filter((s: any) => s.coordinator_id === ownerId)
+  // מקצוע או התמחות שהורדו מהבחירה לא מוצעים, חוץ ממה שכבר נבחר באירוע הזה (FIX71, החלטה 1431)
+  const subjects = (base.data?.subjects || []).filter((s: any) => s.coordinator_id === ownerId && (s.active !== false || s.id === f.subject_id))
 
   // תלמידות הקבוצה (להחרגה)
   useEffect(() => {
@@ -268,7 +276,7 @@ export default function EventForm() {
         </div>
         <div className="stack">
           <LoadCalendar value={f.date} onPick={(d) => set('date', d)}
-            query={{ group: f.group, exclude, add, eventId: undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
+            query={{ group: f.group, exclude, add, eventId: undefined, excludeEventId: id ? Number(id) : undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
         </div>
       </div>
     </div>

@@ -57,11 +57,13 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
              exclude_ids: list[int] = Query(default=[]), add_ids: list[int] = Query(default=[]),
              participants: str | None = None, event_id: int | None = None, type: EventType | None = None,
              blocked_before: int = 0, blocked_after: int = 0, time: Time | None = None,
-             duration_minutes: int | None = None,
+             duration_minutes: int | None = None, exclude_event_id: int | None = None,
              user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """לוח עומס צבוע לחודש (YYYY-MM). המשתתפות: participants (מזהים מופרדים בפסיק), או אירוע קיים
     (event_id – בלי האירוע עצמו), או קבוצה עם exclude_ids / add_ids כמו בטופס. type וימים חסומים – כדי לסמן
-    בכל יום מה יקרה אם האירוע ייקבע בו (expected)."""
+    בכל יום מה יקרה אם האירוע ייקבע בו (expected).
+    exclude_event_id: עריכה של אירוע קיים לפי המשתתפות שבטופס – האירוע עצמו לא נספר בעומס, כמו ב-/conflicts/check
+    (FIX67, החלטה 1376). רק מי שמנהלת אותו."""
     m = MONTH.match(month)
     if not m:
         bad("חודש לא תקין (YYYY-MM)")
@@ -71,6 +73,10 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
     # FIX68 (#352): מזהה שלא נכנס ל-integer של המסד – 400, ולא 500 מהשאילתה
     if any(not 0 < x <= engine.MAX_ID for x in [*exclude_ids, *add_ids]):
         bad("רשימת משתתפות לא תקינה")
+    if exclude_event_id:
+        edited = _get_event(db, exclude_event_id)
+        _manage(db, user, edited)  # כולל נראות טיוטה (_visible)
+        exclude_events.add(edited.id)
     if participants:
         try:
             ids = {int(x) for x in participants.split(",") if x.strip()}
@@ -82,7 +88,7 @@ def load_map(month: str, group_type: GroupType | None = None, group_id: int | No
         e = _get_event(db, event_id)
         _manage(db, user, e)  # כולל נראות טיוטה (_visible)
         ids = participant_ids(e)
-        exclude_events = {e.id}
+        exclude_events.add(e.id)
         if type is None:
             type, blocked_before, blocked_after = e.type, e.blocked_before, e.blocked_after
             time, duration_minutes = e.time, e.duration_minutes
