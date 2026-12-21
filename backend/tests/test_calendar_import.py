@@ -105,8 +105,10 @@ def test_commit_is_recorded_in_history(client, as_, clean):
     p = _preview(client, as_, [["1/6/2032", "3/6/2032", "חופשה", "ימי גיבוש", ""]])
     _commit(client, as_, p)
     cal = client.get("/api/history/calendar/0", headers=as_(SEC)).json()
-    assert cal[-1]["action"] == "ייבוא ללוח המוסד מאקסל"
-    assert cal[-1]["new"]["name"] == "ימי גיבוש" and cal[-1]["new"]["start"] == "2032-06-01"
+    # לא לפי המיקום ברשימה: בריצה מלאה יש בה גם שינויים של בדיקות אחרות
+    mine = [h for h in cal if (h.get("new") or {}).get("name") == "ימי גיבוש"]
+    assert len(mine) == 1 and mine[0]["action"] == "ייבוא ללוח המוסד מאקסל"
+    assert mine[0]["new"]["start"] == "2032-06-01"
     imp = client.get(f"/api/history/import/{p['import_id']}", headers=as_(SEC)).json()
     assert imp[-1]["action"] == "שמירת ייבוא" and imp[-1]["new"]["saved"] == 1
 
