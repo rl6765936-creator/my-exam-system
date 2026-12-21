@@ -1,0 +1,144 @@
+/* ==========================================================================
+   design-board-v5.css - הלוח של התלמידה, עיצוב V5 (נגזר מ-board5.html באושר): דף לבן על נייר המחברת,
+   רשימה שבועית על שורות, חודש עברי עם שבבים קצרים, ומרקר בצבע הסוג לכל כותרת.
+   צהוב = מבחן, ירוק = ההשלמה שלי, סגול = הגשה ופרויקט, כחול-אפור = טיול ופעילות, קו מקווקו = מועד השלמה כללי.
+   הכול תחת .v5 (ו-.d-board), והטקסט תמיד בדיו כהה על מרקר בהיר.
+   ========================================================================== */
+.d-board { min-height: calc(100vh - 92px); display: flex; flex-direction: column; }
+.d-board .v5 { flex: 1; display: flex; flex-direction: column; gap: 0; }
+.v5 :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; min-height: 0; box-shadow: none; border-radius: 0; cursor: pointer; text-align: right; }
+.v5 :where(button):focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+
+/* ---------- הדף הלבן ---------- */
+.v5-sheet { background: var(--d-white); border: 1px solid #D6DEEC; border-radius: 10px; box-shadow: 0 2px 10px rgba(30, 42, 68, .06); padding: 6px 22px 10px; margin-top: 14px; position: relative; }
+
+/* ---------- סרגל: טקסט קליל ---------- */
+.v5-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 12px 0 4px; }
+.v5-tabs { display: flex; gap: 22px; font-size: 17px; }
+.v5-tabs button { padding: 0 0 4px; color: var(--d-text-3); border-bottom: 3px solid transparent; font-size: 17px; }
+.v5-tabs button.on { color: var(--d-ink); font-weight: 700; border-bottom-color: var(--d-yellow); }
+.v5-rng { display: flex; align-items: center; gap: 14px; }
+.v5-ar { width: 34px; height: 34px; border-radius: 50% !important; border: 1px solid var(--d-line-strong) !important; background: var(--d-white) !important; display: grid; place-items: center; font-size: 19px; line-height: 1; text-align: center !important; color: var(--d-ink); }
+.v5-ar:hover:not(:disabled) { background: var(--d-hover-2) !important; }
+.v5-ar:disabled { color: var(--d-muted-2); cursor: not-allowed; }
+.v5-t { min-width: 170px; text-align: center; font-size: 0; }
+.v5-t-main { font-family: var(--d-serif); font-weight: 700; font-size: 24px; line-height: 1.2; color: var(--d-ink); display: block; }
+.v5-t small { display: block; font-size: 12px; line-height: 1.4; color: var(--d-text-3); font-family: var(--d-font); font-weight: 400; }
+.v5-today { color: var(--d-blue); font-size: 14px; text-decoration: underline; }
+.v5-acts { display: flex; gap: 18px; font-size: 14px; color: var(--d-text-2); }
+.v5-act { font-size: 14px; color: var(--d-text-2); display: inline-flex; align-items: center; gap: 4px; padding: 6px 2px !important; }
+.v5-act svg { width: 16px; height: 16px; }
+.v5-menu-wrap { position: relative; }
+.v5-menu { position: absolute; left: 0; top: 100%; margin-top: 2px; min-width: 250px; background: var(--d-white); border: 1px solid var(--d-line-strong); border-radius: 8px; box-shadow: 0 10px 30px rgba(30, 42, 68, .18); padding: 6px; z-index: 10; display: flex; flex-direction: column; }
+.v5 .v5-menu button { padding: 10px 12px; border-radius: 5px; font-size: 15px; color: var(--d-ink); display: flex; justify-content: space-between; align-items: baseline; gap: 16px; white-space: nowrap; }
+.v5 .v5-menu button:hover { background: var(--d-hover-2); }
+.v5 .v5-menu button.hl { background: var(--d-note); }
+.v5-menu small { color: var(--d-muted); font-size: 12px; }
+
+/* ---------- סימון: מרקר בצבע הסוג ---------- */
+.mkr-exam, .mkr-mine, .mkr-sub, .mkr-act, .mkr-gen { padding: 1px 6px; border-radius: 2px; color: var(--d-ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.mkr-exam { background: linear-gradient(transparent 38%, #FFE066 38%); }
+.mkr-mine { background: linear-gradient(transparent 38%, #B7E6C8 38%); }
+.mkr-sub { background: linear-gradient(transparent 38%, #DCC6F3 38%); }
+.mkr-act { background: linear-gradient(transparent 38%, #D3DBEA 38%); }
+.mkr-gen { background: linear-gradient(transparent 38%, #fff 38%); border-bottom: 2px dashed #9AA2B3; }
+
+/* ---------- שבוע: רשימה על קווי מחברת ---------- */
+.v5-list { margin-top: 6px; }
+.v5-r { display: grid; grid-template-columns: 150px 1fr; border-bottom: 1px solid #C9D3E3; padding: 12px 0; align-items: baseline; }
+.v5-d b { font-size: 18px; color: var(--d-ink); }
+.v5-d span { display: block; font-size: 13px; color: var(--d-text-3); margin-top: 1px; }
+.v5-r.today .v5-d b::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--d-red); margin-left: 8px; }
+.v5-evs { display: flex; flex-direction: column; }
+.v5-line { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 16px; width: 100%; color: var(--d-ink); }
+.v5-tm { font-weight: 700; min-width: 48px; font-variant-numeric: tabular-nums; }
+.v5-nm { font-weight: 500; }
+.v5-line.v5-hol .v5-nm, .v5-hol .v5-nm { color: var(--d-text-3); font-weight: 400; }
+
+.v5-none { padding: 4px 0; font-size: 16px; color: var(--d-text-3); }
+.v5-rest { padding: 14px 0; border-bottom: 1px solid #C9D3E3; font-size: 14px; color: var(--d-text-3); display: grid; grid-template-columns: 150px 1fr; }
+.v5-rest b { color: var(--d-text-3); font-weight: 500; }
+
+/* תגיות קטנות */
+.v5-tag { font-size: 12px; line-height: 1.5; color: var(--d-text-3); background: #F1EFE8; border-radius: 4px; padding: 1px 8px; white-space: nowrap; }
+.v5-tag.v5-new { background: var(--d-yellow); color: var(--d-ink); font-weight: 500; }
+.v5-tag.v5-moved { background: #C8301D; color: var(--d-white); font-weight: 500; }
+
+/* ---------- חודש: בלי מסגרות, רק קווים ---------- */
+.v5-mh, .v5-mg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.v5-mh div { padding: 6px 8px; font-weight: 700; font-size: 14px; border-bottom: 2px solid var(--d-ink); }
+.v5-c { min-height: 78px; border-bottom: 1px solid #D6DEEC; padding: 5px 8px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.v5-n { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 500; }
+.v5-n small { font-size: 11px; color: var(--d-text-3); font-weight: 400; }
+.v5-c.out { color: #667087; }
+.v5-c.out .v5-n b { font-weight: 400; }
+.v5-c.out .v5-n small { color: #667087; }
+.v5-c.sat .v5-n b { color: var(--d-text-3); }
+.v5-c.today .v5-n b { background: var(--d-yellow); color: var(--d-ink); border-radius: 50%; min-width: 24px; height: 24px; display: grid; place-items: center; padding: 0 4px; }
+.v5-chip { display: flex; align-items: center; gap: 4px; font-size: 11.5px; line-height: 1.3; min-width: 0; width: 100%; color: var(--d-ink); }
+.v5-chip .v5-nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; font-weight: 500; }
+.v5-chip .v5-tag { font-size: 10px; padding: 0 4px; flex: none; }
+.v5-chip.v5-hol .v5-nm { color: var(--d-text-3); font-weight: 400; }
+.v5-more { font-size: 12px; font-weight: 700; color: var(--d-blue); align-self: flex-start; text-decoration: underline; padding: 0 2px !important; }
+
+/* ---------- תחתית שקטה ---------- */
+.v5-foot { margin-top: auto; padding-top: 18px; display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--d-text-3); }
+.v5-legend { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.v5-lg { display: inline-flex; gap: 5px; align-items: center; }
+.v5-sw { display: block; flex: none; width: 22px; height: 9px; border-radius: 2px; padding: 0; vertical-align: middle; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.v5-sw.mkr-exam { background: #FFE066; }
+.v5-sw.mkr-mine { background: #B7E6C8; }
+.v5-sw.mkr-sub { background: #DCC6F3; }
+.v5-sw.mkr-act { background: #D3DBEA; }
+.v5-sw.mkr-gen { background: #fff; border-bottom: 2px dashed #9AA2B3; border-radius: 0; }
+.v5-note { margin-right: auto; white-space: nowrap; background: var(--d-note); padding: 1px 8px; border-radius: 4px; color: var(--d-ink); font-size: 12px; }
+.v5-duties .d-link { font-size: 12px; min-height: 0; }
+
+/* ---------- הדפסה: שחור על לבן, בלי תפריטים וכפתורים ---------- */
+.v5-all { display: none; }
+@media print {
+  .d-main { margin: 0 !important; border: 0 !important; padding: 0 !important; background: #fff !important; }
+  .d-main.d-paper { background-image: none !important; }
+  .d-margin-line { display: none !important; }
+  .d-board { min-height: 0; }
+  .v5-sheet { border: 0; box-shadow: none; padding: 0; margin-top: 4px; border-radius: 0; }
+  .v5-printing-all .v5-sheet > .v5-panel { display: none !important; }
+  .v5-printing-all .v5-all { display: block !important; }
+  .v5-r, .v5-c { break-inside: avoid; }
+  .v5-r { padding: 6px 0; border-bottom-color: #000; }
+  .v5-rest { border-bottom-color: #000; padding: 6px 0; }
+  .v5-d b, .v5-line, .v5-none, .v5-rest, .v5-rest b, .v5-d span { color: #000 !important; }
+  .v5-line { font-size: 12pt; }
+  .v5-c { min-height: 20mm; border-bottom-color: #000; }
+  .v5-c.out, .v5-c.out .v5-n small { color: #444; }
+  .v5-mh div { border-bottom-color: #000; }
+  .v5-chip { font-size: 8pt; display: block; }
+  .v5-chip .v5-nm { white-space: normal; overflow: visible; }
+  .v5-tag { border: 1px solid #000; background: #fff !important; color: #000 !important; }
+  .v5-c.today .v5-n b { background: none; border: 1.5px solid #000; }
+  .v5-r.today .v5-d b::before { background: #000; }
+  .v5-foot { margin-top: 8px; padding-top: 6px; color: #000; font-size: 9pt; }
+  .v5-note { border: 1px dashed #000; background: #fff; }
+  .v5-duties { display: none; }
+  .v5-legend span, .v5-note { color: #000 !important; }
+}
+
+/* ריווח: דף הלוח צמוד לכותרת (והמקום של הודעות המרכזות ריק כשאין הודעות) */
+.d-board > section.stack-sm.v5 { margin-top: 0; }
+.d-board > .v5-msgs:empty { display: none; }
+
+/* חצי הניווט: SVG קבוע; הודעת ההסבר בתפריט ההצגה */
+.v5-ar svg { display: block; }
+.v5-filter-menu { min-width: 300px; max-width: 340px; white-space: normal; }
+.v5-menu-hint { margin: 4px 8px 6px; font-size: 13px; line-height: 1.5; color: var(--d-text-3); }
+.v5-menu-items { display: flex; flex-direction: column; }
+
+/* זוהר לדקה סביב אירוע חדש או שהוזז: הילה צהובה עם פעימה איטית, ואז דועך; התגית נשארת. לא בהדפסה */
+.v5-fresh { position: relative; }
+.v5-fresh::after { content: ''; position: absolute; inset: -3px -4px; border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity 2.5s ease; box-shadow: 0 0 10px 3px rgba(255, 204, 26, .85); }
+.v5-glow .v5-fresh::after { opacity: 1; animation: v5-pulse 2.6s ease-in-out infinite; }
+@keyframes v5-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+@media (prefers-reduced-motion: reduce) {
+  .v5-glow .v5-fresh::after { animation: none; box-shadow: none; border: 2px solid var(--d-yellow); }
+}
+@media print { .v5-fresh::after { display: none !important; } }
