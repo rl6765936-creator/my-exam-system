@@ -2,7 +2,7 @@
 
 - GET  /me/duties                    – כרטיסי החובות הפתוחות של התלמידה (028)
 - GET  /makeup-requests/eligibility  – הבקשות שממתינות לזכאות בתחום של המרכזת (031)
-- POST /makeup-requests/eligibility  – אישור מרוכז, או דחייה אחת עם נימוק (031)
+- POST /makeup-requests/eligibility  – אישור מרוכז, או דחייה אחת עם נימוק (031). partial=true (U9, #448): כל בקשה לחוד
 
 M4 (#153): הבקשה כוללת יום וסיבה, והאישור משבץ (החלטה 310). נוספו:
 - POST /makeup-requests/{id}/see-me            – "תגשי אליי"
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Debt, MakeupRequest, MakeupSlot, Role, SlotChangeRequest, User
 from ..security import acting_ids, bad, forbid, in_coordinator_scope, my_subject_ids, require_roles
+from ..services import bulk
 from ..services import makeup_placement as placement
 from ..services import secretary_approval as sa
 from ..services.makeup import subject_coordinator
@@ -97,18 +98,13 @@ class EligibilityIn(BaseModel):
     approve: bool
     note: str | None = None
     show_note_to_student: bool = False  # בדחייה: התלמידה תראה את ההערה (ט29, החלטה 1240)
+    # U9 (#448): כל בקשה לחוד, בעסקה משלה – כשל באחת לא מבטל את האחרות, ובתשובה סיכום לכל בקשה.
+    # כך אפשר גם לדחות כמה בקשות עם נימוק אחד (כל אחת נדחית לבד, כמו דחייה בודדת)
+    partial: bool = False
 
 
-@router.post("/makeup-requests/eligibility")
-def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SECRETARY), db: Session = Depends(get_db)):
-    """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
-    מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת."""
-    ids = list(dict.fromkeys(body.ids))
-    if not ids:
-        bad("יש לסמן בקשות")
-    mrs = db.query(MakeupRequest).filter(MakeupRequest.id.in_(ids)).all()
-    if len(mrs) != len(ids):
-        raise HTTPException(404, "בקשה לא נמצאה")
+def _eligibility_decide(db: Session, user: User, mrs: list[MakeupRequest], body: EligibilityIn) -> None:
+    """ההחלטה עצמה, בלי commit: אותה בדיקה ואותה לוגיקה לבקשה בודדת, לכמה יחד ולפעולה המרוכזת (U9)."""
     if sa.acts_as_secretary(user):
         by_coord: dict[int, tuple[User, list[MakeupRequest]]] = {}
         for mr in mrs:
@@ -121,12 +117,32 @@ def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SECRET
             for mr in group:
                 sa.finish(db, user, coord, "makeup_request", mr.id,
                           f"בקשת השלמה של {mr.debt.student.full_name}: {mr.debt.event.title}", "/coordinator/eligibility")
-        db.commit()
-        return {"ok": True, "count": len(mrs)}
+        return
     for mr in mrs:
         if not in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id):
             forbid("הבקשה אינה במקצוע שלך")
     svc.decide_eligibility(db, mrs, user, body.approve, body.note, show_note=body.show_note_to_student)
+
+
+@router.post("/makeup-requests/eligibility")
+def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SECRETARY), db: Session = Depends(get_db)):
+    """אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
+    מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.
+    partial (U9, #448): כל בקשה בעסקה משלה, עד bulk.LIMIT בקשות, והתשובה – סיכום (done, failed, results)."""
+    if body.partial:
+        def one(rid: int) -> None:
+            mr = db.get(MakeupRequest, rid)
+            if mr is None:
+                raise HTTPException(404, "בקשה לא נמצאה")
+            _eligibility_decide(db, user, [mr], body)
+        return {"ok": True, **bulk.run_each(db, body.ids, one)}
+    ids = list(dict.fromkeys(body.ids))
+    if not ids:
+        bad("יש לסמן בקשות")
+    mrs = db.query(MakeupRequest).filter(MakeupRequest.id.in_(ids)).all()
+    if len(mrs) != len(ids):
+        raise HTTPException(404, "בקשה לא נמצאה")
+    _eligibility_decide(db, user, mrs, body)
     db.commit()
     return {"ok": True, "count": len(mrs)}
 
