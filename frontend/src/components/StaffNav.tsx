@@ -1,16 +1,38 @@
-import { NavLink } from 'react-router-dom'
+import type { MouseEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { T } from '../texts'
 
 /**
  * התפריט של הצוות לפי תפקיד (013): מרכזת, מזכירות, תפקיד-על, ניהול המערכת.
  * רק הסתרה – ההרשאות נבדקות בשרת, וכל קישור כאן מופיע ב-ROUTE_ROLES לאותו תפקיד (בדיקה ב-StaffNav.test.tsx).
  */
+const NAV_TOS = [
+  '/home', '/events/new', '/board', '/coordinator/events', '/coordinator/debts', '/coordinator/eligibility', '/coordinator/makeup-lookup',
+  '/quiz-records', '/postpone', '/makeup-sessions', '/coordinator/calls', '/coordinator/settings', '/import-clashes', '/approvals',
+  '/secretary/today', '/secretary/on-behalf', '/debts', '/secretary/calls', '/secretary/imports', '/secretary/queue', '/secretary/students',
+  '/secretary/graduates', '/secretary/calendar', '/reports/old-debts', '/super/requests', '/admin', '/admin/settings', '/settings', '/demo',
+]
+/** הפריט הפעיל: ההתאמה הארוכה ביותר (כך /admin/settings לא מדליק גם את /admin), ותתי-דפים (/approvals/5) שייכים לנושא שלהם */
+export function activeNavTo(pathname: string) {
+  const hits = NAV_TOS.filter((t) => pathname === t || pathname.startsWith(t + '/'))
+  return hits.sort((a, b) => b.length - a.length)[0]
+}
+
 export default function StaffNav({ has, homeCount }: { has: (...roles: string[]) => boolean; homeCount?: number }) {
+  const { pathname } = useLocation()
+  const nav = useNavigate()
+  const active = activeNavTo(pathname)
+  // לחיצה על פריט בסרגל תמיד מחזירה למסך הראשי של הנושא ומאפסת מצב מקומי, גם כשהכתובת זהה (App: key לפי reset)
+  const go = (to: string) => (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+    e.preventDefault()
+    nav(to, { state: { reset: Date.now() }, replace: pathname === to })
+  }
   const L = (to: string, label: string, badge?: number) => (
-    <NavLink to={to} end={to === '/home'}>
+    <Link to={to} onClick={go(to)} aria-current={active === to ? 'page' : undefined} className={'d-nav' + (active === to ? ' d-nav-on' : '')}>
       <span>{label}</span>
-      {!!badge && <span className="count">{badge}</span>}
-    </NavLink>
+      {!!badge && <span className="count d-badge">{badge}</span>}
+    </Link>
   )
 
   return (
