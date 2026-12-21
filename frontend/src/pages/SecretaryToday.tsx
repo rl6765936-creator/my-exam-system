@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../hooks'
 import { Chip, StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
 import { T } from '../texts'
 import { Loading } from '../ui'
+import { UnpaidMakeups } from '../components/MakeupPayments'
 import '../design-staff-secretary.css'
 
 export type TodayItem = {
@@ -20,8 +21,8 @@ export type TodayData = { sections: TodaySection[]; total: number; empty: boolea
 // STAFF-secretary: אריחי סיכום למעלה ומתחתם כרטיס רגוע לכל חלק
 const TILE_COLOR: Record<string, string> = { lists: 'var(--d-blue)', makeup_days: 'var(--d-yellow)', overdue_requests: 'var(--d-red)' }
 
-export function SecretaryTodayView({ data, onlyMine, onFilter }: {
-  data: TodayData; onlyMine?: boolean; onFilter?: (v: boolean) => void
+export function SecretaryTodayView({ data, onlyMine, onFilter, extra }: {
+  data: TodayData; onlyMine?: boolean; onFilter?: (v: boolean) => void; extra?: ReactNode
 }) {
   const t = T.secretaryToday
   const max = Math.max(1, ...data.sections.map((s) => s.count))
@@ -46,6 +47,7 @@ export function SecretaryTodayView({ data, onlyMine, onFilter }: {
             {data.mine_total !== undefined && <p className="st-sub sx-mine-count">{t.mineCount(data.mine_total)}</p>}
           </>
         )}
+      {extra}
       {!data.empty && data.sections.map((s) => (
         <section key={s.key} data-section={s.key} className={`st-card sx-section${s.count ? '' : ' quiet'}`} aria-label={s.title}>
           <div className="sx-section-head">
@@ -84,5 +86,5 @@ export default function SecretaryToday() {
   const [onlyMine, setOnlyMine] = useState(false)
   const { data, error } = useApi<TodayData>(`/home/secretary${onlyMine ? '?only_mine=true' : ''}`, { every: 120000 })
   if (!data) return <Loading error={error} />
-  return <SecretaryTodayView data={data} onlyMine={onlyMine} onFilter={setOnlyMine} />
+  return <SecretaryTodayView data={data} onlyMine={onlyMine} onFilter={setOnlyMine} extra={<UnpaidMakeups />} />
 }

@@ -95,6 +95,12 @@ def reset():
 
 
 def run():
+    from .services import makeup_payment
+    with makeup_payment.suspended():  # החלטה 1690: בנתוני הדמו ההשלמות כבר רשומות
+        _run()
+
+
+def _run():
     check_environment()
     random.seed(7)
     db = SessionLocal()

@@ -31,6 +31,7 @@ from ..models import (
 )
 from ..security import bad, substitute_chain
 from . import app_settings, bus, coordinator_prefs, postpone_details
+from . import makeup_payment as payment
 from .history import already_handled, handled_by_name, record
 from .makeup import (
     active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
@@ -159,18 +160,36 @@ def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:
 
 def _place(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User | None, reason: str | None = None,
            approved: bool = False, typed_by: User | None = None) -> None:
-    """שיבוץ סופי ליום: התלמידה מופיעה ברשימת היום, וצינתוק מתוזמן (M6 יחליט לפי ההגדרה של המרכזת)."""
+    """שיבוץ סופי ליום: התלמידה מופיעה ברשימת היום, וצינתוק מתוזמן (M6 יחליט לפי ההגדרה של המרכזת).
+    כשהתשלום במזכירות נדרש (`makeups.payment_required`, החלטה 1690) היא לא נרשמת: הסטטוס "אושרה, ממתינה
+    לתשלום", המקום שמור לה עד המועד האחרון, בלי רשימה ובלי צינתוק, עד שהמזכירה מסמנת "שולם"."""
     mr.slot_id = slot.id
     db.flush()
     db.refresh(mr, ["slot"])
     if approved and actor is not None:
         mr.placement_approved_by_id = actor.id
         mr.placement_approved_at = now()
+    if payment.gate(db, mr, slot):
+        set_mr_status(db, mr, MRStatus.approved_unpaid, actor, reason, typed_by=typed_by)
+        record(db, "makeup_request", mr.id,
+               f"אושרה ליום השלמה {_when(slot)}, ממתינה לתשלום עד {fmt_date(mr.payment_due_at.date())}",  # type: ignore[union-attr]
+               actor=actor, typed_by=typed_by, new={"session_id": slot.id, "date": slot.date,
+                                                    "payment_due_at": mr.payment_due_at})
+        cancel_calls_for(db, mr)
+        return
     set_mr_status(db, mr, MRStatus.placed, actor, reason, typed_by=typed_by)
     record(db, "makeup_request", mr.id, f"שובצה ליום השלמה {_when(slot)}", actor=actor, typed_by=typed_by,
            new={"session_id": slot.id, "date": slot.date})
     cancel_calls_for(db, mr)
     schedule_call(db, mr)
+
+
+def _notify_placed(db: Session, mr: MakeupRequest, title: str, body: str, kind: str = "assigned") -> None:
+    """ההודעה לתלמידה אחרי `_place`: שובצה, או (כשהתשלום נדרש) ההשלמה אושרה וממתינה לתשלום."""
+    if mr.status == MRStatus.approved_unpaid:
+        payment.notify_unpaid(db, mr)
+    else:
+        notify(db, mr.debt.student, kind, title, body=body, link="/me/makeups")
 
 
 def _new_request(db: Session, debt: Debt, status: MRStatus, actor: User | None, *, slot: MakeupSlot | None = None,
@@ -214,7 +233,7 @@ def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str
         mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text, action=action,
                           details=clean, note=note)
         _place(db, mr, slot, actor)
-        notify(db, student, "assigned", f"שובצת להשלמה: {debt.event.title}", body=_when(slot), link="/me/makeups")
+        _notify_placed(db, mr, f"שובצת להשלמה: {debt.event.title}", _when(slot))
     if by_secretary:
         notify(db, student, "makeup_request_by_secretary", "המזכירות פתחה בשמך בקשת השלמה",
                body=f"{debt.event.title} · {_when(slot)}", link="/me/makeups")
@@ -231,13 +250,15 @@ def _not_on_or_after_placed_day(mr: MakeupRequest) -> None:
 def pick(db: Session, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -> dict:
     """בחירת יום (או החלפת יום) לבקשה פעילה. מחזיר מה קרה: placed / pending / change_requested."""
     debt = mr.debt
+    if mr.status == MRStatus.approved_unpaid:
+        bad("ההשלמה אושרה וממתינה לתשלום במזכירות. כדי לבחור יום אחר צריך לבטל אותה ולבקש מחדש")
     if mr.status == MRStatus.placed:
         _not_on_or_after_placed_day(mr)
     slot = check_slot(db, debt, slot, exclude_mr=mr.id)
     if mr.status == MRStatus.awaiting_session_choice:
         _place(db, mr, slot, actor)
-        notify(db, debt.student, "assigned", f"שובצת להשלמה: {debt.event.title}", body=_when(slot), link="/me/makeups")
-        return {"result": "placed"}
+        _notify_placed(db, mr, f"שובצת להשלמה: {debt.event.title}", _when(slot))
+        return {"result": "unpaid" if mr.status == MRStatus.approved_unpaid else "placed"}
     if mr.status == MRStatus.awaiting_eligibility:
         # עוד לא אושרה: רק היום משתנה, והבקשה ממשיכה לחכות לאותה מרכזת
         if mr.slot_id == slot.id:
@@ -305,6 +326,11 @@ def withdraw(db: Session, mr: MakeupRequest, actor: User, reason: str | None) ->
         set_debt_status(db, debt, DebtStatus.open, actor)
         # הטיפול בבקשה הסתיים: התזכורת לא תחזור בסיכום היומי (החלטות 144, 970)
         mark_handled(db, "makeup_request", mr.id, actor, kind="eligibility_reminder")
+        return {"result": "cancelled"}
+    if mr.status == MRStatus.approved_unpaid:
+        # עוד לא רשומה: אין מה לאשר, והמקום משתחרר מיד (החלטה 1690)
+        _cancel_placed(db, mr, actor, (reason or "").strip() or "התלמידה ביטלה את ההשלמה שממתינה לתשלום")
+        mr.payment_due_at = None
         return {"result": "cancelled"}
     if mr.status != MRStatus.placed or mr.slot is None:
         bad("אין שיבוץ לבטל")
@@ -387,8 +413,7 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
             slot = mr.slot
             if slot is not None and slot.status in OPEN_SESSION:
                 _place(db, mr, slot, actor, note, approved=True, typed_by=typed_by)
-                notify(db, debt.student, "assigned", f"בקשת ההשלמה ב{title} אושרה", body=f"שובצת ל-{_when(slot)}",
-                       link="/me/makeups")
+                _notify_placed(db, mr, f"בקשת ההשלמה ב{title} אושרה", f"שובצת ל-{_when(slot)}")
             else:
                 mr.slot_id = None
                 set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, note, typed_by=typed_by)
@@ -575,8 +600,8 @@ def auto_place(db: Session, debt: Debt, actor: User | None) -> MakeupRequest | N
     title = debt.event.title
     if slot is not None:
         _place(db, mr, slot, actor, "שיבוץ אוטומטי: לא עברה")
-        notify(db, debt.student, "assigned", f"לא עברת את המבחן ב{title}: שובצת להשלמה",
-               body=f"{_when(slot)}. אם היום לא מתאים לך, אפשר לבחור יום אחר", link="/me/makeups")
+        _notify_placed(db, mr, f"לא עברת את המבחן ב{title}: שובצת להשלמה",
+                       f"{_when(slot)}. אם היום לא מתאים לך, אפשר לבחור יום אחר")
     else:
         notify(db, debt.student, "debt_new", f"לא עברת את המבחן ב{title}",
                body="עוד אין יום השלמה שכולל את המבחן. נשבץ אותך כשייפתח יום, ואפשר גם לבחור בעצמך",
@@ -603,8 +628,8 @@ def _on_session_published(db: Session, ev: bus.MakeupSessionPublished) -> None:
         if not slot_matches(slot, debt) or day_is_full(db, debt.student_id, slot.date):
             continue
         _place(db, mr, slot, ev.actor, "שיבוץ אוטומטי: נפתח יום השלמה")
-        notify(db, debt.student, "assigned", f"שובצת להשלמה ב{debt.event.title}",
-               body=f"{_when(slot)}. אם היום לא מתאים לך, אפשר לבחור יום אחר", link="/me/makeups")
+        _notify_placed(db, mr, f"שובצת להשלמה ב{debt.event.title}",
+                       f"{_when(slot)}. אם היום לא מתאים לך, אפשר לבחור יום אחר")
 
 
 # ---------------- "חובה להגיע אליה": חיפוש לפי ת"ז ----------------

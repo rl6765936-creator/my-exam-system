@@ -33,6 +33,8 @@ from .util import fmt_date, fmt_time, plural_he
 # מי "משובצת" למועד לצורך הודעות, שחרור בביטול וטופס חסר (החלטה 253). מאז M4 רק "שובצה": בקשה שממתינה
 # לאישור המרכזת לא מופיעה ברשימת היום (הצעה §4), ומטופלת ב-makeup_placement.release_pending (החלטה 319)
 ASSIGNED = (MRStatus.placed,)
+# אושרה וממתינה לתשלום: המקום שמור לה, ולכן שינוי או ביטול של המועד חל עליה כמו על משובצת (החלטה 1690)
+RESERVED = (MRStatus.placed, MRStatus.approved_unpaid)
 PENDING = (MRStatus.awaiting_eligibility,)
 # מועד שעוד אפשר לשנות או לבטל (SESSION_TRANSITIONS: רק מ"פורסם" או "שונה")
 OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
@@ -142,7 +144,7 @@ def plan_change(db: Session, s: MakeupSlot, d: date, t: time, subjects: list[Sub
                       != ({x.id for x in s.subjects}, {x.id for x in s.events}))
     subject_ids, event_ids = {x.id for x in subjects}, {x.id for x in events}
     limit = app_settings.get("makeups.max_per_day", db)
-    for mr in slot_examinees(db, s, ASSIGNED):
+    for mr in slot_examinees(db, s, RESERVED):
         # אותו כלל כמו makeup.slot_matches, מול המקצועות והמבחנים החדשים
         if mr.debt.event_id not in event_ids and mr.debt.subject_id not in subject_ids:
             plan.release.append(mr)
@@ -168,6 +170,7 @@ def _release(db: Session, mr: MakeupRequest, actor: User, reason: str, title: st
     cancel_calls_for(db, mr)
     set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, reason)
     mr.slot_id = None
+    mr.payment_due_at = None
     mr.placement_approved_by_id = None
     mr.placement_approved_at = None
     notify(db, mr.debt.student, "session_cancelled", title, body=f"{reason}. אפשר לבחור מועד אחר",
@@ -239,7 +242,7 @@ def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
         raise InvalidMakeupTransition("makeup_session", s.status, SlotStatus.cancelled)
     if s.status in OPEN_SESSION:  # "התקיים" ו"הושלם": 409 של מכונת המצבים, למטה
         ensure_not_started(db, s)
-    released = slot_examinees(db, s, ASSIGNED)
+    released = slot_examinees(db, s, RESERVED)
     set_session_status(db, s, SlotStatus.cancelled, actor, reason)  # 409 אם המועד כבר התקיים או בוטל
     mark_handled(db, "slot", s.id, actor, kind="missing_form")  # אין מועד, אין טופס חסר (החלטה 1030)
     for mr in released:
