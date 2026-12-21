@@ -8,6 +8,7 @@ import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
 import { HandledButton } from '../components/HandledButton'
+import { Chip, StaffHead, StatTiles } from '../components/StaffUI'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 type Action = {
@@ -75,96 +76,96 @@ export default function CoordinatorHome() {
     </section>
   )
 
+  const CH = T.coordinatorHome
+  const pendingN = data.actions.length
+  const share = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
+  const rows = data.actions.slice(0, 6)
   return (
-    <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
-      {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
+    <div className="st-home">
+      {firstInYear && <div className="banner"><Icon name="holiday" /> {CH.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
+      {noSpec && <div className="note">{CH.noSpec}</div>}
 
-      {/* לוח מחוונים: פתיחה, פעולות מהירות ומה שדורש טיפול; בצד אירועים קרובים, תמונת מצב ומצב כללי */}
-      <div className="dash">
-        <div className="dash-main">
-          <div className="welcome">
-            <div className="welcome-date"><HDate d={todayIso()} long /></div>
-            <h1>{T.coordinatorHome.welcome(me?.full_name?.split(' ')[0])}</h1>
-            <p>{data.actions.length
-              ? <>{T.coordinatorHome.waitingPrefix} <b className="num">{data.actions.length}</b> {T.coordinatorHome.waitingItems}{urgentCount ? <>{T.coordinatorHome.waitingOfThem} <b className="num">{urgentCount}</b> {T.coordinatorHome.waitingUrgent}</> : null}.</>
-              : T.coordinatorHome.nothingWaiting}</p>
-          </div>
+      <StaffHead title={CH.welcome(me?.full_name?.split(' ')[0])}
+        sub={<><HDate d={todayIso()} long /> · {pendingN
+          ? <>{CH.waitingPrefix} <b className="num">{pendingN}</b> {CH.waitingItems}{urgentCount ? <>{CH.waitingOfThem} <b className="num">{urgentCount}</b> {CH.waitingUrgent}</> : null}.</>
+          : CH.nothingWaiting}</>}>
+        <Link className="st-btn st-btn-yellow" to="/events/new">{CH.quickNewEvent}</Link>
+        <Link className="st-btn" to="/board">{CH.quickBoard}</Link>
+      </StaffHead>
 
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="clock" /> {T.coordinatorHome.quickTitle}</h2>
-            <div className="quick-grid">
-              <Link to="/events/new"><Icon name="plus" /><span>{T.coordinatorHome.quickNewEvent}</span></Link>
-              <Link to="/approvals"><Icon name="approval" /><span>{T.coordinatorHome.quickApprovals}</span></Link>
-              <Link to="/makeup-sessions"><Icon name="makeup" /><span>{T.coordinatorHome.quickMakeup}</span></Link>
-              <Link to="/board"><Icon name="list" /><span>{T.coordinatorHome.quickBoard}</span></Link>
-            </div>
-          </section>
+      <StatTiles tiles={[
+        { key: 'pending', value: pendingN, label: CH.tiles.pending, pct: Math.min(100, pendingN * 10), color: 'var(--d-yellow)' },
+        { key: 'urgent', value: urgentCount, label: CH.tiles.urgent, pct: share(urgentCount, pendingN), color: 'var(--d-red)' },
+        { key: 'upcoming', value: upcoming.length, label: CH.tiles.upcoming, pct: Math.min(100, upcoming.length * 10), to: '/board' },
+        { key: 'updates', value: data.info.length, label: CH.tiles.updates, pct: Math.min(100, data.info.length * 10), color: 'var(--st-dot-green)' },
+      ]} />
 
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="list" /> {T.coordinatorHome.actionsTitle}
-              <span className="grow" />
-              {data.actions.length > 0 && <button className="link-btn" onClick={() => setFull(!full)}>{full ? T.coordinatorHome.hideAllActions : T.coordinatorHome.openAllActions}</button>}
-            </h2>
-            {data.unavailable ? <Empty>{T.coordinatorHome.unavailable}</Empty>
-              : !data.actions.length ? <div className="dempty">{T.coordinatorHome.noTasks}</div>
-              : full ? <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
-              : (
-                <table className="dtable">
-                  <tbody>
-                    {data.actions.slice(0, 6).map((a) => {
-                      const due = dueLabel(a.due_at)
-                      return (
-                        <tr key={a.type + a.id} onClick={() => setFull(true)}>
-                          <td className="dt-title">{a.title}</td>
-                          <td><span className="tag">{TYPE_LABEL[a.type] || a.type}</span></td>
-                          <td className="dt-due">{isUrgent(a) ? <span className="tag bad">{T.coordinatorHome.urgent}</span> : due ? <span className="faint">{due.text}</span> : null}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              )}
-          </section>
-        </div>
+      <section aria-labelledby="st-home-actions">
+        <h2 className="st-section-h" id="st-home-actions">{CH.actionsTitle}
+          {pendingN > 0 && <button type="button" className="st-link" onClick={() => setFull(!full)}>{full ? CH.hideAllActions : CH.openAllActions}</button>}
+        </h2>
+        {data.unavailable ? <Empty>{CH.unavailable}</Empty>
+          : !pendingN ? <div className="st-empty"><span className="st-empty-title">{CH.nothingWaiting}</span>{CH.noTasks}</div>
+          : full ? <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
+          : (
+            <table className="st-table">
+              <thead><tr><th>{CH.cols.request}</th><th>{CH.cols.type}</th><th>{CH.cols.due}</th><th /></tr></thead>
+              <tbody>
+                {rows.map((a) => {
+                  const due = dueLabel(a.due_at)
+                  const hot = isUrgent(a)
+                  return (
+                    <tr key={a.type + a.id} className={'st-click' + (hot ? ' st-hot' : '')} onClick={() => setFull(true)}>
+                      <td><b>{a.title}</b>{a.subtitle && <div className="st-sub">{a.subtitle}</div>}</td>
+                      <td><Chip>{TYPE_LABEL[a.type] || a.type}</Chip></td>
+                      <td>{hot ? <Chip tone="red">{CH.urgent}</Chip> : due ? <span className="st-sub">{due.text}</span> : null}</td>
+                      <td className="st-cell-actions" onClick={(e) => e.stopPropagation()}>
+                        {a.link ? <Link className="st-link" to={a.link}>{CH.details}</Link> : <button type="button" className="st-link" onClick={() => setFull(true)}>{CH.details}</button>}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        {!full && pendingN > rows.length && <button type="button" className="st-link" style={{ marginTop: 10 }} onClick={() => setFull(true)}>{CH.showAll(pendingN)}</button>}
+      </section>
 
-        <aside className="dash-side">
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="exam" /> {T.coordinatorHome.upcomingTitle}</h2>
-            {!upcoming.length && <div className="dempty">{T.coordinatorHome.noUpcoming}</div>}
-            <ul className="upc">
+      <div className="st-two st-section">
+        <section aria-labelledby="st-home-upc">
+          <h2 className="st-section-h" id="st-home-upc">{CH.upcomingTitle}</h2>
+          {!upcoming.length && <div className="st-sub">{CH.noUpcoming}</div>}
+          <table className="st-table">
+            <tbody>
               {upcoming.slice(0, 5).map(({ d, e }) => (
-                <li key={e.id}>
-                  <Link to={`/events/${e.id}`}>
-                    <span className="upc-date"><b>{hebDay(d)}</b><small>{greg(d)}</small></span>
-                    <span className="upc-body"><b>{e.title}</b><small>{dayName(d)} · {e.time} · {e.group}</small></span>
-                  </Link>
-                </li>
+                <tr key={e.id}>
+                  <td className="st-num"><b>{hebDay(d)}</b> <span className="st-sub">{greg(d)}</span></td>
+                  <td><Link to={`/events/${e.id}`}>{e.title}</Link><div className="st-sub">{dayName(d)} · {e.time} · {e.group}</div></td>
+                </tr>
               ))}
-            </ul>
-            <Link to="/board" className="dcard-more">{T.coordinatorHome.toFullBoard}</Link>
-          </section>
-
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="file" /> {T.coordinatorHome.countersTitle}</h2>
-            <ul className="stats">
+            </tbody>
+          </table>
+          {upcoming.length > 0 && <Link to="/board" className="st-link" style={{ display: 'inline-block', marginTop: 10 }}>{CH.toFullBoard}</Link>}
+        </section>
+        <section aria-labelledby="st-home-counters">
+          <h2 className="st-section-h" id="st-home-counters">{CH.countersTitle}</h2>
+          <table className="st-table">
+            <tbody>
               {data.counters.map((c) => (
-                <li key={c.key}><Link to={c.link}><span>{c.label}</span><b className="num">{c.value}</b></Link></li>
+                <tr key={c.key}><td><Link to={c.link}>{c.label}</Link></td><td className="st-num"><b>{c.value}</b></td></tr>
               ))}
-            </ul>
-          </section>
-
-          <section className={'dcard status' + (urgentCount ? ' warn' : '')}>
-            <b>{urgentCount ? T.coordinatorHome.statusUrgent(urgentCount) : T.coordinatorHome.statusOk}</b>
-            <span>{urgentCount ? T.coordinatorHome.statusUrgentHint : T.coordinatorHome.statusOkHint}</span>
-          </section>
-        </aside>
+            </tbody>
+          </table>
+          <div className={'st-notice st-section' + (urgentCount ? ' st-notice-red' : ' st-notice-green')}>
+            <b>{urgentCount ? CH.statusUrgent(urgentCount) : CH.statusOk}</b> {urgentCount ? CH.statusUrgentHint : CH.statusOkHint}
+          </div>
+        </section>
       </div>
 
-      <div className="grid2" style={{ alignItems: 'start' }}>
+      <div className="st-two st-section" style={{ alignItems: 'start' }}>
         <InfoZone data={data} reload={reload} />
-        <Z n={3} id="sent" title={T.coordinatorHome.sentTitle}>
-          {!data.sent.length && <Empty>{T.coordinatorHome.noSent}</Empty>}
+        <Z n={3} id="sent" title={CH.sentTitle}>
+          {!data.sent.length && <Empty>{CH.noSent}</Empty>}
           {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
         </Z>
       </div>
