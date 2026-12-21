@@ -70,6 +70,15 @@ class Template:
     stored_columns: list[str] | None = None  # אם הוגדר: רק העמודות האלה נשמרות (בקובץ ובשורות)
     extensions: tuple[str, ...] = (".xlsx",)  # סוגי הקובץ שהתבנית מקבלת (לוח המבחנים: גם .csv, החלטה 555)
 
+    def missing_columns(self, header: set[str]) -> list[str]:
+        """העמודות שחסרות בכותרת הקובץ (עמודה חסרה = 400). ברירת מחדל: כל columns. תבנית עם עמודות חלופיות
+        (למשל "שם מלא" במקום "שם פרטי" ו"שם משפחה", U12) דורסת."""
+        return [c for c in self.columns if c not in header]
+
+    def download_columns(self) -> list[str]:
+        """הכותרות בתבנית האקסל להורדה. ברירת מחדל: columns."""
+        return list(self.columns)
+
     def key(self, row: dict):
         """מפתח לזיהוי שורה כפולה בקובץ. ברירת מחדל: ת"ז בלי אפסים מובילים (החלטה 88)."""
         return normalize_nid(row.get("ת\"ז"))
@@ -217,7 +226,7 @@ def template(kind: str) -> Template:
 def _lines(t: Template, content: bytes, filename: str | None = None) -> list[tuple[int, dict]]:
     """פענוח ובדיקת עמודות. קובץ לא תקין או עמודה חסרה – 400."""
     lines = read_lines(content, filename)
-    missing = [c for c in t.columns if lines and c not in lines[0][1]]
+    missing = t.missing_columns(set(lines[0][1])) if lines else []
     if missing:
         bad("חסרות עמודות בקובץ: " + ", ".join(missing))
     return lines
@@ -502,3 +511,7 @@ class StudentListTemplate(Template):
 def template_xlsx(headers: list[str], rows: list[list]) -> bytes:
     """תבנית או ייצוא לאקסל. עוטף את השירות המשותף services/excel.table_xlsx."""
     return table_xlsx(headers, rows)
+
+
+# תבניות בקבצים נפרדים שנרשמות עם הרכיב עצמו (גם ב-Worker), בסוף הקובץ כי הן מייבאות ממנו
+from . import student_import as _student_import  # noqa: E402,F401  (U12: קליטת תלמידות)

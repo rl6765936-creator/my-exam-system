@@ -43,7 +43,9 @@ def _xlsx(data: bytes, name: str) -> Response:
 
 IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.coordinator, Role.secretary),
                 "viewing": (Role.coordinator, Role.secretary), "makeup_results": (Role.secretary,),
-                "board": (Role.secretary,), "students": (Role.secretary,)}
+                "board": (Role.secretary,), "students": (Role.secretary,),
+                # U12 (#453): קליטת תלמידות ששומרת – כמו הוספת תלמידה ידנית (POST /students)
+                "student_roster": (Role.secretary,)}
 
 
 BAD_CONTEXT = "הקשר הייבוא לא תקין"
@@ -120,7 +122,7 @@ def import_template(kind: str, user: User = Depends(require_roles(*WORKERS)), db
         raise HTTPException(404, "לא נמצא")
     if kind in IMPORT_ROLES and not has_role(user, *IMPORT_ROLES[kind]):
         forbid()  # תבנית רק למי שמורשית לייבא את הסוג
-    cols = list(t.columns)
+    cols = t.download_columns()
     if kind == "board":
         cols += OPTIONAL_COLUMNS
     return _xlsx(importer.template_xlsx(cols, []), f"{kind}-template.xlsx")
