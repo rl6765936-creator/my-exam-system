@@ -1,0 +1,18 @@
+/* מסך "הבקשות שלי" (מסך 7 בעיצוב התלמידה): כותרת, תת-כותרת וטבלה בכרטיס לבן, לפי הדמות */
+.dr-h1 { line-height: normal; margin-top: -3px; }
+.dr-sub { line-height: normal; margin: -1px 0 21px; font-size: 15px; color: var(--d-text-2); }
+.dr-wrap { background: var(--d-white); border: 1px solid var(--d-line); border-radius: var(--d-r); overflow: hidden; }
+.dr-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.dr-table th { padding: 12px 0; font-size: 14px; font-weight: 700; text-align: right; border-bottom: 1.5px solid var(--d-ink); color: var(--d-ink); }
+.dr-table td { padding: 14px 0; font-size: 15px; text-align: right; vertical-align: middle; border-bottom: 1px solid var(--d-hover); color: var(--d-ink); }
+.dr-table tr:last-child td { border-bottom: 0; }
+/* כמו ב-grid של הדמות: 1.4fr 1fr 1.3fr 1.5fr ועמודה קבועה 130px; באחוזים של רוחב 899px (הריפוד 18px בקצוות נכלל) */
+.dr-table .dr-c1 { width: 23.9%; } .dr-table .dr-c2 { width: 15.7%; } .dr-table .dr-c3 { width: 20.5%; } .dr-table .dr-c4 { width: 23.4%; } .dr-table .dr-c5 { width: 16.5%; }
+.dr-table th:first-child, .dr-table td:first-child { padding-right: 18px; }
+.dr-table th:last-child { padding-left: 18px; }
+.dr-table td:last-child { padding-left: 18px; }
+.dr-table .greg { display: none; }
+.dr-table .faint { font-size: 13px; color: var(--d-text-3); }
+.dr-tag { font-size: 13px; }
+.dr-tag-gray { background: var(--d-hover-2); color: var(--d-text-2); }
+.dr-cancel { min-height: 38px; padding: 0 12px; font-size: 14px; }
