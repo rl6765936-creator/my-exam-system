@@ -29,7 +29,7 @@
   --radius: 4px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-sm: none;
-  --head: 'IBM Plex Sans Hebrew', Arial, sans-serif;
+  --head: var(--d-head);
 }
 
 body { background: var(--paper); font-size: 16px; }

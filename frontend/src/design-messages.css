@@ -21,4 +21,4 @@
 .d-msgpop .m.seen .body { background: linear-gradient(transparent 55%, #FFE066 55%); display: inline; }
 .d-msgpop .err { color: var(--d-error); font-size: 14px; }
 .d-msgpop .foot2 { display: flex; justify-content: flex-start; margin-top: 12px; }
-.student-ui .d-msgpop .modal-head h2 { font-family: var(--d-serif); font-size: 26px; font-weight: 700; }
+.student-ui .d-msgpop .modal-head h2 { font-family: var(--d-head); font-size: 26px; font-weight: 700; }

@@ -10,3 +10,6 @@ frontend/dist/
 .ruff_cache/
 *.log
 frontend/.vite/
+
+# נתוני אנשים מקומיים לדמו (שמות, מיילים וטלפונים של הצוות): לא נכנסים ל-git, ראו docs/demo-data.md
+backend/demo_people.local.json
