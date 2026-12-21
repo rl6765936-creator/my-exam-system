@@ -2,6 +2,7 @@
 
 הרצה:  python -m app.seed          (רק אם המסד ריק)
         python -m app.seed --reset  (מוחק הכול ובונה מחדש)
+        python -m app.seed --reset --demo-rich  (מוסד גדול ועסוק, לתצוגה: docs/demo-data.md)
 הסיסמה של כל משתמשות הדמו נלקחת מ-SEED_PASSWORD (ברירת מחדל: demo1234).
 בייצור (APP_ENV=production) ה-seed לא רץ בכלל, וב-staging רק עם SEED_PASSWORD חזקה (החלטות 1361–1362).
 """
@@ -94,13 +95,13 @@ def reset():
     command.stamp(cfg, "head")
 
 
-def run():
+def run(rich: bool = False):
     from .services import makeup_payment
     with makeup_payment.suspended():  # החלטה 1690: בנתוני הדמו ההשלמות כבר רשומות
-        _run()
+        _run(rich)
 
 
-def _run():
+def _run(rich: bool = False):
     check_environment()
     random.seed(7)
     db = SessionLocal()
@@ -387,11 +388,24 @@ def _run():
                           student_id=st.id, present=j % 2 == 0))
 
     db.commit()
+    if rich:  # --demo-rich: מוסד גדול ועסוק, ראו seed_rich.py ו-docs/demo-data.md
+        from . import seed_rich
+        counts = seed_rich.populate(db, pw_hash)
+        print("נתוני הדמו העשירים נוצרו:", ", ".join(f"{k}={v}" for k, v in counts.items()))
     print("נוצרו נתוני דמו.", "הסיסמה: כפי שהוגדרה ב-SEED_PASSWORD" if "SEED_PASSWORD" in os.environ
           else f"סיסמה: {DEFAULT_PASSWORD}")
 
 
+def _fake_today_from_env() -> None:
+    """SEED_TODAY=2026-12-21: מקבעת את התאריך של ההרצה (בדיקות ושחזור של אותו מוסד). בלי המשתנה – התאריך האמיתי."""
+    raw = os.environ.get("SEED_TODAY")
+    if raw:
+        from .clock import set_fake_now
+        set_fake_now(datetime.combine(date.fromisoformat(raw), time(10, 0)))
+
+
 if __name__ == "__main__":
+    _fake_today_from_env()
     if "--reset" in sys.argv:
         reset()
-    run()
+    run(rich="--demo-rich" in sys.argv)
