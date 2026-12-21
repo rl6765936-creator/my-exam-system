@@ -13,6 +13,7 @@ const STUDENT: Role[] = ['student']
 const COORDINATOR: Role[] = ['coordinator']
 const SECRETARY: Role[] = ['secretary']
 const ADMIN: Role[] = ['super_role']
+const CLASSES_ADMIN: Role[] = ['secretary', 'super_role'] // U11 (#452): מי שמנהלת תלמידות, וניהול המערכת
 
 /** כל המסכים והתפקידים שמורשות להיכנס אליהם. מסך שלא מופיע כאן חסום לכולן. */
 export const ROUTE_ROLES: Record<string, Role[]> = {
@@ -63,6 +64,8 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // בקשות אישור על התנגשות (E4)
   '/approvals': WORKERS,
   '/approvals/:id': STAFF, // תפקיד-על: צפייה; האישור ב-/super/requests
+  // U11 (#452): ניהול כיתות אם
+  '/home-classes': CLASSES_ADMIN,
 }
 
 /** מסכים שנפתחים בלי התחברות (משימה 107). הם לא בטבלה, כי אין בהם מידע של אף משתמשת. */

@@ -1189,6 +1189,30 @@
         "title": "DateIn",
         "type": "object"
       },
+      "DayPrintIn": {
+        "description": "אילו חלקים להדפיס. ברירת מחדל: כולם.",
+        "properties": {
+          "parts": {
+            "default": [
+              "attendance",
+              "signs",
+              "labels"
+            ],
+            "items": {
+              "enum": [
+                "attendance",
+                "signs",
+                "labels"
+              ],
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "title": "DayPrintIn",
+        "type": "object"
+      },
       "DayType": {
         "enum": [
           "holiday",
@@ -1886,6 +1910,82 @@
           "type"
         ],
         "title": "HolidayOut",
+        "type": "object"
+      },
+      "HomeClassIn": {
+        "properties": {
+          "graduation_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graduation Year"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "HomeClassIn",
+        "type": "object"
+      },
+      "HomeClassOut": {
+        "properties": {
+          "delete_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Block"
+          },
+          "event_count": {
+            "title": "Event Count",
+            "type": "integer"
+          },
+          "graduation_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graduation Year"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "student_count": {
+            "title": "Student Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "graduation_year",
+          "student_count",
+          "event_count",
+          "delete_block"
+        ],
+        "title": "HomeClassOut",
         "type": "object"
       },
       "IdsIn": {
@@ -7529,6 +7629,178 @@
         "summary": "Generic History"
       }
     },
+    "/api/home-classes": {
+      "get": {
+        "operationId": "list_home_classes_api_home_classes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HomeClassOut"
+                  },
+                  "title": "Response List Home Classes Api Home Classes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Home Classes"
+      },
+      "post": {
+        "operationId": "create_home_class_api_home_classes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeClassIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Home Class"
+      }
+    },
+    "/api/home-classes/{hid}": {
+      "delete": {
+        "operationId": "delete_home_class_api_home_classes__hid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hid",
+            "required": true,
+            "schema": {
+              "title": "Hid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Home Class"
+      },
+      "put": {
+        "operationId": "update_home_class_api_home_classes__hid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hid",
+            "required": true,
+            "schema": {
+              "title": "Hid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeClassIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Home Class"
+      }
+    },
     "/api/home/coordinator": {
       "get": {
         "operationId": "coordinator_home_api_home_coordinator_get",
@@ -8797,6 +9069,99 @@
           }
         ],
         "summary": "Comment Session"
+      }
+    },
+    "/api/makeup-sessions/{sid}/day-print": {
+      "get": {
+        "operationId": "day_print_status_api_makeup_sessions__sid__day_print_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Day Print Status"
+      },
+      "post": {
+        "description": "הפקת קובץ PDF אחד ליום ההשלמה, כמשימת רקע `pdf.day_print`: רשימת נוכחות לכל כיתה, שלט לדלת לכל כיתה\nודף מדבקות שמות (3×8). החזרה מיידית; `GET .../day-print` מראה מתי מוכן, וההורדה דרך `/files/{id}/url`.\nבקשה חוזרת כשהפקה עם אותם חלקים עוד רצה לא נכנסת שוב לתור. אין חלקים שנבחרו: 400.",
+        "operationId": "request_day_print_api_makeup_sessions__sid__day_print_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayPrintIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Day Print"
       }
     },
     "/api/makeup-sessions/{sid}/examinees.xlsx": {
