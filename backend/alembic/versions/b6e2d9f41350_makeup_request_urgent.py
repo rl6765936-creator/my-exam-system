@@ -7,7 +7,7 @@
 אחורה: העמודה יורדת.
 
 Revision ID: b6e2d9f41350
-Revises: f71b3c8d4e10
+Revises: f69b2c4d6e80
 Create Date: 2026-12-20 21:00:00
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'b6e2d9f41350'
-down_revision: Union[str, Sequence[str], None] = 'f71b3c8d4e10'
+down_revision: Union[str, Sequence[str], None] = 'f69b2c4d6e80'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
