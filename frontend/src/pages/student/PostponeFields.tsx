@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { DateInput } from '../../components/HDate'
 import { short, todayIso } from '../../dates'
 import { T } from '../../texts'
 import '../../design-postpone.css'
@@ -52,7 +53,7 @@ export function PostponeFields({ kind, form, onChange }: { kind: string; form: P
               <input className="d-field" maxLength={100} value={form.simchaOther} onChange={(x) => set({ simchaOther: x.target.value })} /></label>
           )}
           <label className="pp-free"><span>{X.simchaDate}</span>
-            <input type="date" className="d-field pp-date" value={form.date} onChange={(x) => set({ date: x.target.value })} /></label>
+            <DateInput className="d-field pp-date" value={form.date} onChange={(x) => set({ date: x.target.value })} /></label>
           <div className="pp-label" id={kinId + 'k'}>{X.kinshipLabel}</div>
           <div className="pp-kin" role="group" aria-labelledby={kinId + 'k'}>
             {[1, 2, 3, 4].map((n) => (
@@ -69,9 +70,9 @@ export function PostponeFields({ kind, form, onChange }: { kind: string; form: P
           <div className="pp-label">{X.illHint}</div>
           <div className="pp-dates">
             <label className="pp-free"><span>{X.illFrom}</span>
-              <input type="date" className="d-field pp-date" max={todayIso()} value={form.from} onChange={(x) => set({ from: x.target.value })} /></label>
+              <DateInput className="d-field pp-date" max={todayIso()} value={form.from} onChange={(x) => set({ from: x.target.value })} /></label>
             <label className="pp-free"><span>{X.illTo}</span>
-              <input type="date" className="d-field pp-date" min={form.from || undefined} max={todayIso()} value={form.to} onChange={(x) => set({ to: x.target.value })} /></label>
+              <DateInput className="d-field pp-date" min={form.from || undefined} max={todayIso()} value={form.to} onChange={(x) => set({ to: x.target.value })} /></label>
           </div>
         </div>
       )}

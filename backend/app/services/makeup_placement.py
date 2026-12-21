@@ -30,7 +30,7 @@ from ..models import (
     Student, User,
 )
 from ..security import bad, substitute_chain
-from . import app_settings, bus, coordinator_prefs
+from . import app_settings, bus, coordinator_prefs, postpone_details
 from .history import already_handled, handled_by_name, record
 from .makeup import (
     active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
@@ -174,37 +174,45 @@ def _place(db: Session, mr: MakeupRequest, slot: MakeupSlot, actor: User | None,
 
 
 def _new_request(db: Session, debt: Debt, status: MRStatus, actor: User | None, *, slot: MakeupSlot | None = None,
-                 reason: str | None = None, action: str = "נפתחה בקשת השלמה") -> MakeupRequest:
+                 reason: str | None = None, action: str = "נפתחה בקשת השלמה", details: dict | None = None,
+                 note: str | None = None) -> MakeupRequest:
     mr = MakeupRequest(debt_id=debt.id, attempt_no=len(debt.requests) + 1, opened_by_id=actor.id if actor else None,
-                       status=status, call_pref=default_call_pref(), request_reason=reason,
+                       status=status, call_pref=default_call_pref(), request_reason=reason, details=details, note=note,
                        slot_id=slot.id if slot and status == MRStatus.awaiting_eligibility else None)
     db.add(mr)
     db.flush()
     debt.requests.append(mr)
     record(db, "makeup_request", mr.id, action, actor=actor,
-           new={"status": status, "attempt_no": mr.attempt_no, "session_id": mr.slot_id, "reason": reason})
+           new={"status": status, "attempt_no": mr.attempt_no, "session_id": mr.slot_id, "reason": reason,
+                **({"details": postpone_details.summary(details)} if details else {}), **({"note": note} if note else {})})
     if debt.status == DebtStatus.open:
         set_debt_status(db, debt, DebtStatus.in_progress, actor)
     return mr
 
 
 def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str | None, free_text: str | None,
-                   actor: User) -> MakeupRequest:
+                   actor: User, details: dict | None = None, note: str | None = None) -> MakeupRequest:
     """כפתור "השלמה": יום וסיבה בשלב אחד. בעילה "נעדרה" – ממתינה לאישור המרכזת (באפור). אחרת – שובצה מיד."""
     from .makeup_requests import _check_can_open
     _check_can_open(db, debt)
     slot = check_slot(db, debt, slot)
     text = reason_text(db, reason, free_text)
+    # פרטים והערה: אותו אימות כמו בבקשת דחייה, לפי תווית העילה שנבחרה (אחר/בלי סוג פרטים: הערה בלבד).
+    # פרטים שלא נשלחו (לקוח ישן, שרשרת פנימית) לא נדרשים בשרת; הטופס של התלמידה והמזכירה מחייב אותם (החלטה 1680)
+    clean = postpone_details.clean_details((reason or "").strip(), details) if details is not None else None
+    note = postpone_details.clean_note(note)
     student = debt.student
     by_secretary = actor.student_id != student.id
     action = "נפתחה בקשת השלמה" + (" על ידי המזכירות בשם התלמידה" if by_secretary else "")  # FIX7
     if needs_approval(debt):
-        mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text, action=action)
+        mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text, action=action,
+                          details=clean, note=note)
         db.refresh(mr, ["slot"])
         _mark_urgent(db, mr)
         _notify_approvers(db, mr, f"בקשת השלמה: {student.full_name}")
     else:
-        mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text, action=action)
+        mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text, action=action,
+                          details=clean, note=note)
         _place(db, mr, slot, actor)
         notify(db, student, "assigned", f"שובצת להשלמה: {debt.event.title}", body=_when(slot), link="/me/makeups")
     if by_secretary:

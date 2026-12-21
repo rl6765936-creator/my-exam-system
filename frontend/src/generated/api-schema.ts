@@ -3618,6 +3618,12 @@ export interface components {
         };
         /** MakeupRequestIn */
         MakeupRequestIn: {
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+            /** Note */
+            note?: string | null;
             /** Reason */
             reason?: string | null;
             /** Reason Text */
@@ -3632,6 +3638,12 @@ export interface components {
         };
         /** OnBehalfIn */
         OnBehalfIn: {
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+            /** Note */
+            note?: string | null;
             /** Reason */
             reason?: string | null;
             /** Reason Text */
