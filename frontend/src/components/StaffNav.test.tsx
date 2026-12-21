@@ -30,7 +30,21 @@ describe('תפריט הצוות לפי תפקיד', () => {
     expect(hrefs.some((h) => h.startsWith('/secretary') || h === '/admin')).toBe(false)
     expect(sections).toContain(T.nav.sections.coordinator)
     expect(sections).not.toContain(T.nav.sections.secretary)
-    expect(container.querySelector('a[href="/home"] .count')?.textContent).toBe('3')
+    expect(container.querySelector('a[href="/approvals"] .count')?.textContent).toBe('3')
+  })
+
+  it('V6: חמישה פריטים ראשיים למרכזת, ו"עוד" מתקפל שמכיל את השאר (נסתר עד פתיחה, נפתח מעצמו במסך שבתוכו)', () => {
+    const { container } = links(user(['coordinator']), 8)
+    const top = Array.from(container.children).filter((c) => c.tagName === 'A').map((a) => a.getAttribute('href'))
+    expect(top).toEqual(['/home', '/approvals', '/coordinator/events', '/board', '/coordinator/debts'])
+    const more = container.querySelector('#d-nav-more-list') as HTMLElement
+    expect(more.hidden).toBe(true)
+    expect(more.querySelector('a[href="/postpone"]')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(T.nav.main.more) }))
+    expect(more.hidden).toBe(false)
+    cleanup()
+    const { container: c2 } = render(<MemoryRouter initialEntries={['/postpone']}><StaffNav has={(...r) => hasRole(user(['coordinator']), ...r)} /></MemoryRouter>)
+    expect((c2.querySelector('#d-nav-more-list') as HTMLElement).hidden).toBe(false)
   })
 
   it('מזכירה רואה את אזור המזכירות, בלי מסך הבית של המרכזת ובלי ניהול משתמשות', () => {

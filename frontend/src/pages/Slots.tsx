@@ -1,14 +1,16 @@
 // מועדי השלמה (M2, #147): רשימה עם סינון, יצירה ופרסום, שינוי עם תצוגת השפעה, ביטול, הערות וטופסי מבחן.
 // השרת: /api/makeup-sessions (routers/makeup_sessions.py), כולל תוצאות, ערכת PDF ורשימת נבחנות (M5, #158).
 import { useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, download, patch, post } from '../api'
 import { useAuth } from '../auth'
 import { dateTime, long } from '../dates'
 import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
+import { Chip, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged, type Tone } from '../components/StaffUI'
+import '../design-staff-makeups.css'
+import { Field, Icon, Loading, Modal, ReasonBox, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
 import { KitButton, ResultActions, ResultsByIdCard } from '../components/SessionResults'
 import { ImportPreview } from '../components/ImportPreview'
@@ -39,48 +41,53 @@ export function impactLines(i: Impact): string[] {
   return out.length ? out : [S.impact.none]
 }
 
-const statusTag = (s: string) => (s === 'cancelled' ? 'bad' : s === 'held' ? 'mark' : s === 'changed' ? 'warn' : 'ok')
+const statusTone = (s: string): Tone => (s === 'cancelled' ? 'red' : s === 'held' ? 'yellow' : s === 'changed' ? 'yellow' : 'green')
+const X = T.staffMakeups
 
 export function Slots() {
   const { has } = useAuth()
+  const nav = useNavigate()
   const base = useApi<any>('/basedata')
   const [f, setF] = useState({ status: 'upcoming' as Status, subject: '', from: '', to: '' })
   const { data, error, reload } = useApi<any[]>(sessionsQuery(f))
   const [creating, setCreating] = useState(false)
+  const statuses: [Status, string][] = [['upcoming', S.filters.upcoming], ['past', S.filters.past], ['cancelled', S.filters.cancelled], ['all', S.filters.all]]
+  const placed = data?.reduce((n, s) => n + (s.count || 0), 0) ?? 0
+  const waiting = data?.reduce((n, s) => n + (s.pending || 0), 0) ?? 0
+  const paged = usePaged(data ?? [], STAFF_PAGE_SIZE, f.status)
   return (
     <div>
-      <PageHead title={S.title} sub={S.sub}>
-        {has('secretary') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> {S.create}</button>}
-      </PageHead>
-      <div className="row wrap" style={{ gap: 10, marginBottom: 16 }}>
-        <Seg value={f.status} onChange={(status) => setF({ ...f, status })}
-          options={[['upcoming', S.filters.upcoming], ['past', S.filters.past], ['cancelled', S.filters.cancelled], ['all', S.filters.all]]} />
-        <select aria-label={S.filters.subject} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>
+      <StaffHead title={S.title} sub={S.sub}>
+        {has('secretary') && <button className="st-btn st-btn-primary" onClick={() => setCreating(true)}><Icon name="plus" /> {S.create}</button>}
+      </StaffHead>
+      {data && data.length > 0 && (
+        <StaffPipeline label={X.slotsPipeline} active="waiting" steps={[
+          { key: 'count', label: X.slotsTiles.count, count: data.length },
+          { key: 'placed', label: X.slotsTiles.placed, count: placed },
+          { key: 'waiting', label: X.slotsTiles.waiting, count: waiting },
+        ]} />
+      )}
+      <div className="st-toolbar" role="group" aria-label={X.slotsFilters}>
+        <select className="st-input" aria-label={S.filters.subject} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>
           <option value="">{S.filters.allSubjects}</option>
           {base.data?.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <label className="row" style={{ gap: 6 }}>{S.filters.from}<DateInput value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-        <label className="row" style={{ gap: 6 }}>{S.filters.to}<DateInput value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+        <label className="st-inline">{S.filters.from}<DateInput value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
+        <label className="st-inline">{S.filters.to}<DateInput value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
       </div>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>{S.empty}</Empty> : (
-        <div className="grid3">
-          {data.map((s) => (
-            <Link key={s.id} to={`/slots/${s.id}`} className={'card' + (s.status === 'cancelled' ? ' dimmed' : '')} style={{ textDecoration: 'none', color: 'inherit' }}>
-              <div className="row spread">
-                <h3><HDate d={s.date} long /></h3>
-                <span className="num" style={{ fontSize: 22 }}>{s.time}</span>
-              </div>
-              <div className="row wrap" style={{ margin: '8px 0', gap: 6 }}>
-                {s.subjects.map((x: any) => <span key={x.id} className="tag">{x.name}</span>)}
-                {s.events.map((x: any) => <span key={x.id} className="tag dashed">{x.title}</span>)}
-              </div>
-              <div className="row spread">
-                <span className={'tag ' + statusTag(s.status)}>{s.status_label}</span>
-                <span><b className="num">{s.count}</b> {S.placed}{s.pending ? <> · <b className="num">{s.pending}</b> {S.waiting}</> : null}</span>
-              </div>
-            </Link>
-          ))}
-        </div>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={X.slotsList} activeTab={f.status} onTab={(k) => setF({ ...f, status: k as Status })} pager={paged.pager}
+          tabs={statuses.map(([v, l]) => ({ key: v, label: l, count: f.status === v ? data.length : undefined }))}
+          empty={<div className="st-panel-empty"><b>{X.slotsEmptyTitle}</b><div>{X.slotsEmptyBody}</div></div>}>
+          {paged.pageItems.length ? paged.pageItems.map((s, i) => (
+            <div key={s.id} data-testid={`slot-row-${s.id}`} className={s.status === 'cancelled' ? 'dimmed' : undefined}>
+              <StaffRow name={<><HDate d={s.date} long /> <span className="st-num">{s.time}</span></>} avatar={s.count ?? 0} avatarIdx={i} hot={!!s.pending}
+                sub={[...s.subjects.map((x: any) => x.name), ...s.events.map((x: any) => x.title)].join(' · ') || undefined}
+                chips={<><Chip tone={statusTone(s.status)}>{s.status_label}</Chip>{!!s.pending && <Chip tone="yellow">{X.slotsCols.waiting}: {s.pending}</Chip>}</>}
+                onOpen={() => nav(`/slots/${s.id}`)} label={`${X.slotOpen}: ${s.date}`} />
+            </div>
+          )) : null}
+        </StaffPanel>
       )}
       {creating && <SessionForm onClose={(saved) => { setCreating(false); if (saved) reload() }} />}
     </div>
@@ -174,8 +181,8 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
 
 function FormsCard({ s, reload }: { s: any; reload: () => void }) {
   return (
-    <div className="card stack-sm">
-      <h3>{S.forms}</h3>
+    <div className="st-card stack-sm">
+      <h3 className="st-section-h">{S.forms}</h3>
       <div className="faint">{S.formsHint}</div>
       {!s.forms.length && <div className="faint">{S.noForms}</div>}
       {s.forms.map((f: any) => (
@@ -186,10 +193,10 @@ function FormsCard({ s, reload }: { s: any; reload: () => void }) {
           </div>
           {f.form ? (
             <div>
-              <span className="tag ok">{f.form.file.name}</span>
+              <Chip tone="green">{f.form.file.name}</Chip>
               <div className="faint">{S.formBy(f.form.uploaded_by, dateTime(f.form.uploaded_at))}</div>
             </div>
-          ) : <span className="tag bad">{S.formMissing}</span>}
+          ) : <Chip tone="red">{S.formMissing}</Chip>}
           {f.can_upload && (
             <div style={{ marginTop: 6 }}>
               <FileUpload path={`/events/${f.event_id}/makeup-form`} extensions={['.pdf', '.docx']}
@@ -224,23 +231,24 @@ export function SlotPage() {
   // מרכזת מתקנת תוצאה במקצוע שלה (FIX54): עמודת התוצאה מוצגת לה רק כשיש מה לתקן
   const canFix = !sec && s.examinees.some((x: any) => x.correctable)
   return (
-    <div>
-      <PageHead title={`${S.title} · ${long(s.date)} · ${s.time}`} sub={<span className="row wrap" style={{ gap: 6 }}>
-        <span className={'tag ' + statusTag(s.status)}>{s.status_label}</span>
-        {s.subjects.map((x: any) => <span key={x.id} className="tag">{x.name}</span>)}
-        {s.events.map((x: any) => <span key={x.id} className="tag dashed">{x.title}</span>)}
+    <div className="st-slot-page">
+      <p className="st-back"><Link to="/makeup-sessions" className="st-link-muted">{X.slotBack}</Link></p>
+      <StaffHead title={`${S.title} · ${long(s.date)} · ${s.time}`} sub={<span className="st-chips">
+        <Chip tone={statusTone(s.status)}>{s.status_label}</Chip>
+        {s.subjects.map((x: any) => <Chip key={'s' + x.id}>{x.name}</Chip>)}
+        {s.events.map((x: any) => <Chip key={'e' + x.id} tone="gray">{x.title}</Chip>)}
         {s.reason && <span className="faint">{S.lastReason} {s.reason}</span>}
       </span>}>
         {has('coordinator', 'secretary') && <KitButton sessionId={s.id} />}
         {has('coordinator', 'secretary') && <button className="btn" onClick={() => act(() => download(`/makeup-sessions/${s.id}/examinees.xlsx`, S.examineesFile(s.date)))}>{S.results.examineesExcel}</button>}
         {sec && s.editable && <button className="btn" onClick={() => setEdit(true)}>{S.change}</button>}
         {sec && s.editable && <button className="btn danger" onClick={() => setCancel(true)}>{S.cancel}</button>}
-      </PageHead>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 22, alignItems: 'start' }}>
+      </StaffHead>
+      <div className="st-two">
         <div className="stack">
-          {!s.examinees.length ? <Empty>{S.noExaminees}</Empty> : (
+          {!s.examinees.length ? <StaffEmpty title={S.noExaminees} /> : (
             <div className="t-wrap">
-              <table className="t">
+              <table className="st-table" aria-label={X.slotExaminees}>
                 <thead><tr><th>{S.cols.student}</th><th>{S.cols.subject}</th><th>{S.cols.exam}</th><th>{S.cols.teacher}</th><th>{S.cols.form}</th><th>{S.cols.status}</th>{(sec || canFix) && <th>{S.cols.result}</th>}</tr></thead>
                 <tbody>
                   {s.examinees.map((x: any) => (
@@ -249,7 +257,7 @@ export function SlotPage() {
                       <td>{x.subject || <span className="faint">—</span>}</td>
                       <td><Link to={`/events/${x.event_id}`}>{x.event}</Link></td>
                       <td>{x.teacher}</td>
-                      <td>{x.has_form ? <span className="tag ok">{S.hasForm}</span> : <span className="tag bad">{S.noForm}</span>}</td>
+                      <td>{x.has_form ? <Chip tone="green">{S.hasForm}</Chip> : <Chip tone="red">{S.noForm}</Chip>}</td>
                       <td>{x.status_label}{x.result_note && <div className="faint">{x.result_note}</div>}</td>
                       {sec && <td style={{ whiteSpace: 'nowrap' }}><ResultActions sessionId={s.id} x={x} open={s.results_open} onDone={reload} /></td>}
                       {canFix && <td style={{ whiteSpace: 'nowrap' }}>{x.status !== 'placed' && <ResultActions sessionId={s.id} x={x} open={s.results_open} onDone={reload} />}</td>}
@@ -261,7 +269,7 @@ export function SlotPage() {
           )}
           {sec && <ResultsByIdCard sessionId={s.id} open={s.results_open} onDone={reload} events={s.events} />}
           {sec && (
-            <div className="card flat row wrap">
+            <div className="st-card row wrap">
               <b>{S.resultsFromFile}</b>
               <button className="btn sm" onClick={() => act(() => download(`/makeup-sessions/${s.id}/results-template.xlsx`, S.resultsFile(s.date)))}>{S.resultsTemplate}</button>
               <input type="file" accept=".xlsx" onChange={(e) => setFile(e.target.files?.[0] || null)} />
@@ -272,13 +280,13 @@ export function SlotPage() {
         </div>
         <div className="stack">
           <FormsCard s={s} reload={reload} />
-          <div className="card stack-sm">
-            <h3>{S.comments}</h3>
+          <div className="st-card stack-sm">
+            <h3 className="st-section-h">{S.comments}</h3>
             {!s.comments.length && <div className="faint">{S.noComments}</div>}
             {s.comments.map((c: any) => <div key={c.id} className="note plain"><b>{c.user}</b> <span className="faint"><HDate at={c.at} /></span><div>{c.text}</div></div>)}
             {has('coordinator', 'secretary') && (
               <>
-                <textarea placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />
+                <textarea className="st-textarea" placeholder={S.commentPlaceholder} value={comment} onChange={(e) => setComment(e.target.value)} />
                 <button className="btn sm primary" disabled={commenting || !comment.trim()} onClick={() => once(async () => { if (await act(() => post(`/makeup-sessions/${s.id}/comments`, { text: comment }))) { setComment(''); reload() } })}>{S.addComment}</button>
               </>
             )}

@@ -79,18 +79,19 @@ export default function CoordinatorHome() {
       </StaffHead>
 
       <StaffHomeCards cards={[
-        { key: 'requests', label: CH.cards.requests, value: pendingN, caption: urgentCount ? `${CH.cards.requestsCap} · ${CH.waitingOfThem.replace(/^, /, '')} ${urgentCount} ${CH.waitingUrgent}` : CH.cards.requestsCap, cta: CH.cards.requestsGo, to: '/home?view=requests', hot: pendingN > 0 },
+        { key: 'requests', label: CH.cards.requests, value: pendingN, caption: urgentCount ? `${CH.cards.requestsCap} · ${CH.waitingOfThem.replace(/^, /, '')} ${urgentCount} ${CH.waitingUrgent}` : CH.cards.requestsCap, cta: CH.cards.requestsGo, to: '/approvals', hot: pendingN > 0 },
         { key: 'exams', label: CH.cards.exams, value: examsWeek, caption: CH.cards.examsCap, cta: CH.cards.examsGo, to: '/board' },
         { key: 'makeups', label: CH.cards.makeups, value: debts, caption: CH.cards.makeupsCap, cta: CH.cards.makeupsGo, to: '/coordinator/debts' },
       ]} />
       <p className="st-home-note">{CH.updatesLine(data.info.length)}</p>
+      {!requestsView && <p className="st-home-note"><Link className="st-link" to="/home?view=requests">{CH.allPending}</Link></p>}
 
       {requestsView && <RequestsSection data={data} sort={s.sort || 'urgency'} reload={reload} />}
     </div>
   )
 }
 
-/** רשימת הבקשות המלאה, עד שמסך הבקשות החדש (02) יחליף אותה: נפתחת מכרטיס הבקשות בבית. */
+/** רשימת הבקשות המלאה, שמסך הבקשות (02, /approvals) מכסה רק בקשות אישור; דחיות, שינויי השלמה וטיוטות נשארות כאן, ונפתחות מהקישור מתחת לכרטיסים. */
 function RequestsSection({ data, sort, reload }: { data: Home; sort: string; reload: () => void }) {
   const CH = T.coordinatorHome
   return (
