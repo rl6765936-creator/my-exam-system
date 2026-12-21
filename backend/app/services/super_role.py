@@ -82,7 +82,7 @@ def _postpone(db: Session, r: PostponeRequest, sd: SchoolDays) -> Pending:
     urgent = approvals.is_auto_urgent(db, r.event.date, sd)
     return Pending(
         "postpone", r.id, f"בקשת דחייה: {r.student.full_name}",
-        f"{r.event.title} · {fmt_date(r.event.date)} · עילה: {r.reason}", r.created_at, urgent,
+        f"{r.event.title} · {fmt_date(r.event.date)} · סיבה: {r.reason}", r.created_at, urgent,
         answer_late(db, r.created_at, sd), [coord] if coord else [], {r.submitted_by_id},
         ("postpone", r.id), f"/events/{r.event_id}",
         lambda actor, ok, reason: decide_postpone(db, r, actor, ok, reason, private=True))

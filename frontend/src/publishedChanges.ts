@@ -37,7 +37,7 @@ export function dateChangeNotes(e: { type?: string; date: string }, newDate: str
     out.push({ tone: 'warn', text: `${plural(pv.postpone_requests, 'בקשת דחייה אחת', 'בקשות דחייה')} של תלמידות על המבחן יתבטלו, והן יקבלו הודעה.` })
   }
   if (pv.approved_postponement_duties) {
-    out.push({ tone: 'warn', text: `${plural(pv.approved_postponement_duties, 'חובת השלמה אחת', 'חובות השלמה')} בעילה "דחייה מאושרת" יתבטלו.` })
+    out.push({ tone: 'warn', text: `${plural(pv.approved_postponement_duties, 'חובת השלמה אחת', 'חובות השלמה')} בסיבה "דחייה מאושרת" יתבטלו.` })
   }
   if (pv.makeups_on_new_day) {
     out.push({
@@ -55,7 +55,7 @@ export function cancelNotes(data: Preview | null): Note[] {
     out.push({ tone: 'warn', text: `${plural(data.postpone_requests, 'בקשת דחייה אחת', 'בקשות דחייה')} של תלמידות יתבטלו.` })
   }
   if (data.approved_postponement_duties) {
-    out.push({ tone: 'warn', text: `${plural(data.approved_postponement_duties, 'חובת השלמה אחת', 'חובות השלמה')} בעילה "דחייה מאושרת" יתבטלו, והתלמידות יקבלו הודעה.` })
+    out.push({ tone: 'warn', text: `${plural(data.approved_postponement_duties, 'חובת השלמה אחת', 'חובות השלמה')} בסיבה "דחייה מאושרת" יתבטלו, והתלמידות יקבלו הודעה.` })
   }
   return out
 }
