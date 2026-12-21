@@ -4,6 +4,7 @@ import { HDate } from '../../components/HDate'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Empty, Loading, useAct } from '../../ui'
+import { PostponeDetailsView } from './PostponeFields'
 import '../../design-requests.css'
 import '../../design-results.css'
 
@@ -25,7 +26,7 @@ export function StudentRequests() {
             <tr key={r.id}>
               <td id={`req-${r.id}`}>{r.event}{r.by_secretary && <div className="faint">{X.byStaff}</div>}</td>
               <td><HDate d={r.event_date} /></td>
-              <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}</td>
+              <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}<PostponeDetailsView details={r.details} note={r.note} /></td>
               <td><span className={'d-tag dr-tag ' + tone(r.status)}>{r.status_label}</span>
                 {r.decision_note && <div className="faint">{r.decision_note}</div>}
                 {r.makeup_link && <div><Link className="d-link" to={r.makeup_link}>{X.toMakeup}</Link></div>}</td>
@@ -39,7 +40,7 @@ export function StudentRequests() {
 }
 
 export type MyRequest = {
-  id: number; event: string; event_date: string; reason: string; reason_text?: string | null; status: string; status_label: string
+  id: number; event: string; event_date: string; reason: string; reason_text?: string | null; details?: Record<string, any> | null; note?: string | null; status: string; status_label: string
   decision_note?: string | null; by_secretary: boolean; can_cancel: boolean; makeup_link: string | null
 }
 

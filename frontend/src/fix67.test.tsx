@@ -66,7 +66,7 @@ describe('S8-1 מסך האירוע: בקשת דחייה בשם תלמידה עם
     const dlg = screen.getByRole('dialog')
     fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: 'אחר' } })
     // השרת דוחה "אחר" בלי reason_text (services/postponements.clean_reason), ולכן צריך מקום לכתוב סיבה
-    const text = within(dlg).queryByRole('textbox')
+    const text = within(dlg).queryAllByRole('textbox')[0] ?? null
     expect(text).not.toBeNull()
     fireEvent.change(text!, { target: { value: 'נסיעה לחו"ל' } })
     fireEvent.click(within(dlg).getByText(T.eventPage.send))

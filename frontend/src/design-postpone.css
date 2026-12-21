@@ -22,3 +22,15 @@
 .student-ui .modal-body { padding: 0; }
 .student-ui .modal-body > .stack { display: flex; flex-direction: column; gap: 12px; }
 .student-ui .modal-body > .stack > * + * { margin-top: 0; }
+
+/* פרטים לפי עילה והערה (V5): שורות קרבה עם דוגמאות, שדות תאריך, הערה אופציונלית */
+.pp-details { display: flex; flex-direction: column; gap: 10px; }
+.pp-kin { display: flex; flex-direction: column; gap: 8px; }
+.pp-kin-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 16px; }
+.pp-kin-row span { font-size: 14px; color: var(--d-text-3); }
+.pp-dates { display: flex; flex-wrap: wrap; gap: 12px; }
+.pp-date { min-width: 170px; }
+.pp-opt { font-weight: 400; color: var(--d-text-3); }
+.pp-notebox textarea { min-height: 72px; }
+.pp-view { font-size: 14px; line-height: 1.5; }
+.pp-sent p { margin: 0; font-size: 16px; line-height: 1.6; }

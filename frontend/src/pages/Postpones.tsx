@@ -4,6 +4,7 @@ import { post } from '../api'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
+import { PostponeDetailsView } from './student/PostponeFields'
 import { Empty, Loading, PageHead, ReasonBox, useAct, useOnce } from '../ui'
 
 const X = T.postponements
@@ -30,7 +31,7 @@ export default function Postpones() {
               <tr key={r.id}>
                 <td>{r.student}{r.urgent && r.status === 'pending' && <div><span className="tag bad">{X.urgent}</span></div>}{r.by_secretary && <div className="faint">{X.byStaff}</div>}</td>
                 <td><Link to={`/events/${r.event_id}`}>{r.event}</Link><div className="faint num"><HDate d={r.event_date} /></div></td>
-                <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}</td>
+                <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}<PostponeDetailsView details={r.details} note={r.note} /></td>
                 <td><span className={'tag ' + (r.status === 'approved' ? 'ok' : r.status === 'pending' ? 'mark' : '')}>{r.status_label || r.status}</span>{r.decision_note && <div className="faint">{r.decision_note}</div>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.status === 'pending' && r.can_decide === false && (
                   // מזכירה (R2, #241): רק אישור, ורק אם מרכזת המקצוע התירה

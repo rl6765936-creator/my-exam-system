@@ -21,6 +21,7 @@ from app.services.school_calendar import SchoolDays
 COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "leah", "talmida"  # leah: תפקיד-על בלבד (R1, במקום הנהלה)
 ALL_STAFF = (COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT)
 _n = count(1)
+ILL = {"from": "2026-12-01"}  # פרטי "מחלה" תקינים (חובה, V5)
 
 
 def _user(db, username) -> User:
@@ -53,12 +54,14 @@ def _who(db, e, nth=0) -> tuple[Student, User]:
 
 def _submit(client, as_, user, e, **body):
     body.setdefault("reason", "מחלה")
+    if body["reason"] == "מחלה":
+        body.setdefault("details", ILL)
     return client.post("/api/me/postpone", headers=as_(user.username), json={"event_id": e.id, **body})
 
 
 def _pending(db, e, nth=0, **kw) -> PostponeRequest:
     st, u = _who(db, e, nth)
-    r = pp.submit(db, e, st, kw.get("reason", "מחלה"), kw.get("text"), u)
+    r = pp.submit(db, e, st, kw.get("reason", "מחלה"), kw.get("text"), u, details=kw.get("details", ILL), note=kw.get("note"))
     db.commit()
     return r
 
@@ -189,7 +192,7 @@ def test_secretary_submits_on_behalf_and_student_is_told(client, as_, db):
     e = _exam(db)
     st, u = _who(db, e)
     r = client.post("/api/me/postpone", headers=as_(SEC), json={"event_id": e.id, "student_id": st.id,
-                                                               "reason": "מחלה"})
+                                                               "reason": "מחלה", "details": ILL})
     assert r.status_code == 200, r.text
     req = db.get(PostponeRequest, r.json()["id"])
     assert req.submitted_by_id == _user(db, SEC).id
@@ -203,7 +206,7 @@ def test_secretary_submits_on_behalf_and_student_is_told(client, as_, db):
 def test_submit_roles(client, as_, db, who, expected):
     e = _exam(db)
     st, u = _who(db, e)
-    body = {"event_id": e.id, "reason": "מחלה"}
+    body = {"event_id": e.id, "reason": "מחלה", "details": ILL}
     if who != STUDENT:
         r = client.post("/api/me/postpone", headers=as_(who), json=body)  # בלי student_id
     else:
@@ -212,7 +215,7 @@ def test_submit_roles(client, as_, db, who, expected):
         mine_st = db.query(User).filter_by(username=STUDENT).one().student
         if mine_st.id not in participant_ids(mine):
             pytest.skip("talmida אינה בקבוצת ההתמחות של המקצוע")
-        r = client.post("/api/me/postpone", headers=as_(who), json={"event_id": mine.id, "reason": "מחלה"})
+        r = client.post("/api/me/postpone", headers=as_(who), json={"event_id": mine.id, "reason": "מחלה", "details": ILL})
     assert r.status_code == expected, r.text
 
 
@@ -231,7 +234,7 @@ def test_urgent_request_notifies_coordinator_immediately(client, as_, db):
     e = _exam(db, days=days)
     with frozen(datetime.combine(e.date - timedelta(days=1), time(9))):
         st, u = _who(db, e)
-        req = pp.submit(db, e, st, "מחלה", None, u)
+        req = pp.submit(db, e, st, "מחלה", None, u, details=ILL)
         db.commit()
     assert req.urgent
     coord = _user(db, COORD)
@@ -462,7 +465,7 @@ def test_my_requests_lists_only_mine_with_all_statuses(client, as_, db):
     st, u = _who(db, e1)
     reqs = []
     for e in (e1, e2, e3):
-        s = pp.submit(db, e, st, "מחלה", None, u)
+        s = pp.submit(db, e, st, "מחלה", None, u, details=ILL)
         reqs.append(s)
     db.commit()
     pp.cancel(db, reqs[0], u)

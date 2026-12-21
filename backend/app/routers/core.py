@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from ..config import settings
 from ..services import app_settings, approvals, auth_security, catalog, coordinator_prefs
-from ..services import secretary_assignment
+from ..services import postpone_details, secretary_assignment
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -194,6 +194,7 @@ def me_payload(db: Session, u: User) -> dict:
         d["student"] = student_out(u.student)
     d["secretary_phone"] = settings.secretary_phone
     d["postpone_reasons"] = list(app_settings.get("postponement.reasons", db))
+    d["postpone_detail_kinds"] = dict(postpone_details.DETAIL_KIND_BY_REASON)
     # ניתוק אחרי חוסר פעילות (החלטה 92): רק לתלמידה, כי היא נכנסת ממחשבים משותפים
     idle = app_settings.get("auth.student_idle_logout_minutes", db) if "student" in d.get("roles", []) else None
     d["idle_logout_minutes"] = idle or None

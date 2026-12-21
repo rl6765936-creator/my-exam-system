@@ -22,6 +22,7 @@ const ROWS: MyRequest[] = [
   { ...base, id: 3, event: 'מבחן נדחה', status: 'rejected', status_label: 'נדחתה', decision_note: 'אין אישור רפואי' },
   { ...base, id: 4, event: 'מבחן בוטל', status: 'cancelled', status_label: 'בוטלה' },
   { ...base, id: 5, event: 'מבחן שלא טופל', status: 'expired', status_label: 'לא טופלה' },
+  { ...base, id: 6, event: 'מבחן עם פרטים', status: 'pending', status_label: 'בטיפול', details: { kind: 'illness', from: '2027-01-05' }, note: 'הערה למרכזת' },
 ]
 
 function setup(rows: MyRequest[]) {
@@ -48,6 +49,13 @@ describe('הבקשות שלי', () => {
     expect(buttons).toHaveLength(1)
     fireEvent.click(buttons[0])
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/me/postpone/1/cancel'))).toBe(true))
+  })
+
+  it('מציג את הפרטים וההערה, ובקשה ישנה בלי פרטים לא מציגה כלום', async () => {
+    setup(ROWS)
+    await screen.findByText('מבחן עם פרטים')
+    expect(screen.getAllByTestId('pp-view')).toHaveLength(1)
+    expect(screen.getByTestId('pp-view').textContent).toContain('הערה למרכזת')
   })
 
   it('בלי בקשות: הודעה ריקה', async () => {

@@ -2047,9 +2047,32 @@
       },
       "PostponeIn": {
         "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
           "event_id": {
             "title": "Event Id",
             "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "reason": {
             "anyOf": [
@@ -2105,6 +2128,14 @@
           "deadline_passed": {
             "title": "Deadline Passed",
             "type": "boolean"
+          },
+          "detail_kinds": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Detail Kinds",
+            "type": "object"
           },
           "moved_to_makeup": {
             "default": false,

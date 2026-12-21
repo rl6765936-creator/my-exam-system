@@ -73,7 +73,7 @@ def _two_student_exam(db) -> tuple[Event, list[Student]]:
 
 def _postpone(db, e: Event, st: Student):
     miriam = db.query(User).filter_by(username="miriam").one()
-    r = pp.submit(db, e, st, "מחלה", None, miriam)
+    r = pp.submit(db, e, st, "מחלה", None, miriam, details={"from": "2026-12-01"})
     pp.decide(db, r, miriam, True, None)
     db.commit()
     return r

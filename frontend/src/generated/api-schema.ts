@@ -3669,8 +3669,14 @@ export interface components {
         };
         /** PostponeIn */
         PostponeIn: {
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
             /** Event Id */
             event_id: number;
+            /** Note */
+            note?: string | null;
             /** Reason */
             reason?: string | null;
             /** Reason Text */
@@ -3689,6 +3695,13 @@ export interface components {
             deadline: string;
             /** Deadline Passed */
             deadline_passed: boolean;
+            /**
+             * Detail Kinds
+             * @default {}
+             */
+            detail_kinds: {
+                [key: string]: string;
+            };
             /**
              * Moved To Makeup
              * @default false

@@ -19,7 +19,7 @@ from ..models import (
     Student, User,
 )
 from ..security import bad
-from . import app_settings, bus
+from . import app_settings, bus, postpone_details
 from .attendance import approver_for_list, mark_postponed
 from .events import POSTPONE_TYPES, student_event_link
 from .groups import participant_ids
@@ -31,6 +31,7 @@ from .util import POSTPONE_STATUS_LABEL, fmt_date
 
 OTHER_REASON = "אחר"
 WAITING_MESSAGE = "עד שתתקבל תשובה, המבחן מתקיים במועדו"
+APPROVED_MESSAGE = "הבקשה אושרה. אפשר לבחור יום השלמה"
 
 
 def reasons(db: Session | None = None) -> list[str]:
@@ -62,6 +63,7 @@ def request_dict(r: PostponeRequest) -> dict:
     """הבקשה כפי שהתלמידה רואה אותה. נימוק הדחייה מוצג לה (עסקי §6.1.4)."""
     return {"id": r.id, "event_id": r.event_id, "status": r.status.value,
             "status_label": POSTPONE_STATUS_LABEL[r.status.value], "reason": r.reason, "reason_text": r.reason_text,
+            "details": r.details, "note": r.note,
             "decision_note": r.decision_note if r.status == PostponeStatus.rejected else None}
 
 
@@ -104,12 +106,13 @@ def postpone_state(db: Session, event: Event, student_id: int) -> dict:
         "deadline_passed": not deadline_ok,
         "deadline": deadline.isoformat(),
         "moved_to_makeup": moved,
+        "detail_kinds": dict(postpone_details.DETAIL_KIND_BY_REASON),
         "request": None if latest is None else request_dict(latest),
     }
 
 
 def submit(db: Session, event: Event, student: Student, reason: str | None, reason_text: str | None,
-           actor: User) -> PostponeRequest:
+           actor: User, details: dict | None = None, note: str | None = None) -> PostponeRequest:
     if student.id not in participant_ids(event):
         bad("התלמידה אינה משתתפת במבחן")
     st = postpone_state(db, event, student.id)
@@ -125,9 +128,11 @@ def submit(db: Session, event: Event, student: Student, reason: str | None, reas
             bad("אפשר להגיש בקשת דחייה עד יום הלימודים האחרון שלפני המבחן")
         bad("אי אפשר להגיש בקשת דחייה למבחן הזה")
     reason, reason_text = clean_reason(db, reason, reason_text)
+    clean = postpone_details.clean_details(reason, details)
+    note = postpone_details.clean_note(note)
     by_secretary = actor.student_id != student.id
     urgent = is_urgent(db, event)
-    r = PostponeRequest(student_id=student.id, event_id=event.id, reason=reason, reason_text=reason_text,
+    r = PostponeRequest(student_id=student.id, event_id=event.id, reason=reason, reason_text=reason_text, details=clean, note=note,
                         submitted_by_id=actor.id if by_secretary else None, urgent=urgent,
                         status=PostponeStatus.pending)
     try:
@@ -137,7 +142,9 @@ def submit(db: Session, event: Event, student: Student, reason: str | None, reas
     except IntegrityError:
         bad("כבר יש בקשת דחייה פעילה למבחן הזה")
     record(db, "postpone", r.id, "הוגשה בקשת דחייה" + (" (על ידי מזכירה)" if by_secretary else ""), actor=actor,
-           new={"status": r.status, "reason": reason, "urgent": urgent})
+           new={"status": r.status, "reason": reason, "urgent": urgent,
+                                                      **({"details": postpone_details.summary(clean)} if clean else {}),
+                                                      **({"note": note} if note else {})})
     if by_secretary:
         notify(db, student, "postpone_by_secretary", f"המזכירות הגישה בשמך בקשת דחייה: {event.title}",
                body=WAITING_MESSAGE, link="/me/requests")
@@ -206,8 +213,8 @@ def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: st
     _release_old_duty(db, r, actor)
     if create_debt(db, r.student, r.event, DebtReason.postponement_approved, actor) is None:
         bad("אי אפשר לאשר: כבר יש חובה למבחן הזה")  # הגנה: הבדיקה שלפני האישור אמורה לתפוס את זה קודם
-    notify(db, r.student, "postpone_decision", f"בקשת הדחייה ב{r.event.title} אושרה",
-           body="אפשר לבחור מועד השלמה", link="/me/makeups", action_label="לבחירת מועד", ref_type="postpone",
+    notify(db, r.student, "postpone_decision", f"הבקשה אושרה: {r.event.title}",
+           body=APPROVED_MESSAGE, link="/me/makeups", action_label="ההשלמות שלי", ref_type="postpone",
            ref_id=r.id)
     bus.publish(db, bus.PostponementApproved(request=r, actor=actor))
 

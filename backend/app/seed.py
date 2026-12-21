@@ -300,7 +300,8 @@ def run():
     # ---------- בקשת דחייה ממתינה ----------
     pp_sid = sorted(sid for sid in ev.participant_ids(up["exam_ms"]) if sid != talmida.id)[0]
     pp_st = db.get(Student, pp_sid)
-    postponements.submit(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one())
+    postponements.submit(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one(),
+                       details={"from": today().isoformat()}, note="לא הרגשתי טוב כמה ימים")
 
     # ---------- מועדי השלמה ----------
     slot_past = MakeupSlot(date=sday(-2), time=time(14, 0), created_by_id=sara.id)
@@ -338,7 +339,7 @@ def run():
             mk.set_mr_status(db, r, MRStatus.placed, sara)
     # ממתינות לאישור המרכזת עם יום קרוב
     for d in cs_debts[2:3] + kd_debts[:1]:
-        placement.request_makeup(db, d, slot1, "אירוע משפחתי", None, sara)
+        placement.request_makeup(db, d, slot1, "שמחה משפחתית", None, sara)
     # משובצת במועד קרוב + צינתוק
     for d in kd_debts[1:2]:
         r = placement.request_makeup(db, d, slot2, "מחלה", None, sara)

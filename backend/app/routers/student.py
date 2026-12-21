@@ -95,6 +95,7 @@ class PostponeStateOut(BaseModel):
     deadline: str
     moved_to_makeup: bool = False  # כבר עברה להשלמה בלי בקשה משלה: "עבר להשלמה" במקום הכפתור (החלטה 1500)
     request: dict | None = None
+    detail_kinds: dict[str, str] = {}  # תווית עילה -> סוג פרטים (services/postpone_details)
 
 
 class StudentEventOut(BoardItemOut):

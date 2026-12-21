@@ -184,7 +184,7 @@ def test_s1_full_exam_lifecycle(client, as_, db):
     # התלמידה מבקשת דחייה על X
     ev = ok(client.get(f"/api/me/events/{X}", headers=ht))
     assert ev["postpone"]["can_submit"], ev["postpone"]
-    pr = ok(client.post("/api/me/postpone", headers=ht, json={"event_id": X, "reason": "מחלה"}))
+    pr = ok(client.post("/api/me/postpone", headers=ht, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
     ev = ok(client.get(f"/api/me/events/{X}", headers=ht))
     print("POSTPONE STATE", ev["postpone"])
     acts = home_actions(client, as_("miriam"))
@@ -244,7 +244,7 @@ def test_s1_full_exam_lifecycle(client, as_, db):
         tc = [c for c in ok(client.get("/api/me/duties", headers=ht))["cards"] if c["id"] == tcard["id"]][0]
         assert tc["status"] == "placed", tc
         # הנעדרת מבקשת השלמה ← ממתינה למרכזת
-        out = ok(client.post(f"/api/me/makeups/{ca[0]['id']}/request", headers=ha, json={"slot_id": S, "reason": "מחלה"}))
+        out = ok(client.post(f"/api/me/makeups/{ca[0]['id']}/request", headers=ha, json={"slot_id": S, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
         assert out["status"] != "placed", out
         acts = home_actions(client, as_("miriam"))
         assert any(x["type"] == "eligibility" for x in acts), acts
@@ -392,7 +392,7 @@ def test_bug_kodesh_makeup_student_gets_postpone_button_that_cannot_be_approved(
     kd = ok(client.get(f"/api/me/events/{K}", headers=hs))
     assert kd["postpone"]["moved_to_makeup"] is True, kd["postpone"]
     assert not kd["postpone"]["show_button"] and not kd["postpone"]["can_submit"], kd["postpone"]
-    r = client.post("/api/me/postpone", headers=hs, json={"event_id": K, "reason": "מחלה"})
+    r = client.post("/api/me/postpone", headers=hs, json={"event_id": K, "reason": "מחלה", "details": {"from": "2026-12-01"}})
     assert r.status_code == 400 and "השלמה" in r.text, r.text
 
 
@@ -446,8 +446,8 @@ def test_s3_substitute_during_absence(client, as_, db, clean_availability):
     parts = sorted(participant_ids(ex))
     s1, s2 = db.get(Student, parts[1]), db.get(Student, parts[2])
     h1, h2 = as_(student_user(db, s1)), as_(student_user(db, s2))
-    p1 = ok(client.post("/api/me/postpone", headers=h1, json={"event_id": X, "reason": "מחלה"}))
-    p2 = ok(client.post("/api/me/postpone", headers=h2, json={"event_id": X, "reason": "אירוע משפחתי"}))
+    p1 = ok(client.post("/api/me/postpone", headers=h1, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
+    p2 = ok(client.post("/api/me/postpone", headers=h2, json={"event_id": X, "reason": "התנגשות עם מבחן אחר"}))
     assert any(x["type"] == "postpone" and x["id"] == p1["id"] for x in home_actions(client, hd))
     ok(client.post(f"/api/postpone/{p1['id']}/decide", headers=hd, json={"approve": True}))
     assert not any(x["type"] == "postpone" and x["id"] == p1["id"] for x in home_actions(client, hd))
@@ -465,7 +465,7 @@ def test_s3_substitute_during_absence(client, as_, db, clean_availability):
         assert st2["request"]["status"] == "rejected" and st2["request"]["decision_note"] == "אין עילה מספקת"
         assert not st2["show_button"]
         # הגשה חוזרת אחרי דחייה – אסורה
-        assert client.post("/api/me/postpone", headers=h2, json={"event_id": X, "reason": "מחלה"}).status_code == 400
+        assert client.post("/api/me/postpone", headers=h2, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}).status_code == 400
 
 
 # ================= תרחיש 4: חג שנוסף אחרי הפרסום =================
@@ -496,7 +496,7 @@ def test_s4_holiday_added_after_publish(client, as_, db):
     ex = db.get(Event, X)
     s1 = db.get(Student, sorted(participant_ids(ex))[0])
     h1 = as_(student_user(db, s1))
-    pr = ok(client.post("/api/me/postpone", headers=h1, json={"event_id": X, "reason": "מחלה"}))
+    pr = ok(client.post("/api/me/postpone", headers=h1, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
     ok(client.post(f"/api/postpone/{pr['id']}/decide", headers=hm, json={"approve": True}))
     M = sd.add(D, 3)
     sess = ok(client.post("/api/makeup-sessions", headers=hs,
@@ -740,8 +740,8 @@ def test_s8_participants_change_after_publish(client, as_, db):
     parts = sorted(participant_ids(ex))
     p_pending, p_approved = db.get(Student, parts[1]), db.get(Student, parts[2])
     h_pend, h_appr = as_(student_user(db, p_pending)), as_(student_user(db, p_approved))
-    r1 = ok(client.post("/api/me/postpone", headers=h_pend, json={"event_id": X, "reason": "מחלה"}))
-    r2 = ok(client.post("/api/me/postpone", headers=h_appr, json={"event_id": X, "reason": "מחלה"}))
+    r1 = ok(client.post("/api/me/postpone", headers=h_pend, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
+    r2 = ok(client.post("/api/me/postpone", headers=h_appr, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
     ok(client.post(f"/api/postpone/{r2['id']}/decide", headers=hc, json={"approve": True}))
     assert any(x["type"] == "postpone" and x["id"] == r1["id"] for x in home_actions(client, hc))
     cands = ok(client.get(f"/api/events/{X}/candidates", headers=hc))
@@ -786,7 +786,7 @@ def test_bug_readded_student_keeps_approved_postponement_without_duty(client, as
     X = ok(client.post("/api/events", headers=hc, json=bx))["event"]["id"]
     st = db.get(Student, sorted(participant_ids(db.get(Event, X)))[3])
     hs_ = as_(student_user(db, st))
-    r = ok(client.post("/api/me/postpone", headers=hs_, json={"event_id": X, "reason": "מחלה"}))
+    r = ok(client.post("/api/me/postpone", headers=hs_, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
     ok(client.post(f"/api/postpone/{r['id']}/decide", headers=hc, json={"approve": True}))
     ok(client.post(f"/api/events/{X}/participants", headers=hc, json={"remove": [st.id], "reason": "טעות"}))
     # בזמן שהיא מחוץ לרשימה: הדחייה המאושרת בוטלה ולא נשארת "אושרה" ב"הבקשות שלי"
@@ -822,7 +822,7 @@ def test_s9_makeup_session_moved_then_cancelled(client, as_, db):
     s1, s2 = db.get(Student, parts[0]), db.get(Student, parts[4])
     h1, h2 = as_(student_user(db, s1)), as_(student_user(db, s2))
     for h in (h1, h2):
-        r = ok(client.post("/api/me/postpone", headers=h, json={"event_id": X, "reason": "מחלה"}))
+        r = ok(client.post("/api/me/postpone", headers=h, json={"event_id": X, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
         ok(client.post(f"/api/postpone/{r['id']}/decide", headers=hm, json={"approve": True}))
     M1, M2 = sd.add(D, 5), sd.add(D, 8)
     S1 = ok(client.post("/api/makeup-sessions", headers=hs, json={"date": M1.isoformat(), "time": "14:00", "event_ids": [X]}))["id"]
@@ -887,7 +887,7 @@ def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
         ok(client.post(f"/api/imports/{p['import_id']}/commit", headers=hs))
         S = ok(client.post("/api/makeup-sessions", headers=hs, json={"date": M.isoformat(), "time": "14:00", "event_ids": [X]}))["id"]
         (card,) = [c for c in ok(client.get("/api/me/duties", headers=ha))["cards"] if c["event"] == bx["title"]]
-        out = ok(client.post(f"/api/me/makeups/{card['id']}/request", headers=ha, json={"slot_id": S, "reason": "מחלה"}))
+        out = ok(client.post(f"/api/me/makeups/{card['id']}/request", headers=ha, json={"slot_id": S, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
         ok(client.post("/api/makeup-requests/eligibility", headers=hm, json={"ids": [out["request_id"]], "approve": True}))
         (card,) = [c for c in ok(client.get("/api/me/duties", headers=ha))["cards"] if c["id"] == card["id"]]
         assert card["status"] == "placed", card
@@ -970,7 +970,7 @@ def test_s12_home_screens_close_along_the_way(client, as_, db):
         M = sd.add(D, 4)
         S = ok(client.post("/api/makeup-sessions", headers=hs, json={"date": M.isoformat(), "time": "14:00", "event_ids": [X]}))["id"]
         (card,) = [c for c in ok(client.get("/api/me/duties", headers=ha))["cards"] if c["event"] == bx["title"]]
-        out = ok(client.post(f"/api/me/makeups/{card['id']}/request", headers=ha, json={"slot_id": S, "reason": "מחלה"}))
+        out = ok(client.post(f"/api/me/makeups/{card['id']}/request", headers=ha, json={"slot_id": S, "reason": "מחלה", "details": {"from": "2026-12-01"}}))
         ok(client.post("/api/makeup-requests/eligibility", headers=hm, json={"ids": [out["request_id"]], "approve": True}))
         # טופס חסר אצל מרים
         mf = [x for x in home_actions(client, hm) if x["type"] == "missing_form" and x["id"] == X]
