@@ -3,6 +3,7 @@ import { type KeyboardEvent, useRef, useState } from 'react'
 import { dayName, gregFull, hebDate, hebDay, parse, short, WD_SHORT, WEEKDAYS } from '../../dates'
 import { HDate, HPeriod } from '../../components/HDate'
 import { T } from '../../texts'
+import '../../design-board.css'
 import { EV_TYPES, Icon, Seg, typeIcon } from '../../ui'
 import {
   type BoardData, type BoardItem, type BoardTab, canNext, canPrev, clampToYear, inTab, itemIcon, move, nextSevenDays, onDay,
@@ -28,16 +29,20 @@ export function BoardChip({ it, onOpen, full, showSpec }: { it: BoardItem; onOpe
   }
   return (
     <button className="ev" style={{ ['--c' as string]: it.pending ? '#6b6b6b' : color(it) }}
-      onClick={() => onOpen(it)} data-kind={it.kind} data-pending={it.pending ? 'true' : undefined}>
+      onClick={() => onOpen(it)} data-kind={it.kind} data-type={it.type} data-pending={it.pending ? 'true' : undefined}>
       <div className="ev-t"><Icon name={itemIcon(it)} /> <span>{it.title}</span>
         {/* בהדפסה: מילת הסוג, כדי שהלוח יהיה קריא גם בשחור-לבן */}
         <span className="print-only small-tag"> ({it.type_label})</span></div>
       <div className="ev-s">
-        {it.time}{full && it.group ? ` · ${it.group}` : ''}
-        {showSpec && it.specialization && <span className="tag spec-tag" data-testid="spec-tag">{it.specialization}</span>}
-        {it.is_new && <span className="tag mark small-tag">{B.tagNew}</span>}
-        {it.moved && <span className="tag small-tag">{B.tagMoved}</span>}
-        {it.pending && <span className="tag small-tag">{T.makeups.pendingNote}</span>}
+        <span className="ev-time">{it.time}{full && it.group ? ` · ${it.group}` : ''}</span>
+        {(showSpec && it.specialization || it.is_new || it.moved || it.pending) && (
+          <span className="ev-tags">
+            {showSpec && it.specialization && <span className="tag spec-tag" data-testid="spec-tag">{it.specialization}</span>}
+            {it.is_new && <span className="tag mark small-tag" data-tag="new">{B.tagNew}</span>}
+            {it.moved && <span className="tag small-tag" data-tag="moved">{B.tagMoved}</span>}
+            {it.pending && <span className="tag small-tag" data-tag="pending">{T.makeups.pendingNote}</span>}
+          </span>
+        )}
       </div>
     </button>
   )
@@ -49,7 +54,7 @@ export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; to
   const empty = days.every((d) => !onDay(items, d).length)
   return (
     <section aria-labelledby="upcoming-title">
-      <h2 id="upcoming-title" style={{ marginBottom: 10 }}>{B.upcomingTitle}</h2>
+      <h2 id="upcoming-title" className="d-h2">{B.upcomingTitle}</h2>
       {empty && <p className="faint">{B.upcomingEmpty}</p>}
       <div className="strip" data-testid="upcoming">
         {days.map((d) => (
@@ -66,8 +71,10 @@ export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; to
 }
 
 /** הלוח: לשוניות, שבוע (ברירת מחדל) או חודש, דפדוף בתוך שנת הלימודים, ומקרא. */
-export function StudentCalendar({ items, tabs, year, today, student, onOpen }: {
+export function StudentCalendar({ items, tabs, year, today, student, onOpen, footer = true }: {
   items: BoardItem[]; tabs: BoardTab[]; year: Year; today: string; student?: BoardData['student']; onOpen: (it: BoardItem) => void
+  /** מקרא והודעת "שימי לב" בתוך הלוח (ברירת מחדל). בדף הבית הם מוצגים מתחת לפס 7 הימים, ולכן שם: false */
+  footer?: boolean
 }) {
   const [tab, setTab] = useState('all')
   const [view, setView] = useState<View>('week')
@@ -142,13 +149,19 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen }: {
         </div>
       )}
       </div>
-      <aside className="card not-final" data-testid="not-final" aria-label={B.notFinalTitle}>
-        <b>{B.notFinalTitle}</b>
-        <p style={{ margin: '6px 0 0' }}>{B.notFinal}</p>
-      </aside>
+      {footer && <NotFinal />}
       </div>
-      <Legend />
+      {footer && <Legend />}
     </section>
+  )
+}
+
+/** "שימי לב": הלוח עוד בתנועה. */
+export function NotFinal() {
+  return (
+    <aside className="card not-final" data-testid="not-final" aria-label={B.notFinalTitle}>
+      <b>{B.notFinalTitle}:</b> {B.notFinal}
+    </aside>
   )
 }
 
@@ -157,13 +170,13 @@ export function Legend() {
   return (
     <div className="legend" role="group" aria-label={B.legendTitle} data-testid="legend">
       {Object.entries(EV_TYPES).map(([k, v]) => (
-        <span key={k} style={{ color: v.color }}><Icon name={typeIcon(k)} /> {v.label}</span>
+        <span key={k}><span className="tag lg-tag" data-type={k}><Icon name={typeIcon(k)} /> {v.label}</span></span>
       ))}
-      <span><Icon name="holiday" /> {B.legend.holiday}</span>
-      <span style={{ color: KIND_COLOR.makeup_mine }}><Icon name="makeup" /> {B.legend.makeupMine}</span>
-      <span className="slot-chip soft"><Icon name="makeup" /> {B.legend.makeupGeneral}</span>
-      <span><span className="tag mark small-tag">{B.tagNew}</span> {B.legend.isNew}</span>
-      <span><span className="tag small-tag">{B.tagMoved}</span> {B.legend.moved}</span>
+      <span><span className="tag lg-tag" data-lg="holiday"><Icon name="holiday" /> {B.legend.holiday}</span></span>
+      <span><span className="tag lg-tag" data-kind="makeup_mine"><Icon name="makeup" /> {B.legend.makeupMine}</span></span>
+      <span><span className="slot-chip soft lg-tag"><Icon name="makeup" /> {B.legend.makeupGeneral}</span></span>
+      <span><span className="tag mark small-tag" data-tag="new">{B.tagNew}</span> {B.legend.isNew}</span>
+      <span><span className="tag small-tag" data-tag="moved">{B.tagMoved}</span> {B.legend.moved}</span>
     </div>
   )
 }

@@ -1,0 +1,98 @@
+/* ==========================================================================
+   design-board.css - מסך 3 "הלוח שלי" (/me): נגזר מ-Shot3Home.dc.html.
+   הכול תחת .d-board (השורש של StudentHome), כדי לגבור על כללי theme.css/styles.css הישנים בלי לגעת בהם.
+   ========================================================================== */
+
+/* ---------- ראש הדף ---------- */
+.d-board { gap: 0; }
+.d-board-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 14px; }
+.d-board-sub { font-size: 15px; color: var(--d-text-2); }
+.d-board-sub .hl { background: var(--d-yellow); padding: 1px 6px; border-radius: var(--d-r-sm); margin-right: 6px; color: var(--d-ink); }
+.student-ui .d-board .d-h1 { font-family: var(--d-serif); font-size: 36px; font-weight: 700; line-height: normal; margin: 0; }
+
+/* ---------- הודעות המרכזות ---------- */
+.d-msgs { margin-bottom: 16px; display: flex; gap: 14px; align-items: flex-start; }
+.d-msgs h2.d-tag { flex: none; margin: 2px 0 0; font-family: var(--d-font); font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--d-white); }
+.d-msgs-list { font-size: 14px; line-height: 1.5; }
+.d-msg-from { color: var(--d-text-3); }
+
+/* ---------- פס 7 הימים ---------- */
+.student-ui .d-board .d-h2 { margin: 0 0 8px; font-size: 18px; font-weight: 700; line-height: normal; }
+.d-board .strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.d-board .strip .sd {
+  background: rgba(255, 255, 255, 0.7); border: 1px solid var(--d-line); border-radius: var(--d-r); padding: 8px; min-height: 236px;
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; overflow: hidden; box-shadow: none;
+}
+.d-board .strip .sd.today { background: var(--d-white); border: 2px solid var(--d-blue); }
+.d-board .strip .sd.sat { background: var(--d-bg-2); }
+.d-board .strip .sd h3 {
+  display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; gap: 4px;
+  margin: 0; padding: 0; border: 0; font-size: 14px; line-height: 1.5;
+}
+.d-board .strip .sd h3 > span:first-child { font-weight: 700; color: var(--d-ink); }
+.d-board .strip .sd h3 .num { font-size: 14px; font-weight: 400; color: var(--d-text-3); }
+.d-board .strip .sd h3 .hdate { display: inline; white-space: nowrap; }
+.d-board .strip .sd h3 .greg { display: none; }
+.d-board .strip .sd > .stack-sm { margin: 0; gap: 6px; }
+
+/* ---------- אירוע בלוח (גם בפס וגם בלוח המלא) ---------- */
+.d-board .ev {
+  width: 100%; box-sizing: border-box; text-align: right; border: 0; border-radius: var(--d-r-ev); padding: 7px 9px;
+  display: flex; flex-direction: column; gap: 2px; font: inherit; cursor: pointer;
+  background: var(--d-blue); color: var(--d-white);
+}
+.d-board .ev:hover { background: var(--d-blue); filter: brightness(1.08); box-shadow: none; }
+.d-board .ev[data-type="internal_exam"], .d-board .ev[data-type="external_exam"] { background: var(--d-blue); }
+.d-board .ev[data-type="submission"], .d-board .ev[data-type="project"] { background: var(--d-purple); }
+.d-board .ev[data-type="trip"], .d-board .ev[data-type="activity"] { background: var(--d-ink); }
+.d-board .ev[data-kind="makeup_mine"] { background: var(--d-green); }
+.d-board .ev[data-pending] { background: var(--d-gray-ev); }
+.d-board .ev .ev-t { display: block; font-size: 13px; font-weight: 700; line-height: 1.3; color: inherit; }
+.d-board .ev .ev-t svg, .d-board .legend svg, .d-board .slot-chip svg, .d-board .tag svg { display: none; }
+.d-board .ev .ev-s { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 12px; line-height: 1.5; color: inherit; }
+.d-board .ev .ev-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.d-board .ev .tag { display: inline-block; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: var(--d-r-tag); border: 0; line-height: 1.5; background: var(--d-white); color: var(--d-text-3); }
+.d-board .ev .tag.mark, .d-board .tag[data-tag="new"] { background: var(--d-yellow); color: var(--d-ink); }
+.d-board .ev .tag[data-tag="moved"], .d-board .tag[data-tag="moved"] { background: var(--d-red); color: var(--d-white); }
+.d-board .ev .tag.spec-tag { background: rgba(255, 255, 255, 0.9); color: var(--d-text-2); }
+.d-board .ev .print-only { display: none; }
+
+/* מועד השלמה כללי (עדין) וחג */
+.d-board .slot-chip.soft {
+  width: 100%; box-sizing: border-box; text-align: right; background: transparent; border: 1px dashed var(--d-muted); border-radius: var(--d-r-ev);
+  color: var(--d-text-2); font: inherit; font-size: 13px; line-height: 1.5; padding: 7px 9px; cursor: pointer; display: block;
+}
+.d-board .tag.chip-btn { border: 0; background: var(--d-hover); color: var(--d-text-2); border-radius: var(--d-r-tag); font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; text-align: right; }
+
+/* ---------- מקרא ופתק ---------- */
+.d-board-foot { display: flex; gap: 16px; margin-top: 14px; align-items: stretch; }
+.d-board .legend { flex: 1; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; align-items: center; color: var(--d-text-2); }
+.d-board .legend > span { color: var(--d-text-2) !important; }
+.d-board .legend .tag, .d-board .legend .slot-chip { display: inline-block; width: auto; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: var(--d-r-tag); border: 0; background: var(--d-blue); color: var(--d-white); line-height: 1.5; }
+.d-board .legend .lg-tag[data-type="internal_exam"], .d-board .legend .lg-tag[data-type="external_exam"] { background: var(--d-blue); }
+.d-board .legend .lg-tag[data-type="submission"], .d-board .legend .lg-tag[data-type="project"] { background: var(--d-purple); }
+.d-board .legend .lg-tag[data-type="trip"], .d-board .legend .lg-tag[data-type="activity"] { background: var(--d-ink); }
+.d-board .legend .lg-tag[data-lg="holiday"] { background: var(--d-hover); color: var(--d-text-2); }
+.d-board .legend .lg-tag[data-kind="makeup_mine"] { background: var(--d-green); }
+.d-board .legend .slot-chip.lg-tag { background: transparent; color: var(--d-text-2); border: 1px dashed var(--d-muted); }
+.d-board .not-final { width: 300px; flex: none; box-sizing: border-box; background: var(--d-note); border: 0; border-radius: var(--d-r); padding: 10px 14px; font-size: 13px; line-height: 1.5; color: var(--d-ink); box-shadow: none; }
+.d-board .not-final b { font-weight: 700; }
+
+/* ---------- הלוח המלא (לשוניות, שבוע/חודש) ---------- */
+.d-board > section.stack-sm { margin-top: 24px; }
+.d-board .btn { background: var(--d-white); color: var(--d-ink); border: 1px solid var(--d-line-strong); border-radius: var(--d-r); min-height: 42px; padding: 0 16px; font: inherit; font-size: 15px; box-shadow: none; }
+.d-board .btn:hover:not(:disabled) { border-color: var(--d-blue); background: var(--d-white); }
+.d-board .btn.mark, .d-board .btn[aria-selected="true"] { background: var(--d-yellow); border: 1.5px solid var(--d-ink); }
+.d-board .seg { display: inline-flex; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); overflow: hidden; background: var(--d-white); box-shadow: none; }
+.d-board .seg button { min-height: 42px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 15px; color: var(--d-ink); cursor: pointer; }
+.d-board .seg button.on { background: var(--d-ink); color: var(--d-paper); }
+.d-board .week, .d-board .month { border: 1px solid var(--d-line); border-radius: var(--d-r); background: var(--d-white); box-shadow: none; overflow: hidden; }
+.d-board .week .dh, .d-board .month .mh { background: var(--d-paper); border-bottom: 1px solid var(--d-line); font-size: 14px; }
+.d-board .day, .d-board .month .md { border-color: var(--d-line); }
+.d-board .day.holiday, .d-board .month .md.sat { background: var(--d-bg-2); }
+.d-board .day.today { outline: 2px solid var(--d-blue); outline-offset: -2px; }
+.d-board .board-wrap { display: block; }
+
+/* .student-ui a מצבע קישורים בכחול; כפתור-קישור צהוב נשאר בצבע דיו */
+.student-ui .d-board a.d-btn { color: var(--d-paper); }
+.student-ui .d-board a.d-btn-yellow { color: var(--d-ink); }
