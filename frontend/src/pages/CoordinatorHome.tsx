@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, del, post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, dayName, dueLabel, hebDay, todayIso } from '../dates'
+import { addDays, dateTime, dayName, dueLabel, todayIso } from '../dates'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
+import { EV_TYPES, EXAM_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
 import { HandledButton } from '../components/HandledButton'
-import { Chip, StaffHead } from '../components/StaffUI'
+import { StaffHead, StaffHomeCards } from '../components/StaffUI'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 type Action = {
@@ -52,84 +52,53 @@ const INFO_GROUP: [string, string, (k: string) => boolean][] = [
 export default function CoordinatorHome() {
   const { me, firstInYear, schoolYearName } = useAuth()
   const { data, error, reload } = useApi<Home>('/home/coordinator', { every: 120000 })
+  const [sp] = useSearchParams()
   const s = me?.settings || {}
-  const [full, setFull] = useState(false)
   if (!data) return <Loading error={error} />
   const urgentCount = data.actions.filter(isUrgent).length
-  const upcoming = data.board.days.flatMap((d) => d.events.map((e) => ({ d: d.date, e })))
   const noSpec = me && me.specializations.length === 0 && !me.perms.includes('kodesh') && me.subjects.length === 0
 
   const CH = T.coordinatorHome
   const pendingN = data.actions.length
-  const rows = data.actions.slice(0, 4)
+  // "מבחנים השבוע": מבחנים (פנימיים וחיצוניים) ב-7 הימים הקרובים מתוך לוח הבית
+  const today = todayIso()
+  const weekEnd = addDays(today, 6)
+  const examsWeek = data.board.days.filter((d) => d.date >= today && d.date <= weekEnd)
+    .reduce((n, d) => n + d.events.filter((e) => EXAM_TYPES.includes(e.type)).length, 0)
+  const debts = data.counters.find((c) => c.key === 'debts')?.value ?? 0
+  const requestsView = sp.get('view') === 'requests'
+
   return (
     <div className="st-home">
       {firstInYear && <div className="banner"><Icon name="holiday" /> {CH.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">{CH.noSpec}</div>}
 
-      <div className="st-hero">
       <StaffHead title={CH.welcome(me?.full_name?.split(' ')[0])}
-        sub={<><HDate d={todayIso()} long /> · {pendingN
-          ? <>{CH.waitingPrefix} <b className="num">{pendingN}</b> {CH.waitingItems}{urgentCount ? <>{CH.waitingOfThem} <b className="num">{urgentCount}</b> {CH.waitingUrgent}</> : null}.</>
-          : CH.nothingWaiting}</>}>
+        sub={<><HDate d={todayIso()} long /> · {CH.whatToday}</>}>
         <Link className="st-btn st-btn-yellow" to="/events/new">{CH.quickNewEvent}</Link>
-        <Link className="st-btn" to="/board">{CH.quickBoard}</Link>
       </StaffHead>
-      </div>
 
-      <div className="st-stc3">
-        <div className="st-stc st-stc-yellow" data-testid="tile-pending"><span className="st-stc-ic"><Icon name="list" /></span><div><b className="st-num">{pendingN}</b><span>{CH.tiles.pending}</span></div></div>
-        <div className="st-stc st-stc-red" data-testid="tile-urgent"><span className="st-stc-ic"><Icon name="exception" /></span><div><b className="st-num">{urgentCount}</b><span>{CH.tiles.urgent}</span></div></div>
-        <Link to="/board" className="st-stc st-stc-blue" data-testid="tile-upcoming"><span className="st-stc-ic"><Icon name="exam" /></span><div><b className="st-num">{upcoming.length}</b><span>{CH.tiles.upcoming}</span></div></Link>
-      </div>
+      <StaffHomeCards cards={[
+        { key: 'requests', label: CH.cards.requests, value: pendingN, caption: urgentCount ? `${CH.cards.requestsCap} · ${CH.waitingOfThem.replace(/^, /, '')} ${urgentCount} ${CH.waitingUrgent}` : CH.cards.requestsCap, cta: CH.cards.requestsGo, to: '/home?view=requests', hot: pendingN > 0 },
+        { key: 'exams', label: CH.cards.exams, value: examsWeek, caption: CH.cards.examsCap, cta: CH.cards.examsGo, to: '/board' },
+        { key: 'makeups', label: CH.cards.makeups, value: debts, caption: CH.cards.makeupsCap, cta: CH.cards.makeupsGo, to: '/coordinator/debts' },
+      ]} />
+      <p className="st-home-note">{CH.updatesLine(data.info.length)}</p>
 
-      <div className="st-home-cols">
-      <section className="st-calm" aria-labelledby="st-home-actions">
-        <h2 className="st-section-h" id="st-home-actions">{CH.actionsTitle}
-          {pendingN > 0 && full && <button type="button" className="st-link" onClick={() => setFull(false)}>{CH.hideAllActions}</button>}
-        </h2>
-        {data.unavailable ? <Empty>{CH.unavailable}</Empty>
-          : !pendingN ? <div className="st-empty"><span className="st-empty-title">{CH.nothingWaiting}</span>{CH.noTasks}</div>
-          : full ? <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
-          : (
-            <ul className="st-quiet">
-              {rows.map((a, i) => {
-                const hot = isUrgent(a)
-                const who = (a.title.includes(':') ? a.title.split(':')[1] : a.title).trim()
-                return (
-                  <li key={a.type + a.id} className={'st-quiet-row st-click' + (hot ? ' st-hot' : '')} onClick={() => setFull(true)}>
-                    <span className={'st-av st-av-' + (i % 4)} aria-hidden="true">{who.charAt(0)}</span>
-                    <div className="st-quiet-main">
-                      <b>{a.title}</b>
-                      <span className="st-sub">{TYPE_LABEL[a.type] || a.type}{a.subtitle ? ` · ${a.subtitle}` : ''}</span>
-                    </div>
-                    <div className="st-quiet-side" onClick={(e) => e.stopPropagation()}>
-                      {hot ? <Chip tone="red">{CH.urgent}</Chip> : null}
-                      {a.link ? <Link className={'st-btn st-btn-sm' + (hot ? ' st-btn-primary' : '')} to={a.link}>{CH.open}</Link> : <button type="button" className={'st-btn st-btn-sm' + (hot ? ' st-btn-primary' : '')} onClick={() => setFull(true)}>{CH.open}</button>}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        {!full && pendingN > 0 && <button type="button" className="st-link st-all" onClick={() => setFull(true)}>{pendingN > rows.length ? CH.showAll(pendingN) : CH.openAllActions}</button>}
+      {requestsView && <RequestsSection data={data} sort={s.sort || 'urgency'} reload={reload} />}
+    </div>
+  )
+}
+
+/** רשימת הבקשות המלאה, עד שמסך הבקשות החדש (02) יחליף אותה: נפתחת מכרטיס הבקשות בבית. */
+function RequestsSection({ data, sort, reload }: { data: Home; sort: string; reload: () => void }) {
+  const CH = T.coordinatorHome
+  return (
+    <div className="st-section">
+      <section aria-labelledby="st-home-actions">
+        <h2 className="st-section-h" id="st-home-actions">{CH.actionsTitle} <Link className="st-link" to="/home">{CH.hideAllActions}</Link></h2>
+        {data.unavailable ? <Empty>{CH.unavailable}</Empty> : <ActionList groups={data.groups} sort={sort} reload={reload} />}
       </section>
-
-      <aside className="st-week" aria-labelledby="st-home-upc">
-        <h2 className="st-section-h" id="st-home-upc">{CH.upcomingTitle}</h2>
-        {!upcoming.length && <div className="st-sub">{CH.noUpcoming}</div>}
-        <ul className="st-quiet">
-          {upcoming.slice(0, 3).map(({ d, e }) => (
-            <li key={e.id} className="st-week-row" style={{ ['--c' as string]: e.color || EV_TYPES[e.type]?.color || 'var(--d-blue)' }}>
-              <i className="st-week-bar" />
-              <div><Link to={`/events/${e.id}`}>{e.title}</Link><div className="st-sub">{dayName(d)} {hebDay(d)} · {e.time}</div></div>
-            </li>
-          ))}
-        </ul>
-        {upcoming.length > 0 && <Link to="/board" className="st-link st-all">{CH.toFullBoard}</Link>}
-      </aside>
-      </div>
-
       <div className="st-more-list st-more-bars">
         <More title={CH.infoTitle} count={data.info.length}>
           <InfoZone data={data} reload={reload} />
@@ -137,16 +106,6 @@ export default function CoordinatorHome() {
         <More title={CH.sentTitle} count={data.sent.length}>
           {!data.sent.length && <Empty>{CH.noSent}</Empty>}
           {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
-        </More>
-        <More title={CH.countersTitle}>
-          <table className="st-table">
-            <tbody>
-              {data.counters.map((c) => (
-                <tr key={c.key}><td><Link to={c.link}>{c.label}</Link></td><td className="st-num"><b>{c.value}</b></td></tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="st-sub"><b>{urgentCount ? CH.statusUrgent(urgentCount) : CH.statusOk}</b> {urgentCount ? CH.statusUrgentHint : CH.statusOkHint}</p>
         </More>
       </div>
     </div>
