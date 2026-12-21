@@ -56,6 +56,8 @@ class Specialization(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     color: Mapped[str | None] = mapped_column(String(20))  # צבע ההתמחות בלוחות
+    # הורדה מהבחירה (החלטה 1431): לא מופיעה בטפסים, אבל נשארת במבחנים, בחובות ובהיסטוריה הישנים
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
 
 
 class Subject(Base):
@@ -67,6 +69,8 @@ class Subject(Base):
     # לכל מקצוע מרכזת אחת בלבד (אפיון הרשאות, החלטה 3)
     coordinator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     is_kodesh: Mapped[bool] = mapped_column(Boolean, default=False)  # מקצוע קודש (כיתות אם)
+    # הורדה מהבחירה (החלטה 1431): לא מופיע בטפסים, אבל נשאר במבחנים, בחובות ובהיסטוריה הישנים
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     specialization: Mapped[Specialization | None] = relationship()
     coordinator: Mapped["User | None"] = relationship(foreign_keys=[coordinator_id])
 
@@ -663,7 +667,8 @@ class ApprovalDecision(Base):
 class Chain(Base):
     __tablename__ = "chains"
     id: Mapped[int] = mapped_column(primary_key=True)
-    request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
+    # FIX69: בלי בקשה – הזזה רגילה שנשמרה מיד וגררה השלמות של מבחן קודש (`chain.move_now_with_kodesh`)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     steps: Mapped[list] = mapped_column(JSON)  # [{event_id, from, to}]
     fail_reason: Mapped[str | None] = mapped_column(Text)
     # C2 (#166): תלמידות שמבחן הקודש שלהן נופל ביום שאליו מבחן בשרשרת זז. הן עוברות להשלמה של מבחן הקודש

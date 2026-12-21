@@ -328,7 +328,7 @@ function SentRow({ r, reload }: { r: Home['sent'][number]; reload: () => void })
   )
 }
 
-function MiniBoard({ days }: { days: Day[] }) {
+export function MiniBoard({ days }: { days: Day[] }) {
   const nav = useNavigate()
   const shown = days.filter((d) => d.school_day || d.holiday)
   const t = todayIso()
@@ -358,9 +358,9 @@ function MiniBoard({ days }: { days: Day[] }) {
                 </button>
               ))}
               {d.makeup_slots.map((s) => (
-                <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)}>
+                <button type="button" key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)}>
                   <Icon name="makeup" /> {T.coordinatorHome.makeup} {s.time} · <span className="num">{s.count}</span> {T.coordinatorHome.examinees}
-                </div>
+                </button>
               ))}
               {!d.holiday && <LoadBar level={d.level} />}
             </div>

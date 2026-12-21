@@ -124,13 +124,15 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
         e.participants.append(EventParticipant(student_id=student.id, origin=ParticipantOrigin.group))
         record(db, "event", e.id, "תלמידה נוספה לרשימה (הצטרפה לקבוצה)", actor=ev.actor,
                new={"student_id": student.id, "student": student.full_name})
+    why = "עברה לבוגרת" if ev.graduated else "עזבה את הקבוצה"
     for p in removed:
-        record(db, "event", p.event_id, "תלמידה יצאה מהרשימה (עזבה את הקבוצה)", actor=ev.actor,
+        record(db, "event", p.event_id, f"תלמידה יצאה מהרשימה ({why})", actor=ev.actor,
                old={"student_id": student.id, "student": student.full_name})
         db.delete(p)
     db.flush()
     if removed:
-        _after_leaving(db, student, {p.event_id for p in removed}, ev.actor)
+        _after_leaving(db, student, {p.event_id for p in removed}, ev.actor,
+                       "עברת לסטטוס בוגרת" if ev.graduated else "עזבת את הקבוצה")
     if not added:
         return
     _join_clashes(db, student, added)
@@ -154,7 +156,8 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
                body=f"{len(pub)} אירועים נוספו ללוח שלך", link="/me")
 
 
-def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: User | None) -> None:
+def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: User | None,
+                   what: str = "עזבת את הקבוצה") -> None:
     """מה שנשאר פתוח על התלמידה באירועים שיצאה מהם (FIX62):
     - בקשת דחייה ממתינה מתבטלת (וחובה בעילה "דחייה מאושרת" לפי ההגדרה), כמו בהוצאה ידנית מהרשימה
       (`drop_student_requests`), כדי שהמרכזת לא תאשר בקשה של מי שכבר לא נבחנת (החלטה 1320).
@@ -162,7 +165,7 @@ def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: Us
     from .published_changes import drop_student_requests  # ייבוא מאוחר, כמו בשאר המאזינים
 
     for e in db.query(Event).filter(Event.id.in_(event_ids)).order_by(Event.id):
-        drop_student_requests(db, e, actor, "עזבת את הקבוצה", {student.id})
+        drop_student_requests(db, e, actor, what, {student.id})
     clashes = db.query(Clash).filter(Clash.source == "join", Clash.resolved.is_(False),
                                      Clash.event_id.in_(event_ids) | Clash.existing_event_id.in_(event_ids)).all()
     for c in clashes:
@@ -252,7 +255,8 @@ def _auto_movable(e: Event) -> bool:
 def next_free_day(db: Session, e: Event, also_exclude: Iterable[int] = ()) -> date | None:
     """יום הלימודים הקרוב **אחרי** התאריך המקורי שאין בו התנגשות לתלמידות (כולל ימים חסומים), בחלון
     `alternatives.window_school_days`. חג הוא כוח עליון, ולכן "לא ניתן לדחייה" ומקסימום ימי הדחייה
-    לא חוסמים את ההזזה (החלטה 551). None = אין יום פנוי בחלון.
+    לא חוסמים את ההזזה (החלטה 551). יום "מקרה חריג" (שישי) מדלגים עליו: מבחן לא זז אליו בלי אישור מפורש
+    (`clash.alternatives`, FIX69, החלטה 1392). None = אין יום פנוי בחלון.
 
     also_exclude – אירועים שלא נספרים בבדיקה: מבחנים שגם הם על החופשה החדשה ועוד יזוזו (החלטה 1150)."""
     window = app_settings.get("alternatives.window_school_days", db)
@@ -334,7 +338,8 @@ def _affected(e: Event, changed: set[date], calendars: Iterable[SchoolDays]) -> 
 
 def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
     """גוף המשימה `calendar.recompute` אחרי שינוי בלוח: ההתנגשויות של האירועים המושפעים לפני ואחרי,
-    וכל זוג שהתחיל להתנגש נרשם (`clashes`, source="calendar") ומודיע לבעלות שני האירועים. אידמפוטנטית."""
+    וכל זוג שהתחיל להתנגש נרשם (`clashes`, source="calendar") ומודיע לבעלות שני האירועים. זוג שהפסיק להתנגש
+    (למשל חג שנמחק כי הוזן בטעות) נסגר, והפריט יורד ממסך הבית (החלטה 1500). אידמפוטנטית."""
     changed = {date.fromisoformat(x) for x in dates}
     if not changed:
         return {"checked": 0, "new_clashes": 0, "notified": 0}
@@ -378,12 +383,42 @@ def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
                         f"{len(f.student_ids)} תלמידות",
                    link=f"/events/{mine.id}", channels=("in_app", "digest"), group_key=f"calendar-clash-{lo}-{hi}")
             notified += 1
-    return {"checked": len(subjects), "new_clashes": new_clashes, "notified": notified}
+    resolved = 0
+    for pair in sorted(before.keys() - after.keys(), key=sorted):
+        resolved += _resolve(db, pair, by_id)
+    return {"checked": len(subjects), "new_clashes": new_clashes, "notified": notified, "resolved": resolved}
 
 
-def _recorded(db: Session, pair: frozenset[int]) -> bool:
+def _open_clashes(db: Session, pair: frozenset[int]) -> list[Clash]:
     a, b = sorted(pair)
     return db.query(Clash).filter(
         Clash.source == "calendar", Clash.resolved.is_(False),
         ((Clash.event_id == a) & (Clash.existing_event_id == b)) |
-        ((Clash.event_id == b) & (Clash.existing_event_id == a))).first() is not None
+        ((Clash.event_id == b) & (Clash.existing_event_id == a))).all()
+
+
+def _recorded(db: Session, pair: frozenset[int]) -> bool:
+    return bool(_open_clashes(db, pair))
+
+
+def _resolve(db: Session, pair: frozenset[int], by_id: dict[int, Event]) -> int:
+    """הזוג כבר לא מתנגש אחרי השינוי בלוח: ההתנגשות הפתוחה מסוג "calendar" נסגרת, נרשמת בהיסטוריה של שני
+    האירועים, ובעלות שני האירועים מקבלות הודעה (באותו group_key של ההודעה על ההתנגשות). התנגשות שכבר סומנה
+    "השאירי כך" לא פתוחה, ולא נוגעים בה."""
+    rows = _open_clashes(db, pair)
+    if not rows:
+        return 0
+    for c in rows:
+        c.resolved = True
+    lo, hi = sorted(pair)
+    e, other = by_id.get(lo), by_id.get(hi)
+    if e is None or other is None:
+        return len(rows)
+    for mine, theirs in ((e, other), (other, e)):
+        record(db, "event", mine.id, "התנגשות אחרי שינוי בלוח המוסד – נסגרה, הלוח השתנה שוב", actor=None,
+               new={"event_id": theirs.id})
+    for mine, theirs in ((e, other), (other, e)) if e.owner_id != other.owner_id else ((e, other),):
+        notify(db, mine.owner, "calendar_clash", f"ההתנגשות בוטלה אחרי שינוי בלוח המוסד: {mine.title}",
+               body=f"{mine.title} ({fmt_date(mine.date)}) כבר לא מתנגש עם {theirs.title} ({fmt_date(theirs.date)})",
+               link=f"/events/{mine.id}", channels=("in_app", "digest"), group_key=f"calendar-clash-{lo}-{hi}")
+    return len(rows)

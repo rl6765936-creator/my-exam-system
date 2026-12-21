@@ -629,6 +629,45 @@ def test_kodesh_students_go_to_makeup_after_everyone_approved(client, as_, db, n
         assert kinds.count("chain_kodesh_makeup") == 1 and "debt_new" not in kinds, kinds
 
 
+def _set_excluded(db, event_id: int, student_id: int, excluded: bool) -> None:
+    from app.models import EventParticipant
+    db.query(EventParticipant).filter_by(event_id=event_id, student_id=student_id).one().manually_excluded = excluded
+    db.commit()
+
+
+def test_kodesh_students_are_recomputed_when_the_lists_changed_while_waiting(client, as_, db, no_availability):
+    """FIX41 (#294, החלטה 1120): בזמן ההמתנה לאישור נוספה למבחן בשרשרת תלמידה שיש לה מבחן קודש ביום היעד, והוצאה
+    ממנו תלמידה אחרת. בביצוע הראשונה עוברת להשלמת קודש (ומקבלת הודעה), והשנייה לא – ולא נשארים שני מבחנים ביום."""
+    d = _days(db, 8)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3])  # המתנגש שזז: השרשרת היא a ← d[3], וחנה זזה
+    k = _kodesh(db, d[3])
+    shared = sorted(participant_ids(a) & participant_ids(k))
+    assert len(shared) >= 3
+    added, removed = shared[0], shared[1]
+    _set_excluded(db, a.id, added, True)  # בזמן השליחה היא לא ברשימה של מבחן a
+    chosen = _preview(client, as_, a, d[3])["chains"][0]
+    mk = {m["event_id"]: m for m in chosen["kodesh_makeups"]}
+    assert added not in mk[k.id]["student_ids"] and removed in mk[k.id]["student_ids"]
+    rid = _send(client, as_, a, chosen["steps"]).json()["request_id"]
+    # בזמן ההמתנה: מוסיפים את added לרשימה של a, ומוציאים את removed
+    _set_excluded(db, a.id, added, False)
+    _set_excluded(db, a.id, removed, True)
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "approved"})
+    r = client.post(f"/api/approvals/{rid}/vote", headers=as_("pessi"), json={"decision": "approved"})
+    assert r.json()["status"] == "approved", "תלמידה שנוספה למבחן קודש שכבר ידוע לא מבטלת את השרשרת"
+    db.expire_all()
+    assert db.get(Event, a.id).date == d[3]
+    debts = {x.student_id for x in db.query(Debt).filter(Debt.event_id == k.id)}
+    assert added in debts, "התלמידה שנוספה בינתיים עוברת להשלמת קודש"
+    assert removed not in debts, "התלמידה שהוצאה בינתיים לא עוברת להשלמה"
+    assert debts == (set(shared) - {removed})
+    sent = {n.student_id for n in db.query(Notification).filter_by(kind="chain_kodesh_makeup", ref_id=k.id)}
+    assert added in sent and removed not in sent
+    row = db.query(Chain).filter_by(request_id=rid).one()
+    assert set(row.kodesh_makeups[0]["student_ids"]) == set(shared) - {removed}
+
+
 def test_kodesh_student_can_return_when_hours_allow_and_not_otherwise(client, as_, db, no_availability):
     from app.models import Student
     # שעות שמאפשרות את שניהם: היא יכולה לחזור ליום המקורי
@@ -734,7 +773,10 @@ def test_student_returns_to_the_original_day_through_the_api(client, as_, db, no
     card = next(c for c in cards if c["id"] == debt.id)
     assert card["can_return_to_original"] is True
     # תלמידה אחרת לא יכולה לחזור במקומה, ומרכזת לא קוראת לנקודה הזו
-    other = db.query(User).filter(User.student_id.isnot(None), User.student_id != debt.student_id).first()
+    # תלמידה מהדמו (המזהה הנמוך ביותר), שהסיסמה שלה היא seed.PASSWORD. בלי order_by, first() החזירה בהרצה המלאה
+    # לפעמים משתמשת שבדיקה קודמת יצרה עם סיסמה אחרת, וההתחברות נכשלה ב-401 (FIX81)
+    other = (db.query(User).filter(User.student_id.isnot(None), User.student_id != debt.student_id)
+             .order_by(User.id).first())
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_(other.username)).status_code == 403
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_("miriam")).status_code == 403
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original").status_code == 401

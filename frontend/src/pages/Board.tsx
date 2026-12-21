@@ -108,9 +108,9 @@ export default function Board() {
                 {x.holiday && <div className="tag" style={{ alignSelf: 'flex-start' }}><Icon name="holiday" /> {x.holiday.name}</div>}
                 {x.events.map((e) => <EvChip key={e.id} e={e} onClick={() => nav(`/events/${e.id}`)} />)}
                 {x.slots.map((s) => (
-                  <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)} title={s.subjects.join(', ')}>
+                  <button type="button" key={s.id} className="slot-chip" aria-label={slotName(s)} onClick={() => nav(`/slots/${s.id}`)} title={s.subjects.join(', ')}>
                     <Icon name="makeup" /> {B.makeup} {s.time} · <span className="num" title={B.students(s.students)}>{s.students}</span>
-                  </div>
+                  </button>
                 ))}
                 {!off && loadCell(x)}
               </div>
@@ -130,7 +130,7 @@ export default function Board() {
                 <div className="dn"><span>{hebDay(d)} <small className="greg">{parse(d).getDate()}</small></span>{x.holiday && <span className="faint">{x.holiday.name}</span>}</div>
                 {x.events.slice(0, 4).map((e) => <EvChip key={e.id} e={e} compact onClick={() => nav(`/events/${e.id}`)} />)}
                 {x.events.length > 4 && <button className="btn sm ghost" onClick={() => { setAnchor(d); setView('week') }}>{B.more(x.events.length - 4)}</button>}
-                {x.slots.map((s) => <div key={s.id} className="slot-chip" onClick={() => nav(`/slots/${s.id}`)} title={`${s.subjects.join(', ')} · ${B.students(s.students)}`}>{B.makeupShort} {s.time} · <span className="num">{s.students}</span></div>)}
+                {x.slots.map((s) => <button type="button" key={s.id} className="slot-chip" aria-label={slotName(s)} onClick={() => nav(`/slots/${s.id}`)} title={`${s.subjects.join(', ')} · ${B.students(s.students)}`}>{B.makeupShort} {s.time} · <span className="num">{s.students}</span></button>)}
                 {!x.sat && !x.holiday && !out && loadCell(x)}
               </div>
             )
@@ -149,9 +149,12 @@ export default function Board() {
   )
 }
 
+/** השם של מועד השלמה לקורא מסך: כולל המקצועות, שבתצוגה מופיעים רק ב-title (FIX73). */
+const slotName = (s: BoardData['makeup_sessions'][number]) => [B.makeup, s.time, s.subjects.join(', '), B.students(s.students)].filter(Boolean).join(', ')
+
 export function EvChip({ e, onClick, compact }: { e: BEvent; onClick: () => void; compact?: boolean }) {
   return (
-    <button className={'ev ' + e.status} style={{ ['--c' as any]: EV_TYPES[e.type]?.color }} aria-label={`${e.title}, ${e.time}, ${B.students(e.students_count)}`} onClick={onClick}
+    <button className={'ev ' + e.status} style={{ ['--c' as any]: EV_TYPES[e.type]?.color }} aria-label={[e.title, e.time, B.students(e.students_count), e.status_label, e.moved ? B.moved : null].filter(Boolean).join(', ')} onClick={onClick}
       title={[e.title, e.group, e.partial_class ? B.partialClass : null, e.owner.name, e.duration_minutes ? B.minutes(e.duration_minutes) : null, B.students(e.students_count)].filter(Boolean).join(' · ')}>
       <div className="ev-t">
         <Icon name={e.status === 'pending_approval' ? 'clock' : typeIcon(e.type)} />

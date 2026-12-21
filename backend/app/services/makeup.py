@@ -7,7 +7,8 @@ from __future__ import annotations
 import calendar
 from datetime import date, datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from . import app_settings
@@ -306,8 +307,24 @@ def day_is_full(db: Session, student_id: int, d: date, exclude_mr: int | None = 
     return len(makeups_on_day(db, student_id, d, exclude_mr)) >= app_settings.get("makeups.max_per_day", db)
 
 
-def slot_examinees(db: Session, slot: MakeupSlot, statuses=(MRStatus.placed,)) -> list[MakeupRequest]:
-    return db.query(MakeupRequest).filter(MakeupRequest.slot_id == slot.id, MakeupRequest.status.in_(list(statuses))).all()
+def slot_examinees(db: Session, slot: MakeupSlot, statuses=(MRStatus.placed,), *,
+                   detailed: bool = False) -> list[MakeupRequest]:
+    """detailed – גם החובה, התלמידה, המבחן וכל הבקשות של החובה, למסך המועד, בלי שאילתה לכל נבחנת (FIX77)."""
+    q = db.query(MakeupRequest).filter(MakeupRequest.slot_id == slot.id, MakeupRequest.status.in_(list(statuses)))
+    if detailed:
+        debt = selectinload(MakeupRequest.debt)
+        q = q.options(debt.selectinload(Debt.student), debt.selectinload(Debt.event),
+                      debt.selectinload(Debt.requests))
+    return q.all()
+
+
+def slot_counts(db: Session, slot_ids: list[int], statuses=(MRStatus.placed,)) -> dict[int, int]:
+    """מספר הנבחנות בכל מועד (כמו len(slot_examinees)) בשאילתת GROUP BY אחת, לרשימת מועדים (FIX77)."""
+    if not slot_ids:
+        return {}
+    return dict(db.query(MakeupRequest.slot_id, func.count(MakeupRequest.id))  # type: ignore[arg-type]
+                .filter(MakeupRequest.slot_id.in_(slot_ids), MakeupRequest.status.in_(list(statuses)))
+                .group_by(MakeupRequest.slot_id).all())
 
 
 # בחירת יום, אישור המרכזת, שיבוץ אוטומטי והחלפת יום: services/makeup_placement.py (M4, #153).

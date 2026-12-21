@@ -130,7 +130,7 @@ function SessionForm({ session, onClose }: { session?: any; onClose: (saved: boo
         </div>
         <Field as="group" label={S.subjects} hint={S.examsHint}>
           <div style={{ columns: 2 }}>
-            {base.data?.subjects.map((s: any) => (
+            {base.data?.subjects.filter((s: any) => s.active !== false || subs.includes(s.id)).map((s: any) => (
               <label key={s.id} className="check" style={{ display: 'flex' }}>
                 <input type="checkbox" checked={subs.includes(s.id)} onChange={(e) => toggle(subs, setSubs, s.id, e.target.checked)} /> {s.name}
               </label>

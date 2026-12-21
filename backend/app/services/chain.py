@@ -14,6 +14,7 @@
   מבחן חיצוני לא זז. **מבחן קודש לא זז** (החלטה 834): תלמידה שמבחן הקודש שלה נופל באותו יום עם מבחן שהוזז
   עוברת אוטומטית להשלמה של מבחן הקודש, ואם לפי השעות והמשך אפשר לעשות את שניהם – היא יכולה לבחור לחזור ליום
   המקורי (`return_to_kodesh_day`). המרכזת של מבחן הקודש מאשרת כמו כל מרכזת שנפגעת.
+  אותו כלל חל גם בהזזה רגילה של מבחן אחד, בלי שרשרת (`kodesh_for_move`, FIX69, החלטה 1390).
 - כל תצורה נבדקת במנוע ההתנגשויות (`clash.classify`) כשכל המבחנים שזזו נבדקים יחד, כולל הימים החסומים (UML §7.2).
 - התוצאה: עד `alternatives.count` שרשראות, ממוינות לפי מספר המבחנים, אחר כך כמה תלמידות עוברות להשלמת קודש,
   אחר כך כמה תלמידות מושפעות, ובסוף סך ההזזה בימים. כל שרשרת מחזירה תחזית (מבחנים, מרכזות, תלמידות).
@@ -22,7 +23,8 @@
 ------------------
 `request` שולחת בקשת אישור אחת (kind=chain) עם ישות `Chain` (הצעדים לפי הסדר, והשלמות הקודש), לכל המרכזות
 שמבחן שלהן זז (ולמרכזת הקודש). כולן אישרו ← בדיקה חוזרת (F5, `stale_reason`: מבחן שהשתנה או התנגשות חדשה) ← ביצוע
-בטרנזקציה אחת (`apply`): כל ההזזות דרך `events.apply_date_change`, וההשלמות של מבחן הקודש. מרכזת אחת דחתה ←
+בטרנזקציה אחת (`apply`): כל ההזזות דרך `events.apply_date_change`, וההשלמות של מבחן הקודש (התלמידות מחושבות
+מחדש בביצוע, החלטה 1120). מרכזת אחת דחתה ←
 אף מבחן לא זז, והמבחנים שלה לא יוצעו שוב באותו יום יעד: מחשבים פתרון אחר ומציעים אותו למבקשת (`propose_again`).
 """
 from __future__ import annotations
@@ -31,6 +33,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
@@ -306,6 +309,8 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
         bad("השרשרת ריקה")
     if int(steps[0]["event_id"]) != event.id:
         bad("הצעד הראשון בשרשרת חייב להיות המבחן שמזיזים")
+    from . import approvals
+    approvals.lock_schedule(db)  # FIX68 (החלטה 1380): השרשרת מחושבת אחרי שיצירה או שינוי במקביל נשמרו
     target = date.fromisoformat(steps[0]["to"])
     options = search(db, event, target, limit=50, avoid=avoided_after_rejections(db, event, target))
     wanted = option_signature(steps)
@@ -325,7 +330,9 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
     req = ev_svc.create_request(db, event=event, kind=RequestKind.chain, findings=[], requester=actor, reason=reason,
                                 urgent_flag=urgent, old={"date": event.date.isoformat()},
                                 new={"date": target.isoformat(), "exams": chosen["exams"]},
-                                approver_ids=approvers, target_date=target, typed_by=typed_by)
+                                approver_ids=approvers, target_date=target, typed_by=typed_by,
+                                # FIX69: דחיפות לפי התאריך המוקדם מכל הצעדים (החלטה 1391)
+                                urgent_dates=[date.fromisoformat(s[x]) for s in chosen["steps"] for x in ("from", "to")])
     db.add(Chain(request_id=req.id,
                  steps=[{"event_id": s["event_id"], "from": s["from"], "to": s["to"]} for s in chosen["steps"]],
                  kodesh_makeups=[{"event_id": k["event_id"], "student_ids": k["student_ids"],
@@ -377,6 +384,8 @@ def stale_reason(db: Session, req: ApprovalRequest) -> str | None:
         names = ", ".join(world.events[i].title for i in sorted(ev.blockers)) or "מבחן אחר"
         return f"נוצרה התנגשות חדשה בשרשרת: {names}"
     chain = db.query(Chain).filter_by(request_id=req.id).first()
+    # רק מבחן קודש חדש מבטל (מרכזת הקודש שלו לא אישרה). שינוי בתלמידות של מבחן קודש ידוע לא מבטל:
+    # הן מחושבות מחדש בביצוע (FIX41, החלטה 1120)
     known = {int(k["event_id"]) for k in (chain.kodesh_makeups if chain else None) or []}
     new_kodesh = [world.events[k].title for k in ev.kodesh if k not in known]
     if new_kodesh:
@@ -392,33 +401,63 @@ def apply(db: Session, req: ApprovalRequest, approver: User | None) -> None:
     if chain is None:
         return
     steps = chain.steps
+    plans = _current_kodesh_makeups(db, chain)  # לפני ההזזות: התלמידות כפי שהן עכשיו (FIX41)
     for s in steps:
         e = db.get(Event, s["event_id"])
         assert e is not None
         ev_svc.apply_date_change(db, e, date.fromisoformat(s["to"]), req.reason or "שרשרת החלפות", req.requester,
                                  approver=approver, by_chain=True)
     db.flush()
-    applied = []
-    for k in chain.kodesh_makeups or []:
-        debt_ids = _send_to_kodesh_makeup(db, req, k, approver)
-        applied.append({**k, "debt_ids": debt_ids})
-    if applied:
-        chain.kodesh_makeups = applied
+    _apply_kodesh_makeups(db, chain, plans, req.requester, approver, req.id)
     record(db, "approval", req.id, "שרשרת בוצעה", actor=req.requester, approver=approver,
            new={"steps": [{"event_id": s["event_id"], "to": s["to"]} for s in steps]})
 
 
-def _send_to_kodesh_makeup(db: Session, req: ApprovalRequest, k: dict, approver: User | None) -> list[int]:
-    """תלמידה שמבחן הקודש שלה נופל ביום של מבחן שהוזז: "נדחה באישור" במבחן הקודש וחובה של השלמה (החלטה 834)."""
+def _apply_kodesh_makeups(db: Session, chain: Chain, plans: list[dict], requester: User, approver: User | None,
+                          request_id: int | None) -> None:
+    """ההשלמות של מבחני הקודש (`plans`, מחושבות מחדש – `_current_kodesh_makeups`), ומספרי החובות שנפתחו (בשביל
+    "לחזור ליום המקורי"). משותף לשרשרת ולהזזה רגילה של מבחן אחד (FIX69)."""
+    applied = []
+    for k in plans:
+        debt_ids = _send_to_kodesh_makeup(db, k, requester, approver, request_id, single=len(chain.steps) == 1)
+        applied.append({**k, "debt_ids": debt_ids})
+    if applied or chain.kodesh_makeups:
+        chain.kodesh_makeups = applied or None
+
+
+def _current_kodesh_makeups(db: Session, chain: Chain) -> list[dict]:
+    """FIX41 (#294, החלטה 1120): התלמידות שעוברות להשלמת קודש מחושבות מחדש בביצוע, ולא נלקחות מהרשימה ששמורה
+    מזמן השליחה. תלמידה שנוספה בינתיים למבחן בשרשרת (או למבחן הקודש) עוברת להשלמה, ותלמידה שהוצאה לא עוברת.
+    גם "אפשר לחזור" מחושב מחדש. רק מבחני קודש שמרכזת הקודש שלהם כבר אישרה (השמורים): מבחן קודש חדש מבטל את
+    השרשרת עוד בבדיקה החוזרת (`stale_reason`), ומבחן קודש שכבר לא נופל באותו יום עם מבחן שהוזז – נשמט."""
+    known = [int(k["event_id"]) for k in chain.kodesh_makeups or []]
+    if not known or not chain.steps:
+        return []
+    moves = {int(s["event_id"]): date.fromisoformat(s["to"]) for s in chain.steps}
+    first = db.get(Event, int(chain.steps[0]["event_id"]))
+    assert first is not None
+    fresh = World(db, first, moves[first.id]).evaluate(moves).kodesh
+    out = []
+    for kid in known:
+        if kid in fresh and fresh[kid][0]:
+            stu, back = fresh[kid]
+            out.append({"event_id": kid, "student_ids": sorted(stu), "can_return": back})
+    return out
+
+
+def _send_to_kodesh_makeup(db: Session, k: dict, requester: User, approver: User | None, request_id: int | None,
+                           *, single: bool = False) -> list[int]:
+    """תלמידה שמבחן הקודש שלה נופל ביום של מבחן שהוזז: "נדחה באישור" במבחן הקודש וחובה של השלמה (החלטה 834).
+    single – הזזה רגילה של מבחן אחד, ולא שרשרת (FIX69): רק הנוסח בהיסטוריה שונה."""
     from . import attendance, makeup
     from . import events as ev_svc
     kodesh = db.get(Event, k["event_id"])
     assert kodesh is not None
     ids: list[int] = []
     for s in ev_svc.students_of(db, k.get("student_ids", [])):
-        attendance.mark_postponed(db, kodesh, s.id, req.requester)
+        attendance.mark_postponed(db, kodesh, s.id, requester)
         # ההודעה לתלמידה היא "עבר להשלמה" שלמטה, בלי "נפתחה לך השלמה" נוספת (החלטה 1034)
-        debt = makeup.create_debt(db, s, kodesh, DebtReason.postponement_approved, req.requester, notify_student=False)
+        debt = makeup.create_debt(db, s, kodesh, DebtReason.postponement_approved, requester, notify_student=False)
         if debt is None:
             continue
         ids.append(debt.id)
@@ -428,15 +467,83 @@ def _send_to_kodesh_makeup(db: Session, req: ApprovalRequest, k: dict, approver:
                     f"להשלמה. אפשר לבחור מועד השלמה.{back}",
                link="/me/makeups", action_label="לבחירת מועד השלמה", ref_type="event", ref_id=kodesh.id)
     if ids:
-        record(db, "event", kodesh.id, "תלמידות עברו להשלמה (שרשרת החלפות)", actor=req.requester, approver=approver,
-               new={"students": k.get("student_ids"), "request_id": req.id})
+        what = "הזזת מבחן" if single else "שרשרת החלפות"
+        record(db, "event", kodesh.id, f"תלמידות עברו להשלמה ({what})", actor=requester, approver=approver,
+               new={"students": k.get("student_ids"), "request_id": request_id})
     return ids
+
+
+# ======================= הזזה רגילה של מבחן אחד ליום של מבחן קודש (FIX69) =======================
+
+def kodesh_for_move(db: Session, event: Event, target: date) -> list[dict[str, Any]]:
+    """הזזה רגילה (מבחן אחד, בלי שרשרת) ליום שיש בו מבחן קודש שלא זז: אותו כלל כמו בשרשרת (החלטה 834). התלמידות
+    המשותפות עוברות להשלמה של מבחן הקודש, ואם השעות מאפשרות לעשות את שניהם (`same_day_ok`) הן יכולות לחזור ליום
+    המקורי. מחזירה את מבחני הקודש באותו מבנה כמו `kodesh_makeups` בתחזית השרשרת. לא כותבת כלום.
+    מבחן קודש שזז בעצמו לא נכלל (אין כלל מי מהשניים עובר להשלמה), וגם לא אירוע שאינו מבחן."""
+    if event.type not in EXAM_TYPES or is_kodesh_exam(event) or target == event.date:
+        return []
+    world = World(db, event, target)
+    moves = {event.id: target}
+    return _option(world, moves, world.evaluate(moves), event.owner_id)["kodesh_makeups"]
+
+
+def kodesh_approvers(kodesh: list[dict[str, Any]], requester_id: int) -> set[int]:
+    """מרכזות הקודש שצריכות לאשר, כמו כל מרכזת שנפגעת (החלטה 834). המבקשת עצמה לא."""
+    return {int(k["coordinator_id"]) for k in kodesh if k.get("coordinator_id")} - {requester_id}
+
+
+def _stored(kodesh: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    return [{"event_id": k["event_id"], "student_ids": k["student_ids"], "can_return": k["can_return"]}
+            for k in kodesh] or None
+
+
+def attach_single_move(db: Session, req: ApprovalRequest, event: Event, target: date,
+                       kodesh: list[dict[str, Any]]) -> None:
+    """בקשת שינוי תאריך רגילה (kind=date) שהמבחן בה נופל ביום של מבחן קודש: ההשלמות נשמרות ב-`Chain` של הבקשה
+    (צעד אחד), ומתבצעות כשהבקשה מאושרת (`apply_single_move`)."""
+    db.add(Chain(request_id=req.id, steps=[{"event_id": event.id, "from": event.date.isoformat(),
+                                            "to": target.isoformat()}], kodesh_makeups=_stored(kodesh)))
+    db.flush()
+
+
+def single_move_plans(db: Session, req: ApprovalRequest) -> list[dict]:
+    """לפני הביצוע של בקשת שינוי תאריך: מי עוברת להשלמת קודש, מחושב מחדש כמו בשרשרת (FIX41, החלטה 1120)."""
+    row = db.query(Chain).filter_by(request_id=req.id).first()
+    return _current_kodesh_makeups(db, row) if row is not None else []
+
+
+def apply_single_move(db: Session, req: ApprovalRequest, approver: User | None, plans: list[dict]) -> None:
+    """בקשת שינוי תאריך אושרה והמבחן כבר זז: ההשלמות של מבחני הקודש שבבקשה (אם יש)."""
+    row = db.query(Chain).filter_by(request_id=req.id).first()
+    if row is not None:
+        _apply_kodesh_makeups(db, row, plans, req.requester, approver, req.id)
+
+
+def move_now_with_kodesh(db: Session, event: Event, old_date: date, kodesh: list[dict[str, Any]],
+                         requester: User) -> None:
+    """הזזה שנשמרה מיד, בלי בקשת אישור (מבחן חיצוני שהגוף החיצוני הזיז, או מבחן הקודש של המרכזת עצמה): ההשלמות
+    נפתחות עכשיו. ה-`Chain` נשמר בלי בקשה, כדי שהתלמידה תוכל לחזור ליום המקורי (`_plan_for`)."""
+    row = Chain(request_id=None, steps=[{"event_id": event.id, "from": old_date.isoformat(),
+                                         "to": event.date.isoformat()}], kodesh_makeups=_stored(kodesh))
+    db.add(row)
+    db.flush()
+    _apply_kodesh_makeups(db, row, list(row.kodesh_makeups or []), requester, None, None)
+
+
+def new_kodesh_reason(db: Session, req: ApprovalRequest) -> str | None:
+    """F5 לבקשת שינוי תאריך: נוצר ביום היעד מבחן קודש שלא היה בבקשה (גם בשעות שלא חופפות, שאינו "התנגשות" במנוע).
+    מחזירה את הסיבה, או None."""
+    target = date.fromisoformat((req.new_value or {}).get("date") or req.event.date.isoformat())
+    row = db.query(Chain).filter_by(request_id=req.id).first()
+    known = {int(k["event_id"]) for k in (row.kodesh_makeups if row else None) or []}
+    known |= {c.get("event_id") for c in (req.clashes or [])}
+    fresh = [k["title"] for k in kodesh_for_move(db, req.event, target) if k["event_id"] not in known]
+    return "נוצרה התנגשות חדשה עם מבחן קודש: " + ", ".join(fresh) if fresh else None
 
 
 def return_to_kodesh_day(db: Session, student: Student, event: Event, actor: User) -> Debt:
     """תלמידה שהועברה להשלמה של מבחן קודש בגלל שרשרת, ואפשר לעשות את שני המבחנים באותו יום לפי השעות: היא יכולה
     לבחור לחזור ליום המקורי של מבחן הקודש. החובה מתבטלת, והנוכחות חוזרת ל"טרם הוזן". לפני יום המבחן בלבד."""
-    from . import attendance, makeup
     if event.date <= today():
         bad("אפשר לחזור ליום המקורי רק לפני יום המבחן")
     plan = _plan_for(db, student.id, event.id)
@@ -450,19 +557,88 @@ def return_to_kodesh_day(db: Session, student: Student, event: Event, actor: Use
     if debt is None:
         bad("אין חובת השלמה פתוחה למבחן הזה")
     assert debt is not None
-    makeup.cancel_debt(db, debt, actor, "התלמידה בחרה לחזור ליום המקורי של המבחן")
-    r = attendance._row(db, event, student.id, actor)
-    r.set_outcome(AttStatus.not_entered)
-    db.flush()
+    _back_to_kodesh(db, debt, actor, "התלמידה בחרה לחזור ליום המקורי של המבחן")
     record(db, "event", event.id, "תלמידה חזרה ליום המקורי (שרשרת החלפות)", actor=actor,
            new={"student_id": student.id})
     return debt
 
 
+def _back_to_kodesh(db: Session, debt: Debt, actor: User | None, reason: str, *, quiet: bool = False) -> None:
+    """התלמידה חוזרת לרשימת הנבחנות של מבחן הקודש: חובת ההשלמה מתבטלת, והנוכחות חוזרת ל"טרם הוזן". משותף לחזרה
+    שהתלמידה בחרה (`return_to_kodesh_day`, עם ההודעות של `cancel_debt`) ולחזרה האוטומטית (`release_kodesh_makeups`,
+    quiet=True: היא שולחת הודעה אחת משלה לתלמידה ולמרכזת הקודש, במקום "חובת ההשלמה בוטלה")."""
+    from . import attendance, makeup
+    if quiet:
+        makeup._cancel_dependents(db, debt, actor, reason)
+        makeup.set_debt_status(db, debt, DebtStatus.cancelled, actor, reason)
+    else:
+        makeup.cancel_debt(db, debt, actor, reason)
+    attendance._row(db, debt.event, debt.student_id, actor).set_outcome(AttStatus.not_entered)
+    db.flush()
+
+
+def _kodesh_plans(db: Session) -> list[dict]:
+    """כל העברות התלמידות להשלמת קודש שבוצעו, בשרשרת או בהזזה של מבחן אחד, נשמרות ב-`Chain.kodesh_makeups`
+    (החלטה 834). `debt_ids` נכתב רק בביצוע, ולכן אין תלות בבקשת האישור (הזזה שנשמרה מיד היא בלי בקשה, FIX69)."""
+    return [k for c in db.query(Chain).filter(Chain.kodesh_makeups.isnot(None)).all()
+            for k in (c.kodesh_makeups or []) if k.get("debt_ids")]
+
+
+def _busy_that_day(db: Session, kodesh: Event) -> set[int]:
+    """התלמידות שיש להן עוד מבחן פעיל (פורסם או ממתין לאישור) ביום של מבחן הקודש."""
+    rows = (db.query(Event).options(selectinload(Event.participants))
+            .filter(Event.date == kodesh.date, Event.id != kodesh.id, Event.status.in_(engine.ACTIVE),
+                    Event.type.in_(list(EXAM_TYPES))).all())
+    return {sid for e in rows for sid in participant_ids(e)}
+
+
+def release_kodesh_makeups(db: Session, moved: Event, old_date: date, actor: User | None, why: str) -> int:
+    """המבחן שהוזז ליום של מבחן קודש בוטל, או זז שוב ליום אחר (תשובת המרכזות לשאלה 3, החלטה 1430): תלמידה שעברה
+    בגללו להשלמת הקודש, ואין לה עוד מבחן אחר ביום הזה, חוזרת אוטומטית לרשימת הנבחנות של מבחן הקודש, וחובת ההשלמה
+    מתבטלת. לא נוגעים כשכבר הוזנה תוצאה בהשלמה, כשהחובה כבר נסגרה, או כשיום מבחן הקודש כבר הגיע.
+    מחזירה כמה תלמידות חזרו."""
+    mine = participant_ids(moved)
+    back: dict[int, list[Debt]] = {}
+    for k in _kodesh_plans(db):
+        kodesh = db.get(Event, k["event_id"])
+        if kodesh is None or kodesh.date != old_date or kodesh.date <= today() or kodesh.status not in engine.ACTIVE:
+            continue
+        busy = _busy_that_day(db, kodesh)
+        for debt_id in k["debt_ids"]:
+            debt = db.get(Debt, debt_id)
+            if (debt is None or debt.student_id not in mine
+                    or debt.status not in (DebtStatus.open, DebtStatus.in_progress)
+                    or any(r.result is not None for r in debt.requests)
+                    or debt.student_id in busy):
+                continue
+            back.setdefault(kodesh.id, []).append(debt)
+    total = 0
+    for kid, debts in back.items():
+        kodesh = db.get(Event, kid)
+        assert kodesh is not None
+        reason = (f"המבחן {moved.title} {why}, ולכן חזרת לרשימת הנבחנות של {kodesh.title} "
+                  f"ב-{fmt_date(kodesh.date)}. אין צורך בהשלמה.")
+        for debt in debts:
+            _back_to_kodesh(db, debt, actor, f"המבחן {moved.title} {why}, והתלמידה חזרה ל{kodesh.title}", quiet=True)
+            notify(db, debt.student, "kodesh_back", f"חזרת למבחן ב{kodesh.title}", body=reason,
+                   link="/me", ref_type="event", ref_id=kodesh.id)
+        names = ", ".join(sorted(d.student.full_name for d in debts))
+        notify(db, kodesh.owner, "kodesh_back", f"תלמידות חזרו למבחן {kodesh.title}",
+               body=f"המבחן {moved.title} {why}, ולכן {len(debts)} תלמידות חזרו לרשימת הנבחנות וההשלמה שלהן "
+                    f"בוטלה: {names}", link=f"/events/{kodesh.id}", ref_type="event", ref_id=kodesh.id)
+        record(db, "event", kodesh.id, "תלמידות חזרו למבחן הקודש", actor=actor,
+               new={"students": sorted(d.student_id for d in debts), "moved_event_id": moved.id,
+                    "debt_ids": sorted(d.id for d in debts)})
+        total += len(debts)
+    return total
+
+
 def _plan_for(db: Session, student_id: int, event_id: int) -> dict | None:
-    """השלמת קודש שנוצרה בשרשרת שבוצעה ושכוללת את התלמידה הזו."""
-    rows = (db.query(Chain).join(ApprovalRequest, ApprovalRequest.id == Chain.request_id)
-            .filter(ApprovalRequest.status == RequestStatus.approved).order_by(Chain.id.desc()).all())
+    """השלמת קודש שנוצרה בשרשרת שבוצעה, או בהזזה רגילה (בבקשה שאושרה או בהזזה שנשמרה מיד, בלי בקשה – FIX69),
+    ושכוללת את התלמידה הזו."""
+    rows = (db.query(Chain).outerjoin(ApprovalRequest, ApprovalRequest.id == Chain.request_id)
+            .filter(or_(ApprovalRequest.status == RequestStatus.approved, Chain.request_id.is_(None)))
+            .order_by(Chain.id.desc()).all())
     for c in rows:
         for k in c.kodesh_makeups or []:
             if int(k["event_id"]) == event_id and student_id in (k.get("student_ids") or []) and k.get("debt_ids"):
@@ -511,11 +687,13 @@ def close_chain_again(db: Session, event: Event, actor: User | None) -> None:
 @bus.subscribe(bus.EventDateChanged)
 def _on_date_changed(db: Session, ev: bus.EventDateChanged) -> None:
     close_chain_again(db, ev.event, ev.actor)
+    release_kodesh_makeups(db, ev.event, ev.old_date, ev.actor, f"זז ל-{fmt_date(ev.new_date)}")
 
 
 @bus.subscribe(bus.EventCancelled)
 def _on_cancelled(db: Session, ev: bus.EventCancelled) -> None:
     close_chain_again(db, ev.event, ev.actor)
+    release_kodesh_makeups(db, ev.event, ev.event.date, ev.actor, "בוטל")
 
 
 # ======================= תצוגה =======================

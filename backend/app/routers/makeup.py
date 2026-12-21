@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
 from ..models import (
@@ -11,12 +11,14 @@ from ..models import (
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, in_coordinator_scope, in_scope, require_roles, scope_filter, sees_whole_institution,
+    STAFF, ManageScope, bad, forbid, in_coordinator_scope, in_scope, manage_scope, require_roles, scope_filter,
+    sees_whole_institution,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import graduates as grads
 from ..services.graduates import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
+from ..services.input_rules import StudentEmail, StudentPhone
 from ..services.notify import notify
 from ..services.util import (
     DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, fmt_time,
@@ -35,7 +37,9 @@ def mr_out(mr: MakeupRequest) -> dict:
             "call_pref": mr.call_pref.value}
 
 
-def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User | None = None) -> dict:
+def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User | None = None,
+             scope: ManageScope | None = None) -> dict:
+    """scope – הרשאות המשתמשת שכבר חושבו (manage_scope), לרשימה של הרבה חובות (FIX76)."""
     out = {"id": d.id, "student_id": d.student_id, "student": d.student.full_name, "national_id": d.student.national_id,
            "home_class": d.student.home_class.name if d.student.home_class else None,
            "student_status": d.student.status.value,
@@ -46,7 +50,7 @@ def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User 
            "close_reason": d.close_reason, "created_at": d.created_at.isoformat()}
     if db is not None and user is not None:
         # אותו תנאי כמו POST /duties/{id}/close: גם מבחן בלי מקצוע, לפי בעלת האירוע (FIX67, החלטה 1373)
-        out["can_close"] = in_coordinator_scope(db, user, d.subject_id, d.event.owner_id)
+        out["can_close"] = in_coordinator_scope(db, user, d.subject_id, d.event.owner_id, scope)
     if with_requests:
         out["requests"] = [mr_out(r) for r in d.requests]
         a = mk.active_request(d)
@@ -56,6 +60,15 @@ def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User 
 
 # ---------------- חובות ----------------
 
+# FIX76 (החלטה 1480): כל מה ש-debt_out קורא נטען מראש בכמה שאילתות לכל הרשימה, ולא שאילתה לכל חובה.
+DEBT_OUT_LOAD = (
+    selectinload(Debt.student).selectinload(Student.home_class),
+    selectinload(Debt.event),
+    selectinload(Debt.subject),
+    selectinload(Debt.requests).selectinload(MakeupRequest.slot),
+    selectinload(Debt.requests).selectinload(MakeupRequest.opened_by),
+)
+
 @router.get("/debts")
 def list_debts(status: str = "open", subject_id: int | None = None, home_class_id: int | None = None,
                user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
@@ -64,10 +77,12 @@ def list_debts(status: str = "open", subject_id: int | None = None, home_class_i
         q = q.filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]))
     if subject_id:
         q = q.filter(Debt.subject_id == subject_id)
-    rows = q.order_by(Debt.created_at.desc()).all()
     if home_class_id:
-        rows = [d for d in rows if d.student.home_class_id == home_class_id]
-    return [debt_out(d, db=db, user=user) for d in rows]
+        # הסינון לפי כיתה במסד ולא בפייתון (FIX76)
+        q = q.join(Debt.student).filter(Student.home_class_id == home_class_id)
+    rows = q.options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
+    rights = manage_scope(db, user)
+    return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
 class ReasonIn(BaseModel):
@@ -96,10 +111,12 @@ def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session
 
 @router.get("/students/{sid}/debts")
 def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [debt_out(d, db=db, user=user) for d in db.query(Debt).filter(Debt.student_id == sid).order_by(Debt.created_at.desc()).all()]
+    rows = db.query(Debt).filter(Debt.student_id == sid).options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
+    rights = manage_scope(db, user)
+    return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
-# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,
+# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests/duties/{id}/request,
 # GET/POST /makeup-requests/eligibility; M3).
 
 
@@ -140,8 +157,9 @@ def _grad_out(db: Session, s: Student) -> dict:
 
 @router.get("/graduates")
 def graduates(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [_grad_out(db, s) for s in db.query(Student).filter(Student.status == StudentStatus.graduate)
-            .order_by(Student.last_name, Student.first_name).all()]
+    from ..services.groups import STUDENT_DISPLAY  # כיתה והתמחויות יחד, לא לכל בוגרת (FIX77)
+    return [_grad_out(db, s) for s in db.query(Student).options(*STUDENT_DISPLAY)
+            .filter(Student.status == StudentStatus.graduate).order_by(Student.last_name, Student.first_name).all()]
 
 
 @router.get("/graduates/suggested")
@@ -160,8 +178,8 @@ def grads_transition(body: IdsIn, user: User = Depends(SEC), db: Session = Depen
 
 class GraduateIn(BaseModel):
     """עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id})."""
-    phone: str | None = None
-    email: str | None = None
+    phone: StudentPhone = None
+    email: StudentEmail = None
     stop_reminders: bool | None = None
 
 

@@ -1,10 +1,14 @@
 """קבוצות, שיוך בפועל ורשימות משתתפות (משימות 002, 018, 061)."""
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..models import (
     Event, EventParticipant, EventType, GroupType, HomeClass, ParticipantOrigin, Specialization, Student,
     StudentSpecialization, StudentStatus, User,
 )
+
+
+# כיתת האם וההתמחויות של תלמידה, לרשימות שעוברות דרך serializers.student_out (FIX77, החלטה 1490)
+STUDENT_DISPLAY = (selectinload(Student.home_class), selectinload(Student.specializations))
 
 
 def effective_groups(student: Student) -> list[tuple[str, int]]:
@@ -16,8 +20,11 @@ def effective_groups(student: Student) -> list[tuple[str, int]]:
     return out
 
 
-def group_students(db: Session, group_type: GroupType, group_id: int | None) -> list[Student]:
+def group_students(db: Session, group_type: GroupType, group_id: int | None, *, for_display: bool = False) -> list[Student]:
+    """for_display – גם כיתת האם וההתמחויות, לרשימה שמוצגת (serializers.student_out), בלי שאילתה לכל תלמידה."""
     q = db.query(Student).filter(Student.status == StudentStatus.active)
+    if for_display:
+        q = q.options(*STUDENT_DISPLAY)
     if group_type == GroupType.home_class:
         q = q.filter(Student.home_class_id == group_id)
     elif group_type == GroupType.specialization:
@@ -35,6 +42,31 @@ def group_name(db: Session, group_type: GroupType | str, group_id: int | None) -
         return h.name if h else "?"
     s = db.get(Specialization, group_id)
     return s.name if s else "?"
+
+
+class GroupNames:
+    """שמות קבוצות למסך שמציג הרבה קבוצות, כמו group_name, אבל בלי שאילתה לכל שם: כל כיתות האם וכל
+    ההתמחויות נטענות פעם אחת (כל סוג רק אם צריך אותו). מפת הזהויות של הסשן לא שומרת את האובייקטים, ולכן
+    db.get חוזר למסד שוב ושוב (FIX77, החלטה 1490). אובייקט לבקשה אחת – לא נשמר בין בקשות."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self._homes: dict[int, str] | None = None
+        self._specs: dict[int, str] | None = None
+
+    def __call__(self, group_type: GroupType | str, group_id: int | None) -> str:
+        gt = GroupType(group_type)
+        if gt == GroupType.institution:
+            return "כל המוסד"
+        if gt == GroupType.home_class:
+            if self._homes is None:
+                self._homes = dict(self.db.query(HomeClass.id, HomeClass.name).all())  # type: ignore[arg-type]
+            names = self._homes
+        else:
+            if self._specs is None:
+                self._specs = dict(self.db.query(Specialization.id, Specialization.name).all())  # type: ignore[arg-type]
+            names = self._specs
+        return names.get(group_id or 0, "?")
 
 
 def participant_ids(event: Event) -> set[int]:

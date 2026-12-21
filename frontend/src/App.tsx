@@ -13,6 +13,7 @@ import { Icon, ToastProvider } from './ui'
 import { useIdleLogout } from './idle'
 import { useRestDay } from './restDay'
 import { STUDENT_NAV } from './studentNav'
+import { staffTitle } from './staffTitles'
 import Login from './pages/Login'
 import ChangePassword from './pages/auth/ChangePassword'
 import ForgotPassword from './pages/auth/ForgotPassword'
@@ -160,8 +161,8 @@ export function Shell({ children }: { children: ReactNode }) {
     count.reload()
     window.scrollTo(0, 0)
     // נגישות: כותרת הדפדפן לפי המסך, ובמעבר מסך הפוקוס עובר לתוכן (לא בטעינה הראשונה: קישור הדילוג נשאר ראשון)
-    const page = STUDENT_NAV.find((n) => n.to === loc.pathname)
-    document.title = page ? `${page.label} · ${T.app.brand}` : T.app.brand
+    const page = STUDENT_NAV.find((n) => n.to === loc.pathname)?.label ?? staffTitle(loc.pathname)
+    document.title = page ? `${page} · ${T.app.brand}` : T.app.brand
     if (firstRender.current) firstRender.current = false
     else mainRef.current?.focus({ preventScroll: true })
   }, [loc.pathname]) // eslint-disable-line

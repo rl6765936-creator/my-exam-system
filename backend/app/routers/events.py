@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
-    Note, Role, Subject, User,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventParticipant, EventStatus, EventType,
+    GroupType, History, HomeClass, Note, Role, Specialization, Student, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
+    STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
     require_visible_event,
 )
 from ..serializers import event_out
@@ -95,7 +95,23 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
 ADD_OUT_OF_SCOPE = "אפשר להוסיף רק תלמידות מקבוצות שבאחריות המרכזת"
 
 
-def _validate_scope(db: Session, owner: User, body: EventIn) -> None:
+def _check_selectable(db: Session, body, existing: Event | None) -> None:
+    """מקצוע או התמחות שהורדו מהבחירה (החלטה 1431) לא נבחרים למבחן חדש. מבחן קיים שכבר משויך אליהם נשאר כמו שהוא,
+    ואפשר לערוך אותו."""
+    if body.subject_id and not (existing and existing.subject_id == body.subject_id):
+        subj = db.get(Subject, body.subject_id)
+        if subj is not None and not subj.active:
+            bad(f"המקצוע {subj.name} הורד מהבחירה")
+    if (body.group_type == GroupType.specialization and body.group_id
+            and not (existing and existing.group_type == GroupType.specialization
+                     and existing.group_id == body.group_id)):
+        spec = db.get(Specialization, body.group_id)
+        if spec is not None and not spec.active:
+            bad(f"ההתמחות {spec.name} הורדה מהבחירה")
+
+
+def _validate_scope(db: Session, owner: User, body: EventIn, existing: Event | None = None) -> None:
+    _check_selectable(db, body, existing)
     if not can_use_group(db, owner, body.group_type, body.group_id, body.type):
         forbid("אי אפשר ליצור אירוע לקבוצה שאינה באחריות המרכזת")
     if body.subject_id and body.subject_id not in my_subject_ids(db, owner):
@@ -124,7 +140,8 @@ def _notify_on_behalf(db: Session, owner: User, typed_by: User | None, e: Event,
 def _create_or_check(db: Session, user: User, body: EventIn, existing: Event | None = None) -> dict:
     owner, typed_by = (existing.owner, (user if user.id != existing.owner_id else None)) if existing else _resolve_owner(db, user, body)
     data = svc.normalize_fields(body.model_dump())
-    _validate_scope(db, owner, body)
+    _validate_scope(db, owner, body, existing)
+    svc.check_not_past(body.type, body.date)  # QA399 (#399)
     svc.check_school_day(db, body.type, body.date)
     # FIX36 (#289): מבחן ביום שישי רק במקרה חריג – לא נשמר בלי אישור מפורש. מועד לא סופי נשמר, והאישור נדרש בפרסום
     exc = None if body.draft else svc.exceptional_day(db, body.type, body.date)
@@ -185,8 +202,12 @@ def create_event(body: EventIn, user: User = Depends(require_roles(*WORKERS)), d
     return _create_or_check(db, user, body)
 
 
-def _get_event(db: Session, eid: int) -> Event:
-    e = db.query(Event).options(selectinload(Event.participants)).get(eid)
+def _get_event(db: Session, eid: int, with_students: bool = False) -> Event:
+    """with_students – גם התלמידות וכיתות האם של המשתתפות בשאילתה אחת (המסך המלא, FIX77, החלטה 1490)."""
+    part = selectinload(Event.participants)
+    if with_students:
+        part = part.selectinload(EventParticipant.student).selectinload(Student.home_class)
+    e = db.query(Event).options(part).get(eid)
     if e is None:
         raise HTTPException(404, "האירוע לא נמצא")
     return e
@@ -208,7 +229,7 @@ def _manage(db: Session, user: User, e: Event) -> User | None:
 
 @router.get("/events/{eid}")
 def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    e = _get_event(db, eid)
+    e = _get_event(db, eid, with_students=True)
     _visible(db, user, e)
     d = event_out(db, user, e)
     if d["full"]:
@@ -268,10 +289,12 @@ class PublishDraftIn(BaseModel):
 @router.post("/events/{eid}/publish")
 def publish_draft(eid: int, body: PublishDraftIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """"לאשר ולפרסם" מועד לא סופי: בדיקה רגילה."""
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if e.status not in (EventStatus.draft, EventStatus.rejected, EventStatus.expired):
         bad("האירוע אינו טיוטה")
+    svc.check_not_past(e.type, e.date)  # QA399 (#399): טיוטה שהתאריך שלה עבר בינתיים לא מתפרסמת
     svc.check_school_day(db, e.type, e.date)  # FIX23 (#264): היום של הטיוטה הפך בינתיים לחג או לחופשה
     exc = svc.exceptional_day(db, e.type, e.date)  # FIX36: מבחן ביום שישי – רק באישור מפורש
     if exc and not body.confirm_friday:
@@ -312,6 +335,7 @@ class DetailsIn(BaseModel):
 @router.patch("/events/{eid}/details")
 def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit)."""
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     if body.model_extra:
@@ -334,6 +358,21 @@ class DateIn(BaseModel):
     confirm_friday: bool = False  # FIX36: הזזה ליום שישי – רק באישור מפורש (החלטה 1060)
 
 
+def _kodesh_approvers(e: Event, kodesh: list[dict]) -> set[int]:
+    """מרכזות הקודש שצריכות לאשר הזזה רגילה (FIX69). מבחן חיצוני: אין בקשת אישור (הצעת 18.12 §6.1)."""
+    if e.type == EventType.external_exam or e.owner_id is None:
+        return set()
+    return chain.kodesh_approvers(kodesh, e.owner_id)
+
+
+def _kodesh_view(e: Event, a: dict, kodesh: list[dict]) -> dict:
+    """FIX69: מבחני הקודש ביום החדש, האם צריך בקשת אישור (גם בלי התנגשות של ממש), וממי."""
+    others = _kodesh_approvers(e, kodesh)
+    names = {k["coordinator"] or "" for k in kodesh if k["coordinator_id"] in others}
+    return {"kodesh_makeups": kodesh, "needs_request": bool(a["has_clash"] or others),
+            "needs_approval_from": sorted({*a["needs_approval_from"], *names})}
+
+
 @router.post("/events/{eid}/change-date/preview")
 def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
@@ -343,6 +382,9 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
     chains = chain.preview(db, e, body.date) if a["has_clash"] and chain.movable(e) else []
     explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
+    # FIX69: הזזה רגילה ליום של מבחן קודש – מי עוברת להשלמה, ומרכזת הקודש צריכה לאשר (החלטה 1390)
+    kodesh = chain.kodesh_for_move(db, e, body.date)
+    a.update(_kodesh_view(e, a, kodesh))
     return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
             "chain_explanation": explanation,
             "exceptional_day": svc.exceptional_day(db, e.type, body.date),
@@ -352,6 +394,7 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
 
 @router.post("/events/{eid}/change-date")
 def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -367,24 +410,34 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     findings = svc.check_event(db, e, on_date=body.date)
     requester = e.owner
+    # FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת (החלטות 834, 1390)
+    kodesh = chain.kodesh_for_move(db, e, body.date)
     # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
-    others = set() if e.type == EventType.external_exam else svc.approvers_needed(findings, requester)
+    others = (set() if e.type == EventType.external_exam
+              else svc.approvers_needed(findings, requester) | _kodesh_approvers(e, kodesh))
     if others:
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-            return {"saved": False, **a}
+            return {"saved": False, **a, **_kodesh_view(e, a, kodesh)}
         if exc:
             svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
-                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by)
+                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by,
+                                 approver_ids=others)
+        if kodesh:
+            chain.attach_single_move(db, req, e, body.date, kodesh)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
     approvals.record_self_approval(db, e, findings, requester, typed_by)
     if exc:
         svc.record_exceptional_day(db, e, body.date, requester, typed_by)
+    old_date = e.date
     svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
+    if kodesh:
+        db.flush()
+        chain.move_now_with_kodesh(db, e, old_date, kodesh, requester)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
 
@@ -420,6 +473,7 @@ def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_r
 
 @router.post("/events/{eid}/chain")
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -468,6 +522,7 @@ class ListIn(BaseModel):
 
 @router.post("/events/{eid}/participants")
 def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
+    approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
     typed_by = _manage(db, user, e)
     approvals.assert_unlocked(db, e)
@@ -579,7 +634,10 @@ def event_note(eid: int, body: NoteIn, user: User = Depends(require_roles(Role.s
 @router.get("/events")
 def list_events(scope: str = "mine", filter: str | None = None, user: User = Depends(require_roles(*STAFF)),
                 db: Session = Depends(get_db)):
-    q = db.query(Event).options(selectinload(Event.participants))
+    # FIX76 (החלטה 1480): כל מה ש-event_out קורא נטען מראש בכמה שאילתות לכל הרשימה. את המשתתפות טוענים רק
+    # בשביל students_count, כי הרשימה לא מחזירה אותן (הן ב-GET /events/{id}).
+    q = db.query(Event).options(selectinload(Event.participants), selectinload(Event.files), selectinload(Event.owner),
+                                selectinload(Event.subject), selectinload(Event.typed_by))
     missing_ids: set[int] | None = None
     if filter == "missing_form":
         from ..services.makeup_sessions import missing_forms, missing_forms_by_event
@@ -605,7 +663,12 @@ def list_events(scope: str = "mine", filter: str | None = None, user: User = Dep
     elif filter == "pending_list":
         from ..models import ListStatus
         evs = [e for e in evs if e.list_status == ListStatus.pending]
-    return [event_out(db, user, e) for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
+    rights = manage_scope(db, user)
+    # כיתות האם וההתמחויות (טבלאות קטנות) נטענות פעם אחת, כדי ש-group_name ימצא אותן בזיכרון ולא ישאל לכל קבוצה.
+    # המשתנה מחזיק אותן עד סוף הבנייה (ה-identity map לא מחזיק אובייקטים בלי הפניה)
+    groups = db.query(HomeClass).all() + db.query(Specialization).all()  # noqa: F841
+    return [event_out(db, user, e, scope=rights, with_participants=False)
+            for e in evs if not (e.status == EventStatus.draft and e.owner_id != user.id)]
 
 
 # הלוח הישן GET /board הוסר: הלוח המרכזי לצוות הוא GET /calendar/central (E5, החלטה 340; FIX2 #197, החלטה 577).

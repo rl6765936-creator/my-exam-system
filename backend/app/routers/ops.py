@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
 from ..config import settings
 from ..db import get_db
@@ -231,6 +231,9 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
         q = q.filter(Debt.subject_id == subject_id)
     if home_class_id:
         q = q.filter(Student.home_class_id == home_class_id)
+    # FIX76 (החלטה 1480): האירוע והתלמידה כבר בתוך ה-join, ואת הכיתה והמקצוע טוענים בשאילתה אחת לכל הדוח
+    q = q.options(contains_eager(Debt.event), contains_eager(Debt.student).selectinload(Student.home_class),
+                  selectinload(Debt.subject))
     rows = []
     for d in q.order_by(Debt.created_at, Debt.id).all():
         rows.append({"id": d.id, "student": d.student.full_name, "home_class": d.student.home_class.name if d.student.home_class else "",

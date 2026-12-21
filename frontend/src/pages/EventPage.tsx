@@ -13,7 +13,7 @@ import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useOnce, useToast } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import ChainOptions from '../components/ChainOptions'
-import { type ChainOption } from '../chain'
+import { type ChainOption, type KodeshMakeup, kodeshNote } from '../chain'
 import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
 import { cancelNotes, dateChangeNotes, isExternal, listChangeMessage } from '../publishedChanges'
@@ -73,7 +73,8 @@ export default function EventPage() {
         {e.can_manage && published && (
           <>
             <button className="btn" onClick={() => setModal('details')}>{T.eventPage.fixDetails}</button>
-            {(!e.fixed || isExternal(e)) && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
+            {/* גם במבחן "קבוע": המרכזת מזיזה אותו בעצמה, "קבוע" רק מוציא אותו משרשרת ההחלפות (שאלה 2, החלטה 1432) */}
+            {e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
             <button className="btn danger" onClick={() => setModal('cancel')}>{T.eventPage.cancelEvent}</button>
           </>
         )}
@@ -201,11 +202,11 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       )}
       <div className="t-wrap">
         <table className="t">
-          <thead><tr>{canChange && <th />}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th />}</tr></thead>
+          <thead><tr>{canChange && <th><span className="sr-only">{T.eventPage.removeFromList}</span></th>}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th><span className="sr-only">{T.eventPage.postponeTitle}</span></th>}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
               <tr key={p.student_id} className={p.manually_excluded ? 'dimmed' : undefined}>
-                {canChange && <td>{!p.manually_excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
+                {canChange && <td>{!p.manually_excluded && <input type="checkbox" aria-label={T.eventPage.removeStudent(p.name)} checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
                 <td className="num">{maskNationalId(p.national_id)}</td>
                 <td>{p.home_class}</td>
@@ -252,7 +253,7 @@ function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSe
   return (
     <Modal title={T.participants.addModalTitle} onClose={onClose}>
       <div className="stack">
-        <input type="search" placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
+        <input type="search" aria-label={T.participants.search} placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
         <div style={{ maxHeight: 260, overflow: 'auto', columns: 2 }}>
           {shown.map((s) => (
             <label key={s.student_id} className="check" style={{ display: 'flex' }}>
@@ -308,7 +309,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         ))}
         {has('super_role') && (
           <div className="stack-sm">
-            <textarea placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
+            <textarea aria-label={T.eventPage.notePlaceholder} placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
             <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), T.eventPage.noteSaved)) { setNote(''); reload() } }}>{T.eventPage.saveNote}</button>
           </div>
         )}
@@ -365,13 +366,15 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
               </div>
               {dateChangeNotes(e, d, pv).map((n, i) => <div key={i} className={n.tone === 'plain' ? 'note plain' : 'note'}>{n.text}</div>)}
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
+              {/* FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת */}
+              {(pv.kodesh_makeups || []).map((k: KodeshMakeup) => <div key={k.event_id} className="note" data-testid="kodesh-makeup">{kodeshNote(k, short)}</div>)}
               <Alternatives a={pv} onPick={setD} />
               {pv.has_clash && !isExternal(e) && (
                 <ChainOptions chains={pv.chains || []} ceiling={pv.chain_ceiling} explanation={pv.chain_explanation}
                   canSend={!!reason.trim()} busy={busy} onSend={sendChain} />
               )}
               <div className="row">
-                {pv.has_clash && !isExternal(e) ? (
+                {(pv.has_clash || pv.needs_request) && !isExternal(e) ? (
                   <>
                     <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(true)}>{T.eventPage.sendRequestTo(pv.needs_approval_from)}</button>
                     <label className="check"><input type="checkbox" checked={urgent} onChange={(x) => setUrgent(x.target.checked)} /> {T.eventPage.urgent}</label>

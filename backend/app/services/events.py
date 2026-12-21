@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -98,6 +99,15 @@ def school_day_error(db: Session, event_type: EventType, d: date) -> str | None:
     return f"{fmt_date(d)} אינו יום לימודים (שבת, חג או חופשה). אפשר לבחור יום לימודים אחר"
 
 
+def check_not_past(event_type: EventType, d: date) -> None:
+    """QA399 (#399, החלטה 1541): לא קובעים ולא מפרסמים אירוע בתאריך שעבר (היום עצמו מותר), כמו מועד השלמה
+    (`makeup_sessions._check_date`). אחרת מסך הבית של המזכירה מציג משימת נוכחות למבחן שלא התקיים."""
+    if d < today():
+        what = "מבחן" if EventType(event_type) in EXAM_TYPES else "אירוע"
+        raise HTTPException(400, {"code": "past_date", "message_he": f"אי אפשר לקבוע {what} בתאריך שעבר",
+                                  "details": {"date": d.isoformat()}})
+
+
 def check_school_day(db: Session, event_type: EventType, d: date) -> None:
     err = school_day_error(db, event_type, d)
     if err:
@@ -174,6 +184,9 @@ def _notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: Us
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
                 extra_exclude: set[int] | None = None, overrides=None) -> list[engine.Finding]:
+    """בדיקת התנגשויות של אירוע לפני שכותבים על סמך התוצאה. נועלת עד סוף הטרנזקציה (FIX68, החלטה 1380)."""
+    from . import approvals  # ייבוא מאוחר: approvals משתמש במודול הזה
+    approvals.lock_schedule(db)
     proposed = engine.ProposedEvent.from_event(event, on_date=on_date, student_ids=student_ids)
     return engine.check(db, proposed, exclude_event_ids=extra_exclude, overrides=overrides)
 
@@ -276,11 +289,12 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
                    approver_ids: set[int] | None = None, target_date: date | None = None,
-                   typed_by: User | None = None) -> ApprovalRequest:
+                   typed_by: User | None = None, urgent_dates: Iterable[date] = ()) -> ApprovalRequest:
     from . import approvals
     return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
                                              reason=reason, urgent=urgent_flag, old=old, new=new,
-                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by)
+                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by,
+                                             urgent_dates=urgent_dates)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
@@ -446,7 +460,9 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
             p.manually_excluded = True
             removed.append(sid)
     if removed:
-        drop_student_requests(db, event, actor, "הוצאת מרשימת הנבחנות", set(removed))
+        # גם דחייה מאושרת מתבטלת יחד עם החובה שלה, ו"נדחה באישור" מתאפס: אחרת תלמידה שמוחזרת לרשימה נשארת
+        # "נדחה באישור" בלי חובה (החלטה 1500)
+        drop_student_requests(db, event, actor, "הוצאת מרשימת הנבחנות", set(removed), reset_approved=True)
     for s in students_of(db, removed):
         notify(db, s, "list_removed", f"הוסרת מהרשימה של {event.title}", body=fmt_date(event.date),
                group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)

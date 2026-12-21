@@ -28,7 +28,7 @@ from .makeup import (
 )
 from .notify import coordinators, mark_handled, mark_handled_by_key, notify, notify_many, secretaries
 from .school_calendar import SchoolDays
-from .util import fmt_date, fmt_time
+from .util import fmt_date, fmt_time, plural_he
 
 # מי "משובצת" למועד לצורך הודעות, שחרור בביטול וטופס חסר (החלטה 253). מאז M4 רק "שובצה": בקשה שממתינה
 # לאישור המרכזת לא מופיעה ברשימת היום (הצעה §4), ומטופלת ב-makeup_placement.release_pending (החלטה 319)
@@ -74,9 +74,21 @@ def has_results(db: Session, s: MakeupSlot) -> bool:
     return any(mr.result is not None for mr in slot_examinees(db, s, WITH_RESULT))
 
 
-def is_editable(db: Session, s: MakeupSlot) -> bool:
-    """אפשר לשנות או לבטל: מועד פתוח שיומו לא עבר, ושעוד לא הוזנה בו תוצאה (החלטה 1190)."""
-    return s.status in OPEN_SESSION and s.date >= today() and not has_results(db, s)
+def sessions_with_results(db: Session, slot_ids: list[int]) -> set[int]:
+    """המועדים מתוך slot_ids שכבר הוזנה בהם תוצאה (כמו has_results), בשאילתה אחת לרשימה (FIX77)."""
+    if not slot_ids:
+        return set()
+    return {sid for (sid,) in db.query(MakeupRequest.slot_id).filter(
+        MakeupRequest.slot_id.in_(slot_ids), MakeupRequest.status.in_(list(WITH_RESULT)),
+        MakeupRequest.result.is_not(None)).distinct() if sid is not None}
+
+
+def is_editable(db: Session, s: MakeupSlot, with_results: set[int] | None = None) -> bool:
+    """אפשר לשנות או לבטל: מועד פתוח שיומו לא עבר, ושעוד לא הוזנה בו תוצאה (החלטה 1190).
+    with_results – תוצאת sessions_with_results שכבר חושבה לרשימה."""
+    if not (s.status in OPEN_SESSION and s.date >= today()):
+        return False
+    return s.id not in with_results if with_results is not None else not has_results(db, s)
 
 
 def ensure_not_started(db: Session, s: MakeupSlot) -> None:
@@ -354,7 +366,7 @@ def notify_missing_forms(db: Session) -> dict:
         if coord is None:
             continue
         notify(db, coord, "missing_form", f"חסר טופס השלמה: {e.title}",
-               body=f"מועד ההשלמה {_when(s)}, {n} נבחנות", link=f"/slots/{s.id}", group_key=key,
+               body=f"מועד ההשלמה {_when(s)}, {plural_he(n, 'נבחנת אחת', 'נבחנות')}", link=f"/slots/{s.id}", group_key=key,
                needs_action=True, action_label="להעלאת טופס", ref_type="slot", ref_id=s.id)
         sent += 1
     # רשת ביטחון: התראה פתוחה שהמצב שלה כבר לא "חסר טופס" (למשל הנבחנות שוחררו מהמועד) – טופלה (החלטה 1030)
@@ -403,7 +415,7 @@ def remind_day_list(db: Session) -> dict:
             if db.query(Notification.id).filter(Notification.group_key == key, Notification.user_id == sec.id).first():
                 continue
             notify(db, sec, "makeup_day_list", f"יום השלמה {_when(s)}: רשימת הנבחנות",
-                   body=f"{len(exs)} נבחנות" + (f" · {', '.join(subjects)}" if subjects else "") +
+                   body=plural_he(len(exs), "נבחנת אחת", "נבחנות") + (f" · {', '.join(subjects)}" if subjects else "") +
                         " · ברשימה המקצוע והמורה של כל נבחנת, להכנת המבחנים",
                    link=f"/slots/{s.id}", channels=("in_app", "email"), group_key=key,
                    action_label="להורדת הרשימה", ref_type="slot", ref_id=s.id)

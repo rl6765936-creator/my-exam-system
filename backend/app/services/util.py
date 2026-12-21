@@ -1,5 +1,12 @@
 from datetime import date, datetime, time
 
+
+
+def plural_he(n: int, one: str, many: str) -> str:
+    """מספר עם שם עצם בעברית: 1 = הצורה היחידה בלי ספרה ("בקשת השלמה אחת"), אחרת "N <רבים>"."""
+    return one if n == 1 else f"{n} {many}"
+
+
 WEEKDAYS = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
 
 EVENT_TYPE_LABEL = {
