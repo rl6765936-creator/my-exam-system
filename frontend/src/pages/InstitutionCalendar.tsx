@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { del, post, put } from '../api'
 import { addDays } from '../dates'
+import CalendarImport from '../components/CalendarImport'
 import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -85,6 +86,7 @@ export default function InstitutionCalendar() {
             </table>
           </div>
         )}
+        <CalendarImport onSaved={reload} />
       </div>
       <div className="card stack" style={{ position: 'sticky', top: 100 }}>
         <h2>{editing ? C.editTitle : C.addTitle}</h2>

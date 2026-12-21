@@ -17,6 +17,7 @@ from . import tasks  # noqa: F401  (רישום המשימות)
 from .config import settings
 from .services import after_exam, lifecycle, makeup  # noqa: F401  (רישום מאזינים)
 from .services import app_settings, jobs
+from .services import calendar_import  # noqa: F401  (תבנית ייבוא לוח המוסד, U15 – לפענוח ברקע)
 
 log = logging.getLogger("worker")
 
