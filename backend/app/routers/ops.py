@@ -44,7 +44,8 @@ def _xlsx(data: bytes, name: str) -> Response:
 IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.coordinator, Role.secretary),
                 "viewing": (Role.coordinator, Role.secretary), "makeup_results": (Role.secretary,),
                 "board": (Role.secretary,), "students": (Role.secretary,),
-                "calendar": (Role.secretary,)}  # כמו עריכת לוח המוסד (U15, #456)
+                "calendar": (Role.secretary,),  # כמו עריכת לוח המוסד (U15, #456)
+                "staff": (Role.super_role,)}  # U14: המסך והנקודות ב-routers/staff_import.py
 
 
 BAD_CONTEXT = "הקשר הייבוא לא תקין"
@@ -133,7 +134,8 @@ def import_list(user: User = Depends(SEC), db: Session = Depends(get_db)):
              "user": j.user.full_name, "user_id": j.user_id, "at": j.created_at.isoformat(),
              "status": j.status.value, "counts": j.counts,
              "committed_at": j.committed_at.isoformat() if j.committed_at else None, "error": j.error}
-            for j in db.query(ImportJob).order_by(ImportJob.id.desc()).limit(100).all()]
+            for j in db.query(ImportJob).filter(ImportJob.kind != "staff")  # ייבוא צוות: רק תפקיד-על (U14)
+            .order_by(ImportJob.id.desc()).limit(100).all()]
 
 
 @router.get("/imports/queue")
@@ -154,6 +156,8 @@ def import_get(iid: int, user: User = Depends(require_roles(*WORKERS)), db: Sess
         raise HTTPException(404, "לא נמצא")
     if job.user_id != user.id and not is_secretary(user):
         forbid()
+    if job.kind == "staff" and not has_role(user, Role.super_role):
+        forbid()  # ייבוא צוות (U14): רק תפקיד-על, גם לא מזכירה
     return importer.view(db, job)
 
 
