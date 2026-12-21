@@ -1468,6 +1468,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/home-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Home Classes */
+        get: operations["list_home_classes_api_home_classes_get"];
+        put?: never;
+        /** Create Home Class */
+        post: operations["create_home_class_api_home_classes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home-classes/{hid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Home Class */
+        put: operations["update_home_class_api_home_classes__hid__put"];
+        post?: never;
+        /** Delete Home Class */
+        delete: operations["delete_home_class_api_home_classes__hid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/home/coordinator": {
         parameters: {
             query?: never;
@@ -3827,6 +3863,28 @@ export interface components {
             name: string;
             /** Type */
             type: string;
+        };
+        /** HomeClassIn */
+        HomeClassIn: {
+            /** Graduation Year */
+            graduation_year?: number | null;
+            /** Name */
+            name: string;
+        };
+        /** HomeClassOut */
+        HomeClassOut: {
+            /** Delete Block */
+            delete_block: string | null;
+            /** Event Count */
+            event_count: number;
+            /** Graduation Year */
+            graduation_year: number | null;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Student Count */
+            student_count: number;
         };
         /** IdsIn */
         IdsIn: {
@@ -7117,6 +7175,134 @@ export interface operations {
             path: {
                 etype: string;
                 eid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_home_classes_api_home_classes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeClassOut"][];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    create_home_class_api_home_classes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeClassIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeClassOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    update_home_class_api_home_classes__hid__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeClassIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeClassOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    delete_home_class_api_home_classes__hid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hid: number;
             };
             cookie?: never;
         };
