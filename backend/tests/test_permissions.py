@@ -79,6 +79,8 @@ MATRIX = [
     # מועדי השלמה (M2): צפייה לכל הצוות, הבורר רק למזכירות. הכתיבה לכל תפקיד – tests/test_makeup_sessions.py
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
+    # U8 (#447): POST/GET /api/makeup-sessions/{id}/day-print צריכות מועד; נבדקות לכל תפקיד ב-test_makeup_day_print.py
+    # (test_day_print_permissions: מזכירה, תפקיד-על גם לבדו ומרכזות – 200; תלמידה – 403; בלי התחברות – 401)
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
     # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),

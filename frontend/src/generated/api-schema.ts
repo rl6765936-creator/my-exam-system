@@ -1990,6 +1990,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/makeup-sessions/{sid}/day-print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Day Print Status */
+        get: operations["day_print_status_api_makeup_sessions__sid__day_print_get"];
+        put?: never;
+        /**
+         * Request Day Print
+         * @description הפקת קובץ PDF אחד ליום ההשלמה, כמשימת רקע `pdf.day_print`: רשימת נוכחות לכל כיתה, שלט לדלת לכל כיתה
+         *     ודף מדבקות שמות (3×8). החזרה מיידית; `GET .../day-print` מראה מתי מוכן, וההורדה דרך `/files/{id}/url`.
+         *     בקשה חוזרת כשהפקה עם אותם חלקים עוד רצה לא נכנסת שוב לתור. אין חלקים שנבחרו: 400.
+         */
+        post: operations["request_day_print_api_makeup_sessions__sid__day_print_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/makeup-sessions/{sid}/examinees.xlsx": {
         parameters: {
             query?: never;
@@ -3590,6 +3613,21 @@ export interface components {
              * @default false
              */
             urgent: boolean;
+        };
+        /**
+         * DayPrintIn
+         * @description אילו חלקים להדפיס. ברירת מחדל: כולם.
+         */
+        DayPrintIn: {
+            /**
+             * Parts
+             * @default [
+             *       "attendance",
+             *       "signs",
+             *       "labels"
+             *     ]
+             */
+            parts: ("attendance" | "signs" | "labels")[];
         };
         /**
          * DayType
@@ -8098,6 +8136,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    day_print_status_api_makeup_sessions__sid__day_print_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    request_day_print_api_makeup_sessions__sid__day_print_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DayPrintIn"];
             };
         };
         responses: {
