@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
 import { Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
@@ -26,6 +27,7 @@ export default function Admin() {
   return (
     <div className="stack">
       <PageHead title={T.admin.title} sub={T.admin.sub}>
+        {tab === 'users' && <Link className="btn" to="/admin/staff-import">{T.staffImport.open}</Link>}
         {tab === 'users' && <button className="btn primary" onClick={() => setEdit({ roles: ['coordinator'], perms: [], specialization_ids: [] })}>{T.admin.newUser}</button>}
       </PageHead>
       <Tabs value={tab} onChange={setTab} tabs={[['users', T.admin.tabUsers], ['subjects', T.admin.tabSubjects], ['specs', T.admin.tabSpecs]]} />

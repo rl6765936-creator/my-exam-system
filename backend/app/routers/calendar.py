@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DayType, InstitutionDay, Role, User
 from ..security import STAFF, bad, require_roles
+from ..services import calendar_import  # noqa: F401 – רושם את תבנית הייבוא "calendar" (U15)
 from ..services import school_calendar as cal
 
 router = APIRouter()

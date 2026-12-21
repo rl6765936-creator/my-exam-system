@@ -187,7 +187,8 @@ def _describe(rows: list[InstitutionDay]) -> list[dict]:
 
 
 def _change(db: Session, actor: User | None, action: str, *, remove: list[date],
-            add: list[date], type_: DayType | None = None, name: str | None = None) -> list[date]:
+            add: list[date], type_: DayType | None = None, name: str | None = None,
+            auto_move: bool = True) -> list[date]:
     """השינוי עצמו: מסירה את remove, מוסיפה (או מעדכנת) את add, ורושמת, בונה מחדש ושולחת אירוע."""
     if add:
         name = (name or "").strip()
@@ -213,14 +214,16 @@ def _change(db: Session, actor: User | None, action: str, *, remove: list[date],
     record(db, "calendar", 0, action, actor=actor, old={"days": old} if old else None, new=new)
     bus.publish(db, bus.InstitutionCalendarChanged(
         dates=dates, added_off=[(d, name or "") for d in add], actor=actor,
-        was_off=[r.date for r in old_rows]))
+        was_off=[r.date for r in old_rows], auto_move=auto_move))
     return dates
 
 
-def set_period(db: Session, start: date, end: date, type_: DayType, name: str, actor: User | None) -> list[date]:
-    """מוסיפה חג או חופשה בטווח [start, end]. יום שכבר בלוח מקבל את הסוג והשם החדשים."""
+def set_period(db: Session, start: date, end: date, type_: DayType, name: str, actor: User | None,
+               *, auto_move: bool = True, action: str = "הוספת ימים ללוח המוסד") -> list[date]:
+    """מוסיפה חג או חופשה בטווח [start, end]. יום שכבר בלוח מקבל את הסוג והשם החדשים.
+    auto_move=False: מבחן פנימי שנופל על הימים רק מסומן לטיפול ולא זז (ייבוא מאקסל, החלטה 1661)."""
     days = _days(start, end)
-    return _change(db, actor, "הוספת ימים ללוח המוסד", remove=[], add=days, type_=type_, name=name)
+    return _change(db, actor, action, remove=[], add=days, type_=type_, name=name, auto_move=auto_move)
 
 
 def replace_period(db: Session, old_start: date, old_end: date, start: date, end: date,

@@ -4,6 +4,7 @@ import { ApiError, errorText } from '../api'
 import { useAuth } from '../auth'
 import { T } from '../texts'
 import HealthStatus from '../components/HealthStatus'
+import { useInstitutionName } from '../institution'
 import '../design-login.css'
 
 // משתמשות הדמו (נוצרות ב-seed). הסיסמה של כולן: demo1234 אלא אם הוגדר אחרת בשרת.
@@ -16,6 +17,7 @@ export default function Login() {
   const [err, setErr] = useState<string | null>(null)
   const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState(false)
+  const org = useInstitutionName() // U16: שם הסמינר מההגדרות, ואם ריק – "מערכת המבחנים" כמו היום
 
   const submit = async (e?: React.FormEvent, user = u, pass = p) => {
     e?.preventDefault()
@@ -37,7 +39,7 @@ export default function Login() {
     <div className="dl-login">
       <section className="dl-art d-paper">
         <div className="d-margin-line" />
-        <div className="dl-eyebrow">{T.login.eyebrow}</div>
+        <div className="dl-eyebrow" data-testid="login-org">{org || T.login.eyebrow}</div>
         <h2 className="dl-hero">{T.login.heroLine1}<br /><span className="d-mark">{T.login.heroLine2}</span></h2>
         <p className="dl-hero-text">{T.login.heroText}</p>
       </section>
