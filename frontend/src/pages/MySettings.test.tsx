@@ -47,6 +47,7 @@ describe('ההגדרות שלי', () => {
     const fetchMock = renderPage()
     await screen.findByText('המייל היומי')
     fireEvent.change(screen.getByLabelText('ראשון'), { target: { value: '14:30' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'השלמות' }))
     fireEvent.click(screen.getByRole('button', { name: 'חובה להגיע אליי' }))
     expect(screen.getByText(T.mySettings.inPersonHint)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: T.mySettings.save }))

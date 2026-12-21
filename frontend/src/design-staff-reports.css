@@ -1,0 +1,102 @@
+/* STAFF-reports: דוחות, לוח מרכזי, לוח מוסד וכלי דמו. מעל design-staff.css, בלי לשנות אותו. */
+.sr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
+.sr-filters .st-input, .sr-filters select { width: auto; min-width: 170px; }
+.sr-filters .st-sub { margin: 0 8px; }
+.sr-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--d-text-2); }
+
+/* לוח מוסד */
+.sr-cal-tiles .st-tiles { grid-template-columns: repeat(3, 1fr); }
+.sr-cal { display: grid; grid-template-columns: 1fr 360px; gap: 36px; align-items: start; }
+.sr-cal-form { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 14px; }
+.sr-cal-form .st-section-h { font-family: var(--d-serif); font-size: 22px; margin: 0; }
+.sr-cal-form .st-actions { margin-top: 2px; }
+
+/* כלי דמו */
+.sr-demo { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: start; }
+.sr-demo .st-section-h { font-family: var(--d-serif); font-size: 24px; }
+.sr-scroll { max-height: 600px; overflow-y: auto; }
+
+/* לוח מרכזי: דף לבן נקי. אותם שמות כיתות (week, day, month, ev) אבל בלי מסגרות דיו, צללים וקווקוו */
+.sr-board .seg, .sr-cal-form .seg { display: inline-flex; border: 1px solid var(--d-line-strong); border-radius: 6px; overflow: hidden; box-shadow: none; background: var(--d-white); }
+.sr-board .seg button, .sr-cal-form .seg button { border: 0; border-radius: 0; min-height: 36px; padding: 0 14px; font: inherit; font-size: 14px; background: transparent; color: var(--d-text-2); cursor: pointer; box-shadow: none; }
+.sr-board .seg button + button, .sr-cal-form .seg button + button { border-right: 1px solid var(--st-row-line); }
+.sr-board .seg button.on, .sr-cal-form .seg button.on { background: var(--st-sel-bg); color: #1F4DB5; font-weight: 600; box-shadow: inset 0 -3px 0 var(--d-blue); }
+.sr-board .seg button:focus-visible, .sr-cal-form .seg button:focus-visible { outline: 2px solid var(--d-blue); outline-offset: -3px; }
+.sr-board .week, .sr-board .month { border: 1px solid var(--st-sheet-line); border-radius: 8px; box-shadow: none; background: var(--d-white); overflow: hidden; }
+.sr-board .week .dh, .sr-board .month .mh { background: #F6F8FC; border-bottom: 1px solid var(--st-sheet-line); padding: 10px 12px; font-size: 14px; font-weight: 500; color: var(--d-text-3); }
+.sr-board .week .dh b { font-family: var(--d-font); font-weight: 700; font-size: 15px; color: var(--d-ink); }
+.sr-board .day, .sr-board .month .md { border-left: 1px solid var(--st-row-line); border-bottom: 1px solid var(--st-row-line); }
+.sr-board .week .day { border-bottom: 0; padding: 8px; gap: 6px; }
+.sr-board .day:last-child { border-left: 0; }
+.sr-board .day.clickable:hover { background: #F9FBFE; }
+.sr-board .day.holiday, .sr-board .month .md.holiday { background: #F3F5F9; color: var(--d-text-2); }
+.sr-board .day.today { outline: 0; box-shadow: inset 0 3px 0 var(--d-yellow); background: var(--st-hot-bg); }
+.sr-board .month .md[data-today] { outline: 0; box-shadow: inset 0 3px 0 var(--d-yellow); background: var(--st-hot-bg); }
+.sr-board .month .md.out, .sr-board .day.out { background: #FAFBFD; color: var(--d-text-3); }
+.sr-board .month .dn { font-family: var(--d-font); font-size: 14px; color: var(--d-text-2); }
+.sr-board .tag { background: #EEF0F4; color: var(--d-text-2); }
+.sr-board .ev { border: 1px solid var(--st-sheet-line); border-right: 4px solid var(--c, var(--d-blue)); border-radius: 6px; background: var(--d-white); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--d-ink); box-shadow: none; }
+.sr-board .ev:hover { background: #F9FBFE; border-color: var(--d-line-strong); border-right-color: var(--c, var(--d-blue)); box-shadow: none; }
+.sr-board .ev:focus-visible, .sr-board .slot-chip:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 1px; }
+.sr-board .ev.draft { border-style: dashed; background: transparent; }
+.sr-board .ev.pending { background: var(--st-hot-bg); }
+.sr-board .ev.cancelled { border-color: var(--st-row-line); background: #FAFBFD; }
+.sr-board .ev .ev-s { color: var(--d-text-3); font-size: 12px; }
+.sr-board .slot-chip { border: 1px dashed var(--st-chip-green-fg); border-radius: 6px; padding: 3px 8px; background: var(--st-chip-green-bg); color: var(--st-chip-green-fg); font: inherit; font-size: 13px; }
+.sr-board .loadbar { height: 4px; border-radius: 2px; background: var(--st-list-line); overflow: hidden; margin-top: auto; }
+.sr-board .lv1 i { background: var(--d-blue); }
+.sr-board .lv2 i { background: var(--d-yellow); }
+.sr-board .lv3 i { background: var(--d-red); }
+.sr-board .legend { margin-top: 18px; font-size: 13px; gap: 8px 18px; color: var(--d-text-3); }
+.sr-board .legend i { border: 1px solid var(--d-line-strong); border-radius: 3px; width: 12px; height: 12px; }
+.st-tile b .hdate { font-size: 26px; line-height: 1.2; color: var(--d-ink); }
+.st-tile b .hdate small { font-size: 13px; color: var(--d-text-3); }
+.sr-cal-form .seg { align-self: flex-start; }
+.sr-board .month { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.sr-board .month .md { min-width: 0; }
+.sr-board .month .md:nth-child(7n) { border-left: 0; }
+.sr-board .month .md .dn { gap: 4px; }
+.sr-board .month .md .faint { font-size: 12px; color: var(--d-text-3); }
+
+/* ---------- לוח מרכזי רגוע: סרגל אחד, עמודות יום רכות, אירועי פסטל ---------- */
+.sr-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
+.sr-period { font-family: var(--d-serif); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.sr-period small, .sr-period .hdate small { font-size: 14px; font-weight: 400; color: var(--d-text-3); }
+.sr-bar { margin-top: -6px; }
+.sr-round { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--d-line-strong); background: var(--d-white); font-size: 20px; line-height: 1; cursor: pointer; color: var(--d-ink); }
+.sr-round:hover { border-color: var(--d-blue); }
+.sr-round:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.sr-menu { position: relative; margin-inline-start: auto; }
+.sr-bar .st-btn-sm { min-height: 38px; }
+.sr-menu > summary { list-style: none; cursor: pointer; min-height: 38px; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border: 1px solid var(--d-line-strong); border-radius: 6px; font-size: 15px; background: var(--d-white); }
+.sr-menu > summary::-webkit-details-marker { display: none; }
+.sr-menu > summary::after { content: '▾'; font-size: 12px; color: var(--d-blue); }
+.sr-menu > summary:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.sr-menu-pop { position: absolute; z-index: 20; inset-inline-end: 0; top: calc(100% + 6px); width: 320px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; background: var(--d-white); border: 1px solid var(--st-sheet-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(30, 42, 68, .14); }
+.sr-menu-pop .st-input, .sr-menu-pop select { width: 100%; }
+.sr-menu-pop .seg { flex-wrap: wrap; }
+.sr-board .week { border: 0; background: none; gap: 12px; overflow: visible; }
+.sr-board .dcol { display: flex; flex-direction: column; border: 1px solid var(--st-row-line); border-radius: 14px; background: #FAFBFE; min-height: 380px; overflow: hidden; min-width: 0; }
+.sr-board .dcol.today { background: #FFFBEA; border-color: #F0D96A; }
+.sr-board .dcol.off { background: #F3F5F9; }
+.sr-board .dcol .dh { display: flex; flex-direction: column; align-items: center; gap: 0; background: none; border: 0; padding: 12px 8px 4px; text-align: center; }
+.sr-board .dcol .dh b { font-size: 14px; font-weight: 500; color: var(--d-text-3); }
+.sr-board .dcol .dh .num { font-family: var(--d-serif); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.sr-board .dcol.today .dh .num { color: #B8860B; }
+.sr-board .dcol .dh .hdate small { display: none; }
+.sr-board .dcol .day { flex: 1; background: none !important; box-shadow: none !important; border: 0 !important; padding: 8px 10px 12px; gap: 8px; min-height: 0 !important; }
+.sr-board .dcol .day.clickable:hover { background: rgba(255, 255, 255, .6) !important; }
+.sr-board .ev { border: 0; border-radius: 10px; background: color-mix(in oklab, var(--c, var(--d-blue)) 13%, #fff); padding: 8px 10px; text-align: right; }
+.sr-board .ev:hover { background: color-mix(in oklab, var(--c, var(--d-blue)) 22%, #fff); border: 0; }
+.sr-board .ev.draft { background: transparent; outline: 1px dashed var(--c, var(--d-blue)); }
+.sr-board .ev.pending_approval, .sr-board .ev.pending { background: var(--st-hot-bg); outline: 1px solid #F0D96A; }
+.sr-board .ev .ev-t { font-size: 14px; font-weight: 500; line-height: 1.35; }
+.sr-board .ev .ev-s { margin-top: 2px; color: #3A4560; font-size: 12px; }
+.sr-board .sr-more { margin: 0; text-align: start; font-size: 13px; }
+.sr-board .slot-chip { border-radius: 10px; border-style: solid; border-width: 0; background: var(--st-chip-green-bg); text-align: right; }
+.sr-legend { margin-top: 16px; }
+.sr-legend > summary { cursor: pointer; font-size: 14px; color: var(--d-blue); list-style: none; }
+.sr-legend > summary::-webkit-details-marker { display: none; }
+.sr-legend > summary::before { content: '▾ '; }
+.sr-legend[open] > summary::before { content: '▴ '; }
+.sr-legend .legend { margin-top: 10px; }

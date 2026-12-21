@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { put } from '../api'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Field, Loading, PageHead, Seg, useAct } from '../ui'
+import { StaffHead, StaffPanel } from '../components/StaffUI'
+import { Field, Loading, Seg, useAct } from '../ui'
+import '../design-staff-admin.css'
 
 /** ההגדרות שלי – הגדרות אישיות של מרכזת (U2 #185, הצעת האפיון 18.12 §5).
  *  המסך נבנה מהרשימה שהשרת מחזיר (services/coordinator_prefs.REGISTRY), כך שהגדרה חדשה מסוג קיים
@@ -118,6 +120,7 @@ export default function MySettings() {
   const act = useAct()
   const { data, error, setData } = useApi<PrefItem[]>('/me/coordinator-settings')
   const [values, setValues] = useState<Record<string, any>>({})
+  const [tab, setTab] = useState('')
   useEffect(() => {
     if (data) setValues(Object.fromEntries(data.map((x) => [x.key, x.value])))
   }, [data])
@@ -130,39 +133,49 @@ export default function MySettings() {
     if (res) setData(res)
   }
   const groups = [...new Set(data.map((x) => x.group))]
+  const SEC = '__secretaries'
+  const cur = tab === SEC || groups.includes(tab) ? tab : groups[0]
   return (
-    <div className="stack">
-      <PageHead title={M.title} sub={M.sub} />
-      {groups.map((g) => (
-        <div className="card stack" key={g}>
-          <h2>{g}</h2>
-          {data.filter((x) => x.group === g).map((it) => {
-            const input = <PrefInput it={it} v={values[it.key]} set={(x) => setValues((s) => ({ ...s, [it.key]: x }))} />
-            // שעה לכל יום: כמה שדות, ולכן קבוצה ולא <label> אחת
-            if (it.kind === 'weekday_times' || it.kind === 'multi')
-              return (
-                <div key={it.key} className="field" role="group" aria-label={it.label}>
-                  <span>{it.label}</span>
-                  {input}
-                  {it.help && <small>{it.help}</small>}
-                </div>
-              )
-            return (
-              <Field key={it.key} as={it.kind === 'bool' || it.kind === 'choice' ? 'group' : 'label'} label={it.label} hint={it.help || undefined}>
-                {input}
-                {it.key === 'makeups.approval_mode' && values[it.key] === 'in_person' && <div className="faint">{M.inPersonHint}</div>}
-              </Field>
-            )
-          })}
-        </div>
-      ))}
-      <div className="row">
-        <button className="btn primary" disabled={!changed.length} onClick={save}>{M.save}</button>
-        {changed.length > 0 && (
-          <button className="btn ghost" onClick={() => setValues(Object.fromEntries(data.map((x) => [x.key, x.value])))}>{M.reset}</button>
+    <div className="sa-page sa-settings">
+      <StaffHead title={M.title} sub={M.sub} />
+      <StaffPanel label={M.title} activeTab={cur} onTab={setTab}
+        tabs={[...groups.map((g) => ({ key: g, label: g })), { key: SEC, label: M.secretariesTitle }]}>
+        {cur === SEC ? <div className="sa-set-body"><MySecretaries /></div> : (
+          <>
+            <div className="sa-set-body">
+              {data.filter((x) => x.group === cur).map((it) => {
+                const input = <PrefInput it={it} v={values[it.key]} set={(x) => setValues((s) => ({ ...s, [it.key]: x }))} />
+                // שעה לכל יום: כמה שדות, ולכן קבוצה ולא <label> אחת
+                if (it.kind === 'weekday_times' || it.kind === 'multi')
+                  return (
+                    <div key={it.key} className="sa-row">
+                      <div className="field" role="group" aria-label={it.label}>
+                        <span>{it.label}</span>
+                        {input}
+                        {it.help && <small>{it.help}</small>}
+                      </div>
+                    </div>
+                  )
+                return (
+                  <div key={it.key} className="sa-row">
+                    <Field as={it.kind === 'bool' || it.kind === 'choice' ? 'group' : 'label'} label={it.label} hint={it.help || undefined}>
+                      {input}
+                      {it.key === 'makeups.approval_mode' && values[it.key] === 'in_person' && <div className="faint">{M.inPersonHint}</div>}
+                    </Field>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="sa-sticky-bottom">
+              <button className="st-btn st-btn-primary" disabled={!changed.length} onClick={save}>{M.save}</button>
+              {changed.length > 0 && (
+                <button className="st-btn" onClick={() => setValues(Object.fromEntries(data.map((x) => [x.key, x.value])))}>{M.reset}</button>
+              )}
+              <span className="sa-sticky-state">{M.saveHint}</span>
+            </div>
+          </>
         )}
-      </div>
-      <MySecretaries />
+      </StaffPanel>
     </div>
   )
 }
