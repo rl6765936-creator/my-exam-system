@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // כניסה אחרי יציאה של משתמשת אחרת: הכתובת הישנה לא שלה, אז עוברים לבית בלי הודעת "אין לך הרשאה למסך הזה".
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AuthCtx, type Me } from './auth'
@@ -15,9 +16,11 @@ function setup(path: string, roles: string[]) {
   const login = async (_u: string, _p: string, before?: (m: Me) => void) => { before?.(me) }
   const ctx = { me: null, loading: false, firstInYear: false, login, logout: () => {}, refresh: async () => {}, replaceMe: () => {}, has: () => false }
   render(
-    <AuthCtx.Provider value={ctx}>
-      <MemoryRouter initialEntries={[path]}><Login /><Where /></MemoryRouter>
-    </AuthCtx.Provider>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AuthCtx.Provider value={ctx}>
+        <MemoryRouter initialEntries={[path]}><Login /><Where /></MemoryRouter>
+      </AuthCtx.Provider>
+    </QueryClientProvider>,
   )
   const [user] = screen.getAllByRole('textbox')
   fireEvent.change(user, { target: { value: 'x' } })

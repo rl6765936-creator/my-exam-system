@@ -61,7 +61,7 @@ describe('סימון הכול כנקרא בפעמון', () => {
   it('הרשימה נסגרת ב-Escape וגם בלחיצה מחוץ לה', async () => {
     setup(false)
     await screen.findByRole('img', { name: /3/ })
-    const bell = screen.getByRole('button', { name: 'התראות' })
+    const bell = screen.getByRole('button', { name: 'עדכונים' })
     fireEvent.click(bell)
     expect(document.querySelector('.pop')).not.toBeNull()
     fireEvent.keyDown(document.body, { key: 'Escape' })
