@@ -1,0 +1,24 @@
+/* מסך 4: בקשת דחייה מתוך מבחן (PostponeBox). הערכים מתוך Shot4Postpone.dc.html */
+.pp-box { border-top: 2px solid var(--d-ink); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.pp-open { align-self: flex-start; }
+.pp-hint { font-size: 14px; color: var(--d-text-3); }
+.pp-form { display: flex; flex-direction: column; gap: 10px; }
+.pp-label { font-size: 15px; font-weight: 500; }
+.pp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-free { display: flex; flex-direction: column; gap: 4px; font-size: 15px; font-weight: 500; }
+.pp-free textarea { font-size: 16px; font-weight: 400; }
+.pp-actions { display: flex; align-items: center; gap: 12px; }
+.pp-note { padding: 12px 14px; font-size: 15px; line-height: 1.6; color: var(--d-ink); }
+.pp-note.ok { box-shadow: inset -4px 0 0 var(--d-green); }
+.pp-note.bad { box-shadow: inset -4px 0 0 var(--d-error); }
+
+/* קליפת החלונית של התלמידה (פרטי מבחן): לבנה, רדיוס 8, ריפוד 26/28, כותרת 24px בלי פס כותרת. מתוך ה-HTML של הדמות */
+.student-ui .overlay { background: rgba(30, 42, 68, .45); backdrop-filter: none; padding: 30px; }
+.student-ui .modal { box-sizing: border-box; width: 596px; max-width: 96vw; background: var(--d-white); border: 0; border-radius: 8px; box-shadow: none; padding: 26px 28px; display: flex; flex-direction: column; gap: 12px; }
+.student-ui .modal.wide { width: min(1040px, 96vw); }
+.student-ui .modal-head { position: static; padding: 0; border: 0; border-radius: 0; background: none; min-height: 44px; }
+.student-ui .modal-head h2 { margin: 0; font-family: var(--d-font); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.student-ui .modal-head .x { width: auto; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: 22px; line-height: 1; color: var(--d-ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: flex-end; }
+.student-ui .modal-body { padding: 0; }
+.student-ui .modal-body > .stack { display: flex; flex-direction: column; gap: 12px; }
+.student-ui .modal-body > .stack > * + * { margin-top: 0; }
