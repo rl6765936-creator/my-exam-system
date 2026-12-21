@@ -13,7 +13,7 @@ export type Item = {
   label: string
   group: string
   source: string
-  kind: 'int' | 'bool' | 'time' | 'choice' | 'choice_list' | 'str_list' | 'day_month_list'
+  kind: 'int' | 'bool' | 'time' | 'choice' | 'choice_list' | 'str_list' | 'day_month_list' | 'text'
   value: any
   default: any
   min: number | null
@@ -36,6 +36,7 @@ function show(it: Item, v: any): string {
   if (it.kind === 'choice_list') return v.length ? v.map((x: string) => it.choices.find((c) => c.value === x)?.label ?? x).join(' · ') : T.systemSettings.empty
   if (it.kind === 'str_list') return v.join(' · ')
   if (it.kind === 'day_month_list') return dayMonthText(v)
+  if (it.kind === 'text') return v || T.systemSettings.textEmpty
   return String(v)
 }
 
@@ -52,6 +53,7 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
     if (it.kind === 'str_list') return text.split('\n').map((x) => x.trim()).filter(Boolean)
     if (it.kind === 'day_month_list') return parseDayMonth(text)
     if (it.kind === 'int') return v === '' || v === null ? null : Number(v)
+    if (it.kind === 'text') return String(v ?? '').trim().split(/\s+/).filter(Boolean).join(' ') // כמו הנרמול בשרת
     return v
   }
   const dirty = JSON.stringify(value()) !== JSON.stringify(it.value)
@@ -76,6 +78,8 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
   else if (it.kind === 'time') input = <input type="time" value={v} onChange={(e) => setV(e.target.value)} />
   else if (it.kind === 'str_list')
     input = <textarea rows={Math.max(3, text.split('\n').length)} value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`h-${it.key}`} />
+  else if (it.kind === 'text') // U16 (#457): טקסט חופשי בשורה אחת, ריק מותר
+    input = <input type="text" aria-label={it.label} value={v ?? ''} maxLength={it.max ?? undefined} onChange={(e) => setV(e.target.value)} style={{ width: 260 }} />
   else if (it.kind === 'day_month_list')
     input = <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="1.9, 1.3" dir="ltr" style={{ width: 160 }} />
   else
@@ -96,6 +100,7 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
         <div className="faint">{it.source} · {T.systemSettings.default} {show(it, it.default)}</div>
         {it.kind === 'str_list' && <div className="faint" id={`h-${it.key}`}>{T.systemSettings.strListHint}</div>}
         {it.kind === 'day_month_list' && <div className="faint">{T.systemSettings.dayMonthHint}</div>}
+        {it.kind === 'text' && it.max && <div className="faint">{T.systemSettings.textMax(it.max)}</div>}
       </td>
       <td>{input}</td>
       <td className="faint">{it.updated_at ? <>{it.updated_by}<br /><span className="num"><HDate at={it.updated_at} /></span></> : T.systemSettings.notChanged}</td>

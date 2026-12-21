@@ -1711,6 +1711,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/institution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Institution Public */
+        get: operations["institution_public_api_institution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/makeup-requests/by-student": {
         parameters: {
             query?: never;
@@ -3705,6 +3722,11 @@ export interface components {
         IdsIn: {
             /** Ids */
             ids: number[];
+        };
+        /** InstitutionOut */
+        InstitutionOut: {
+            /** Name */
+            name: string;
         };
         /** ListIn */
         ListIn: {
@@ -7389,6 +7411,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    institution_public_api_institution_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */

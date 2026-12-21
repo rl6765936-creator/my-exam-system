@@ -339,3 +339,7 @@ button.slot-chip { text-align: start; }
 .month .dn { gap: 6px; }
 .month .dn > span:first-child { white-space: nowrap; }
 .heat button .greg { color: inherit; }
+
+/* U16 (#457): שם הסמינר מההגדרות – בראש התפריט, ובשורה קטנה בראש כל הדפסה */
+.brand .brand-org, .d-brand .brand-org { display: block; margin-top: 4px; }
+.print-org { font-size: 12px; margin-bottom: 6px; }
