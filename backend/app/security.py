@@ -323,6 +323,24 @@ def can_manage_event(db: Session, user: User, event: Event, scope: ManageScope |
     return False
 
 
+def acting_for(db: Session, user: User, event: Event) -> User:
+    """בשם מי user פועלת באירוע שהיא מנהלת (can_manage_event), החלטה 535.
+
+    בזכות עצמה: בעלת האירוע, השותפה לקודש (בעלות משותפת), ומרכזת שהמקצוע הועבר אליה. בשם אחרת: מחליפה –
+    בשם מי שהיא מחליפה, ומזכירה – בשם בעלת האירוע.
+    """
+    if user.id == event.owner_id or (is_kodesh(user) and is_kodesh_domain(event)):
+        return user
+    coordinator = event.subject.coordinator if event.subject else None
+    if has_role(user, Role.coordinator) and coordinator is not None:
+        if coordinator.id == user.id:
+            return user
+        acting = acting_ids(db, user)
+        if event.owner_id not in acting and coordinator.id in acting:
+            return coordinator
+    return event.owner
+
+
 def manageable_events(db: Session, user: User, query: Query) -> Query:
     """אותו כלל כמו can_manage_event, כתנאי SQL לרשימות ("האירועים שלי"): האירועים שלה (ושל מי שהיא
     מחליפה), אירועי כיתות אם וכל המוסד לברכה ולפסי, אירועים במקצועות שלה, ולמזכירה – מה שנוצר בשם מרכזת."""

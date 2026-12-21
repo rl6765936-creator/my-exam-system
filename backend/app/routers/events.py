@@ -14,7 +14,7 @@ from ..models import (
     GroupType, History, HomeClass, Note, Role, Specialization, Student, Subject, User,
 )
 from ..security import (
-    STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
+    STAFF, WORKERS, acting_for, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
     require_visible_event,
 )
 from ..serializers import event_out
@@ -349,13 +349,14 @@ def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_r
     """תיקון פרטים אחרי הפרסום: שם, תיאור, משך, מורה, הערות, ושעה באותו יום (077, services/event_edit)."""
     approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
     if body.model_extra:
         event_edit.not_editable_error(body.model_extra)
     sent = {f: getattr(body, f) for f in body.model_fields_set if f != "notify_students"}
-    res = event_edit.fix_details(db, e, sent, actor=e.owner, typed_by=typed_by, notify_students=body.notify_students)
+    actor = acting_for(db, user, e)  # מי שתיקנה בזכות עצמה נרשמת בשמה, ולא בשם בעלת האירוע (החלטה 535)
+    res = event_edit.fix_details(db, e, sent, actor=actor, typed_by=user if user.id != actor.id else None,
+                                 notify_students=body.notify_students)
     if res["new"]:
-        svc.notify_kodesh_partner(db, e, user, "תיקנה פרטים")
         db.commit()
     return event_out(db, user, e)
 
