@@ -24,6 +24,8 @@ MATRIX = [
     ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
     # R2 (#241): מה שהמזכירה רשאית לאשר בשם מרכזת. תפקיד-על לבדו (leah) אינו מזכירה
     ("/api/makeup-requests/on-behalf", {SEC, SUPER}),
+    # U9 (#448): POST /api/postpone/bulk-decide, POST /api/duties/bulk-assign ו-partial ב-POST /api/makeup-requests/eligibility
+    # נבדקות לכל תפקיד ב-test_bulk_actions.py
     # R2 (#241): POST /api/postpone/{id}/decide, POST /api/makeup-requests/eligibility, POST .../changes/{id}/decide
     # ו-POST /api/me/coordinator-settings/onboarding נבדקות לכל תפקיד ב-test_secretary_on_behalf.py
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
