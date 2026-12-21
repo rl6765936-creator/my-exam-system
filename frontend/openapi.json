@@ -366,6 +366,21 @@
         "title": "Body_results_import_api_events__eid__results_import_post",
         "type": "object"
       },
+      "Body_staff_preview_api_admin_staff_import_preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_staff_preview_api_admin_staff_import_preview_post",
+        "type": "object"
+      },
       "Body_upload_event_file_api_events__eid__files_post": {
         "properties": {
           "file": {
@@ -1809,6 +1824,19 @@
         "title": "IdsIn",
         "type": "object"
       },
+      "InstitutionOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "InstitutionOut",
+        "type": "object"
+      },
       "ListIn": {
         "properties": {
           "add": {
@@ -2407,6 +2435,127 @@
           "items"
         ],
         "title": "ResultsIn",
+        "type": "object"
+      },
+      "SearchItemOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "national_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "National Id"
+          },
+          "prefill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefill"
+          },
+          "sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "sub",
+          "link",
+          "prefill",
+          "national_id",
+          "date"
+        ],
+        "title": "SearchItemOut",
+        "type": "object"
+      },
+      "SearchOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "q": {
+            "title": "Q",
+            "type": "string"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Students",
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "q",
+          "students",
+          "events",
+          "groups",
+          "users"
+        ],
+        "title": "SearchOut",
         "type": "object"
       },
       "SecretariesIn": {
@@ -3291,6 +3440,206 @@
           }
         ],
         "summary": "Admin Spec Active"
+      }
+    },
+    "/api/admin/staff-import/preview": {
+      "post": {
+        "description": "העלאה ותצוגה מקדימה. שום משתמשת לא נוצרת ולא משתנה עד השמירה.",
+        "operationId": "staff_preview_api_admin_staff_import_preview_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_staff_preview_api_admin_staff_import_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Preview"
+      }
+    },
+    "/api/admin/staff-import/template.xlsx": {
+      "get": {
+        "operationId": "staff_template_api_admin_staff_import_template_xlsx_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Template"
+      }
+    },
+    "/api/admin/staff-import/{iid}": {
+      "get": {
+        "operationId": "staff_get_api_admin_staff_import__iid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Get"
+      }
+    },
+    "/api/admin/staff-import/{iid}/cancel": {
+      "post": {
+        "operationId": "staff_cancel_api_admin_staff_import__iid__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Cancel"
+      }
+    },
+    "/api/admin/staff-import/{iid}/commit": {
+      "post": {
+        "description": "שמירה בטרנזקציה אחת. ב-report: מונים, והסיסמאות הזמניות של החדשות – פעם אחת בלבד, להדפסה.",
+        "operationId": "staff_commit_api_admin_staff_import__iid__commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Commit"
       }
     },
     "/api/admin/subjects": {
@@ -7594,6 +7943,34 @@
         "summary": "Import Commit"
       }
     },
+    "/api/institution": {
+      "get": {
+        "operationId": "institution_public_api_institution_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstitutionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "summary": "Institution Public"
+      }
+    },
     "/api/makeup-requests/by-student": {
       "get": {
         "description": "\"חובה להגיע אליה\": המרכזת פותחת לפי ת\"ז את הבקשות הממתינות של התלמידה, בתחום שלה בלבד.",
@@ -10356,6 +10733,52 @@
           }
         ],
         "summary": "School Days"
+      }
+    },
+    "/api/search": {
+      "get": {
+        "description": "עד 8 תוצאות לכל סוג, רק מה שמותר למשתמשת לראות. פחות מ-2 תווים – תשובה ריקה.",
+        "operationId": "quick_search_api_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Quick Search"
       }
     },
     "/api/settings": {

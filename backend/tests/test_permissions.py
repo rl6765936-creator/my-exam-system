@@ -16,6 +16,7 @@ ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 # נקודת קצה -> מי מורשית (כל השאר מקבלות 403)
 MATRIX = [
     ("/api/me/events", {STUDENT}),
+    ("/api/institution", set(ALL)),  # U16 (#457): שם הסמינר, גם בלי התחברות (tests/test_institution_settings.py)
     ("/api/me/events?start=2026-09-01&end=2026-09-07", {STUDENT}),  # הלוח שלי בטווח (S1)
     # GET /api/me/events/{id} (S1, חלונית פרטים) צריכה אירוע של התלמידה; נבדקת לכל תפקיד ב-test_student_calendar.py
     ("/api/me/makeups", {STUDENT}),  # השם הישן של /me/duties (החלטה 261)
@@ -90,6 +91,7 @@ MATRIX = [
     # FIX32 (#284): GET /api/students/{id}/notes צריכה תלמידה עם חובה; נבדקת לכל תפקיד ב-test_student_notes_matrix
     # הגדרות מערכת: תפקיד-על – הכול; מזכירה – רק ההגדרות שהיא רשאית לשנות (FIX36, החלטה 1060)
     ("/api/settings", {SEC, SUPER, MGMT}),
+    ("/api/search?q=כהן", {COORD, KODESH, SEC, SUPER, MGMT}),  # U6 (#445): חיפוש מהיר. תחום לכל סוג – test_quick_search.py
 ]
 
 

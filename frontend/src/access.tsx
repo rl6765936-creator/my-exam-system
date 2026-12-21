@@ -56,6 +56,7 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // ניהול המערכת
   '/admin': ADMIN,
   '/admin/settings': ADMIN,
+  '/admin/staff-import': ADMIN, // U14 (#455): ייבוא צוות מאקסל
   '/super/requests': ADMIN, // R1 (#201): אישור במקום מרכזת
   // E8 (#157): התנגשויות מהלוח המיובא (F12). מזכירות – הכול; מרכזת – שלה
   '/import-clashes': WORKERS,
