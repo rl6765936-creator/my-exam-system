@@ -908,6 +908,26 @@ export const T = {
     groupAria: 'קבוצה',
     ownerAria: 'מרכזת',
   },
+  // גרירת אירוע בלוח ליום אחר (U7, #446)
+  boardDrag: {
+    confirmTitle: (title: string, from: string, to: string) => `להעביר את ${title} מ-${from} ל-${to}?`,
+    noClash: 'אין התנגשות ביום החדש.',
+    clashSummary: (n: number, names: string[]) =>
+      (n === 1 ? 'יש התנגשות אחת' : n > 1 ? `יש ${n} התנגשויות` : 'ההזזה צריכה אישור')
+      + (names.length ? `, וצריך אישור של ${names.join(' ושל ')}.` : '.'),
+    confirmMove: 'העברה',
+    cancel: 'ביטול',
+    fullScreen: 'למסך שינוי התאריך המלא',
+    moved: 'האירוע הועבר',
+    cannotMove: (title: string) => `לא ניתן להזיז את ${title}`,
+    cannotMoveShort: 'לא ניתן להזיז',
+    cannotThere: 'אי אפשר להעביר ליום הזה',
+    cancelled: 'ההזזה בוטלה',
+    keyHint: 'Alt וחץ מזיזים יום, Enter לאישור, Escape לביטול',
+    legend: 'אפשר לגרור אירוע שלך ליום אחר',
+    verdict: { ok: 'פנוי', warn: 'יש התנגשות, צריך אישור', bad: 'אסור', checking: 'בודקת…' } as Record<string, string>,
+    announce: (day: string, v: string) => `${day}: ${v}`,
+  },
   // בקשות דחייה (P1, #161)
   postponements: {
     button: 'בקשת דחייה',
