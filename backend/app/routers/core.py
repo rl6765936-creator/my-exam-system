@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..config import settings
-from ..services import app_settings, approvals, auth_security, catalog, coordinator_prefs
+from ..services import app_settings, approvals, auth_security, catalog, coordinator_prefs, institution
 from ..services import postpone_details, secretary_assignment
 from ..db import get_db
 from ..models import (
@@ -76,7 +76,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     reason = login_block_reason(u)
     if reason == "graduate":
         db.commit()
-        raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {settings.secretary_phone}")
+        raise HTTPException(403, f"הגישה למערכת הסתיימה. לפרטים אפשר לפנות למזכירות בטלפון {institution.secretary_phone(db)}")
     if reason:
         db.commit()
         raise HTTPException(403, reason)
@@ -192,7 +192,8 @@ def me_payload(db: Session, u: User) -> dict:
     d["substituting"] = subbing
     if u.student:
         d["student"] = student_out(u.student)
-    d["secretary_phone"] = settings.secretary_phone
+    d["secretary_phone"] = institution.secretary_phone(db)  # U16: מההגדרות, ואם ריק – מהגדרות השרת
+    d["institution_name"] = institution.name(db)
     d["postpone_reasons"] = list(app_settings.get("postponement.reasons", db))
     d["postpone_detail_kinds"] = dict(postpone_details.DETAIL_KIND_BY_REASON)
     # ניתוק אחרי חוסר פעילות (החלטה 92): רק לתלמידה, כי היא נכנסת ממחשבים משותפים

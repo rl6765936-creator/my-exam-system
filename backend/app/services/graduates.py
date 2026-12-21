@@ -12,11 +12,10 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from ..clock import today
-from ..config import settings
 from ..models import (
     Debt, GradReminder, GradReminderRecipient, GradStatus, MakeupRequest, MRStatus, Student, StudentStatus, User,
 )
-from . import app_settings, bus
+from . import app_settings, bus, institution
 from .history import changed_fields, record
 from .makeup import OPEN_DEBT
 from .notify import notify, secretaries
@@ -179,7 +178,7 @@ def send_grad_reminder(db: Session, rem: GradReminder) -> int:
             continue
         x = remaining_debts(db, r.student_id)
         notify(db, r.student, "grad_reminder", "טרם קיבלת תעודה",
-               body=f"{plural_he(x, 'נותרה לך השלמה אחת', f'נותרו לך {x} השלמות')}. לפרטים פני למזכירות בטלפון {settings.secretary_phone}",
+               body=f"{plural_he(x, 'נותרה לך השלמה אחת', f'נותרו לך {x} השלמות')}. לפרטים פני למזכירות בטלפון {institution.secretary_phone(db)}",
                channels=tuple(rem.channels or ("email", "call")))
         n += 1
     rem.status = "sent"

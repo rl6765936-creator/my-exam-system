@@ -4,6 +4,7 @@ import io
 
 from pypdf import PdfReader
 
+from . import institution
 from .files import read_file
 from .pdf import TableSection, merge_pdfs, table_pdf
 from .util import fmt_date_heb, fmt_time, greg_date
@@ -59,6 +60,9 @@ def build_kit(slot, examinees, forms: dict) -> bytes:
     if missing:
         sections.append(TableSection("טפסים שלא צורפו לערכה", ["מבחן", "קובץ", "סיבה"], missing,
                                      "יש להדפיס את הטפסים האלה בנפרד", [170, 170, 175]))
+    org = institution.name()  # U16: שם הסמינר בראש כל עמוד בערכה
+    for s in sections:
+        s.org = org
     return merge_pdfs([table_pdf(sections), *attached])
 
 

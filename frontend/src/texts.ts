@@ -17,6 +17,8 @@ export const T = {
   },
   app: {
     brand: 'לוח מבחנים',
+    /** כותרת הדפדפן: המסך, שם המערכת, ושם הסמינר כשהוגדר (U16) */
+    docTitle: (page: string | undefined, org: string) => [page, 'לוח מבחנים', org].filter(Boolean).join(' · '),
     studentBrand: 'מבחנים',
     tagline: 'מערכת ניהול מבחנים והשלמות',
     studentTagline: 'אזור התלמידה',
@@ -1493,6 +1495,8 @@ export const T = {
     noLimit: 'ללא הגבלה',
     default: 'ברירת מחדל:',
     strListHint: 'ערך אחד בכל שורה',
+    textEmpty: 'ריק',
+    textMax: (n: number) => `עד ${n} תווים`,
     dayMonthHint: 'יום.חודש, מופרדים בפסיק',
     notChanged: 'לא שונתה',
     save: 'שמירה',

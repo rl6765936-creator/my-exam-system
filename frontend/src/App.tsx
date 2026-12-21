@@ -49,6 +49,7 @@ import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
 import OnBehalf from './pages/OnBehalf'
 import MySettings from './pages/MySettings'
+import { useInstitutionName } from './institution'
 
 /** שבת וחג (החלטה 900): השרת סגור, ובמקום כל מסך מוצגת הודעה עם שעת הפתיחה. */
 function RestClosed({ message }: { message: string }) {
@@ -152,6 +153,7 @@ export default function App() {
 export function Shell({ children }: { children: ReactNode }) {
   const { me, has, logout } = useAuth()
   const isStudent = has('student')
+  const org = useInstitutionName() // U16: שם הסמינר מההגדרות (ריק = לא מוצג)
   useIdleLogout(me?.idle_logout_minutes, logout)
   const count = useApi<{ count: number }>(has('coordinator') ? '/home/count' : null, { every: 120000 })
   const waiting = useMakeupsWaiting(isStudent)
@@ -164,10 +166,10 @@ export function Shell({ children }: { children: ReactNode }) {
     window.scrollTo(0, 0)
     // נגישות: כותרת הדפדפן לפי המסך, ובמעבר מסך הפוקוס עובר לתוכן (לא בטעינה הראשונה: קישור הדילוג נשאר ראשון)
     const page = STUDENT_NAV.find((n) => n.to === loc.pathname)?.label ?? staffTitle(loc.pathname)
-    document.title = page ? `${page} · ${T.app.brand}` : T.app.brand
+    document.title = T.app.docTitle(page, org)
     if (firstRender.current) firstRender.current = false
     else mainRef.current?.focus({ preventScroll: true })
-  }, [loc.pathname]) // eslint-disable-line
+  }, [loc.pathname, org]) // eslint-disable-line
 
   const L = (to: string, label: string, badge?: number) => (
     <NavLink to={to} end={to === '/home' || to === '/me'}>
@@ -185,6 +187,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="d-brand">
             <b>{T.app.studentBrand}</b>
             <span>{T.app.studentTagline}</span>
+            {org && <span className="brand-org" data-testid="brand-org">{org}</span>}
           </div>
           <nav className="d-sidenav" aria-label={T.app.mainNav}>
             {STUDENT_NAV.map((n) => (
@@ -209,6 +212,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </aside>
         <main className="d-main d-paper" id="main" tabIndex={-1} ref={mainRef}>
           <div className="d-margin-line" aria-hidden="true" />
+          {org && <div className="print-only print-org" data-testid="print-org">{org}</div>}
           {children}
         </main>
       </div>
@@ -222,6 +226,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="brand">
           <b>{T.app.brand}</b>
           <span>{T.app.tagline}</span>
+          {org && <span className="brand-org" data-testid="brand-org">{org}</span>}
         </div>
         <nav className="nav" aria-label={T.app.mainNav}>
           {isStudent ? (
@@ -235,6 +240,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
       </aside>
       <main className="main" id="main" tabIndex={-1} ref={mainRef}>
+        {org && <div className="print-only print-org" data-testid="print-org">{org}</div>}
         <TopBar />
         {has('coordinator') && <CoordinatorSetup />}
         {children}
