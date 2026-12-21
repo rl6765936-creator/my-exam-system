@@ -151,6 +151,12 @@ _DEFS: list[SettingDef] = [
     SettingDef("makeups.missing_form_school_days", 3, "int", "התראה על טופס השלמה חסר כשהמועד בעוד (ימי לימודים)",
                "עסקי §7.1.5", "השלמות", minimum=1, maximum=30),
     SettingDef("payments.enabled", False, "bool", "תשלום על השלמה פעיל", "⏳ שאלה 21", "השלמות"),
+    SettingDef("makeups.payment_required", True, "bool",
+               "השלמה נרשמת רק אחרי תשלום במזכירות. כשזה דלוק, השלמה שאושרה ממתינה לתשלום, והמקום שמור לה עד המועד האחרון",
+               "החלטת הבעלים 21.12; החלטה 1690", "השלמות"),
+    SettingDef("makeups.payment_due_days", 7, "int",
+               "ימים מרגע האישור (או הבחירה) ועד שהתלמידה צריכה לשלם במזכירות; אחריהם המקום משתחרר",
+               "החלטת הבעלים 21.12; החלטה 1690", "השלמות", minimum=1, maximum=60),
     # ---- צינתוק ----
     SettingDef("voice.enabled_by_default", True, "bool", "צינתוק דלוק כברירת מחדל", "⏳ שאלה 16", "צינתוק"),
     SettingDef("voice.default_timing", "1_day", "choice", "מועד ברירת המחדל לצינתוק", "עסקי §7.2.3", "צינתוק",

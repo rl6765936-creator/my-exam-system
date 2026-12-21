@@ -37,6 +37,8 @@ NO_REQUEST = ("טרם הוגשה בקשה", "request")
 STUDENT_STATUS: dict[MRStatus, tuple[str, str | None]] = {
     MRStatus.awaiting_eligibility: ("ממתינה לאישור המרכזת", "pending"),
     MRStatus.awaiting_session_choice: ("אפשר לבחור יום השלמה", "pick"),
+    # אושרה אבל לא רשומה עד התשלום במזכירות (החלטה 1690): הכרטיס מציג הודעה בולטת עם המועד האחרון
+    MRStatus.approved_unpaid: ("אושרה, ממתינה לתשלום במזכירות", "unpaid"),
     MRStatus.placed: ("שובצת", "assigned"),
 }
 RESULT_LABEL = {"passed": "עברה", "failed": "לא עברה", "no_show": "לא הגיעה"}
@@ -82,9 +84,13 @@ def duty_card(db: Session, d: Debt) -> dict:
     if a is None and last is not None and last.status == MRStatus.eligibility_rejected \
             and last.note_visible_to_student:
         card["rejection_note"] = last.eligibility_note  # רק כשהמרכזת בחרה שהתלמידה תראה (ט29, החלטה 1240)
-    if a and a.status in (MRStatus.placed, MRStatus.awaiting_eligibility) and a.slot:
+    if a and a.status in (MRStatus.placed, MRStatus.awaiting_eligibility, MRStatus.approved_unpaid) and a.slot:
         card["slot"] = {"id": a.slot.id, "date": a.slot.date.isoformat(), "time": fmt_time(a.slot.time),
-                        "pending": a.status != MRStatus.placed}
+                        "pending": a.status == MRStatus.awaiting_eligibility,
+                        "unpaid": a.status == MRStatus.approved_unpaid}
+    if a and a.status == MRStatus.approved_unpaid and a.payment_due_at is not None:
+        due = a.payment_due_at.date()
+        card["payment"] = {"due_date": due.isoformat(), "days_left": (due - today()).days}
     if a and a.status == MRStatus.placed and a.slot:
         card["call_date"] = voice_calls.planned_call_date(db, a)  # תזכורת טלפונית: לא בוחרות את המועד (M6)
         card["can_request_change"] = (a.slot.date - today()).days >= 1

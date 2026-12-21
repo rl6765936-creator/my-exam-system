@@ -121,7 +121,7 @@ def count_student_requests(db: Session, event: Event) -> dict:
 # ---------------- תלמידה שמשובצת להשלמה ביום שאליו המבחן זז ----------------
 
 # משובצת, או ממתינה לאישור המרכזת עם יום שנבחר (מאז M4 אין שלבים נוספים)
-_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_eligibility)
+_ON_SLOT = (MRStatus.placed, MRStatus.awaiting_eligibility, MRStatus.approved_unpaid)
 
 
 def _other_slot(db: Session, mr: MakeupRequest, avoid: date) -> MakeupSlot | None:
@@ -177,8 +177,9 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
                    link="/me/makeups", channels=("in_app", "call"), action_label="לבחירת יום אחר",
                    ref_type="event", ref_id=event.id)
         else:
-            if placed:
+            if mr.status in (MRStatus.placed, MRStatus.approved_unpaid):
                 makeup.set_mr_status(db, mr, MRStatus.awaiting_session_choice, actor, "המבחן הוזז ליום ההשלמה")
+                mr.payment_due_at = None
             mr.slot_id = None
             mr.placement_approved_by_id = None
             mr.placement_approved_at = None

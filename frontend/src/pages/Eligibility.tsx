@@ -7,6 +7,7 @@ import '../design-staff-makeups.css'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Loading } from '../ui'
+import { MakeupPaymentStatus } from '../components/MakeupPayments'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 const X = T.staffMakeups
@@ -52,6 +53,7 @@ export default function Eligibility() {
           )}
         </>
       )}
+      <MakeupPaymentStatus />
     </div>
   )
 }

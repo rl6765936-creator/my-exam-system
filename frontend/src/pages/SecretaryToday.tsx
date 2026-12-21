@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { todayIso } from '../dates'
@@ -8,6 +8,7 @@ import { Chip, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffHomeCards, StaffPane
 import { T } from '../texts'
 import { Loading } from '../ui'
 import '../design-staff-secretary.css'
+import { UnpaidMakeups } from '../components/MakeupPayments'
 
 export type TodayItem = {
   type: string; id: number; title: string; subtitle: string | null; link: string | null; tag: string | null; due_at: string | null
@@ -21,8 +22,8 @@ export type TodayData = { sections: TodaySection[]; total: number; empty: boolea
 // החלטות 850–859: שלושה חלקים – רשימות שמחכות להזנה, ימי השלמה קרובים, בקשות שלא נענו בזמן.
 // U5 (#412): בכל חלק הפריטים של המרכזות שלי ראשונים, ואפשר לסנן "רק שלי".
 // STAFF-v6 (מסך 04): כרטיסי סיכום, ומלבן עם לשונית לכל חלק, 8 בעמוד.
-export function SecretaryTodayView({ data, onlyMine, onFilter }: {
-  data: TodayData; onlyMine?: boolean; onFilter?: (v: boolean) => void
+export function SecretaryTodayView({ data, onlyMine, onFilter, extra }: {
+  data: TodayData; onlyMine?: boolean; onFilter?: (v: boolean) => void; extra?: ReactNode
 }) {
   const t = T.secretaryToday
   const nav = useNavigate()
@@ -42,6 +43,7 @@ export function SecretaryTodayView({ data, onlyMine, onFilter }: {
           </div>
         )}
       </StaffHead>
+      {extra}
       {data.empty
         ? <div className="st-card sx-empty-card"><StaffEmpty title={t.empty} /></div>
         : (
@@ -78,5 +80,5 @@ export default function SecretaryToday() {
   const [onlyMine, setOnlyMine] = useState(false)
   const { data, error } = useApi<TodayData>(`/home/secretary${onlyMine ? '?only_mine=true' : ''}`, { every: 120000 })
   if (!data) return <Loading error={error} />
-  return <SecretaryTodayView data={data} onlyMine={onlyMine} onFilter={setOnlyMine} />
+  return <SecretaryTodayView data={data} onlyMine={onlyMine} onFilter={setOnlyMine} extra={<UnpaidMakeups />} />
 }
