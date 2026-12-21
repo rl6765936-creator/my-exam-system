@@ -6,7 +6,9 @@ import { HDate, HPeriod } from '../components/HDate'
 import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { EV_TYPES, Icon, LoadBar, Loading, PageHead, Seg, typeIcon } from '../ui'
+import { StaffHead } from '../components/StaffUI'
+import { EV_TYPES, Icon, LoadBar, Loading, Seg, typeIcon } from '../ui'
+import '../design-staff-reports.css'
 
 // הלוח המרכזי לצוות (E5 #151): GET /api/calendar/central. התחום והסינון נעשים בשרת (החלטות 340–349)
 type BEvent = components['schemas']['CentralEventOut']
@@ -61,34 +63,34 @@ export default function Board() {
   )
 
   return (
-    <div>
-      <PageHead title={B.title} sub={title}>
-        <button className="btn" onClick={() => move(-1)}>{T.staffBoard.prev}</button>
-        <button className="btn" onClick={() => setAnchor(todayIso())}>{T.staffBoard.today}</button>
-        <button className="btn" onClick={() => move(1)}>{T.staffBoard.next}</button>
+    <div className="sr-board">
+      <StaffHead title={B.title} sub={title}>
+        <button className="st-btn" onClick={() => move(-1)}>{T.staffBoard.prev}</button>
+        <button className="st-btn" onClick={() => setAnchor(todayIso())}>{T.staffBoard.today}</button>
+        <button className="st-btn" onClick={() => move(1)}>{T.staffBoard.next}</button>
         <Seg value={view} onChange={setView} options={[['week', T.staffBoard.viewWeek], ['month', T.staffBoard.viewMonth]]} />
-        <button className="btn" onClick={() => window.print()}><Icon name="print" /> {T.staffBoard.print}</button>
-      </PageHead>
+        <button className="st-btn" onClick={() => window.print()}><Icon name="print" /> {T.staffBoard.print}</button>
+      </StaffHead>
 
-      <div className="row wrap no-print" style={{ marginBottom: 14 }}>
+      <div className="sr-filters no-print" role="group" aria-label={T.staffReports.boardFiltersAria}>
         {has('coordinator') && (
           <Seg value={scope} onChange={setScope} options={[['mine', B.scopeMine], ['my_students', B.scopeStudents], ['my_spec', B.scopeSpec], ['all', B.scopeAll]]} />
         )}
-        <select aria-label={T.staffBoard.typeAria} value={type} onChange={(e) => setType(e.target.value)}>
+        <select className="st-input" aria-label={T.staffBoard.typeAria} value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">{B.allTypes}</option>
           {Object.entries(EV_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <select aria-label={T.staffBoard.groupAria} value={group} onChange={(e) => setGroup(e.target.value)}>
+        <select className="st-input" aria-label={T.staffBoard.groupAria} value={group} onChange={(e) => setGroup(e.target.value)}>
           <option value="">{B.allGroups}</option>
           <option value="institution:">{B.scopeAll}</option>
           {base.data?.home_classes.map((c: any) => <option key={'h' + c.id} value={`home_class:${c.id}`}>{c.name}</option>)}
           {base.data?.specializations.map((c: any) => <option key={'s' + c.id} value={`specialization:${c.id}`}>{c.name}</option>)}
         </select>
-        <select aria-label={T.staffBoard.ownerAria} value={owner} onChange={(e) => setOwner(e.target.value)}>
+        <select className="st-input" aria-label={T.staffBoard.ownerAria} value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="">{B.allOwners}</option>
           {base.data?.coordinators.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <label className="row" style={{ gap: 6 }}>
+        <label className="sr-check">
           <input type="checkbox" checked={showLoad} onChange={(e) => setShowLoad(e.target.checked)} /> {B.showLoad}
         </label>
       </div>
@@ -125,11 +127,11 @@ export default function Board() {
             const out = parse(d).getMonth() !== parse(anchor).getMonth()
             return (
               <div key={d} className={'md' + (out ? ' out' : '') + (x.sat || x.holiday ? ' holiday' : '')}
-                style={x.sat || x.holiday ? { background: '#d4d8cd' } : d === todayIso() ? { outline: '3px solid var(--marker)', outlineOffset: -3 } : undefined}
+                data-today={d === todayIso() ? 'true' : undefined}
                 onDoubleClick={() => canCreate && !x.sat && !x.holiday && nav(`/events/new?date=${d}`)}>
                 <div className="dn"><span>{hebDay(d)} <small className="greg">{parse(d).getDate()}</small></span>{x.holiday && <span className="faint">{x.holiday.name}</span>}</div>
                 {x.events.slice(0, 4).map((e) => <EvChip key={e.id} e={e} compact onClick={() => nav(`/events/${e.id}`)} />)}
-                {x.events.length > 4 && <button className="btn sm ghost" onClick={() => { setAnchor(d); setView('week') }}>{B.more(x.events.length - 4)}</button>}
+                {x.events.length > 4 && <button className="st-link" onClick={() => { setAnchor(d); setView('week') }}>{B.more(x.events.length - 4)}</button>}
                 {x.slots.map((s) => <button type="button" key={s.id} className="slot-chip" aria-label={slotName(s)} onClick={() => nav(`/slots/${s.id}`)} title={`${s.subjects.join(', ')} · ${B.students(s.students)}`}>{B.makeupShort} {s.time} · <span className="num">{s.students}</span></button>)}
                 {!x.sat && !x.holiday && !out && loadCell(x)}
               </div>
@@ -138,7 +140,7 @@ export default function Board() {
         </div>
       )}
 
-      <div className="legend" style={{ marginTop: 14 }}>
+      <div className="legend">
         {Object.entries(EV_TYPES).map(([k, v]) => <span key={k}><i style={{ background: v.color }} />{v.label}</span>)}
         <span><i style={{ borderStyle: 'dashed' }} />{B.legendDraft}</span>
         <span><i style={{ background: 'var(--marker-soft)' }} />{B.legendPending}</span>
