@@ -18,7 +18,7 @@ import re
 import smtplib
 from collections.abc import Callable, Sequence
 from email.message import EmailMessage
-from email.utils import formataddr, parseaddr
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
 from datetime import datetime, time
 from typing import Any
@@ -101,8 +101,10 @@ class SmtpEmail(EmailProvider):
         name, addr = parseaddr(settings.smtp_from)
         msg["From"] = formataddr((name or settings.email_from_name, addr))
         msg["To"] = to
-        msg.set_content(text)
-        msg.add_alternative(html, subtype="html")
+        msg["Date"] = formatdate(localtime=False)
+        msg["Message-ID"] = make_msgid(domain=addr.rpartition("@")[2] or None)
+        msg.set_content(text, charset="utf-8")
+        msg.add_alternative(html, subtype="html", charset="utf-8")
         return msg
 
     def send(self, to, subject, html, text):
@@ -120,6 +122,14 @@ class SmtpEmail(EmailProvider):
 
 
 PROVIDERS: dict[str, type[EmailProvider]] = {"console": ConsoleEmail, "smtp": SmtpEmail}
+
+
+def _redact(text: str) -> str:
+    """מסירה סודות (סיסמת/מפתח SMTP ושם משתמש) מהודעת שגיאה לפני רישום ללוג."""
+    for secret in (settings.smtp_password, settings.smtp_user):
+        if secret and len(secret) >= 4:
+            text = text.replace(secret, "***")
+    return text
 
 
 def email_provider() -> EmailProvider:
@@ -151,7 +161,7 @@ def send_email(db: Session, to: str | None, subject: str, html_body: str, text: 
         else:
             provider.send(to, subject, html_body, text if text is not None else _html_to_text(html_body))
     except Exception as exc:  # לא מפילים פעולה בגלל מייל
-        log.warning("email failed: %s", type(exc).__name__ if sensitive else exc)
+        log.warning("email failed: %s", type(exc).__name__ if sensitive else f"{type(exc).__name__}: {_redact(str(exc))}")
         status = "failed"
     db.add(EmailOutbox(to=to, subject=subject, html=SENSITIVE_PLACEHOLDER if sensitive else html_body, status=status))
     return status

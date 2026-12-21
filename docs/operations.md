@@ -129,3 +129,56 @@
 - השרת ב-`staging`/`production` מפנה כל בקשת http ל-https (308) ומוסיף `Strict-Transport-Security` (`HTTPSOnlyMiddleware`). `/health` פטור, כי בדיקת החיים של Render פונה מבפנים.
 - האתר הסטטי שולח `Strict-Transport-Security`, `X-Content-Type-Options` ו-`Referrer-Policy` (ב-`render.yaml`).
 - השרת לא עולה אם `FRONTEND_URL` או `CORS_ORIGINS` מוגדרים ב-`http://`.
+
+## 12. מייל אמיתי דרך Brevo (SMTP חינמי)
+
+Brevo נותן 300 מיילים ביום בחינם, בלי הגבלת זמן. הכול דרך משתני סביבה. **לא כותבים מפתח בקוד, ב-`render.yaml` או בצ'אט.**
+
+**א. פתיחת חשבון**
+1. נכנסים ל-brevo.com ופותחים חשבון חינמי (Free) עם מייל של המוסד.
+2. מאשרים את כתובת המייל בהודעת האימות שמגיעה.
+
+**ב. איפה מעתיקים את מפתח ה-SMTP**
+1. בפינה העליונה: שם החשבון, ואז **SMTP & API**.
+2. בלשונית **SMTP** רואים את השרת, הפורט ואת **Login** (כתובת בצורת `xxxx@smtp-brevo.com`).
+3. לוחצים **Generate a new SMTP key**, נותנים שם (למשל `exam-system`) ומעתיקים את המפתח מיד. הוא מוצג פעם אחת. זו לא סיסמת ההתחברות לאתר Brevo.
+
+**ג. איזה משתנה מקבל איזה ערך** (ב-Render, בשרת `exam-api-<env>`, תחת Environment)
+
+| משתנה | ערך |
+|---|---|
+| `EMAIL_BACKEND` | `smtp` |
+| `SMTP_HOST` | `smtp-relay.brevo.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_STARTTLS` | `1` (ברירת המחדל; `SMTP_SSL` נשאר `0`) |
+| `SMTP_USER` | ה-Login מ-Brevo |
+| `SMTP_PASSWORD` | מפתח ה-SMTP שנוצר (סוד) |
+| `SMTP_FROM` | כתובת השולחת המאומתת, למשל `מערכת מבחנים <exams@school.org.il>` |
+
+בלי `SMTP_FROM` אמיתי השרת ב-staging/production לא עולה (החלטה 942).
+
+**ד. אימות כתובת שולחת (חובה)**
+1. ב-Brevo: **Senders, Domains & Dedicated IPs**, ואז **Senders**, ואז **Add a sender**.
+2. מזינים שם וכתובת (זו שתהיה ב-`SMTP_FROM`), ולוחצים על קישור האימות שמגיע לאותה תיבה.
+3. כתובת שלא אומתה נדחית, והמייל נרשם כ-`failed` (הבקשה עצמה לא נופלת).
+4. כתובת gmail או yahoo כשולחת גורמת להגעה לספאם. עדיף כתובת בדומיין של המוסד.
+
+**ה. מומלץ: SPF ו-DKIM לדומיין של הסמינר** (כך המיילים לא יסומנו כספאם)
+1. ב-Brevo: **Senders, Domains...**, ואז **Domains**, ואז **Add a domain**, ומזינים את הדומיין.
+2. Brevo מציג רשומות DNS: רשומת **TXT** לאימות (`brevo-code:...`), רשומת **DKIM** ורשומת **DMARC**. מוסיפים אותן אצל מי שמנהל את ה-DNS של הדומיין.
+3. אם כבר קיימת רשומת SPF, מוסיפים אליה `include:spf.brevo.com` ולא יוצרים שנייה.
+4. לוחצים **Authenticate** ומחכים עד כמה שעות.
+
+**ו. בדיקה מקומית בפקודה אחת** (מתיקיית `backend`; המפתח רק בסביבת הטרמינל)
+
+```
+$env:EMAIL_BACKEND="smtp"; $env:SMTP_HOST="smtp-relay.brevo.com"; $env:SMTP_PORT="587"; $env:SMTP_USER="<login>"; $env:SMTP_PASSWORD="<key>"; $env:SMTP_FROM="exams@school.org.il"; python scripts/send_test_email.py me@example.org
+```
+
+(זה PowerShell. ב-bash: `EMAIL_BACKEND=smtp SMTP_HOST=... python scripts/send_test_email.py me@example.org`.) הסקריפט לא מדפיס מפתחות. קוד יציאה 0 = נשלח.
+
+**ז. תקלות נפוצות**
+- `SMTPAuthenticationError 535`: Login או מפתח שגויים (בדקו שהעתקתם את מפתח ה-SMTP ולא את סיסמת האתר).
+- `SMTPSenderRefused`: כתובת `SMTP_FROM` לא אומתה ב-Brevo.
+- `TimeoutError`: חסימת פורט 587 ברשת. אפשר לנסות `SMTP_PORT=465` עם `SMTP_SSL=1`.
+- מייל שנכשל נרשם בלוג (בלי סודות) ובתיבת הדמו עם סטטוס `failed`. מגבלה: 300 ביום.
