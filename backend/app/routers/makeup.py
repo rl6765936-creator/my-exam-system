@@ -3,22 +3,22 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from ..clock import today
 from ..db import get_db
 from ..models import (
-    Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, GradStatus,
-    MakeupRequest, MakeupSlot, MRStatus, Role, Student,
+    Debt, DebtStatus, Event, GradReminder, GradReminderRecipient, MakeupRequest, MakeupSlot, MRStatus, Role, Student,
     StudentStatus, Subject, User, Note,
 )
 from ..security import (
-    STAFF, bad, forbid, in_coordinator_scope, require_roles, scope_filter,
+    STAFF, ManageScope, bad, forbid, in_coordinator_scope, in_scope, manage_scope, require_roles, scope_filter,
+    sees_whole_institution,
 )
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
-from ..services.history import record
-from ..services.lifecycle import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
+from ..services import graduates as grads
+from ..services.graduates import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
+from ..services.input_rules import StudentEmail, StudentPhone
 from ..services.notify import notify
 from ..services.util import (
     DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, fmt_time,
@@ -37,7 +37,9 @@ def mr_out(mr: MakeupRequest) -> dict:
             "call_pref": mr.call_pref.value}
 
 
-def debt_out(d: Debt, with_requests=True) -> dict:
+def debt_out(d: Debt, with_requests=True, db: Session | None = None, user: User | None = None,
+             scope: ManageScope | None = None) -> dict:
+    """scope – הרשאות המשתמשת שכבר חושבו (manage_scope), לרשימה של הרבה חובות (FIX76)."""
     out = {"id": d.id, "student_id": d.student_id, "student": d.student.full_name, "national_id": d.student.national_id,
            "home_class": d.student.home_class.name if d.student.home_class else None,
            "student_status": d.student.status.value,
@@ -46,6 +48,9 @@ def debt_out(d: Debt, with_requests=True) -> dict:
            "reason_label": DEBT_REASON_LABEL[d.reason.value], "status": d.status.value,
            "status_label": DEBT_STATUS_LABEL[d.status.value], "teacher": d.teacher_name,
            "close_reason": d.close_reason, "created_at": d.created_at.isoformat()}
+    if db is not None and user is not None:
+        # אותו תנאי כמו POST /duties/{id}/close: גם מבחן בלי מקצוע, לפי בעלת האירוע (FIX67, החלטה 1373)
+        out["can_close"] = in_coordinator_scope(db, user, d.subject_id, d.event.owner_id, scope)
     if with_requests:
         out["requests"] = [mr_out(r) for r in d.requests]
         a = mk.active_request(d)
@@ -55,6 +60,15 @@ def debt_out(d: Debt, with_requests=True) -> dict:
 
 # ---------------- חובות ----------------
 
+# FIX76 (החלטה 1480): כל מה ש-debt_out קורא נטען מראש בכמה שאילתות לכל הרשימה, ולא שאילתה לכל חובה.
+DEBT_OUT_LOAD = (
+    selectinload(Debt.student).selectinload(Student.home_class),
+    selectinload(Debt.event),
+    selectinload(Debt.subject),
+    selectinload(Debt.requests).selectinload(MakeupRequest.slot),
+    selectinload(Debt.requests).selectinload(MakeupRequest.opened_by),
+)
+
 @router.get("/debts")
 def list_debts(status: str = "open", subject_id: int | None = None, home_class_id: int | None = None,
                user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
@@ -63,10 +77,12 @@ def list_debts(status: str = "open", subject_id: int | None = None, home_class_i
         q = q.filter(Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]))
     if subject_id:
         q = q.filter(Debt.subject_id == subject_id)
-    rows = q.order_by(Debt.created_at.desc()).all()
     if home_class_id:
-        rows = [d for d in rows if d.student.home_class_id == home_class_id]
-    return [debt_out(d) for d in rows]
+        # הסינון לפי כיתה במסד ולא בפייתון (FIX76)
+        q = q.join(Debt.student).filter(Student.home_class_id == home_class_id)
+    rows = q.options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
+    rights = manage_scope(db, user)
+    return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
 class ReasonIn(BaseModel):
@@ -90,15 +106,17 @@ def close_debt(did: int, body: CloseIn, user: User = Depends(COORD), db: Session
         forbid("רק מרכזת המקצוע יכולה לסגור חובה")
     mk.close_manually(db, d, user, body.reason, body.kind)
     db.commit()
-    return debt_out(d)
+    return debt_out(d, db=db, user=user)
 
 
 @router.get("/students/{sid}/debts")
 def student_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [debt_out(d) for d in db.query(Debt).filter(Debt.student_id == sid).order_by(Debt.created_at.desc()).all()]
+    rows = db.query(Debt).filter(Debt.student_id == sid).options(*DEBT_OUT_LOAD).order_by(Debt.created_at.desc()).all()
+    rights = manage_scope(db, user)
+    return [debt_out(d, db=db, user=user, scope=rights) for d in rows]
 
 
-# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests,
+# פתיחת בקשה בשם תלמידה ואישור זכאות: routers/makeup_requests.py (POST /makeup-requests/duties/{id}/request,
 # GET/POST /makeup-requests/eligibility; M3).
 
 
@@ -118,19 +136,30 @@ class IdsIn(BaseModel):
     ids: list[int]
 
 
-# ---------------- בוגרות (044–047) ----------------
+# ---------------- בוגרות (044–047, G1 #164): הלוגיקה ב-services/graduates.py ----------------
+
+def _graduate(db: Session, sid: int) -> Student:
+    s = db.get(Student, sid)
+    if s is None or s.status != StudentStatus.graduate:
+        raise HTTPException(404, "לא נמצא")
+    return s
+
+
+def _grad_out(db: Session, s: Student) -> dict:
+    from ..serializers import student_out
+    d = student_out(s, with_contact=True)
+    d["grad_status_label"] = GRAD_STATUS_LABEL[s.grad_status.value] if s.grad_status else ""
+    d["remaining"] = remaining_debts(db, s.id)
+    d["grad_since"] = s.grad_since.isoformat() if s.grad_since else None
+    d["grad_cert_date"] = s.grad_cert_date.isoformat() if s.grad_cert_date else None
+    return d
+
 
 @router.get("/graduates")
 def graduates(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    from ..serializers import student_out
-    out = []
-    for s in db.query(Student).filter(Student.status == StudentStatus.graduate).order_by(Student.last_name).all():
-        d = student_out(s)
-        d["grad_status_label"] = GRAD_STATUS_LABEL[s.grad_status.value] if s.grad_status else ""
-        d["remaining"] = remaining_debts(db, s.id)
-        d["grad_since"] = s.grad_since.isoformat() if s.grad_since else None
-        out.append(d)
-    return out
+    from ..services.groups import STUDENT_DISPLAY  # כיתה והתמחויות יחד, לא לכל בוגרת (FIX77)
+    return [_grad_out(db, s) for s in db.query(Student).options(*STUDENT_DISPLAY)
+            .filter(Student.status == StudentStatus.graduate).order_by(Student.last_name, Student.first_name).all()]
 
 
 @router.get("/graduates/suggested")
@@ -141,9 +170,35 @@ def grads_suggested(user: User = Depends(SEC), db: Session = Depends(get_db)):
 
 @router.post("/graduates/transition")
 def grads_transition(body: IdsIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """מעבר מרוכז. מחזירה כמה עברו בפועל; מי שכבר בוגרת מדולגת (החלטה 1401)."""
     n = make_graduates(db, db.query(Student).filter(Student.id.in_(body.ids)).all(), user)
     db.commit()
     return {"count": n}
+
+
+class GraduateIn(BaseModel):
+    """עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id})."""
+    phone: StudentPhone = None
+    email: StudentEmail = None
+    stop_reminders: bool | None = None
+
+
+@router.patch("/graduates/{sid}")
+def grad_update(sid: int, body: GraduateIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    s = _graduate(db, sid)
+    fields = body.model_dump(exclude_unset=True)
+    if fields.get("stop_reminders", False) is None:
+        fields.pop("stop_reminders")
+    grads.update_contact(db, s, fields, user)
+    db.commit()
+    return _grad_out(db, s)
+
+
+@router.get("/graduates/{sid}/debts")
+def grad_debts(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """החובות של בוגרת, לרישום להשלמה ממסך הבוגרות (045)."""
+    s = _graduate(db, sid)
+    return [debt_out(d) for d in db.query(Debt).filter(Debt.student_id == s.id).order_by(Debt.created_at.desc()).all()]
 
 
 class RegisterIn(BaseModel):
@@ -159,7 +214,10 @@ def grad_assign(sid: int, body: RegisterIn, user: User = Depends(SEC), db: Sessi
         bad("בקשה לא נמצאה")
     if mr.status != MRStatus.awaiting_session_choice:
         bad("אפשר לשבץ רק בקשה שאושרה וממתינה ליום")
-    res = placement.pick(db, mr, db.get(MakeupSlot, body.slot_id), user)
+    slot = db.get(MakeupSlot, body.slot_id)
+    if slot is None:
+        raise HTTPException(404, "לא נמצא")
+    res = placement.pick(db, mr, slot, user)
     db.commit()
     return {"ok": True, **res}
 
@@ -174,12 +232,7 @@ def debt_slots(did: int, user: User = Depends(require_roles(Role.secretary)), db
 
 @router.post("/graduates/{sid}/certificate")
 def grad_cert(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    s = db.get(Student, sid)
-    if s.grad_status != GradStatus.waiting_cert:
-        bad("הבוגרת לא ממתינה לתעודה")
-    s.grad_status = GradStatus.got_cert
-    s.grad_cert_date = today()
-    record(db, "student", s.id, "קיבלה תעודה", actor=user)
+    grads.give_certificate(db, _graduate(db, sid), user)
     db.commit()
     return {"ok": True}
 
@@ -188,8 +241,9 @@ def grad_cert(sid: int, user: User = Depends(SEC), db: Session = Depends(get_db)
 def grad_reminders(user: User = Depends(SEC), db: Session = Depends(get_db)):
     out = []
     for r in db.query(GradReminder).order_by(GradReminder.date.desc()).limit(6).all():
-        out.append({"id": r.id, "date": r.date.isoformat(), "status": r.status,
+        out.append({"id": r.id, "date": r.date.isoformat(), "status": r.status, "channels": r.channels,
                     "recipients": [{"id": x.id, "student": x.student.full_name, "removed": x.removed,
+                                    "removed_by": db.get(User, x.removed_by_id).full_name if x.removed_by_id else None,
                                     "remaining": remaining_debts(db, x.student_id)} for x in r.recipients]})
     return out
 
@@ -197,8 +251,9 @@ def grad_reminders(user: User = Depends(SEC), db: Session = Depends(get_db)):
 @router.post("/graduates/reminders/recipients/{rid}/toggle")
 def grad_reminder_toggle(rid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
     x = db.get(GradReminderRecipient, rid)
-    x.removed = not x.removed
-    x.removed_by_id = user.id if x.removed else None
+    if x is None:
+        raise HTTPException(404, "לא נמצא")
+    grads.toggle_recipient(db, x, user)
     db.commit()
     return {"removed": x.removed}
 
@@ -206,6 +261,8 @@ def grad_reminder_toggle(rid: int, user: User = Depends(SEC), db: Session = Depe
 @router.post("/graduates/reminders/{rid}/send-now")
 def grad_reminder_send(rid: int, user: User = Depends(SEC), db: Session = Depends(get_db)):
     r = db.get(GradReminder, rid)
+    if r is None:
+        raise HTTPException(404, "לא נמצא")
     if r.status != "prepared":
         bad("התזכורת כבר נשלחה")
     n = send_grad_reminder(db, r)
@@ -235,5 +292,10 @@ def student_note(sid: int, body: NoteIn, user: User = Depends(require_roles(Role
 
 @router.get("/students/{sid}/notes")
 def student_notes(sid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
+    """מזכירות ותפקיד-על: כל ההערות. מרכזת: רק על תלמידה שיש לה חובה בתחום שלה (FIX32, החלטה 1025)."""
+    if not sees_whole_institution(user) and not any(
+            in_scope(db, user, d.subject_id, d.event.owner_id)
+            for d in db.query(Debt).filter(Debt.student_id == sid).all()):
+        forbid()
     return [{"author": n.author.full_name, "text": n.text, "at": n.created_at.isoformat()}
             for n in db.query(Note).filter_by(target_type="student", target_id=sid).all()]

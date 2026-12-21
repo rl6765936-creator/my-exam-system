@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errorText } from './api'
 import { T } from './texts'
 
@@ -6,10 +6,10 @@ import { T } from './texts'
 export const EV_TYPES: Record<string, { label: string; color: string }> = {
   internal_exam: { label: 'מבחן פנימי', color: '#1f5e4e' },
   external_exam: { label: 'מבחן חיצוני', color: '#a8382a' },
-  submission: { label: 'הגשה', color: '#c09a1a' },
+  submission: { label: 'הגשה', color: '#7d6208' },
   project: { label: 'פרויקט', color: '#6d3b5e' },
   trip: { label: 'טיול', color: '#2d6f86' },
-  activity: { label: 'פעילות', color: '#5b7b2a' },
+  activity: { label: 'פעילות', color: '#4f6c24' },
 }
 export const EXAM_TYPES = ['internal_exam', 'external_exam']
 
@@ -76,9 +76,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="toast-wrap">
+      <div className="toast-wrap" aria-live="polite" aria-atomic="false">
         {items.map((t) => (
-          <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')}>{t.text}</div>
+          <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>{t.text}</div>
         ))}
       </div>
     </ToastCtx.Provider>
@@ -101,13 +101,56 @@ export function useAct() {
   }
 }
 
+/**
+ * נעילה בזמן שליחה (FIX53, החלטה 1223): once(f) מריצה את f, ומתעלמת מלחיצה נוספת עד שהיא מסתיימת.
+ * ה-ref חוסם גם לחיצה שנייה שמגיעה לפני שהכפתור הספיק להינעל; busy משמש ל-disabled.
+ */
+export function useOnce(): [boolean, <T>(f: () => Promise<T>) => Promise<T | undefined>] {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const once = async <T,>(f: () => Promise<T>) => {
+    if (running.current) return undefined
+    running.current = true
+    setBusy(true)
+    try {
+      return await f()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  return [busy, once]
+}
+
 /* ---------- רכיבים ---------- */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** חלונית: מוכרזת כדיאלוג מודאלי עם שם, הפוקוס נכנס אליה, Tab נשאר בתוכה, Escape סוגר, והפוקוס חוזר למי שפתח (נגישות, S3 #169). */
 export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const titleId = useId()
+  const box = useRef<HTMLDivElement>(null)
+  // מי שפתח נקבע בעיבוד הראשון: עד ה-effect שדה עם autoFocus כבר לקח את הפוקוס (FIX303, #235)
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  useEffect(() => {
+    // הפוקוס על החלונית עצמה: קורא המסך מכריז את שמה, ו-Tab הבא מגיע לכפתור הסגירה. אבל לא גונבים אותו משדה
+    // בפנים שביקש autoFocus
+    if (box.current && !box.current.contains(document.activeElement)) box.current.focus()
+    return () => { if (opener && opener.isConnected) opener.focus() }
+  }, [opener])
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+    if (e.key !== 'Tab' || !box.current) return
+    const els = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    if (!els.length) return
+    const [a, z] = [els[0], els[els.length - 1]]
+    if (e.shiftKey && (document.activeElement === a || document.activeElement === box.current)) { e.preventDefault(); z.focus() }
+    else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus() }
+  }
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={'modal' + (wide ? ' wide' : '')} role="dialog">
+      <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={box} onKeyDown={onKey}>
         <div className="modal-head">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button className="x" onClick={onClose} aria-label="סגירה">×</button>
         </div>
         <div className="modal-body">{children}</div>
@@ -116,31 +159,37 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
   )
 }
 
-export function Field({ label, hint, children, className, required, error }: {
-  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string
+/** שדה עם שם. כשהתוכן הוא Seg או כמה תיבות סימון צריך as="group": בתוך <label> לחיצה על השם מפעילה את הפקד הראשון (החלטה 1211). */
+export function Field({ label, hint, children, className, required, error, as = 'label' }: {
+  label: string; hint?: string; children: ReactNode; className?: string; required?: boolean; error?: string; as?: 'label' | 'group'
 }) {
-  return (
-    <label className={'field ' + (className || '') + (error ? ' has-error' : '')}>
-      <span>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
+  const id = useId()
+  const cls = 'field ' + (className || '') + (error ? ' has-error' : '')
+  const body = (
+    <>
+      <span id={id}>{label}{required && <b className="req" title="שדה חובה"> *</b>}</span>
       {children}
-      {error ? <small className="err" role="alert">{error}</small> : hint && <small>{hint}</small>}
-    </label>
+      {error ? <small className="err" role="alert">{error}</small> : hint && <small id={`${id}-hint`}>{hint}</small>}
+    </>
   )
+  if (as === 'group')
+    return <div className={cls} role="group" aria-labelledby={id} aria-describedby={hint && !error ? `${id}-hint` : undefined}>{body}</div>
+  return <label className={cls}>{body}</label>
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="seg">
       {options.map(([v, l]) => (
-        <button key={String(v)} type="button" className={v === value ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>
+        <button key={String(v)} type="button" className={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>
       ))}
     </div>
   )
 }
 
 export function Loading({ error }: { error?: string | null }) {
-  if (error) return <div className="note bad">{error}</div>
-  return <div className="empty">{T.app.loading}</div>
+  if (error) return <div className="note bad" role="alert">{error}</div>
+  return <div className="empty" role="status">{T.app.loading}</div>
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -160,17 +209,39 @@ export function PageHead({ title, sub, children }: { title: ReactNode; sub?: Rea
 }
 
 /** תיבת נימוק: אי אפשר לשלוח בלי טקסט. */
-export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger }: {
-  label?: string; onSend: (text: string) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+export function ReasonBox({ label = 'סיבה', onSend, onCancel, sendText = 'שליחה', danger, checkLabel }: {
+  label?: string; onSend: (text: string, checked: boolean) => void | Promise<void>; onCancel: () => void; sendText?: string; danger?: boolean
+  /** תיבת סימון אופציונלית מתחת לטקסט (למשל "להציג את הנימוק לתלמידה"). הערך עובר כפרמטר השני של onSend */
+  checkLabel?: string
 }) {
   const [t, setT] = useState('')
+  const [checked, setChecked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const sending = useRef(false)
+  // הכפתור ננעל עד שהשליחה מסתיימת, כדי שלחיצה כפולה לא תשלח את ההערה פעמיים (FIX30)
+  const send = async () => {
+    if (sending.current) return
+    sending.current = true
+    setBusy(true)
+    try {
+      await onSend(t.trim(), checked)
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
   return (
     <div className="stack-sm" style={{ marginTop: 8 }}>
       <Field label={label}>
         <textarea value={t} onChange={(e) => setT(e.target.value)} autoFocus />
       </Field>
+      {checkLabel && (
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> {checkLabel}
+        </label>
+      )}
       <div className="row">
-        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={!t.trim()} onClick={() => onSend(t.trim())}>{sendText}</button>
+        <button className={'btn sm ' + (danger ? 'danger' : 'primary')} disabled={busy || !t.trim()} onClick={send}>{sendText}</button>
         <button className="btn sm ghost" onClick={onCancel}>ביטול</button>
       </div>
     </div>
@@ -181,7 +252,7 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
   return (
     <div className="tabs">
       {tabs.map(([k, l]) => (
-        <button key={k} className={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+        <button key={k} className={k === value ? 'on' : ''} aria-pressed={k === value} onClick={() => onChange(k)}>{l}</button>
       ))}
     </div>
   )

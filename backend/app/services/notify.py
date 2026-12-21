@@ -16,10 +16,12 @@ import html
 import logging
 import re
 import smtplib
+from collections.abc import Callable, Sequence
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 
 from datetime import datetime, time
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -36,7 +38,7 @@ log = logging.getLogger("notify")
 # ספק ייעודי (❓ Brevo או SendGrid, שאלה טכנית 2) יתווסף כמחלקה נוספת ב-PROVIDERS.
 
 def _email_url(link: str | None) -> str:
-    base = settings.frontend_url.rstrip("/")
+    base = settings.frontend_base
     if not link:
         return base + "/"
     if link.startswith(("http://", "https://")):
@@ -192,9 +194,13 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
            link: str | None = None, channels: tuple[str, ...] = ("in_app",), urgent: bool = False,
            group_key: str | None = None, ref_type: str | None = None, ref_id: int | None = None,
            needs_action: bool = False, action_label: str | None = None, replace: bool = False,
-           any_day: bool = False) -> Notification | None:
+           any_day: bool = False, merged_title: str | None = None,
+           merge: Callable[[Notification, str], str] | None = None) -> Notification | None:
     """any_day=True: מתאחדת גם להתראה שלא נקראה מיום קודם (שינוי תאריך וביטול, S2).
-    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף (למשל שינוי תאריך: התאריך הקודם לא מוצג, S2)."""
+    replace=True: בהתאחדות להתראה שלא נקראה, הגוף מוחלף ולא נוסף.
+    merge=פונקציה: בהתאחדות, היא מקבלת את ההתראה הקיימת ואת השורה החדשה ומחזירה את הגוף המאוחד (#295).
+    merged_title: הכותרת כשההתראה מתאחדת לשורה קיימת עם תוכן אחר (למשל "בקשות השלמה חדשות" במקום שם
+    התלמידה האחרונה, החלטה 1036)."""
     if to is None:
         return None
     user: User | None = None
@@ -224,11 +230,17 @@ def notify(db: Session, to: User | Student | None, kind: str, title: str, body: 
             if n is not None:
                 # איחוד: כמה שינויים להודעה אחת. שורה שכבר מופיעה לא נכפלת (dedupe)
                 line = body or title
-                if replace:
+                if merge is not None:
+                    n.body = merge(n, line)
+                elif replace:
                     n.body = line
                 elif line not in (n.body or "").splitlines():
                     n.body = ((n.body + "\n") if n.body else "") + line
-                n.title, n.kind = title, kind  # התווית בחלונית העדכונים לפי השינוי האחרון
+                # כמה שורות שונות: כותרת כללית, אם נשלחה (החלטה 1036)
+                several = merged_title is not None and len((n.body or "").splitlines()) > 1
+                n.title = merged_title if several else title
+                if student is not None:
+                    n.kind = kind  # התווית בחלונית העדכונים של התלמידה לפי השינוי האחרון (#295: לא לצוות)
                 if link is not None:
                     n.link = link
                 n.created_at = now()
@@ -267,8 +279,10 @@ def notify_many(db: Session, recipients, **kw) -> None:
         notify(db, r, **kw)
 
 
-def users_with(db: Session, *roles: str) -> list[User]:
-    return [u for u in db.query(User).filter(User.active.is_(True)).order_by(User.id).all() if u.has(*roles)]
+def users_with(db: Session, *roles: str, options: Sequence[Any] = ()) -> list[User]:
+    """options – טעינה מוקדמת (selectinload) של קשרים שהקוראת צריכה לכל משתמשת (FIX77)."""
+    return [u for u in db.query(User).options(*options).filter(User.active.is_(True)).order_by(User.id).all()
+            if u.has(*roles)]
 
 
 def secretaries(db: Session) -> list[User]:
@@ -279,14 +293,28 @@ def coordinators(db: Session) -> list[User]:
     return users_with(db, Role.coordinator)
 
 
-def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None) -> int:
+def mark_handled(db: Session, ref_type: str, ref_id: int, by: User | None, kind: str | None = None,
+                 user_id: int | None = None) -> int:
     """מסמנת "טופל" התראות שדורשות טיפול על פריט שהטיפול בו הסתיים (למשל תזכורת זכאות אחרי החלטה).
-    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו."""
+    ההתראה נשארת בפעמון, ולא תחזור בסיכום היומי (החלטה 144). מחזירה כמה סומנו.
+    user_id: רק ההתראות של נמענת אחת (למשל מרכזת שהמבחן שלה יצא מצינתוק משותף, החלטה 921)."""
     q = db.query(Notification).filter(Notification.ref_type == ref_type, Notification.ref_id == ref_id,
                                       Notification.needs_action.is_(True), Notification.handled_at.is_(None))
     if kind is not None:
         q = q.filter(Notification.kind == kind)
-    rows = q.all()
+    if user_id is not None:
+        q = q.filter(Notification.user_id == user_id)
+    return _set_handled(db, q.all(), by)
+
+
+def mark_handled_by_key(db: Session, kind: str, key_prefix: str, by: User | None) -> int:
+    """כמו mark_handled, לפי תחילת ה-group_key (למשל כל ההתראות "חסר טופס" של מבחן, בכל המועדים, החלטה 1030)."""
+    rows = db.query(Notification).filter(Notification.kind == kind, Notification.group_key.startswith(key_prefix, autoescape=True),
+                                         Notification.needs_action.is_(True), Notification.handled_at.is_(None)).all()
+    return _set_handled(db, rows, by)
+
+
+def _set_handled(db: Session, rows: list[Notification], by: User | None) -> int:
     for n in rows:
         n.handled_at = now()
         n.handled_by_id = by.id if by else None

@@ -18,6 +18,7 @@ from app.services import makeup_placement as pl
 from app.services import makeup_sessions as ms
 from app.services import makeup_requests as mr_svc
 from app.services.school_calendar import SchoolDays
+from app.services.util import fmt_date
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 OTHER_COORD = "esther"  # מרכזת (וגם מזכירה) של מקצועות אחרים
@@ -120,67 +121,80 @@ def test_my_duties_shows_only_open_duties_with_card_fields(client, as_, db):
     assert "requests" not in card
 
 
-# ---------------- 029: התלמידה פותחת בקשה ----------------
+# ---------------- 029: התלמידה פותחת בקשה (יום וסיבה; R4: המסלול הישן הוסר, החלטה 1410) ----------------
 
-def test_student_opens_one_request_per_duty_with_shared_batch(client, as_, db):
-    a, b = _duty(db), _duty(db)
-    r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [a.id, b.id]})
+def _student_request(client, as_, duty_id, slot_id, who=STUDENT, reason="מחלה", text=None):
+    return client.post(f"/api/me/makeups/{duty_id}/request", headers=as_(who),
+                       json={"slot_id": slot_id, "reason": reason, "reason_text": text})
+
+
+def test_student_opens_request_with_day_and_reason(client, as_, db):
+    d, slot = _duty(db), _session(db, days=40)
+    db.commit()
+    r = _student_request(client, as_, d.id, slot.id)
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert len(body["requests"]) == 2 and body["batch_id"]
+    assert r.json()["status"] == "awaiting_eligibility"
     db.expire_all()
-    reqs = db.query(MakeupRequest).filter(MakeupRequest.debt_id.in_([a.id, b.id])).all()
-    assert len(reqs) == 2
-    assert {x.status for x in reqs} == {MRStatus.awaiting_eligibility}
-    assert {x.batch_id for x in reqs} == {body["batch_id"]}
-    assert {x.attempt_no for x in reqs} == {1}
-    assert {x.opened_by_id for x in reqs} == {_user(db, STUDENT).id}
-    assert db.get(Debt, a.id).status == DebtStatus.in_progress
-    card = _card(client, as_, a.id)
+    mr = db.get(MakeupRequest, r.json()["request_id"])
+    assert mr.debt_id == d.id and mr.slot_id == slot.id and mr.attempt_no == 1
+    assert mr.opened_by_id == _user(db, STUDENT).id
+    assert db.get(Debt, d.id).status == DebtStatus.in_progress
+    card = _card(client, as_, d.id)
     assert card["status_label"] == "ממתינה לאישור המרכזת" and card["next_action"] == "pending"
     assert card["attempts"] == 1 and card["request_opened_at"]
 
 
 def test_no_second_request_while_one_is_active(client, as_, db):
-    a, b = _duty(db), _duty(db)
-    assert client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [a.id]}).status_code == 200
-    r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [b.id, a.id]})
-    assert r.status_code == 400
+    d, slot = _duty(db), _session(db, days=41)
+    db.commit()
+    assert _student_request(client, as_, d.id, slot.id).status_code == 200
+    assert _student_request(client, as_, d.id, slot.id).status_code == 400
     db.expire_all()
-    # הכול או כלום: גם לחובה התקינה לא נפתחה בקשה
-    assert db.query(MakeupRequest).filter_by(debt_id=b.id).count() == 0
-    assert db.query(MakeupRequest).filter_by(debt_id=a.id).count() == 1
+    assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 1
 
 
 def test_postponement_duty_needs_no_request(client, as_, db):
-    d = _duty(db, reason=DebtReason.postponement_approved)
+    d, slot = _duty(db, reason=DebtReason.postponement_approved), _session(db, days=42)
+    db.commit()
     card = _card(client, as_, d.id)
     assert card["status_label"] == "אפשר לבחור יום השלמה" and card["next_action"] == "pick"
     assert card["reason"] == "דחייה מאושרת"
-    r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [d.id]})
-    assert r.status_code == 400
+    assert _student_request(client, as_, d.id, slot.id).status_code == 400
 
 
 def test_closed_duty_cannot_get_a_request(client, as_, db):
-    d = _duty(db)
+    d, slot = _duty(db), _session(db, days=43)
     mk.close_manually(db, d, _user(db, COORD), "פטור")
     db.commit()
-    assert client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [d.id]}).status_code == 400
+    assert _student_request(client, as_, d.id, slot.id).status_code == 400
 
 
 def test_student_cannot_open_for_another_student(client, as_, db):
     me = _user(db, STUDENT).student_id
     other = db.query(Student).filter(Student.id != me, Student.status == "active").first()
-    d = _duty(db, student=other)
-    r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [d.id]})
-    assert r.status_code == 403
-    r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [d.id], "student_id": other.id})
-    assert r.status_code == 403
+    d, slot = _duty(db, student=other), _session(db, days=44)
+    db.commit()
+    assert _student_request(client, as_, d.id, slot.id).status_code == 403
     assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 0
 
 
-def test_empty_selection_is_400(client, as_):
-    assert client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": []}).status_code == 400
+def test_student_request_needs_day_and_reason(client, as_, db):
+    d, slot = _duty(db), _session(db, days=45)
+    db.commit()
+    assert _student_request(client, as_, d.id, slot.id, reason=None).status_code == 400
+    assert _student_request(client, as_, d.id, 999999).status_code == 404
+    assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 0
+
+
+def test_old_request_route_is_gone(client, as_, db):
+    """POST /makeup-requests (בלי יום ובלי סיבה) הוסר לגמרי (R4, #388, החלטה 1410): לכל תפקיד."""
+    d = _duty(db)
+    for who in ALL:
+        r = client.post("/api/makeup-requests", headers=as_(who), json={"duty_ids": [d.id]})
+        assert r.status_code in (404, 405), (who, r.status_code)
+    assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 0
+    from app.main import app
+    assert "/api/makeup-requests" not in app.openapi()["paths"]
 
 
 def test_max_attempts_setting(db, monkeypatch):
@@ -202,8 +216,10 @@ def test_max_attempts_setting(db, monkeypatch):
 
 def test_each_coordinator_gets_only_her_request(client, as_, db):
     mine, theirs = _duty(db, coord=COORD), _duty(db, coord=OTHER_COORD)
-    r = client.post("/api/makeup-requests", headers=as_(STUDENT), json={"duty_ids": [mine.id, theirs.id]})
-    assert r.status_code == 200, r.text
+    s_mine, s_theirs = _session(db, COORD, days=46), _session(db, OTHER_COORD, days=47)
+    db.commit()
+    assert _student_request(client, as_, mine.id, s_mine.id).status_code == 200
+    assert _student_request(client, as_, theirs.id, s_theirs.id).status_code == 200
     db.expire_all()
     rid = {x.debt_id: x.id for x in db.query(MakeupRequest).filter(MakeupRequest.debt_id.in_([mine.id, theirs.id]))}
     miriam_q = {x["id"] for x in client.get("/api/makeup-requests/eligibility", headers=as_(COORD)).json()}
@@ -214,6 +230,10 @@ def test_each_coordinator_gets_only_her_request(client, as_, db):
     rows = [row["id"] for it in home.action_items(db, _user(db, COORD)) if it["type"] == "eligibility"
             for row in it["data"]["rows"]]
     assert rid[mine.id] in rows and rid[theirs.id] not in rows
+    # #400: כותרת הפריט בעברית תקינה גם ב-1
+    item = next(it for it in home.action_items(db, _user(db, COORD)) if it["type"] == "eligibility")
+    n = len(item["data"]["rows"])
+    assert item["title"] == ("בקשת השלמה אחת" if n == 1 else f"{n} בקשות השלמה")
 
 
 # ---------------- 030: המזכירות פותחת בשם התלמידה (FIX7, #207: במסלול של M4) ----------------
@@ -290,15 +310,6 @@ def test_secretary_slot_options_show_days_and_reasons(client, as_, db):
     assert r.json()["reasons"] and r.json()["other_reason"] == pl.OTHER_REASON
 
 
-def test_secretary_can_no_longer_use_the_old_route(client, as_, db):
-    """המסלול הישן (בלי יום ובלי סיבה) נשאר לתלמידה בלבד (החלטה 795)."""
-    st = _user(db, STUDENT).student
-    d = _duty(db)
-    r = client.post("/api/makeup-requests", headers=as_(SEC), json={"duty_ids": [d.id], "student_id": st.id})
-    assert r.status_code == 403
-    assert db.query(MakeupRequest).filter_by(debt_id=d.id).count() == 0
-
-
 @pytest.mark.parametrize("who,expected", [(STUDENT, 403), (SEC, 200), (SUPER, 200), (COORD, 403), (KODESH, 403),
                                           (MGMT, 403)])
 def test_on_behalf_request_roles(client, as_, db, who, expected):
@@ -312,10 +323,9 @@ def test_on_behalf_request_roles(client, as_, db, who, expected):
 @pytest.mark.parametrize("who,expected", [(STUDENT, 200), (SEC, 403), (SUPER, 403), (COORD, 403), (KODESH, 403),
                                           (MGMT, 403)])
 def test_open_request_roles(client, as_, db, who, expected):
-    st = _user(db, STUDENT).student
-    d = _duty(db)
-    body = {"duty_ids": [d.id]} if who == STUDENT else {"duty_ids": [d.id], "student_id": st.id}
-    r = client.post("/api/makeup-requests", headers=as_(who), json=body)
+    d, slot = _duty(db), _session(db, days=48 + ALL.index(who))
+    db.commit()
+    r = _student_request(client, as_, d.id, slot.id, who=who)
     assert r.status_code == expected, r.text
 
 
@@ -460,6 +470,32 @@ def test_reminder_after_x_school_days(db):
     assert any(it.notification_id == n.id and "תזכורת" in it.title for it in items)
 
 
+def test_reminder_title_shows_the_request_date_and_never_gets_stale(db):
+    """FIX51: התזכורת חוזרת בכל סיכום, ולכן הכותרת כוללת את תאריך הבקשה ולא מספר ימים שקפא."""
+    x = _open(db, _duty(db))[0]
+    created = x.created_at.date()
+    due = SchoolDays(db).add(SchoolDays(db).next_school_day(created),
+                             app_settings.get("makeups.eligibility_reminder_days", db) + 1)
+    with frozen(datetime.combine(due, time(7))):
+        mr_svc.run_eligibility_reminders(db)
+    [n] = _reminders(db, x.id)
+    assert f"ממתינה מ{fmt_date(created)}" in n.title and "ימי לימודים" not in n.title
+    # תזכורת פתוחה מלפני התיקון, עם מספר ימים בכותרת, מתעדכנת בריצה הבאה. תזכורת שטופלה לא משתנה
+    good, old = n.title, "תזכורת: בקשת זכאות ממתינה 5 ימי לימודים – ישן"
+    n.title = old
+    db.flush()
+    later = SchoolDays(db).add(due, 10)
+    with frozen(datetime.combine(later, time(7))):
+        assert mr_svc.run_eligibility_reminders(db)["reminded"] == 0
+        assert [r.title for r in _reminders(db, x.id)] == [good]
+        assert good in [it.title for it in digest.collect(db, _user(db, COORD))]
+        n.title, n.handled_at = old, datetime.combine(later, time(7))
+        db.flush()
+        mr_svc.run_eligibility_reminders(db)
+    assert [r.title for r in _reminders(db, x.id)] == [old]
+    db.rollback()
+
+
 def test_reminder_days_come_from_settings(db, monkeypatch):
     x = _open(db, _duty(db))[0]
     orig = app_settings.get
@@ -511,3 +547,20 @@ def test_lifecycle_daily_no_longer_sends_its_own_reminder():
     # התזכורת עברה למשימה משלה, כדי שלא תישלח פעמיים
     assert '"eligibility_reminder"' not in inspect.getsource(lifecycle.run_daily)
 
+
+
+# ---------------- בקשת זכאות מרובה: פעם אחת בסיכום היומי (FIX47, החלטה 1160) ----------------
+
+def test_batch_request_is_once_in_the_daily_digest(db):
+    """החלטה 205: הבקשות מופיעות בסיכום היומי פעם אחת, דרך "בקשות ממתינות", ולא גם כהתראה."""
+    db.query(Notification).filter(Notification.kind == "eligibility_new").delete()
+    db.flush()
+    a, b = _duty(db), _duty(db)
+    mrs = mr_svc.open_requests(db, [a, b], _user(db, STUDENT))
+    coord = _user(db, COORD)
+    [n] = db.query(Notification).filter_by(user_id=coord.id, kind="eligibility_new").all()
+    assert n.channel.value == "in_app" and n.delivery.value == "immediate"
+    assert n.id not in {it.notification_id for it in digest.collect(db, coord)}
+    rows = {r["id"] for it in home.action_items(db, coord) if it["type"] == "eligibility" for r in it["data"]["rows"]}
+    assert {mr.id for mr in mrs} <= rows
+    db.rollback()

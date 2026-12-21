@@ -42,16 +42,29 @@ LAST = ["כהן", "לוי", "פרידמן", "גולדברג", "רוזנברג", 
         "אדלר", "גרוס", "שטרן", "זילברמן", "ליכטנשטיין", "פישר", "מילר", "ויזל", "בלום"]
 
 
-def reset():
-    # טבלאות ששמן שונה ב-E4 (החלטה 501): approval_decisions -> approval_votes,
-    # availability -> coordinator_availability. במסד שכבר נבנה לפני השינוי הן נשארות,
-    # ו-drop_all (שמכיר רק את השמות החדשים) נכשל על המפתח הזר שלהן. לכן מוחקים אותן קודם.
-    with engine.begin() as c:
-        c.execute(text("DROP TABLE IF EXISTS approval_decisions, availability CASCADE"))
-    Base.metadata.drop_all(engine)
-    with engine.begin() as c:
+# שמות ישנים של טבלאות ששמן שונה במיגרציות. במסד שנבנה לפני השינוי הן נשארות עם מפתחות זרים
+# לטבלאות הנוכחיות, ו-drop_all (שמכיר רק את השמות החדשים) נכשל עליהן. לכן מוחקים אותן קודם (החלטה 1290).
+LEGACY_TABLES = (
+    "approval_decisions", "availability",                   # e4a1b2c3d154 (החלטה 501)
+    "history",                                              # 9d4c7a20b006 -> audit_log
+    "attendance_results",                                   # a1e5c0d14144 -> exam_results
+    "debts", "makeup_slots", "slot_events", "slot_subjects",  # d2a8f022c1e5 -> makeup_*
+    "calls", "call_items",                                  # d7a3f5c91b24 -> voice_calls
+)
+
+
+def rebuild_tables(eng=engine):
+    """מוחקת את כל הטבלאות (גם בשמות ישנים) ובונה אותן מחדש לפי המודלים. רק במסד דמו או בדיקות."""
+    with eng.begin() as c:
+        c.execute(text(f"DROP TABLE IF EXISTS {', '.join(LEGACY_TABLES)} CASCADE"))
+    Base.metadata.drop_all(eng)
+    with eng.begin() as c:
         c.execute(text("DROP TABLE IF EXISTS alembic_version"))
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(eng)
+
+
+def reset():
+    rebuild_tables(engine)
     cfg_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "alembic.ini")
     from alembic import command
     from alembic.config import Config
@@ -285,17 +298,18 @@ def run():
     kd_debts = by_event.get(past4.id, [])
     # בקשות השלמה (יום וסיבה) שממתינות לאישור של מרים – מוצגות לתלמידה באפור
     for d in ms_debts[:1]:
-        if placement.slot_matches(slot1, d):
-            placement.request_makeup(db, d, slot1, "מחלה", None,
+        slot = next((s for s in (slot1, slot2) if placement.slot_matches(s, d)), None)
+        if slot is not None:
+            placement.request_makeup(db, d, slot, "מחלה", None,
                                      db.query(User).filter_by(student_id=d.student_id).one())
-        else:
-            mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
     # משובצות במועד שעבר (ממתין לתוצאות)
     for d in cs_debts[:2]:
-        r = mr_svc.open_requests(db, [d], sara)[0]
-        mr_svc.decide_eligibility(db, [r], chana, True, None)
+        r = placement.request_makeup(db, d, slot1, "מחלה", None, sara)  # יום וסיבה (R4, החלטה 1410)
+        if r.status == MRStatus.awaiting_eligibility:
+            mr_svc.decide_eligibility(db, [r], chana, True, None)
         r.slot_id = slot_past.id
-        mk.set_mr_status(db, r, MRStatus.placed, sara)
+        if r.status != MRStatus.placed:
+            mk.set_mr_status(db, r, MRStatus.placed, sara)
     # ממתינות לאישור המרכזת עם יום קרוב
     for d in cs_debts[2:3] + kd_debts[:1]:
         placement.request_makeup(db, d, slot1, "אירוע משפחתי", None, sara)

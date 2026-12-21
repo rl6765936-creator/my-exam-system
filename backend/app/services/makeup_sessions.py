@@ -6,14 +6,17 @@
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, time
 
-from sqlalchemy.orm import Session
+from fastapi import HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
+    EXAM_TYPES, Debt, Event, EventStatus, InvalidMakeupTransition, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Notification, SlotComment,
     SlotStatus, StoredFile, Subject, User,
 )
 from ..security import bad
@@ -23,9 +26,9 @@ from . import bus
 from .makeup import (
     cancel_calls_for, makeups_on_day, schedule_call, set_mr_status, set_session_status, slot_examinees,
 )
-from .notify import coordinators, notify, notify_many, secretaries
+from .notify import coordinators, mark_handled, mark_handled_by_key, notify, notify_many, secretaries
 from .school_calendar import SchoolDays
-from .util import fmt_date, fmt_time
+from .util import fmt_date, fmt_time, plural_he
 
 # מי "משובצת" למועד לצורך הודעות, שחרור בביטול וטופס חסר (החלטה 253). מאז M4 רק "שובצה": בקשה שממתינה
 # לאישור המרכזת לא מופיעה ברשימת היום (הצעה §4), ומטופלת ב-makeup_placement.release_pending (החלטה 319)
@@ -33,6 +36,9 @@ ASSIGNED = (MRStatus.placed,)
 PENDING = (MRStatus.awaiting_eligibility,)
 # מועד שעוד אפשר לשנות או לבטל (SESSION_TRANSITIONS: רק מ"פורסם" או "שונה")
 OPEN_SESSION = (SlotStatus.published, SlotStatus.changed)
+# בקשה במצב כזה, עם תוצאה ועם המועד עליה, נבחנה במועד הזה (או לא הגיעה אליו). "שובצה" לא כאן: תוצאת "לא הגיעה"
+# ממועד קודם נשארת על הבקשה גם אחרי שהיא שובצה למועד חדש (החלטה 1190)
+WITH_RESULT = (MRStatus.passed, MRStatus.failed, MRStatus.no_show, MRStatus.awaiting_session_choice)
 
 
 def _when(s: MakeupSlot) -> str:
@@ -64,6 +70,38 @@ def _check_date(d: date) -> None:
         bad("אי אפשר לקבוע מועד השלמה בתאריך שעבר")
 
 
+def has_results(db: Session, s: MakeupSlot) -> bool:
+    return any(mr.result is not None for mr in slot_examinees(db, s, WITH_RESULT))
+
+
+def sessions_with_results(db: Session, slot_ids: list[int]) -> set[int]:
+    """המועדים מתוך slot_ids שכבר הוזנה בהם תוצאה (כמו has_results), בשאילתה אחת לרשימה (FIX77)."""
+    if not slot_ids:
+        return set()
+    return {sid for (sid,) in db.query(MakeupRequest.slot_id).filter(
+        MakeupRequest.slot_id.in_(slot_ids), MakeupRequest.status.in_(list(WITH_RESULT)),
+        MakeupRequest.result.is_not(None)).distinct() if sid is not None}
+
+
+def is_editable(db: Session, s: MakeupSlot, with_results: set[int] | None = None) -> bool:
+    """אפשר לשנות או לבטל: מועד פתוח שיומו לא עבר, ושעוד לא הוזנה בו תוצאה (החלטה 1190).
+    with_results – תוצאת sessions_with_results שכבר חושבה לרשימה."""
+    if not (s.status in OPEN_SESSION and s.date >= today()):
+        return False
+    return s.id not in with_results if with_results is not None else not has_results(db, s)
+
+
+def ensure_not_started(db: Session, s: MakeupSlot) -> None:
+    """409 למועד שעבר או שכבר הוזנו בו תוצאות, גם אם הסטטוס עוד "פורסם" או "שונה": המועד נשאר פתוח עד
+    המשימה היומית, או עד שהוזנו התוצאות של כל המשובצות (החלטה 1190)."""
+    if has_results(db, s):
+        raise HTTPException(409, {"code": "session_has_results", "details": None,
+                                  "message_he": "כבר הוזנו תוצאות במועד הזה, ואי אפשר לשנות או לבטל אותו"})
+    if s.date < today():
+        raise HTTPException(409, {"code": "session_past", "details": None,
+                                  "message_he": "המועד כבר עבר, ואי אפשר לשנות או לבטל אותו"})
+
+
 # ---------------- יצירה ופרסום (026) ----------------
 
 def create_session(db: Session, d: date, t: time, subject_ids: list[int], event_ids: list[int],
@@ -92,7 +130,8 @@ class ChangePlan:
     keep: list[MakeupRequest] = field(default_factory=list)       # נשארות משובצות ומקבלות הודעה
     release: list[MakeupRequest] = field(default_factory=list)    # המבחן שלהן הוצא מהמועד ← חזרה לבחירת מועד
     over_limit: list[MakeupRequest] = field(default_factory=list)  # בתאריך החדש יהיו לה יותר מ-max_per_day
-    pending_release: list[MakeupRequest] = field(default_factory=list)  # ממתינות לאישור שהמבחן שלהן הוצא (M4)
+    # ממתינות לאישור שיאבדו את היום: כולן כשהתאריך זז (החלטה 971), ואחרת רק מי שהמבחן שלהן הוצא (M4)
+    pending_release: list[MakeupRequest] = field(default_factory=list)
     date_changed: bool = False
     targets_changed: bool = False
 
@@ -109,10 +148,13 @@ def plan_change(db: Session, s: MakeupSlot, d: date, t: time, subjects: list[Sub
             plan.release.append(mr)
             continue
         plan.keep.append(mr)
-        if d != s.date and len(makeups_on_day(db, mr.debt.student_id, d, exclude_mr=mr.id)) >= limit:
-            plan.over_limit.append(mr)
+    if d != s.date:
+        # כל המבחנים של התלמידה במועד עוברים יחד: סופרים אותם עם מה שכבר יש לה ביום החדש (החלטה 1192)
+        moving = Counter(mr.debt.student_id for mr in plan.keep)
+        over = {sid for sid, n in moving.items() if n + len(makeups_on_day(db, sid, d)) > limit}
+        plan.over_limit = [mr for mr in plan.keep if mr.debt.student_id in over]
     for mr in slot_examinees(db, s, PENDING):
-        if mr.debt.event_id not in event_ids and mr.debt.subject_id not in subject_ids:
+        if d != s.date or mr.debt.event_id not in event_ids and mr.debt.subject_id not in subject_ids:
             plan.pending_release.append(mr)
     return plan
 
@@ -140,27 +182,39 @@ def change_session(db: Session, s: MakeupSlot, d: date, t: time, subject_ids: li
         bad("נימוק הוא שדה חובה")
     if s.status not in OPEN_SESSION:
         set_session_status(db, s, SlotStatus.changed, actor, reason)  # זורק 409 (מעבר אסור)
+    ensure_not_started(db, s)
     _check_date(d)
     subjects, events = _load_targets(db, subject_ids, event_ids)
     plan = plan_change(db, s, d, t, subjects, events)
     if not plan.date_changed and not plan.targets_changed:
         bad("לא שונה דבר במועד")
+    day_moved = d != s.date  # רק תאריך שזז מוריד את הבקשות הממתינות מהיום (החלטה 971)
     old = {"date": s.date, "time": fmt_time(s.time), "subjects": [x.name for x in s.subjects],
            "exams": [x.title for x in s.events]}
     s.date, s.time = d, t
     s.subjects, s.events = subjects, events
     set_session_status(db, s, SlotStatus.changed, actor, reason)
+    if day_moved:
+        # ההתראה "חסר טופס" הייתה לתאריך הקודם. לקראת התאריך החדש נשלחת התראה חדשה אם עדיין חסר (החלטות 256, 1030)
+        mark_handled(db, "slot", s.id, actor, kind="missing_form")
     record(db, "slot", s.id, "שינוי מועד השלמה", actor=actor, old=old, reason=reason,
            new={"date": s.date, "time": fmt_time(s.time), "subjects": [x.name for x in subjects],
                 "exams": [x.title for x in events]})
     for mr in plan.release:
         _release(db, mr, actor, reason, f"המבחן ב{mr.debt.event.title} הוצא ממועד ההשלמה")
-    if plan.pending_release:
-        from .makeup_placement import release_pending
+    from .makeup_placement import cancel_changes_to, release_pending
+    if day_moved:
+        # בקשה שממתינה לאישור עם היום שזז: נשארת ממתינה בלי יום, והתלמידה מתבקשת לבחור יום אחר.
+        # כך המרכזת לא תאשר שיבוץ לתאריך שהתלמידה לא בחרה, ובלי בדיקת max_per_day (החלטות 319, 971)
+        release_pending(db, s, actor, reason)
+    elif plan.pending_release:
         release_pending(db, s, actor, reason, only=plan.pending_release)
+    if plan.targets_changed and not day_moved:
+        # בקשת החלפה ליום הזה שהמבחן שלה הוצא: אין מה לאשר (החלטה 1191). כשהתאריך זז, release_pending מבטל את כולן
+        cancel_changes_to(db, s, actor, reason, unmatched_only=True)
     if plan.date_changed:
-        # גם מי שממתינה לאישור המרכזת עם היום הזה (M4): היום שלה זז
-        waiting = [m for m in slot_examinees(db, s, PENDING) if m not in plan.pending_release]
+        # רק השעה השתנתה: גם מי שממתינה לאישור עם היום הזה מקבלת הודעה על השעה החדשה
+        waiting = [] if day_moved else slot_examinees(db, s, PENDING)
         for mr in plan.keep + waiting:
             notify(db, mr.debt.student, "session_changed", f"מועד ההשלמה ב{mr.debt.event.title} שונה",
                    body=f"המועד החדש: {_when(s)}. {reason}", link="/me/makeups", group_key=f"session-change-{s.id}")
@@ -183,8 +237,11 @@ def cancel_session(db: Session, s: MakeupSlot, reason: str, actor: User) -> int:
         bad("נימוק הוא שדה חובה")
     if s.status == SlotStatus.cancelled:  # "בוטל" שוב אינו מעבר ב-set_session_status, אבל ביטול כפול אסור
         raise InvalidMakeupTransition("makeup_session", s.status, SlotStatus.cancelled)
+    if s.status in OPEN_SESSION:  # "התקיים" ו"הושלם": 409 של מכונת המצבים, למטה
+        ensure_not_started(db, s)
     released = slot_examinees(db, s, ASSIGNED)
     set_session_status(db, s, SlotStatus.cancelled, actor, reason)  # 409 אם המועד כבר התקיים או בוטל
+    mark_handled(db, "slot", s.id, actor, kind="missing_form")  # אין מועד, אין טופס חסר (החלטה 1030)
     for mr in released:
         _release(db, mr, actor, reason, f"מועד ההשלמה ב{mr.debt.event.title} בוטל")
     from .makeup_placement import release_pending
@@ -213,10 +270,15 @@ def add_comment(db: Session, s: MakeupSlot, text: str, actor: User) -> SlotComme
 
 # ---------------- טופס מבחן השלמה (036) ----------------
 
-def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[MakeupForm, bool]:
-    """טופס אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה. מחזיר (טופס, האם הוחלף)."""
+def require_exam(event: Event) -> None:
+    """טופס השלמה רק למבחן. נבדק בנקודת הקצה לפני שהקובץ נשמר באחסון (FIX61), ושוב ב-save_form."""
     if event.type not in EXAM_TYPES:
         bad("טופס השלמה אפשר להעלות רק למבחן")
+
+
+def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[MakeupForm, bool]:
+    """טופס אחד לכל מבחן מקורי (§4.6: PK original_event_id). העלאה חוזרת מחליפה. מחזיר (טופס, האם הוחלף)."""
+    require_exam(event)
     form = db.get(MakeupForm, event.id)
     replaced = form is not None
     old = {"file": form.file.name} if form else None
@@ -228,6 +290,8 @@ def save_form(db: Session, event: Event, f: StoredFile, actor: User) -> tuple[Ma
     db.flush()
     record(db, "event", event.id, "החלפת טופס השלמה" if replaced else "העלאת טופס השלמה", actor=actor,
            old=old, new={"file": f.name})
+    # הטופס הועלה: ההתראות "חסר טופס השלמה" של המבחן, בכל המועדים, טופלו (החלטות 144, 1030)
+    mark_handled_by_key(db, "missing_form", f"missing-form-{event.id}-", actor)
     return form, replaced
 
 
@@ -241,20 +305,50 @@ def session_exam_ids(db: Session, s: MakeupSlot) -> list[int]:
 
 
 def missing_forms(db: Session) -> list[tuple[MakeupSlot, Event, int]]:
-    """מועד בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן עם נבחנות ובלי טופס."""
+    """מועד בעוד עד makeups.missing_form_school_days ימי לימודים, ובו מבחן עם נבחנות ובלי טופס.
+
+    שורה לכל זוג של מועד ומבחן. מספר קבוע של שאילתות, בלי קשר למספר המועדים והנבחנות (FIX56, החלטה 1260)."""
     sd = SchoolDays(db)
     window = app_settings.get("makeups.missing_form_school_days", db)
-    out = []
-    for s in (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date >= today())
-              .order_by(MakeupSlot.date).all()):
-        if sd.between(today(), s.date) > window:
-            continue
-        counts: dict[int, int] = {}
-        for mr in slot_examinees(db, s, ASSIGNED):
-            counts[mr.debt.event_id] = counts.get(mr.debt.event_id, 0) + 1
-        for eid, n in counts.items():
-            if db.get(MakeupForm, eid) is None:
-                out.append((s, db.get(Event, eid), n))
+    slots = [s for s in (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date >= today())
+                         .order_by(MakeupSlot.date, MakeupSlot.id).all())
+             if sd.between(today(), s.date) <= window]
+    if not slots:
+        return []
+    rows = (db.query(MakeupRequest.slot_id, Debt.event_id, func.count(MakeupRequest.id))
+            .join(Debt, MakeupRequest.debt_id == Debt.id)
+            .filter(MakeupRequest.slot_id.in_([s.id for s in slots]), MakeupRequest.status.in_(list(ASSIGNED)))
+            .group_by(MakeupRequest.slot_id, Debt.event_id).all())
+    eids = {eid for _, eid, _ in rows}
+    if not eids:
+        return []
+    has_form = {eid for (eid,) in db.query(MakeupForm.event_id).filter(MakeupForm.event_id.in_(eids)).all()}
+    missing = eids - has_form
+    events = {e.id: e for e in db.query(Event).options(selectinload(Event.subject), selectinload(Event.owner))
+              .filter(Event.id.in_(missing)).all()} if missing else {}
+    counts: dict[int, dict[int, int]] = {}
+    for sid, eid, n in rows:
+        if eid in events:
+            counts.setdefault(sid, {})[eid] = n
+    return [(s, events[eid], n) for s in slots for eid, n in sorted(counts.get(s.id, {}).items())]
+
+
+def exam_coordinator_id(e: Event) -> int | None:
+    """מזהה מרכזת המבחן: מרכזת המקצוע, ואם אין – בעלת המבחן (אותו כלל כמו exam_coordinator, בלי שאילתה)."""
+    if e.subject and e.subject.coordinator_id:
+        return e.subject.coordinator_id
+    return e.owner_id
+
+
+def missing_forms_by_event(db: Session, ids: set[int],
+                           rows: list[tuple[MakeupSlot, Event, int]] | None = None) -> dict[int, list[tuple[MakeupSlot, int]]]:
+    """"חסר טופס השלמה" של מרכזת: המבחנים שמרכזת המבחן שלהם ב-ids (היא ומי שהיא מחליפה, החלטה 256), כל מבחן פעם
+    אחת, עם המועדים הקרובים שלו (מהקרוב לרחוק) ומספר הנבחנות בכל מועד. הכלל היחיד לאזור 1, למונה ולרשימה
+    (FIX56, החלטה 1260)."""
+    out: dict[int, list[tuple[MakeupSlot, int]]] = {}
+    for s, e, n in (missing_forms(db) if rows is None else rows):
+        if exam_coordinator_id(e) in ids:
+            out.setdefault(e.id, []).append((s, n))
     return out
 
 
@@ -262,18 +356,27 @@ def notify_missing_forms(db: Session) -> dict:
     """המשימה makeups.missing_forms (§6). התראה אחת למרכזת המבחן לכל מבחן, מועד ותאריך – גם בהרצה חוזרת.
     אם המועד נדחה לתאריך אחר, ההתראה נשלחת שוב לקראת התאריך החדש (החלטה 256)."""
     sent = 0
+    keys: set[str] = set()
     for s, e, n in missing_forms(db):
         key = f"missing-form-{e.id}-{s.id}-{s.date.isoformat()}"
+        keys.add(key)
         if db.query(Notification.id).filter(Notification.group_key == key).first():
             continue
         coord = exam_coordinator(db, e)
         if coord is None:
             continue
         notify(db, coord, "missing_form", f"חסר טופס השלמה: {e.title}",
-               body=f"מועד ההשלמה {_when(s)}, {n} נבחנות", link=f"/slots/{s.id}", group_key=key,
+               body=f"מועד ההשלמה {_when(s)}, {plural_he(n, 'נבחנת אחת', 'נבחנות')}", link=f"/slots/{s.id}", group_key=key,
                needs_action=True, action_label="להעלאת טופס", ref_type="slot", ref_id=s.id)
         sent += 1
-    return {"notified": sent}
+    # רשת ביטחון: התראה פתוחה שהמצב שלה כבר לא "חסר טופס" (למשל הנבחנות שוחררו מהמועד) – טופלה (החלטה 1030)
+    stale = [n for n in db.query(Notification).filter(Notification.kind == "missing_form",
+                                                      Notification.needs_action.is_(True),
+                                                      Notification.handled_at.is_(None)).all()
+             if n.group_key and n.group_key not in keys]
+    for n in stale:
+        mark_handled_by_key(db, "missing_form", n.group_key or "-", None)
+    return {"notified": sent, "closed": len(stale)}
 
 
 def exam_coordinator(db: Session, e: Event) -> User | None:
@@ -281,3 +384,40 @@ def exam_coordinator(db: Session, e: Event) -> User | None:
     if e.subject and e.subject.coordinator_id:
         return db.get(User, e.subject.coordinator_id)
     return e.owner
+
+
+def teacher_of(mr: MakeupRequest) -> str | None:
+    """המורה של הנבחנת: המורה שנרשמה בחובה, ואם אין – המורה של המבחן (כמו בערכת ה-PDF)."""
+    return mr.debt.teacher_name or mr.debt.event.teacher_name
+
+
+# ---------------- רשימה למזכירה לפני יום ההשלמה (FIX54, #318; החלטה 1240) ----------------
+
+def remind_day_list(db: Session) -> dict:
+    """המשימה makeups.day_list: ביום הלימודים שלפני יום ההשלמה, כל מזכירה מקבלת הודעה עם קישור לדף המועד,
+    שבו רשימת הנבחנות (אקסל) וערכת ה-PDF, עם המקצוע והמורה של כל נבחנת, כדי להכין לכל אחת את המבחן שלה
+    (הערת המרכזות, 20.12). רק מועד פתוח עם נבחנות משובצות. אידמפוטנטית: הודעה אחת למזכירה לכל מועד ותאריך,
+    ומועד שהוזז מקבל הודעה שוב לקראת התאריך החדש."""
+    sd = SchoolDays(db)
+    if not sd.is_school_day(today()):
+        return {"notified": 0, "skipped": "not_school_day"}
+    until = sd.add(today(), 1)  # יום הלימודים הבא (אחרי שבת או חג – היום שאחריהם)
+    sent = 0
+    slots = (db.query(MakeupSlot).filter(MakeupSlot.status.in_(list(OPEN_SESSION)), MakeupSlot.date > today(),
+                                         MakeupSlot.date <= until).order_by(MakeupSlot.date, MakeupSlot.id).all())
+    for s in slots:
+        exs = slot_examinees(db, s, ASSIGNED)
+        if not exs:
+            continue
+        key = f"makeup-day-list-{s.id}-{s.date.isoformat()}"
+        subjects = sorted({m.debt.subject.name for m in exs if m.debt.subject})
+        for sec in secretaries(db):
+            if db.query(Notification.id).filter(Notification.group_key == key, Notification.user_id == sec.id).first():
+                continue
+            notify(db, sec, "makeup_day_list", f"יום השלמה {_when(s)}: רשימת הנבחנות",
+                   body=plural_he(len(exs), "נבחנת אחת", "נבחנות") + (f" · {', '.join(subjects)}" if subjects else "") +
+                        " · ברשימה המקצוע והמורה של כל נבחנת, להכנת המבחנים",
+                   link=f"/slots/{s.id}", channels=("in_app", "email"), group_key=key,
+                   action_label="להורדת הרשימה", ref_type="slot", ref_id=s.id)
+            sent += 1
+    return {"notified": sent}

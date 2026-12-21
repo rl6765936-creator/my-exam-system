@@ -24,6 +24,8 @@ const CARDS: DutyCard[] = [
   { ...base, id: 4, subject: 'הלכה', event: 'הלכה', reason: 'לא עברה', reason_code: 'failed',
     status: 'awaiting_session_choice', status_label: 'אפשר לבחור יום השלמה', next_action: 'pick', attempts: 1,
     request_opened_at: '2026-12-11T09:00:00', request_id: 40 },
+  { ...base, id: 5, subject: 'דינים', event: 'דינים', status: null, status_label: 'נדחתה', next_action: null, attempts: 1,
+    rejection_note: 'חסר אישור רפואי' },
 ]
 const SLOTS = [
   { id: 7, date: '2027-01-10', time: '14:00', full: false },
@@ -54,10 +56,16 @@ describe('ההשלמות שלי', () => {
   it('יום שממתין לאישור מוצג באפור עם הסיבה שנבחרה', async () => {
     setup()
     const slot = await screen.findByTestId('slot-3')
-    expect(slot.style.opacity).toBe('0.6')
+    expect(slot.className).toContain('faint') // באפור (צבע טקסט עם ניגודיות תקינה, לא שקיפות)
     expect(within(slot).getByText(M.pendingNote)).toBeTruthy()
     expect(screen.getByText(new RegExp(`${M.yourReason}: מחלה`))).toBeTruthy()
     expect(screen.getByRole('button', { name: M.withdrawRequest })).toBeTruthy()
+  })
+
+  it('הערת הדחייה מוצגת רק בכרטיס שהמרכזת בחרה להציג (FIX54)', async () => {
+    setup()
+    expect(await screen.findByText(`${M.rejectionNote}: חסר אישור רפואי`)).toBeTruthy()
+    expect(screen.getAllByText(new RegExp(M.rejectionNote))).toHaveLength(1)
   })
 
   it('הפעולה הבאה משתנה לפי הסטטוס', async () => {
@@ -78,7 +86,7 @@ describe('ההשלמות שלי', () => {
     expect(send.disabled).toBe(true) // עוד אין סיבה
     fireEvent.change(screen.getByLabelText(M.chooseReason), { target: { value: 'אחר' } })
     expect(send.disabled).toBe(true) // "אחר" בלי טקסט
-    fireEvent.change(screen.getByLabelText(M.freeText), { target: { value: 'חתונה של אחי' } })
+    fireEvent.change(screen.getByLabelText(M.otherNeedsText), { target: { value: 'חתונה של אחי' } }) // אחרי "אחר" השם הנגיש מתעדכן לתווית הגלויה (FIX72)
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true))

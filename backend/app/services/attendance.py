@@ -18,13 +18,16 @@ U1 (#184, הצעת אפיון 18.12 §4): שני שלבים של המזכירה,
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
-    EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, Student, User,
+    EXAM_TYPES, AttendanceResult, AttStatus, Event, EventStatus, ListStatus, ResultListApproval, ResultStatus, Student,
+    User,
 )
 from ..security import bad
 from . import app_settings, bus
@@ -59,19 +62,33 @@ def check_results_event(event: Event) -> None:
         bad("המבחן עוד לא התקיים")
 
 
+def _create_missing(db: Session, event: Event, student_ids: list[int], actor: User | None = None) -> None:
+    """שורות "טרם הוזן" חסרות, ב-INSERT ... ON CONFLICT DO NOTHING: שתי בקשות במקביל (שתי לשוניות, טעינה
+    בזמן שמירת ייבוא) לא נופלות על uq_exam_results_event_student. השנייה ממתינה לראשונה ומדלגת (FIX64)."""
+    if not student_ids:
+        return
+    db.flush()
+    t = now()
+    db.execute(insert(AttendanceResult.__table__).values([
+        {"event_id": event.id, "student_id": sid, "status": ResultStatus.not_entered, "source": "manual",
+         "created_at": t, "updated_at": t, "created_by_id": actor.id if actor else None}
+        for sid in student_ids
+    ]).on_conflict_do_nothing(index_elements=["event_id", "student_id"]))
+
+
 def results_for(db: Session, event: Event) -> list[AttendanceResult]:
     """שורה לכל משתתפת (groups.participant_ids). מי שאין לה שורה – נוצרת "טרם הוזן"."""
-    rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id).all()}
-    out = []
-    for sid in sorted(participant_ids(event)):
-        r = rows.get(sid)
-        if r is None:
-            r = AttendanceResult(event_id=event.id, student_id=sid)
-            db.add(r)
-            rows[sid] = r
-        out.append(r)
-    db.flush()
-    return out
+    # התלמידות נטענות יחד עם השורות, גם לשורות שנוצרו עכשיו – לא שאילתה לכל משתתפת (FIX77, החלטה 1490)
+    pids = sorted(participant_ids(event))
+    rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id)
+            .options(selectinload(AttendanceResult.student)).all()}
+    missing = [sid for sid in pids if sid not in rows]
+    if missing:
+        _create_missing(db, event, missing)
+        rows.update({r.student_id: r for r in db.query(AttendanceResult).filter(
+            AttendanceResult.event_id == event.id, AttendanceResult.student_id.in_(missing))
+            .options(selectinload(AttendanceResult.student))})
+    return [rows[sid] for sid in pids]
 
 
 def list_counts(db: Session, event: Event) -> dict[str, int]:
@@ -79,6 +96,25 @@ def list_counts(db: Session, event: Event) -> dict[str, int]:
     for r in results_for(db, event):
         c[r.outcome.value] += 1
     return c
+
+
+def all_postponed(db: Session, events: list[Event]) -> set[int]:
+    """מזהי המבחנים שכל המשתתפות בהם "נדחה באישור": אין להן מה להזין, ולכן הם לא מחכים לנוכחות
+    (הצעת האפיון §5, FIX34, החלטה 1041). מבחן בלי משתתפות לא נכלל. כשדחייה מתבטלת (`clear_postponed`)
+    השורה חוזרת ל"טרם הוזן", והמבחן חוזר להמתין לנוכחות בלי שום שינוי במבחן עצמו."""
+    if not events:
+        return set()
+    postponed: dict[int, set[int]] = {}
+    for eid, sid in (db.query(AttendanceResult.event_id, AttendanceResult.student_id)
+                     .filter(AttendanceResult.event_id.in_([e.id for e in events]),
+                             AttendanceResult.status == ResultStatus.postponed_approved)):
+        postponed.setdefault(eid, set()).add(sid)
+    out = set()
+    for e in events:
+        pids = participant_ids(e)
+        if pids and pids <= postponed.get(e.id, set()):
+            out.add(e.id)
+    return out
 
 
 def approver_for_list(db: Session, event: Event) -> User | None:
@@ -135,19 +171,24 @@ def results_view(db: Session, event: Event, user: User, status: AttStatus | None
 def _row(db: Session, event: Event, student_id: int, actor: User | None) -> AttendanceResult:
     r = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).first()
     if r is None:
-        r = AttendanceResult(event_id=event.id, student_id=student_id,
-                             created_by_id=actor.id if actor else None)
-        db.add(r)
-        db.flush()
+        _create_missing(db, event, [student_id], actor)  # במקביל לבקשה אחרת – בלי הפרת ייחודיות (FIX64)
+        r = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).one()
     return r
 
 
 def _apply(db: Session, event: Event, r: AttendanceResult, status: AttStatus, actor: User | None, source: str,
            score: float | None, import_row_id: int | None, reason: str | None, action: str,
-           publish: bool) -> None:
+           publish: bool, keep_score: bool = False) -> None:
+    """keep_score – הציון לא נשלח (תיקון סטטוס בלבד): הציון הקיים נשאר (FIX37, החלטה 1070)."""
     old = r.outcome
-    if not app_settings.get("results.store_score", db):
+    old_score = r.score
+    store = bool(app_settings.get("results.store_score", db))
+    if not store:
         score = None  # ⏳ שאלה 11: ציון נשמר רק אם הוגדר
+    elif keep_score:
+        score = old_score
+    elif score is not None and (not math.isfinite(score) or score < 0):
+        bad("ציון חייב להיות מספר, 0 ומעלה")
     r.set_outcome(status)
     if status in (AttStatus.passed, AttStatus.failed):
         r.score = score
@@ -157,21 +198,25 @@ def _apply(db: Session, event: Event, r: AttendanceResult, status: AttStatus, ac
     r.import_row_id = import_row_id if source == "import" else r.import_row_id
     r.updated_at = now()
     r.updated_by_id = actor.id if actor else None
-    if old != status:
+    score_changed = store and r.score != old_score
+    if old != status or score_changed:
         name = r.student.full_name if r.student else None
-        record(db, "event", event.id, action, actor=actor, reason=reason,
-               old={"student_id": r.student_id, "student": name, "status": ATT_LABEL[old.value]},
-               new={"student_id": r.student_id, "student": name, "status": ATT_LABEL[status.value]})
-        if publish:
-            # U1: הנוכחות בתוקף מיד – "נעדרה" פותחת חובה, ותיקון ל"נכחה" מבטל אותה (מודול ההשלמות מאזין)
-            bus.publish(db, bus.AttendanceStatusCorrected(event=event, result=r, old_status=old, actor=actor))
+        o = {"student_id": r.student_id, "student": name, "status": ATT_LABEL[old.value]}
+        n = {"student_id": r.student_id, "student": name, "status": ATT_LABEL[status.value]}
+        if store:
+            o["score"], n["score"] = old_score, r.score
+        record(db, "event", event.id, action, actor=actor, reason=reason, old=o, new=n)
+    if old != status and publish:
+        # U1: הנוכחות בתוקף מיד – "נעדרה" פותחת חובה, ותיקון ל"נכחה" מבטל אותה (מודול ההשלמות מאזין)
+        bus.publish(db, bus.AttendanceStatusCorrected(event=event, result=r, old_status=old, actor=actor))
 
 
 def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus, actor: User, source: str,
                    score: float | None = None, import_row_id: int | None = None,
-                   reason: str | None = None) -> AttendanceResult | None:
+                   reason: str | None = None, keep_score: bool = False) -> AttendanceResult | None:
     """נוכחות של תלמידה אחת (ייבוא או ידני), ואחרי שהתוצאות סופיות – תיקון התוצאה. מחזירה None אם השורה
-    לא שונתה בגלל דחייה מאושרת בייבוא (F3). כל שינוי נרשם בהיסטוריה ונשלח למודול ההשלמות מיד."""
+    לא שונתה בגלל דחייה מאושרת בייבוא (F3). כל שינוי נרשם בהיסטוריה ונשלח למודול ההשלמות מיד.
+    keep_score – הציון לא נשלח, והציון הקיים נשאר (החלטה 1070)."""
     status = AttStatus(status)
     if status == AttStatus.postponed:
         bad("\"נדחה באישור\" נקבע רק מבקשת דחייה")
@@ -186,7 +231,8 @@ def set_attendance(db: Session, event: Event, student_id: int, status: AttStatus
     elif status not in BEFORE_FINAL:
         bad("קודם מזינים נוכחות (נכחה / נעדרה). מי שלא עברה מוזנת ברשימת מי שלא עברה")
     action = ("תיקון נוכחות/תוצאה" if source == "manual" else "ייבוא נוכחות") if not is_final(event) else "תיקון תוצאה"
-    _apply(db, event, r, status, actor, source, score, import_row_id, reason, action, publish=True)
+    _apply(db, event, r, status, actor, source, score, import_row_id, reason, action, publish=True,
+           keep_score=keep_score)
     return r
 
 
@@ -205,6 +251,29 @@ def mark_postponed(db: Session, event: Event, student_id: int, actor: User | Non
                old={"student_id": student_id, "status": ATT_LABEL[old.value]},
                new={"student_id": student_id, "status": ATT_LABEL[AttStatus.postponed.value]})
     return r
+
+
+def clear_postponed(db: Session, event: Event, student_id: int, actor: User | None) -> AttendanceResult | None:
+    """הדחייה המאושרת בוטלה (המבחן זז): "נדחה באישור" חוזר ל"טרם הוזן", כדי שאפשר יהיה להזין נוכחות.
+    שורה שכבר אינה "נדחה באישור" לא משתנה."""
+    r = db.query(AttendanceResult).filter_by(event_id=event.id, student_id=student_id).first()
+    if r is None or r.outcome != AttStatus.postponed:
+        return r
+    r.set_outcome(AttStatus.not_entered)
+    r.score = None
+    r.source = "manual"
+    r.updated_at = now()
+    r.updated_by_id = actor.id if actor else None
+    db.flush()
+    record(db, "event", event.id, "הדחייה המאושרת בוטלה, הנוכחות חזרה ל'טרם הוזן'", actor=actor,
+           old={"student_id": student_id, "status": ATT_LABEL[AttStatus.postponed.value]},
+           new={"student_id": student_id, "status": ATT_LABEL[AttStatus.not_entered.value]})
+    return r
+
+
+@bus.subscribe(bus.PostponementCancelled)
+def on_postponement_cancelled(db: Session, ev: bus.PostponementCancelled) -> None:
+    clear_postponed(db, ev.request.event, ev.request.student_id, ev.actor)
 
 
 def mark_list_pending(db: Session, event: Event) -> None:
@@ -233,7 +302,11 @@ def students_by_national_ids(db: Session, event: Event, national_ids: list[str])
 
 def enter_failed(db: Session, event: Event, failed_ids: set[int], actor: User) -> dict[str, int]:
     """שלב 2 (U1): מי שברשימה – "לא עברה", כל שאר מי שנכחו – "עברה". אחרי זה התוצאות סופיות.
-    רשימה ריקה = כולן עברו. נשמר ב-result_list_approvals (מי הזינה) ונשלח AttendanceListApproved."""
+    רשימה ריקה = כולן עברו. נשמר ב-result_list_approvals (מי הזינה) ונשלח AttendanceListApproved.
+    FIX64: קודם נועלים את שורת המבחן ורק אז בודקים, כדי שהזנה שנייה במקביל (לחיצה כפולה, שתי מזכירות)
+    תמתין לראשונה ותקבל 400 ולא הפרת ייחודיות ב-result_list_approvals."""
+    db.flush()
+    db.refresh(event, with_for_update=True)
     if is_final(event) or approval_of(db, event) is not None:
         bad("רשימת מי שלא עברה כבר הוזנה. תיקון – בשורה של התלמידה")
     if event.list_status != ListStatus.pending:
@@ -276,8 +349,10 @@ def remind_unapproved_lists(db: Session) -> int:
         return 0
     days = app_settings.get("attendance.list_reminder_school_days", db)
     n = 0
+    # FIX64: רק מבחן שפורסם ושכבר התקיים (מבחן שבוטל או הוזז לעתיד לא ממתין לרשימה)
     for e in db.query(Event).filter(Event.list_status == ListStatus.pending,
-                                    Event.list_secretary_reminded.is_(False)).all():
+                                    Event.list_secretary_reminded.is_(False),
+                                    Event.status == EventStatus.published, Event.date <= today()).all():
         if e.list_pending_since is None or sd.add(e.list_pending_since, days) > today():
             continue
         owner = approver_for_list(db, e)

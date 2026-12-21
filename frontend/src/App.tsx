@@ -2,15 +2,18 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { post, put } from './api'
 import { Landing, RequireRole } from './access'
+import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
 import { useAuth } from './auth'
-import { hebDate, long, todayIso } from './dates'
+import { long, todayIso } from './dates'
+import { HDate } from './components/HDate'
 import { useApi } from './hooks'
 import { T } from './texts'
 import { Icon, ToastProvider } from './ui'
 import { useIdleLogout } from './idle'
 import { useRestDay } from './restDay'
 import { STUDENT_NAV } from './studentNav'
+import { staffTitle } from './staffTitles'
 import Login from './pages/Login'
 import ChangePassword from './pages/auth/ChangePassword'
 import ForgotPassword from './pages/auth/ForgotPassword'
@@ -44,6 +47,7 @@ import { StudentRequests, StudentResults } from './pages/student/StudentLists'
 import { ApprovalPage, ApprovalsList } from './pages/Approvals'
 import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
+import OnBehalf from './pages/OnBehalf'
 import MySettings from './pages/MySettings'
 
 /** שבת וחג (החלטה 900): השרת סגור, ובמקום כל מסך מוצגת הודעה עם שעת הפתיחה. */
@@ -57,11 +61,32 @@ function RestClosed({ message }: { message: string }) {
   )
 }
 
+/** "מי אני" לא נטען בגלל תקלה זמנית: הודעה וניסיון חוזר, בלי לנתק (החלטה 1210). */
+function LoadFailed({ message }: { message: string }) {
+  const { refresh, logout } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const retry = async () => {
+    setBusy(true)
+    await refresh()
+    setBusy(false)
+  }
+  return (
+    <div className="card stack" style={{ maxWidth: 520, margin: '80px auto', textAlign: 'center' }}>
+      <div className="note bad" role="alert">{message}</div>
+      <div className="row" style={{ justifyContent: 'center' }}>
+        <button className="btn primary" disabled={busy} onClick={retry}>{T.app.retry}</button>
+        <button className="btn ghost" onClick={logout}>{T.app.logout}</button>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
-  const { me, loading } = useAuth()
+  const { me, loading, loadError } = useAuth()
   const rest = useRestDay()
   if (rest) return <RestClosed message={rest} />
   if (loading) return <div className="empty" style={{ margin: 60 }}>{T.app.loading}</div>
+  if (!me && loadError) return <LoadFailed message={loadError} />
   return (
     <ToastProvider>
       {!me ? (
@@ -94,6 +119,7 @@ export default function App() {
             <Route path="/coordinator/makeup-lookup" element={<RequireRole pattern="/coordinator/makeup-lookup"><MakeupLookup /></RequireRole>} />
             <Route path="/coordinator/settings" element={<RequireRole pattern="/coordinator/settings"><MySettings /></RequireRole>} />
             <Route path="/coordinator/calls" element={<RequireRole pattern="/coordinator/calls"><Calls /></RequireRole>} />
+            <Route path="/secretary/on-behalf" element={<RequireRole pattern="/secretary/on-behalf"><OnBehalf /></RequireRole>} />
             <Route path="/postpone" element={<RequireRole pattern="/postpone"><Postpones /></RequireRole>} />
             <Route path="/secretary/today" element={<RequireRole pattern="/secretary/today"><SecretaryToday /></RequireRole>} />
             <Route path="/makeup-sessions" element={<RequireRole pattern="/makeup-sessions"><Slots /></RequireRole>} />
@@ -123,15 +149,22 @@ export default function App() {
   )
 }
 
-function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children }: { children: ReactNode }) {
   const { me, has, logout } = useAuth()
   const isStudent = has('student')
   useIdleLogout(me?.idle_logout_minutes, logout)
   const count = useApi<{ count: number }>(has('coordinator') ? '/home/count' : null, { every: 120000 })
   const loc = useLocation()
+  const mainRef = useRef<HTMLElement>(null)
+  const firstRender = useRef(true)
   useEffect(() => {
     count.reload()
     window.scrollTo(0, 0)
+    // נגישות: כותרת הדפדפן לפי המסך, ובמעבר מסך הפוקוס עובר לתוכן (לא בטעינה הראשונה: קישור הדילוג נשאר ראשון)
+    const page = STUDENT_NAV.find((n) => n.to === loc.pathname)?.label ?? staffTitle(loc.pathname)
+    document.title = page ? `${page} · ${T.app.brand}` : T.app.brand
+    if (firstRender.current) firstRender.current = false
+    else mainRef.current?.focus({ preventScroll: true })
   }, [loc.pathname]) // eslint-disable-line
 
   const L = (to: string, label: string, badge?: number) => (
@@ -143,12 +176,13 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
+      <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
       <aside className="side no-print">
         <div className="brand">
           <b>{T.app.brand}</b>
           <span>{T.app.tagline}</span>
         </div>
-        <nav className="nav">
+        <nav className="nav" aria-label={T.app.mainNav}>
           {isStudent ? (
             <>
               {STUDENT_NAV.map((n) => <Fragment key={n.to}>{L(n.to, n.label)}</Fragment>)}
@@ -159,8 +193,9 @@ function Shell({ children }: { children: ReactNode }) {
           <a href="#" onClick={(e) => { e.preventDefault(); logout() }}><span>{T.app.logout}</span><Icon name="out" /></a>
         </nav>
       </aside>
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1} ref={mainRef}>
         <TopBar />
+        {has('coordinator') && <CoordinatorSetup />}
         {children}
       </main>
     </div>
@@ -180,7 +215,7 @@ function TopBar() {
           <div className="dates">
             {me.specializations.length > 0 && <span>{me.specializations.map((s) => s.name).join(' · ')} · </span>}
             {me.student && <span>{me.student.home_class} · </span>}
-            <span>{hebDate(t, true)}</span> · <span>{long(t)}</span>
+            <span><HDate d={t} long /></span>
           </div>
         </div>
         {has('coordinator', 'secretary') && (
@@ -191,7 +226,7 @@ function TopBar() {
       {me.unavailable && (
         <div className="banner">
           <Icon name="clock" />
-          <span className="grow">{T.app.unavailableUntil} {long(me.unavailable.until)}. {T.app.substitute} <b>{me.unavailable.substitute}</b>. {T.app.routedToSubstitute}</span>
+          <span className="grow">{T.app.unavailableUntil} <HDate d={me.unavailable.until} long />. {T.app.substitute} <b>{me.unavailable.substitute}</b>. {T.app.routedToSubstitute}</span>
           <button className="btn sm" onClick={async () => { await fetchBack(); refresh() }}>{T.app.backEarly}</button>
         </div>
       )}
@@ -215,6 +250,7 @@ function Bell() {
   const { data, reload } = useApi<{ items: Notif[]; unread: number }>('/notifications', { every: 120000 })
   const nav = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
+  const bellRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
     document.addEventListener('mousedown', h)
@@ -227,11 +263,12 @@ function Bell() {
     if (n.link) nav(n.link)
   }
   return (
-    <div className="bell" ref={ref}>
-      <button className="btn" onClick={() => setOpen(!open)} aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
-      {!!data?.unread && <span className="dot">{data.unread}</span>}
+    // Escape סוגר את הרשימה ומחזיר את הפוקוס לפעמון (FIX72)
+    <div className="bell" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); bellRef.current?.focus() } }}>
+      <button ref={bellRef} className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
+      {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
-        <div className="pop">
+        <div className="pop" role="dialog" aria-label={T.app.notifications}>
           <div className="row spread" style={{ padding: '8px 14px', borderBottom: '2px solid var(--ink)' }}>
             <b>{T.app.notifications}</b>
             <button className="btn sm ghost" onClick={async () => { await post('/notifications/read-all'); reload() }}>{T.app.markAllRead}</button>
@@ -240,11 +277,11 @@ function Bell() {
           {data?.items.slice(0, 40).map((n) => (
             <div key={n.id} className={'pi' + (n.read ? '' : ' unread')} onClick={() => click(n)}>
               <div className="row spread top">
-                <b style={{ fontWeight: 600 }}>{n.urgent && <span className="tag hot">{T.app.urgent}</span>} {n.title}</b>
+                <span>{!n.read && <span className="sr-only">{T.app.unreadItem}, </span>}{n.urgent && <span className="tag hot">{T.app.urgent}</span>} <button className="linklike" onClick={(e) => { e.stopPropagation(); click(n) }}>{n.title}</button></span>
                 <HandledButton id={n.id} needsAction={n.needs_action} handledAt={n.handled_at} onDone={reload} />
               </div>
               {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
-              <div className="faint">{new Date(n.created_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</div>
+              <div className="faint"><HDate at={n.created_at} /></div>
             </div>
           ))}
         </div>

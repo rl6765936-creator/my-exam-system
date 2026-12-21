@@ -1,7 +1,9 @@
 """תשתית משימות רקע (issue #106, אפיון טכנולוגי §6): רישום ריצות, אידמפוטנטיות, תור, שעון מזויף, Worker."""
 import os
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, time
+from time import monotonic, sleep
 
 import pytest
 from sqlalchemy import inspect
@@ -123,6 +125,68 @@ def test_queue_runs_only_after_commit_and_only_once(reg, db):
         jobs.enqueue(db, "no.such.job")
 
 
+def test_queued_job_waits_while_same_job_is_running(reg, db):
+    """FIX26 (#267): ריצה מהתור לוקחת את נעילת שם המשימה, כמו run_job. כשהיא תפוסה – נשארת בתור."""
+    run = jobs.enqueue(db, reg["echo"], value=9)
+    db.commit()
+    with jobs._lock(reg["echo"]) as got:
+        assert got
+        assert [r for r in jobs.run_queued() if r.name == reg["echo"]] == []
+    db.refresh(run)
+    assert (run.status, run.started_at) == ("queued", None)
+    assert reg["calls"] == []
+    done = [r for r in jobs.run_queued() if r.name == reg["echo"]]
+    assert [(r.id, r.status, r.result) for r in done] == [(run.id, "ok", {"value": 9})]
+
+
+def _wait_for_blocked_backend(timeout: float = 10.0) -> bool:
+    """מחכה עד שחיבור אחר במסד ממתין לנעילה (pg_locks שלא ניתנה)."""
+    import time as _t
+
+    from sqlalchemy import text
+    deadline = _t.monotonic() + timeout
+    with engine.connect() as conn:
+        while _t.monotonic() < deadline:
+            if conn.execute(text("SELECT count(*) FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()")).scalar():
+                return True
+            conn.rollback()
+            _t.sleep(0.05)
+    return False
+
+
+def test_queued_calendar_recompute_during_concurrent_rebuild(monkeypatch, db):
+    """FIX26 (#267): שינוי בלוח (school_days נבנה מחדש, הטרנזקציה עוד פתוחה) במקביל ל-calendar.recompute
+    מהתור. הריצה מהתור מחכה עד שהשינוי נשמר, ושתיהן מצליחות (בלי IntegrityError על school_days.date)."""
+    import threading
+
+    from app.db import SessionLocal
+    from app.models import SchoolDay
+    from app.services.school_calendar import rebuild_school_days
+
+    spec = jobs.get("calendar.recompute")
+    monkeypatch.setattr(jobs, "_registry", {spec.name: spec})
+    queued = jobs.enqueue(db, spec.name)
+    db.commit()
+
+    other = SessionLocal()  # כמו שינוי בלוח בבקשת API: DELETE + INSERT, עוד בלי commit
+    results: list = []
+    worker = threading.Thread(target=lambda: results.extend(jobs.run_queued()), daemon=True)
+    try:
+        rebuild_school_days(other)
+        worker.start()
+        assert _wait_for_blocked_backend(), "הריצה מהתור לא חיכתה לבנייה מחדש שבמקביל"
+        other.commit()
+    finally:
+        other.rollback()
+        other.close()
+        worker.join(timeout=30)
+    assert not worker.is_alive()
+    mine = [r for r in results if r.id == queued.id]
+    assert [r.status for r in mine] == ["ok"], (mine[0].error or "")[-300:] if mine else results
+    n = db.query(SchoolDay).count()
+    assert n and mine[0].result["school_days"] == n
+
+
 def test_catch_up_runs_missed_daily_job_once(reg):
     # לפני השעה – לא רצה
     assert jobs.catch_up(at=datetime(2031, 8, 3, 6, 59)) == []
@@ -194,6 +258,23 @@ def test_demo_run_daily_failure_is_reported(client, as_, monkeypatch):
     assert r.status_code == 500 and "נכשלה" in r.json()["detail"]
 
 
+# ---------------- FIX32 (#284): כלי הדמו לא קיימים בסביבה פרוסה ----------------
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_demo_tools_are_404_when_deployed(client, as_, monkeypatch, env):
+    from app.config import settings
+    monkeypatch.setattr(settings, "app_env", env)
+    for u in ("miriam", "sara", "rivka"):
+        assert client.get("/api/demo/outbox", headers=as_(u)).status_code == 404
+        assert client.post("/api/demo/run-daily", headers=as_(u)).status_code == 404
+
+
+def test_demo_tools_unchanged_locally(client, as_):
+    """בסביבת הדמו ההרשאות לא משתנות (החלטה 15)."""
+    assert client.get("/api/demo/outbox", headers=as_("miriam")).status_code == 200
+    assert client.get("/api/demo/outbox", headers=as_("talmida")).status_code == 403
+
+
 # ---------------- מיגרציה ----------------
 
 def test_job_runs_migration_down_and_up():
@@ -232,3 +313,62 @@ def test_daily_jobs_follow_jobs_daily_time_setting(db, monkeypatch):
     trig = sched.get_job("lifecycle.daily").trigger
     fields = {f.name: str(f) for f in trig.fields}
     assert fields["hour"] == "6" and fields["minute"] == "30"
+
+
+@pytest.fixture()
+def sched(reg, monkeypatch):
+    """מתזמן אמיתי עם משימות הבדיקה בלבד, בשעה 08:00 ביום לימודים. המשימה היומית ב-09:00, עוד לא רצה היום."""
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    from app import worker
+
+    monkeypatch.setattr(jobs, "run_queued", lambda: [])  # לא מריצים את התור האמיתי
+    with clock.frozen(datetime(2031, 8, 3, 8, 0)):
+        _move_daily(reg, time(9, 0))
+        s = worker.build_scheduler(BackgroundScheduler)
+        s.start()
+        try:
+            yield s
+        finally:
+            s.shutdown(wait=True)
+
+
+def _move_daily(reg, at: time) -> None:
+    jobs._registry[reg["daily"]] = replace(jobs._registry[reg["daily"]], daily_at=at)
+
+
+def _wait_runs(db, reg, n: int) -> list[JobRun]:
+    """הריצה בתהליכון של המתזמן, ולכן ממתינים לה. תמיד עוד רגע, כדי לתפוס גם ריצה מיותרת."""
+    deadline = monotonic() + 10
+    while True:
+        db.rollback()
+        runs = db.query(JobRun).filter_by(name=reg["daily"], status="ok").all()
+        if len(runs) >= n or monotonic() > deadline:
+            sleep(0.3)
+            db.rollback()
+            return db.query(JobRun).filter_by(name=reg["daily"], status="ok").all()
+        sleep(0.05)
+
+
+def test_moving_daily_time_to_an_hour_that_passed_still_runs_today(reg, db, sched):
+    """FIX51: ב-08:00 הקדימו את השעה מ-09:00 ל-06:00. המשימה רצה עוד היום, ופעם אחת בלבד."""
+    from app import worker
+
+    _move_daily(reg, time(6, 0))
+    worker.reschedule_daily(sched)
+    [run] = _wait_runs(db, reg, 1)
+    assert run.trigger == "catch_up" and run.run_key == f"{reg['daily']}:2031-08-03"
+    # שינוי נוסף באותו יום: המשימה כבר רצה היום ולא רצה שוב
+    _move_daily(reg, time(5, 0))
+    worker.reschedule_daily(sched)
+    sleep(0.5)
+    assert len(_wait_runs(db, reg, 1)) == 1
+
+
+def test_moving_daily_time_to_a_later_hour_does_not_run_now(reg, db, sched):
+    from app import worker
+
+    _move_daily(reg, time(10, 0))
+    worker.reschedule_daily(sched)
+    sleep(0.5)
+    assert _wait_runs(db, reg, 0) == []

@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import errors
-from .config import settings
+from .config import settings, url_list
 from .db import get_db
 from .monitoring import HTTPSOnlyMiddleware, init_sentry
 from .rest_guard import RestTimeMiddleware
@@ -21,16 +21,6 @@ from .routers import postponements  # P1: בקשות דחייה
 logging.basicConfig(level=logging.INFO)
 
 
-def _origins(raw: str) -> list[str]:
-    """ב-Render מתקבל שם מארח בלי https:// – משלימים."""
-    out = []
-    for o in raw.split(","):
-        o = o.strip().rstrip("/")
-        if o:
-            out.append(o if o.startswith("http") else f"https://{o}")
-    return out
-
-
 # סביבה פרוסה (staging/production) לא עולה עם הגדרות חסרות או לא בטוחות
 _config_errors = settings.deployment_errors()
 if _config_errors and settings.is_deployed:
@@ -39,12 +29,13 @@ if _config_errors and settings.is_deployed:
 init_sentry(settings)
 
 app = FastAPI(title="מערכת ניהול מבחנים", version="0.1.0")
+app.add_middleware(errors.ServerErrorMiddleware)  # 500 אחיד. הפנימית מכולן, כדי שגם הוא יקבל כותרות CORS (FIX58)
 if settings.is_deployed:
     app.add_middleware(HTTPSOnlyMiddleware)
 app.add_middleware(RestTimeMiddleware)  # שבת וחג: ה-API סגור (החלטה 900). לפני CORS, כדי שגם ה-503 יקבל כותרות CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_origins(settings.cors_origins),
+    allow_origins=url_list(settings.cors_origins),
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
 errors.install(app)  # שגיאות בפורמט אחד: {code, message_he, details}

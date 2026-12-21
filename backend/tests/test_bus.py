@@ -19,10 +19,11 @@ CONTRACTS = {
     "AttendanceListApproved": {"event", "results", "actor"},
     "AttendanceStatusCorrected": {"event", "result", "old_status", "actor"},
     "PostponementApproved": {"request", "actor"},
+    "PostponementCancelled": {"request", "actor"},  # FIX16: דחייה מאושרת שבוטלה כי המבחן זז
     "EventDateChanged": {"event", "old_date", "new_date", "reason", "actor"},
     "EventCancelled": {"event", "reason", "actor"},
     "InstitutionCalendarChanged": {"dates", "before", "added_off", "actor", "was_off"},  # was_off: E7
-    "GroupMembershipChanged": {"student", "joined", "left", "actor"},
+    "GroupMembershipChanged": {"student", "joined", "left", "actor", "graduated"},  # graduated: R3 (ט120)
     "MakeupResultEntered": {"request", "result", "actor"},
     "DutyClosed": {"debt", "actor"},
     "DutyCreated": {"debt", "actor"},  # M4: שיבוץ אוטומטי של מי שלא עברה

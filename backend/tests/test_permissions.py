@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 
 from app.clock import today
-from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Subject, User
+from app.models import Availability, Debt, DebtStatus, Event, MakeupRequest, Note, Student, Subject, User
 from app.security import in_coordinator_scope, in_scope, scope_filter
 
 BOARD = "/api/calendar/central?start=2026-01-01&end=2026-01-31"
@@ -21,18 +21,26 @@ MATRIX = [
     ("/api/me/makeups", {STUDENT}),  # השם הישן של /me/duties (החלטה 261)
     ("/api/me/duties", {STUDENT}),  # M3: כרטיסי החובות
     ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
+    # R2 (#241): מה שהמזכירה רשאית לאשר בשם מרכזת. תפקיד-על לבדו (leah) אינו מזכירה
+    ("/api/makeup-requests/on-behalf", {SEC, SUPER}),
+    # R2 (#241): POST /api/postpone/{id}/decide, POST /api/makeup-requests/eligibility, POST .../changes/{id}/decide
+    # ו-POST /api/me/coordinator-settings/onboarding נבדקות לכל תפקיד ב-test_secretary_on_behalf.py
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
     (BOARD, {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/events?scope=mine", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
     ("/api/voice-calls", {COORD, KODESH, SEC, SUPER}),
+    # POST /api/voice-calls/{id}/cancel (M6, 042): רק מרכזת המבחן (FIX19: גם בעלת מבחן בלי מקצוע); צריכה צינתוק
+    # מתוכנן, ולכן נבדקת לכל תפקיד ב-test_voice_calls.py (test_cancel_permissions, test_owner_of_exam_without_subject_*)
     ("/api/me/requests", {STUDENT}),  # P1: הבקשות שלי. הגשה, ביטול והחלטה – tests/test_postponements.py
     # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
     # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
     # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
     ("/api/graduates", {SEC, SUPER}),
+    ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
+    ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
@@ -65,6 +73,7 @@ MATRIX = [
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
+    # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
     # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
     ("/api/imports/templates/board.xlsx", {SEC, SUPER}),
@@ -74,6 +83,9 @@ MATRIX = [
     # בקשות אישור (E4): דף בקשה, הצבעה, ביטול וזמינות נבדקים לכל תפקיד ב-test_approvals.py
     ("/api/approvals/pending", {COORD, KODESH, SEC, SUPER}),  # מזכירה: מה שהמרכזת לא ענתה בזמן
     ("/api/approvals/mine", {COORD, KODESH, SEC, SUPER}),
+    # FIX32 (#284): GET /api/students/{id}/notes צריכה תלמידה עם חובה; נבדקת לכל תפקיד ב-test_student_notes_matrix
+    # הגדרות מערכת: תפקיד-על – הכול; מזכירה – רק ההגדרות שהיא רשאית לשנות (FIX36, החלטה 1060)
+    ("/api/settings", {SEC, SUPER, MGMT}),
 ]
 
 
@@ -85,6 +97,62 @@ def test_role_matrix(client, as_, url, allowed, who):
     assert r.status_code == expected, f"{who} {url}: {r.status_code} {r.text[:200]}"
     if expected == 403:
         assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
+
+
+# ---------- FIX36 (#289): מזכירה קובעת מתי יוצא צינתוק סוף השנה (ט62, החלטה 1060) ----------
+
+YEAR_END = {"voice.year_end_enabled": False, "voice.year_end_school_days_before": 5}
+
+
+@pytest.fixture()
+def restore_settings(db):
+    from app.models import Setting
+    from app.services import app_settings
+
+    yield
+    db.rollback()
+    for k in [*YEAR_END, "chain.max_swaps"]:
+        row = db.get(Setting, k)
+        row.value, row.updated_by_id, row.updated_at = app_settings.REGISTRY[k].default, None, None
+    db.commit()
+    app_settings.invalidate()
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_year_end_call_settings_per_role(client, as_, who, restore_settings):
+    """המזכירה (וגם תפקיד-על) משנה את מועד צינתוק סוף השנה; כל השאר – 403."""
+    allowed = who in {SEC, SUPER, MGMT}
+    for key, value in YEAR_END.items():
+        r = client.put(f"/api/settings/{key}", json={"value": value}, headers=as_(who))
+        assert r.status_code == (200 if allowed else 403), f"{who} {key}: {r.status_code} {r.text[:200]}"
+        if allowed:
+            assert r.json()["value"] == value
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_other_settings_stay_super_role_only(client, as_, who, restore_settings):
+    from app.services import app_settings
+
+    r = client.put("/api/settings/chain.max_swaps", json={"value": 4}, headers=as_(who))
+    assert r.status_code == (200 if who in {SUPER, MGMT} else 403), f"{who}: {r.status_code}"
+    if r.status_code == 403:
+        assert app_settings.get("chain.max_swaps") == 3
+
+
+def test_secretary_sees_only_the_settings_she_may_edit(client, as_):
+    from app.services import app_settings
+
+    keys = {x["key"] for x in client.get("/api/settings", headers=as_(SEC)).json()}
+    assert keys == set(app_settings.SECRETARY_EDITABLE) == set(YEAR_END)
+    assert {x["key"] for x in client.get("/api/settings", headers=as_(SUPER)).json()} == set(app_settings.REGISTRY)
+
+
+def test_secretary_change_is_recorded_in_history(client, as_, db, restore_settings):
+    from app.models import History
+
+    client.put("/api/settings/voice.year_end_school_days_before", json={"value": 5}, headers=as_(SEC))
+    h = db.query(History).filter_by(entity_type="setting").order_by(History.id.desc()).first()
+    assert h.actor.username == SEC and h.new_value == {"key": "voice.year_end_school_days_before", "value": 5}
 
 
 def test_no_token_is_401(client):
@@ -203,3 +271,73 @@ def test_in_scope_rules(db):
     # פעולת מרכזת: מזכירה לא נכללת, ומרכזת-מזכירה רק במקצועות שלה
     assert not in_coordinator_scope(db, sara, other.id)
     assert in_scope(db, esther, other.id) and not in_coordinator_scope(db, esther, other.id)
+
+
+# ---------- FIX32 (#284): הערות תפקיד-על על תלמידה – לפי תחום ----------
+
+def _student_only_in_scope_of(db, username) -> Student:
+    """תלמידה שכל החובות שלה במקצועות של המרכזת הזו בלבד."""
+    mine = {s.id for s in db.query(Subject).filter_by(coordinator_id=_user(db, username).id)}
+    by_student: dict[int, set] = {}
+    for d in db.query(Debt).all():
+        by_student.setdefault(d.student_id, set()).add(d.subject_id)
+    sid = next(sid for sid, subs in sorted(by_student.items()) if subs and subs <= mine)
+    return db.get(Student, sid)
+
+
+@pytest.fixture()
+def noted_students(client, as_, db):
+    """תלמידה עם חובה רק אצל המרכזת COORD, ותלמידה בלי חובות בכלל. לכל אחת הערה של תפקיד-על."""
+    with_debt = _student_only_in_scope_of(db, COORD)
+    no_debt = Student(first_name="בדיקה", last_name="הערות", national_id="000000018", phone="050-0000000")
+    db.add(no_debt)
+    db.commit()
+    for st in (with_debt, no_debt):
+        r = client.post(f"/api/students/{st.id}/notes", json={"text": "מידע אישי"}, headers=as_(MGMT))
+        assert r.status_code == 200, r.text
+    yield with_debt, no_debt
+    db.query(Note).filter(Note.target_type == "student", Note.target_id.in_([with_debt.id, no_debt.id])).delete()
+    db.delete(no_debt)
+    db.commit()
+
+
+@pytest.mark.parametrize("who", ALL)
+def test_student_notes_matrix(client, as_, noted_students, who):
+    """מזכירות ותפקיד-על: הכול. מרכזת: רק תלמידה שיש לה חובה בתחום שלה. אחרת 403."""
+    with_debt, no_debt = noted_students
+    expected = {with_debt.id: {COORD, SEC, SUPER, MGMT}, no_debt.id: {SEC, SUPER, MGMT}}
+    for sid, allowed in expected.items():
+        r = client.get(f"/api/students/{sid}/notes", headers=as_(who))
+        assert r.status_code == (200 if who in allowed else 403), f"{who} {sid}: {r.status_code} {r.text[:200]}"
+        if r.status_code == 200:
+            assert [n["text"] for n in r.json()] == ["מידע אישי"]
+        else:
+            assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
+def test_substitute_chain_scope(client, as_, db):
+    """FIX35 (החלטה 1045): מחליפה של מחליפה מקבלת את התחום של כל השרשרת; מעגל לא נתקע;
+    מרכזת זמינה לא מקבלת תחום של מי שהיא לא מחליפה."""
+    from app.security import acting_ids, my_subject_ids
+    chana, dvora, miriam, bracha = (_user(db, u) for u in ("chana", "dvora", COORD, KODESH))
+    other = _subject_of(db, "chana")
+    until = today() + timedelta(days=3)
+    db.query(Availability).delete()
+    db.add(Availability(user_id=chana.id, unavailable_until=until, substitute_id=dvora.id))
+    db.add(Availability(user_id=dvora.id, unavailable_until=until, substitute_id=miriam.id))
+    db.commit()
+    try:
+        assert acting_ids(db, miriam) == {miriam.id, dvora.id, chana.id}
+        assert acting_ids(db, dvora) == {dvora.id, chana.id}
+        assert acting_ids(db, bracha) == {bracha.id}
+        assert other.id in my_subject_ids(db, miriam) and other.id not in my_subject_ids(db, bracha)
+        assert in_coordinator_scope(db, miriam, other.id, chana.id)
+        during = client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(COORD)).json()
+        assert during and all(r["subject"] == other.name for r in during)
+        assert client.get(f"/api/debts?status=all&subject_id={other.id}", headers=as_(KODESH)).json() == []
+        # מעגל (נתונים ישנים): לא נתקע בלולאה
+        db.add(Availability(user_id=miriam.id, unavailable_until=until, substitute_id=chana.id))
+        db.commit()
+        assert acting_ids(db, miriam) == {miriam.id, dvora.id, chana.id}
+        assert acting_ids(db, bracha) == {bracha.id}
+    finally:
+        db.query(Availability).delete()
+        db.commit()

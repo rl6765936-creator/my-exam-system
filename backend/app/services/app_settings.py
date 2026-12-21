@@ -9,12 +9,14 @@
 
 - המפתחות, הסוגים וברירות המחדל רשומים כאן, ב-REGISTRY. ברירת המחדל משמשת כשאין שורה בטבלה
   (למשל במסד חדש לפני seed), והמיגרציה יוצרת שורה לכל מפתח.
-- הערכים נשמרים במטמון בזיכרון לכל היותר CACHE_SECONDS, ומתרעננים מיד בתהליך שבו נשמר שינוי.
-  תהליך אחר (למשל worker) רואה את השינוי אחרי פקיעת המטמון.
+- הערכים נשמרים במטמון בזיכרון לכל היותר CACHE_SECONDS, ומתרעננים מיד בתהליך שבו נשמר שינוי –
+  אחרי ה-commit, ושם גם רצים המאזינים (on_change). תהליך אחר (למשל worker) רואה את השינוי אחרי
+  פקיעת המטמון.
 - מפתח לא מוכר הוא שגיאה (KeyError), כדי שטעות הקלדה לא תחזיר בשקט ערך ריק.
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -22,13 +24,34 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from ..clock import now
-from ..models import Setting, User
+from ..models import Role, Setting, User
 from .util import EVENT_TYPE_LABEL
 
 CACHE_SECONDS = 60
+
+log = logging.getLogger(__name__)
+
+EXAM_EXCEPTIONAL_WEEKDAYS_KEY = "events.exam_exceptional_weekdays"
+# ימי הלימודים בשבוע, בסדר הישראלי (לבחירה בהגדרה); date.weekday(): שני = 0 ... ראשון = 6
+SCHOOL_WEEKDAYS: tuple[tuple[str, str], ...] = (
+    ("sun", "ראשון"), ("mon", "שני"), ("tue", "שלישי"), ("wed", "רביעי"), ("thu", "חמישי"), ("fri", "שישי"),
+)
+PY_WEEKDAY = {6: "sun", 0: "mon", 1: "tue", 2: "wed", 3: "thu", 4: "fri"}
+
+# FIX36 (#289, החלטה 1060): הגדרות שגם מזכירה (לא רק תפקיד-על) רשאית לראות ולשנות.
+# תשובת המרכזות 20.12 (ט62): המזכירה קובעת מתי יוצא צינתוק סוף השנה
+SECRETARY_EDITABLE = frozenset({"voice.year_end_enabled", "voice.year_end_school_days_before"})
+
+
+def can_edit(user: User, key: str) -> bool:
+    """תפקיד-על – כל ההגדרות; מזכירה – רק אלה שב-SECRETARY_EDITABLE."""
+    if user.has(Role.super_role):
+        return True
+    return user.has(Role.secretary) and key in SECRETARY_EDITABLE
 
 
 @dataclass(frozen=True)
@@ -70,11 +93,20 @@ _DEFS: list[SettingDef] = [
     SettingDef("changes.late_trip_alert", True, "bool",
                "טיול או מחנה שנקבעו אחרי שמבחנים שובצו: התראה למרכזות של המבחנים שנפגעים (בלי הזזה אוטומטית)",
                "החלטה 20.12 (#183, ט); החלטה 765", "שינויים באירוע שפורסם"),
+    SettingDef("changes.late_trip_alert_days_after", 1, "int",
+               "טיול שנקבע מאוחר: מתריעים גם על מבחנים בימי הלימודים שאחרי הטיול (כמה ימים; 0 = רק באותו יום)",
+               "תשובות המרכזות 20.12 (ט74); החלטה 1240", "שינויים באירוע שפורסם", minimum=0, maximum=5),
     # ---- מועדים חלופיים ושרשרת ----
     SettingDef("alternatives.count", 3, "int", "כמה מועדים חלופיים מציעים", "עסקי §8.1", "מועדים חלופיים ושרשרת",
                minimum=1, maximum=10),
     SettingDef("alternatives.window_school_days", 20, "int", "טווח החיפוש של מועדים חלופיים (ימי לימודים לכל כיוון)",
                "עסקי §8.1; החלון 💬", "מועדים חלופיים ושרשרת", minimum=1, maximum=200),
+    SettingDef("find_day.morning_time", "08:30", "time",
+               "חיפוש יום מתאים: שעת ההתחלה כשבוחרים \"בוקר\"", "Issue #409 (U4); החלטה 1543",
+               "מועדים חלופיים ושרשרת"),
+    SettingDef("find_day.afternoon_time", "13:00", "time",
+               "חיפוש יום מתאים: שעת ההתחלה כשבוחרים \"אחר הצהריים\"", "Issue #409 (U4); החלטה 1543",
+               "מועדים חלופיים ושרשרת"),
     SettingDef("chain.max_swaps", 3, "int", "תקרת השרשרת: מספר המבחנים המרבי שזזים בה, כולל המבחן הראשון",
                "הצעת האפיון 18.12 §3, §6.4; ⏳ ט3 (3, לא סופי); החלטה 830", "מועדים חלופיים ושרשרת",
                minimum=1, maximum=6),
@@ -87,16 +119,24 @@ _DEFS: list[SettingDef] = [
     # ---- בקשות דחייה ----
     SettingDef("postponement.secretary_review", False, "bool", "בקשת דחייה עוברת קודם בדיקת מזכירות", "⏳ שאלה 7",
                "בקשות דחייה"),
-    SettingDef("postponement.urgent_days", 3, "int",
-               "בקשת דחייה דחופה (התראה מיידית) כשמוגשת פחות מ- (ימים) לפני המבחן", "ממצא F2; החלטה 741",
+    SettingDef("postponement.urgent_days", 2, "int",
+               "בקשת דחייה דחופה (התראה מיידית) כשמוגשת פחות מ- (ימים) לפני המבחן",
+               "ממצא F2; החלטה 743; תשובות המרכזות 20.12 (ט743, היה 3); החלטה 1240",
                "בקשות דחייה", minimum=0, maximum=60),
     SettingDef("history.secretary_view", "all", "choice", "מה המזכירות רואות בהיסטוריית השינויים", "⏳ שאלה 9",
                "היסטוריה", choices=(("all", "הכול"),)),
-    SettingDef("postponement.reasons", ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "אחר"], "str_list",
-               "רשימת העילות לבקשת דחייה", "⏳ שאלה 8", "בקשות דחייה"),
+    SettingDef("postponement.reasons", ["מחלה", "אירוע משפחתי", "התנגשות עם מבחן אחר", "צרכי הסמינר", "אחר"],
+               "str_list", "רשימת העילות לבקשת דחייה ולבקשת השלמה",
+               "שאלה 8; תשובות המרכזות 20.12 (ט742, ט30: נוספה \"צרכי הסמינר\"); החלטה 1240", "בקשות דחייה"),
     # ---- השלמות ----
     SettingDef("makeups.max_per_day", 2, "int", "מבחני השלמה ביום לתלמידה בלי אישור חריגה", "עסקי §7.1.4",
                "השלמות", minimum=1, maximum=5),
+    SettingDef("makeups.urgent_school_days", 2, "int",
+               "בקשת השלמה דחופה (מייל מיד) כשנשארו פחות מ- (ימי לימודים) עד יום ההשלמה",
+               "תשובות המרכזות 20.12 (ט32: פחות מיומיים); החלטה 1240", "השלמות", minimum=0, maximum=60),
+    SettingDef("makeups.expire_school_days_before", 1, "int",
+               "בקשת השלמה שלא אושרה פגה (ימי לימודים) לפני יום ההשלמה; 0 = ביום ההשלמה עצמו",
+               "תשובות המרכזות 20.12 (ט31: יום לפני); החלטה 1240", "השלמות", minimum=0, maximum=10),
     SettingDef("makeups.eligibility_reminder_days", 5, "int", "תזכורת למרכזת על בקשת זכאות שממתינה אחרי (ימי לימודים)",
                "⏳ שאלה 24", "השלמות", minimum=1, maximum=60),
     SettingDef("makeups.old_duty_months", 3, "int", "חובה נחשבת ותיקה אחרי (חודשים)", "⏳ שאלה 25", "השלמות",
@@ -118,6 +158,9 @@ _DEFS: list[SettingDef] = [
                "החלטה 721", "צינתוק"),
     SettingDef("voice.window_start", "07:00", "time", "תחילת חלון השעות המותר לשליחת צינתוק", "החלטה 734", "צינתוק"),
     SettingDef("voice.window_end", "21:00", "time", "סוף חלון השעות המותר לשליחת צינתוק", "החלטה 734", "צינתוק"),
+    SettingDef("voice.after_rest_delay_minutes", 60, "int",
+               "צינתוק שנדחה בגלל שבת או חג יוצא כך וכך דקות אחרי צאת השבת או החג (rest.end_time)",
+               "החלטה 1107", "צינתוק", minimum=0, maximum=180),
     SettingDef("voice.alert_lead_minutes", 60, "int",
                "זמן מינימלי בין ההתראה למרכזת לבין השליחה, כדי שתספיק לבטל (דקות)", "החלטה 722", "צינתוק",
                minimum=0, maximum=1440),
@@ -140,6 +183,10 @@ _DEFS: list[SettingDef] = [
     SettingDef("events.non_school_day_types", [], "choice_list",
                "סוגי אירוע שמותר לקבוע ביום שאינו יום לימודים (ריק = אף סוג)", "טכנולוגי §5.1; ⏳ החלטה 182",
                "אירועים", choices=tuple(EVENT_TYPE_LABEL.items())),
+    # FIX36 (#289): תשובת המרכזות 20.12 (ח3) – מבחן ביום שישי רק במקרה חריג
+    SettingDef(EXAM_EXCEPTIONAL_WEEKDAYS_KEY, ["fri"], "choice_list",
+               "ימים שבהם קביעה או הזזה של מבחן היא מקרה חריג ודורשת אישור מפורש (ריק = בלי אישור)",
+               "תשובת המרכזות 20.12 (ח3); החלטה 1060", "אירועים", choices=SCHOOL_WEEKDAYS),
     # ---- לוח עומס צבוע (E3, החלטה 401) ----
     SettingDef("load.medium_from_percent", 50, "int",
                "לוח עומס: עומס בינוני מ- (ניקוד עומס באחוזים ממספר המשתתפות)", "עסקי §5.1.1; החלטה 5", "לוח עומס",
@@ -221,13 +268,50 @@ def invalidate() -> None:
 
 
 def on_change(key: str, fn: Callable[[Any], None]) -> None:
-    """פונקציה שתרוץ בתהליך הנוכחי אחרי שינוי של key (למשל תזמון מחדש של הסיכום היומי)."""
+    """פונקציה שתרוץ בתהליך הנוכחי אחרי שינוי של key (למשל תזמון מחדש של הסיכום היומי).
+
+    רצה רק אחרי שהשינוי נשמר (commit), כך שקריאה ל-get() בלי db כבר רואה את הערך החדש
+    (FIX55, החלטה 1250). מאזין שנכשל נרשם בלוג ולא מכשיל את השמירה, שכבר בוצעה."""
     _listeners.setdefault(key, []).append(fn)
+
+
+_PENDING = "app_settings.changed"  # מפתח ב-Session.info: ההגדרות שהשתנו בטרנזקציה ועוד לא נשמרו
+
+
+@event.listens_for(Session, "after_commit")
+def _after_commit(session: Session) -> None:
+    if session.in_nested_transaction():
+        return  # commit של SAVEPOINT: השינוי עוד לא נשמר, וחיבור אחר לא רואה אותו
+    changed: dict[str, Any] | None = session.info.pop(_PENDING, None)
+    if not changed:
+        return
+    invalidate()  # מה שנכנס למטמון בין ה-flush ל-commit (מחיבור אחר) הוא הערך הישן
+    for key, value in changed.items():
+        for fn in list(_listeners.get(key, [])):
+            try:
+                fn(value)
+            except Exception:
+                log.exception("מאזין לשינוי ההגדרה %s נכשל", key)
+
+
+@event.listens_for(Session, "after_rollback")
+def _after_rollback(session: Session) -> None:
+    if session.info.pop(_PENDING, None):
+        invalidate()  # ייתכן שנקרא הערך שלא נשמר, דרך אותו session
 
 
 # ---------------- כתיבה ----------------
 
-_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+# מספר שלם בטקסט: ספרות ASCII בלבד ואורך מוגבל. isdigit() מאשרת גם "²" ו-"--5" (אחרי lstrip),
+# ו-int() נכשלת עליהן ב-ValueError שאינה SettingError – 500 במקום 422 (FIX55)
+_INT = re.compile(r"-?[0-9]{1,9}")
+
+# זוגות הגדרות שהראשונה חייבת להיות קטנה מהשנייה (FIX55, החלטה 1251): (קטנה, גדולה, הודעה)
+_ORDERED_PAIRS: list[tuple[str, str, str]] = [
+    ("voice.window_start", "voice.window_end", "תחילת חלון הצינתוק צריכה להיות לפני הסוף שלו"),
+    ("load.medium_from_percent", "load.heavy_from_percent", "סף העומס הבינוני צריך להיות נמוך מסף העומס הכבד"),
+]
 
 
 def validate(key: str, value: Any) -> Any:
@@ -240,9 +324,12 @@ def validate(key: str, value: Any) -> Any:
             if d.nullable:
                 return None
             raise SettingError("חובה למלא מספר")
-        if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).strip().lstrip("-").isdigit():
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
             raise SettingError("צריך להיות מספר שלם")
-        value = int(value)
+        if isinstance(value, str):
+            if not _INT.fullmatch(value.strip()):
+                raise SettingError("צריך להיות מספר שלם")
+            value = int(value.strip())
         if d.minimum is not None and value < d.minimum:
             raise SettingError(f"הערך המינימלי הוא {d.minimum}")
         if d.maximum is not None and value > d.maximum:
@@ -253,7 +340,7 @@ def validate(key: str, value: Any) -> Any:
             raise SettingError("צריך להיות כן או לא")
         return value
     if d.kind == "time":
-        if not isinstance(value, str) or not _TIME.match(value):
+        if not isinstance(value, str) or not _TIME.fullmatch(value):
             raise SettingError("שעה בפורמט HH:MM, למשל 07:00")
         return value
     if d.kind == "choice":
@@ -295,8 +382,24 @@ def validate(key: str, value: Any) -> Any:
     raise SettingError("סוג הגדרה לא מוכר")  # pragma: no cover
 
 
+def _current(db: Session, key: str) -> Any:
+    row = db.get(Setting, key)
+    return row.value if row is not None else REGISTRY[key].default
+
+
+def _check_pairs(db: Session, key: str, value: Any) -> None:
+    """הגדרות שתלויות זו בזו: חלון צינתוק הפוך או סף בינוני מעל הכבד נשמרו בלי שגיאה,
+    ואז שום צינתוק לא יצא / הצבע "בינוני" נעלם מהלוח (FIX55, החלטה 1251)."""
+    for low, high, msg in _ORDERED_PAIRS:
+        if key == low and not value < _current(db, high):
+            raise SettingError(msg)
+        if key == high and not _current(db, low) < value:
+            raise SettingError(msg)
+
+
 def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
-    """שומרת ערך חדש, רושמת בהיסטוריה, ומנקה את המטמון. ה-commit באחריות הקוראת."""
+    """שומרת ערך חדש ורושמת בהיסטוריה. ה-commit באחריות הקוראת; אחרי ה-commit המטמון מתנקה
+    והמאזינים רצים (_after_commit), וב-rollback הם לא רצים."""
     from .history import record
 
     value = validate(key, value)
@@ -304,6 +407,7 @@ def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
     old = row.value if row is not None else REGISTRY[key].default
     if old == value:
         return value
+    _check_pairs(db, key, value)
     if row is None:
         row = Setting(key=key)
         db.add(row)
@@ -313,9 +417,8 @@ def set_value(db: Session, key: str, value: Any, actor: User) -> Any:
     record(db, "setting", 0, f"שינוי הגדרה: {REGISTRY[key].label}"[:100], actor=actor,
            old={"key": key, "value": old}, new={"key": key, "value": value})
     db.flush()
-    invalidate()
-    for fn in _listeners.get(key, []):
-        fn(value)
+    invalidate()  # קריאה עם אותו db רואה מיד את הערך החדש; אחרי commit המטמון מתנקה שוב
+    db.info.setdefault(_PENDING, {})[key] = value
     return value
 
 

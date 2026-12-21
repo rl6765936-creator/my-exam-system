@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { post } from '../api'
+import { useAuth } from '../auth'
 import { long, short } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead, Tabs, useAct } from '../ui'
+import { Editor, type Item } from './SystemSettings'
 
 const V = T.voiceCalls
 
@@ -11,7 +13,8 @@ export type VoiceCallItemOut = {
   id: number; event: string; subject: string | null; slot_date: string | null; slot_time: string | null; cancelled: boolean; mine: boolean
 }
 export type VoiceCallOut = {
-  id: number; student: string; send_date: string; morning: boolean; kind: 'reminder' | 'year_end'
+  /** send_date ו-send_time: מועד השליחה בפועל, גם כשהוא זז למוצאי שבת או חג (החלטה 1100). */
+  id: number; student: string; send_date: string; send_time?: string; morning: boolean; kind: 'reminder' | 'year_end'
   status: 'planned' | 'sent' | 'failed' | 'cancelled'; error: string | null; items: VoiceCallItemOut[]; can_cancel: boolean
 }
 
@@ -21,11 +24,11 @@ export function CallsList({ calls, onCancel }: { calls: VoiceCallOut[]; onCancel
   return (
     <div className="stack">
       {calls.map((c) => (
-        <section key={c.id} className="card" aria-label={c.student} style={c.status === 'cancelled' ? { opacity: 0.6 } : undefined}>
+        <section key={c.id} className={'card' + (c.status === 'cancelled' ? ' dimmed' : '')} aria-label={c.student}>
           <div className="row wrap" style={{ justifyContent: 'space-between' }}>
             <div>
               <strong>{c.student}</strong>
-              <div className="muted">{V.goesOut(long(c.send_date), c.morning ? V.morning : V.afternoon)}</div>
+              <div className="muted">{V.goesOut(long(c.send_date), c.send_time ? V.atTime(c.send_time) : c.morning ? V.morning : V.afternoon)}</div>
             </div>
             <span className={`tag${c.status === 'failed' ? ' mark' : ''}`}>{V.status[c.status]}</span>
           </div>
@@ -48,8 +51,27 @@ export function CallsList({ calls, onCancel }: { calls: VoiceCallOut[]; onCancel
   )
 }
 
+/** FIX36 (#289, ט62): המזכירה קובעת מתי יוצא צינתוק סוף השנה. השרת מחזיר למזכירה רק את ההגדרות שהיא רשאית לשנות. */
+export function YearEndSettings() {
+  const { data, reload } = useApi<Item[]>('/settings')
+  const items = (data ?? []).filter((x) => x.key.startsWith('voice.year_end_'))
+  if (!items.length) return null
+  return (
+    <div className="card stack-sm" style={{ marginTop: 16 }}>
+      <h2>{V.yearEndTitle}</h2>
+      <div className="faint">{V.yearEndSub}</div>
+      <div className="t-wrap">
+        <table className="t">
+          <tbody>{items.map((it) => <Editor key={it.key} it={it} onSaved={reload} />)}</tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 export default function Calls() {
   const act = useAct()
+  const { has } = useAuth()
   const [tab, setTab] = useState<'planned' | 'recent'>('planned')
   const { data, error, reload } = useApi<VoiceCallOut[]>(`/voice-calls?status=${tab}`)
   return (
@@ -59,6 +81,7 @@ export default function Calls() {
       {!data ? <Loading error={error} /> : (
         <CallsList calls={data} onCancel={async (c) => { if (await act(() => post(`/voice-calls/${c.id}/cancel`), V.cancelled)) reload() }} />
       )}
+      {has('secretary') && <YearEndSettings />}
     </div>
   )
 }

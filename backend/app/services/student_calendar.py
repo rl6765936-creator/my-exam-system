@@ -11,14 +11,14 @@
 """
 from datetime import date
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..models import (
     Debt, DayType, Event, EventParticipant, EventSource, EventStatus, EventType, GroupType, InstitutionDay,
     MakeupRequest, MakeupSlot, MRStatus, Notification, SlotStatus, Student,
 )
-from .groups import group_name
+from .groups import GroupNames, group_name
 from .school_calendar import school_year_bounds
 from .util import EVENT_TYPE_LABEL, fmt_time
 
@@ -37,17 +37,17 @@ def tab_key(group_type: GroupType | str, group_id: int | None) -> str | None:
     return f"{gt.value}-{group_id}"
 
 
-def _group_fields(db: Session, e: Event) -> dict:
+def _group_fields(db: Session, e: Event, names: GroupNames | None = None) -> dict:
     gt = e.group_type
-    name = group_name(db, gt, e.group_id)
+    name = names(gt, e.group_id) if names else group_name(db, gt, e.group_id)
     return {"group": name, "group_type": gt.value, "group_id": e.group_id, "tab": tab_key(gt, e.group_id),
             "specialization": name if gt == GroupType.specialization else None}
 
 
-def event_view(db: Session, e: Event, p: EventParticipant | None) -> dict:
+def event_view(db: Session, e: Event, p: EventParticipant | None, names: GroupNames | None = None) -> dict:
     """פריט אירוע ללוח ולחלונית הפרטים. משך, מורה ותיאור רק אם מולאו; בפרויקט – תקופת עבודה."""
     d: dict = {"id": e.id, "kind": "event", "type": e.type.value, "type_label": EVENT_TYPE_LABEL[e.type.value],
-               "title": e.title, "date": e.date.isoformat(), "time": fmt_time(e.time), **_group_fields(db, e),
+               "title": e.title, "date": e.date.isoformat(), "time": fmt_time(e.time), **_group_fields(db, e, names),
                "is_new": p is not None and p.seen_at is None and e.source != EventSource.import_, "moved": e.moved}
     if e.duration_minutes:
         d["duration_minutes"] = e.duration_minutes
@@ -83,12 +83,13 @@ def year_range(start: date | None, end: date | None) -> tuple[date, date, date, 
 
 def board_items(db: Session, st: Student, start: date, end: date) -> list[dict]:
     items: list[dict] = []
+    names = GroupNames(db)  # שמות הקבוצות פעם אחת לכל הלוח, לא שאילתה לכל אירוע (FIX77)
     rows = (db.query(Event, EventParticipant).join(EventParticipant, EventParticipant.event_id == Event.id)
             .filter(EventParticipant.student_id == st.id, EventParticipant.manually_excluded.is_(False),
                     EventParticipant.pending_add.is_(False), Event.status == EventStatus.published,
                     Event.date.between(start, end)).all())
     for e, p in rows:
-        items.append(event_view(db, e, p))
+        items.append(event_view(db, e, p, names))
 
     for day in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end)).all():
         items.append({"id": f"day-{day.id}", "kind": "holiday", "type": day.type.value,
@@ -98,6 +99,7 @@ def board_items(db: Session, st: Student, start: date, end: date) -> list[dict]:
     mine: set[int] = set()
     placed = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
               .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
+              .options(selectinload(MakeupRequest.slot), selectinload(MakeupRequest.debt).selectinload(Debt.event))
               .filter(Debt.student_id == st.id,
                       MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_eligibility]),
                       MakeupSlot.status != SlotStatus.cancelled, MakeupSlot.date.between(start, end)).all())
@@ -109,9 +111,10 @@ def board_items(db: Session, st: Student, start: date, end: date) -> list[dict]:
         items.append({"id": f"mk-{mr.id}", "kind": "makeup_mine", "type": "makeup", "type_label": "מבחן השלמה",
                       "title": orig.title + MAKEUP_SUFFIX, "date": slot.date.isoformat(), "time": fmt_time(slot.time),
                       # M4: עד שהמרכזת מאשרת, היום מוצג באפור (הצעה §4)
-                      "pending": mr.status == MRStatus.awaiting_eligibility, **_group_fields(db, orig)})
+                      "pending": mr.status == MRStatus.awaiting_eligibility, **_group_fields(db, orig, names)})
 
     for s in (db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status.in_(VISIBLE_SESSION))
+              .options(selectinload(MakeupSlot.subjects), selectinload(MakeupSlot.events))
               .order_by(MakeupSlot.date, MakeupSlot.time).all()):
         if s.id in mine:
             continue  # המועד שלה כבר מופיע כמבחן שלה

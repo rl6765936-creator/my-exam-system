@@ -457,6 +457,34 @@ def test_one_coordinator_rejects_nothing_moves_and_a_different_solution_is_found
     assert b.id
 
 
+def test_chain_again_handled_after_a_new_chain_is_sent(client, as_, db, no_availability):
+    """החלטה 1032: נשלחה שרשרת חדשה למבחן – "שרשרת ההחלפות לא יצאה לפועל" טופלה."""
+    d = _days(db, 10)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3], max_postpone_days=3)
+    rid = _send(client, as_, a, _preview(client, as_, a, d[3])["chains"][0]["steps"]).json()["request_id"]
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "rejected", "note": "לא"})
+    db.expire_all()
+    n = db.query(Notification).filter_by(user_id=_user(db, "miriam").id, kind="chain_again", ref_id=rid).one()
+    assert n.needs_action and n.handled_at is None
+    _send(client, as_, a, _preview(client, as_, a, d[3])["chains"][0]["steps"])
+    db.expire_all()
+    assert db.get(Notification, n.id).handled_at is not None
+
+
+def test_chain_again_handled_when_the_exam_is_cancelled(client, as_, db, no_availability):
+    d = _days(db, 10)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3], max_postpone_days=3)
+    rid = _send(client, as_, a, _preview(client, as_, a, d[3])["chains"][0]["steps"]).json()["request_id"]
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "rejected", "note": "לא"})
+    r = client.post(f"/api/events/{a.id}/cancel", headers=as_("miriam"), json={"reason": "בוטל"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    n = db.query(Notification).filter_by(user_id=_user(db, "miriam").id, kind="chain_again", ref_id=rid).one()
+    assert n.handled_at is not None
+
+
 def test_rejection_with_no_other_solution_says_so(client, as_, db, no_availability):
     d = _days(db, 8)
     a = _event(db, "miriam", d[1])
@@ -594,6 +622,50 @@ def test_kodesh_students_go_to_makeup_after_everyone_approved(client, as_, db, n
     assert db.query(Notification).filter_by(kind="chain_kodesh_makeup").count() >= len(shared)
     row = db.query(Chain).filter_by(request_id=rid).one()
     assert sorted(i for m in row.kodesh_makeups for i in m["debt_ids"]) == sorted(x.id for x in debts)
+    # הודעה אחת לתלמידה על המעבר להשלמה, בלי "נפתחה לך השלמה" נוספת (החלטה 1034)
+    for x in debts:
+        kinds = [n.kind for n in db.query(Notification).filter(Notification.student_id == x.student_id,
+                                                                Notification.title.contains(k.title))]
+        assert kinds.count("chain_kodesh_makeup") == 1 and "debt_new" not in kinds, kinds
+
+
+def _set_excluded(db, event_id: int, student_id: int, excluded: bool) -> None:
+    from app.models import EventParticipant
+    db.query(EventParticipant).filter_by(event_id=event_id, student_id=student_id).one().manually_excluded = excluded
+    db.commit()
+
+
+def test_kodesh_students_are_recomputed_when_the_lists_changed_while_waiting(client, as_, db, no_availability):
+    """FIX41 (#294, החלטה 1120): בזמן ההמתנה לאישור נוספה למבחן בשרשרת תלמידה שיש לה מבחן קודש ביום היעד, והוצאה
+    ממנו תלמידה אחרת. בביצוע הראשונה עוברת להשלמת קודש (ומקבלת הודעה), והשנייה לא – ולא נשארים שני מבחנים ביום."""
+    d = _days(db, 8)
+    a = _event(db, "miriam", d[1])
+    _event(db, "chana", d[3])  # המתנגש שזז: השרשרת היא a ← d[3], וחנה זזה
+    k = _kodesh(db, d[3])
+    shared = sorted(participant_ids(a) & participant_ids(k))
+    assert len(shared) >= 3
+    added, removed = shared[0], shared[1]
+    _set_excluded(db, a.id, added, True)  # בזמן השליחה היא לא ברשימה של מבחן a
+    chosen = _preview(client, as_, a, d[3])["chains"][0]
+    mk = {m["event_id"]: m for m in chosen["kodesh_makeups"]}
+    assert added not in mk[k.id]["student_ids"] and removed in mk[k.id]["student_ids"]
+    rid = _send(client, as_, a, chosen["steps"]).json()["request_id"]
+    # בזמן ההמתנה: מוסיפים את added לרשימה של a, ומוציאים את removed
+    _set_excluded(db, a.id, added, False)
+    _set_excluded(db, a.id, removed, True)
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "approved"})
+    r = client.post(f"/api/approvals/{rid}/vote", headers=as_("pessi"), json={"decision": "approved"})
+    assert r.json()["status"] == "approved", "תלמידה שנוספה למבחן קודש שכבר ידוע לא מבטלת את השרשרת"
+    db.expire_all()
+    assert db.get(Event, a.id).date == d[3]
+    debts = {x.student_id for x in db.query(Debt).filter(Debt.event_id == k.id)}
+    assert added in debts, "התלמידה שנוספה בינתיים עוברת להשלמת קודש"
+    assert removed not in debts, "התלמידה שהוצאה בינתיים לא עוברת להשלמה"
+    assert debts == (set(shared) - {removed})
+    sent = {n.student_id for n in db.query(Notification).filter_by(kind="chain_kodesh_makeup", ref_id=k.id)}
+    assert added in sent and removed not in sent
+    row = db.query(Chain).filter_by(request_id=rid).one()
+    assert set(row.kodesh_makeups[0]["student_ids"]) == set(shared) - {removed}
 
 
 def test_kodesh_student_can_return_when_hours_allow_and_not_otherwise(client, as_, db, no_availability):
@@ -701,7 +773,10 @@ def test_student_returns_to_the_original_day_through_the_api(client, as_, db, no
     card = next(c for c in cards if c["id"] == debt.id)
     assert card["can_return_to_original"] is True
     # תלמידה אחרת לא יכולה לחזור במקומה, ומרכזת לא קוראת לנקודה הזו
-    other = db.query(User).filter(User.student_id.isnot(None), User.student_id != debt.student_id).first()
+    # תלמידה מהדמו (המזהה הנמוך ביותר), שהסיסמה שלה היא seed.PASSWORD. בלי order_by, first() החזירה בהרצה המלאה
+    # לפעמים משתמשת שבדיקה קודמת יצרה עם סיסמה אחרת, וההתחברות נכשלה ב-401 (FIX81)
+    other = (db.query(User).filter(User.student_id.isnot(None), User.student_id != debt.student_id)
+             .order_by(User.id).first())
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_(other.username)).status_code == 403
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_("miriam")).status_code == 403
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original").status_code == 401
@@ -739,3 +814,19 @@ def test_change_date_preview_explains_when_no_chain_exists(client, as_, db):
     out = r.json()
     assert out["chains"] == [] and out["chain_explanation"] and "שרשרת" in out["chain_explanation"]
     assert out["alternatives"], "מועדים פנויים"
+
+
+def test_delete_pending_kodesh_exam_with_duties_is_refused(client, as_, db, no_availability):
+    """מבחן קודש שעוד ממתין לאישור, ותלמידות שלו כבר עברו להשלמה בשרשרת: המחיקה נדחית בהודעה ברורה,
+    ולא נכשלת בשגיאת 500 על המפתח הזר של makeup_duties (FIX59, החלטה 1291)."""
+    d, a, b, k, rid = _kodesh_chain(client, as_, db, k={"status": EventStatus.pending_approval})
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("chana"), json={"decision": "approved"})
+    client.post(f"/api/approvals/{rid}/vote", headers=as_("pessi"), json={"decision": "approved"})
+    db.expire_all()
+    before = db.query(Debt).filter(Debt.event_id == k.id).count()
+    assert before > 0
+    r = client.delete(f"/api/events/{k.id}", headers=as_("pessi"))
+    assert r.status_code == 409 and r.json()["code"] == "event_has_duties", r.text
+    db.expire_all()
+    assert db.get(Event, k.id) is not None
+    assert db.query(Debt).filter(Debt.event_id == k.id).count() == before

@@ -3,11 +3,11 @@
 עסקי §7.1.1, §7.1.5; טכנולוגי §4.6, §6, §10.2; החלטות 250–258.
 """
 import itertools
-from datetime import time
+from datetime import datetime, time
 
 import pytest
 
-from app.clock import today
+from app.clock import frozen, today
 from app.models import (
     Debt, DebtReason, DebtStatus, Event, EventStatus, EventType, History, MakeupForm,
     MakeupRequest, MakeupSlot, MRStatus, Notification, SlotStatus, Student, Subject, User,
@@ -76,7 +76,9 @@ def _placed(db, s: MakeupSlot, subject=None, approve=True) -> MakeupRequest:
     d = _fresh_duty(db, subject or s.subjects[0])
     mr = placement.request_makeup(db, d, s, "מחלה", None, _user(db, SEC))
     if approve:
-        placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
+        # בקשה שלא אושרה פגה יום לימודים לפני ההשלמה (FIX54): המרכזת אישרה ביום הלימודים הקודם
+        with frozen(datetime.combine(SchoolDays(db).add(today(), -1), time(8))):
+            placement.decide(db, [mr], mk.subject_coordinator(db, d), True, None)
     return mr
 
 
@@ -224,14 +226,34 @@ def test_change_date_notifies_examinees_and_coordinators_and_is_recorded(client,
     db.expire_all()
     s = db.get(MakeupSlot, s.id)
     assert s.status == SlotStatus.changed and s.date == new_day and s.reason == "חופשה"
-    # השיבוצים נשארים
+    # השיבוצים נשארים (החלטה 252)
     assert db.get(MakeupRequest, placed.id).status == MRStatus.placed
-    assert db.get(MakeupRequest, waiting.id).status == MRStatus.awaiting_eligibility
     students = {n.student_id for n in _notes(db, "session_changed") if n.student_id}
-    assert {placed.debt.student_id, waiting.debt.student_id} <= students
+    assert placed.debt.student_id in students
+    # בקשה ממתינה: נשארת ממתינה בלי יום, והתלמידה מתבקשת לבחור יום אחר (החלטות 319, 971)
+    w = db.get(MakeupRequest, waiting.id)
+    assert w.status == MRStatus.awaiting_eligibility and w.slot_id is None
+    assert waiting.debt.student_id not in students
+    assert any(n.student_id == waiting.debt.student_id and "לבחור יום אחר" in (n.body or "")
+               for n in _notes(db, "session_cancelled"))
     assert {n.user_id for n in _notes(db, "session_changed", s.id)} >= {c.id for c in coordinators(db)}
     h = db.query(History).filter_by(entity_type="slot", entity_id=s.id, action="שינוי מועד השלמה").one()
     assert h.reason == "חופשה" and h.old_value["time"] == "14:30" and h.new_value["time"] == "09:00"
+
+
+def test_time_only_change_keeps_pending_on_the_day(client, as_, db):
+    """שינוי שעה בלבד: הבקשה הממתינה נשארת על אותו יום ומקבלת הודעה על השעה החדשה (החלטה 971)."""
+    s = _session(db)
+    waiting = _placed(db, s, approve=False)
+    db.commit()
+    r = client.patch(f"/api/makeup-sessions/{s.id}", headers=as_(SEC),
+                     json=_body(db, date=s.date.isoformat(), time="10:00", reason="שעה"))
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    w = db.get(MakeupRequest, waiting.id)
+    assert w.status == MRStatus.awaiting_eligibility and w.slot_id == s.id
+    assert any(n.student_id == waiting.debt.student_id for n in _notes(db, "session_changed"))
+    assert not any(n.student_id == waiting.debt.student_id for n in _notes(db, "session_cancelled"))
 
 
 def test_second_change_keeps_status_changed(client, as_, db):
@@ -256,13 +278,16 @@ def test_change_moves_voice_call(db):
     mr = _placed(db, s)
     db.commit()
     from app.models import VoiceCallItem
-    before = {i.call.send_date for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
+    before = {i.id for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
     new_day = _day(db)
     ms.change_session(db, s, new_day, s.time, [x.id for x in s.subjects], [], "שינוי", _user(db, SEC))
     db.commit()
-    after = {i.call.send_date for i in db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False)}
+    after = db.query(VoiceCallItem).filter_by(request_id=mr.id, cancelled=False).all()
     if before:  # צינתוק דלוק כברירת מחדל (voice.enabled_by_default)
-        assert after and after != before and max(after) < new_day
+        # הפריט הישן בוטל ונוצר פריט ליום החדש. השיחה יכולה להיות שיחה קיימת של התלמידה, שיוצאת מוקדם יותר
+        # (צינתוק אחד לתלמידה, החלטה 1101) – אבל תמיד לפני היום החדש
+        assert after and not before & {i.id for i in after}
+        assert max(i.call.send_date for i in after) < new_day
 
 
 def test_removing_subject_releases_its_examinees(client, as_, db):
@@ -453,6 +478,60 @@ def test_missing_form_ignores_cancelled_sessions(db):
     ms.cancel_session(db, s, "בוטל", _user(db, SEC))
     db.commit()
     assert s.id not in {x.id for x, _, _ in ms.missing_forms(db)}
+
+
+def test_missing_form_home_link_opens_files_tab(db):
+    """FIX30 (#281): הקישור ממסך הבית פותח את לשונית הקבצים, שבה טופס ההשלמה (לשונית makeup לא קיימת)."""
+    from app.services import home
+
+    s = _session(db, offset=1)
+    mr = _placed(db, s)
+    db.query(MakeupForm).filter_by(event_id=mr.debt.event_id).delete()
+    db.commit()
+    coord = mk.subject_coordinator(db, mr.debt)
+    items = [i for i in home.p_missing_forms(db, coord, {coord.id}) if i["id"] == mr.debt.event_id]
+    assert items and items[0]["link"] == f"/events/{mr.debt.event_id}?tab=files"
+def _missing_form_alert(db, s: MakeupSlot) -> tuple[MakeupRequest, Notification]:
+    mr = _placed(db, s)
+    db.query(MakeupForm).filter_by(event_id=mr.debt.event_id).delete()
+    db.commit()
+    ms.notify_missing_forms(db)
+    db.commit()
+    key = f"missing-form-{mr.debt.event_id}-{s.id}-{s.date.isoformat()}"
+    n = db.query(Notification).filter_by(group_key=key).one()
+    assert n.needs_action and n.handled_at is None
+    return mr, n
+
+
+def test_missing_form_alert_handled_after_upload(client, as_, db):
+    """החלטה 1030: הטופס הועלה – ההתראה "חסר טופס השלמה" טופלה, ולא חוזרת בסיכום היומי."""
+    s = _session(db, offset=1)
+    mr, n = _missing_form_alert(db, s)
+    assert _upload(client, as_(SEC), mr.debt.event_id).status_code == 200
+    db.expire_all()
+    n = db.get(Notification, n.id)
+    assert n.handled_at is not None and n.handled_by_id == _user(db, SEC).id
+
+
+def test_missing_form_alert_handled_when_session_cancelled(db):
+    s = _session(db, offset=1)
+    _mr, n = _missing_form_alert(db, s)
+    ms.cancel_session(db, s, "בוטל", _user(db, SEC))
+    db.commit()
+    db.expire_all()
+    assert db.get(Notification, n.id).handled_at is not None
+
+
+def test_missing_form_job_closes_stale_alerts(db):
+    """רשת ביטחון: הנבחנת שוחררה מהמועד (אין יותר טופס חסר), וההרצה הבאה של המשימה סוגרת את ההתראה."""
+    s = _session(db, offset=1)
+    mr, n = _missing_form_alert(db, s)
+    mk.cancel_debt(db, mr.debt, _user(db, SEC), "בדיקה")
+    db.commit()
+    out = ms.notify_missing_forms(db)
+    db.commit()
+    db.expire_all()
+    assert out["closed"] >= 1 and db.get(Notification, n.id).handled_at is not None
 
 
 # ---------------- הרשאות לכל תפקיד ----------------

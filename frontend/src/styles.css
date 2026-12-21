@@ -9,7 +9,7 @@
   --sheet-2: #eceee4;
   --ink: #1d2620;
   --ink-2: #4a554d;
-  --ink-3: #7a847c;
+  --ink-3: #525c54;
   --rule: #c4cabd;
   --green: #1f5e4e;
   --green-2: #2f7d6d;
@@ -68,7 +68,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand { padding: 0 22px 18px; border-bottom: 2px dashed rgba(255,255,255,.25); margin-bottom: 12px; }
 .brand b { font-family: var(--head); font-size: 24px; display: block; line-height: 1.1; }
 .brand span { font-size: 14px; opacity: .75; }
-.nav-sec { padding: 10px 22px 4px; font-size: 13px; letter-spacing: .04em; opacity: .6; }
+/* נגישות (FIX72): צבע מלא במקום opacity .6 (3.52:1); ‏#d5ddd0 על הירוק נותן 5.45:1 */
+.nav-sec { padding: 10px 22px 4px; font-size: 13px; letter-spacing: .04em; color: #d5ddd0; }
 .nav a {
   display: flex; align-items: center; gap: 10px; justify-content: space-between;
   color: inherit; text-decoration: none; padding: 7px 22px; font-size: 17px;
@@ -138,7 +139,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 input[type=text], input[type=password], input[type=date], input[type=time], input[type=number], input[type=search], select, textarea {
   border: 2px solid var(--ink); background: #fbfbf6; padding: 7px 10px; font-size: 17px; border-radius: 0; min-width: 0;
 }
-input:focus, select:focus, textarea:focus, .btn:focus-visible { outline: 3px solid var(--marker); outline-offset: 1px; }
+/* נגישות (FIX72, WCAG 2.1 ‏1.4.11): קו פוקוס כהה גם בשדות. הקו הצהוב לבדו היה 1.31:1 מול הנייר; הצהוב נשאר כהילה */
+input:focus, select:focus, textarea:focus { outline: 3px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--marker); }
+/* נגישות (S3 #169): חיווי פוקוס גלוי לכל רכיב שמגיעים אליו במקלדת; הקו הכהה מבדיל גם על רקע צהוב */
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--marker); }
+.modal:focus { outline: none; }
+.skip-link { position: absolute; top: -100px; right: 12px; z-index: 200; background: var(--ink); color: var(--sheet); padding: 8px 16px; border: 2px solid var(--marker); }
+.skip-link:focus { top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.linklike { border: 0; background: none; padding: 0; font-weight: 600; cursor: pointer; text-align: right; }
 textarea { min-height: 80px; resize: vertical; }
 input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-color: var(--green); }
 .check { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -233,15 +242,19 @@ table.t tr:hover td { background: #fbfbf3; }
 .ev:hover { box-shadow: var(--shadow-sm); }
 .ev.draft { border-style: dashed; background: transparent; }
 .ev.pending { background: var(--marker-soft); }
-.ev.cancelled { text-decoration: line-through; opacity: .6; }
+.ev[data-pending] { border-style: dashed; background: var(--sheet-2); color: var(--ink-2); }
+/* נגישות (FIX72): מבוטל מסומן בקו חוצה ובמסגרת אפורה, בלי opacity שהוריד את שורת המשנה ל-2.96:1 */
+.ev.cancelled { text-decoration: line-through; color: var(--ink-2); border-color: var(--ink-3); background: var(--sheet); }
 .ev .ev-t { font-weight: 600; display: flex; gap: 4px; align-items: center; }
 .ev .ev-s { color: var(--ink-2); font-size: 13px; }
 .slot-chip { border: 1.5px dashed var(--ink); padding: 2px 6px; font-size: 13px; background: var(--olive-soft); cursor: pointer; }
+button.slot-chip { text-align: start; }
 .month { display: grid; grid-template-columns: repeat(7, 1fr); border: 2px solid var(--ink); background: var(--sheet); box-shadow: var(--shadow); }
 .month .mh { padding: 6px 8px; font-weight: 600; font-size: 15px; border-bottom: 2px solid var(--ink); background: var(--sheet-2); }
 .month .md { min-height: 118px; border-left: 1.5px solid var(--rule); border-bottom: 1.5px solid var(--rule); padding: 4px; display: flex; flex-direction: column; gap: 3px; }
 .month .md:nth-child(7n) { border-left: 0; }
-.month .md.out { opacity: .35; }
+/* נגישות (FIX72): יום מחוץ לחודש – רקע מקווקו וטקסט ink-2 (לפחות 6.64:1) במקום opacity .35 (2.08:1) */
+.month .md.out, .day.out { color: var(--ink-2); background: repeating-linear-gradient(135deg, var(--sheet-2) 0 6px, var(--sheet) 6px 12px); }
 .month .dn { font-family: var(--mono); font-size: 14px; display: flex; justify-content: space-between; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--ink); vertical-align: -2px; margin-left: 5px; }
@@ -265,6 +278,8 @@ table.t tr:hover td { background: #fbfbf3; }
 .heat button.x-clash { border: 2.5px solid var(--brick); font-weight: 700; }
 .heat button.x-clash span { color: var(--brick); }
 .heat button.l3.x-clash span { color: #fff; }
+/* נגישות (FIX72): אדום-לבנה על צהוב הוא 4.44:1; על עומס בינוני משתמשים באדום כהה יותר (5.58:1) */
+.heat button.l2.x-clash span { color: #8f2f23; }
 .legend i.x-clash-key { border: 2.5px solid var(--brick); }
 
 /* ---------- כניסה ---------- */
@@ -282,16 +297,18 @@ table.t tr:hover td { background: #fbfbf3; }
 .bell .dot { position: absolute; top: -8px; left: -8px; background: var(--brick); color: #fff; font-family: var(--mono); font-size: 12px; min-width: 22px; height: 22px; display: grid; place-items: center; border: 2px solid var(--ink); }
 .pop { position: absolute; left: 0; top: 46px; width: 440px; max-height: 520px; overflow: auto; background: var(--sheet); border: 2px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); z-index: 40; }
 .pop .pi { padding: 10px 14px; border-bottom: 1.5px solid var(--rule); cursor: pointer; }
-.pop .pi.unread { background: var(--marker-soft); }
+/* נגישות (FIX72): לא רק צבע – גם פס דיו בצד, וטקסט "לא נקראה" לקורא המסך */
+.pop .pi.unread { background: var(--marker-soft); border-right: 5px solid var(--ink); }
 .pop .pi:hover { background: #fff; }
 
 /* ---------- תלמידה ---------- */
 .strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
 .strip .sd { border: 2px solid var(--ink); background: var(--sheet); padding: 8px; min-height: 120px; }
 .strip .sd.today { background: var(--marker-soft); }
-.strip .sd h4 { font-size: 16px; display: flex; justify-content: space-between; }
+.strip .sd h3 { font-size: 16px; display: flex; justify-content: space-between; }
 .debt-card { border: 2px solid var(--ink); background: var(--sheet); box-shadow: var(--shadow); display: grid; grid-template-columns: 34px 1fr; }
 .debt-card .side-check { border-left: 2px solid var(--ink); display: grid; place-items: center; background: var(--sheet-2); }
+.debt-card h2 { font-size: 20px; }
 .debt-card .body { padding: 14px 16px; }
 .icon { width: 1.1em; height: 1.1em; vertical-align: -0.15em; flex-shrink: 0; }
 
@@ -301,11 +318,24 @@ table.t tr:hover td { background: #fbfbf3; }
 .tag.small-tag { margin-right: 4px; font-size: 12px; }
 .tag.spec-tag { margin-right: 4px; font-size: 12px; background: var(--sheet-2); border-style: dashed; }
 .strip .sd.sat, .month .md.sat { background: #d4d8cd; }
-.day.out { opacity: .35; }
 
-@media print {
-  .side, .topbar, .no-print, .btn { display: none !important; }
-  .shell { display: block; }
-  body { background: #fff; min-width: 0; }
-  .week, .month, .card, .zone { box-shadow: none; }
-}
+
+/* נגישות (FIX72): פריט לא פעיל, מבוטל או שהוצא – רקע מקווקו ומסגרת מקווקוות במקום opacity .5, שהוריד את הטקסט ל-3.06:1 */
+.dimmed { color: var(--ink-2); background: repeating-linear-gradient(135deg, var(--sheet-2) 0 6px, var(--sheet) 6px 12px); }
+.dimmed .faint { color: var(--ink-2); }
+.card.dimmed { border-style: dashed; box-shadow: none; }
+
+/* S3 (#169): אזור שמופיע רק בהדפסה, והודעת "כלום עוד לא סופי" בצד הלוח */
+.print-only { display: none; }
+.board-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 16px; align-items: start; }
+.not-final { font-size: 16px; line-height: 1.5; }
+
+/* FIX80: תאריך עברי, ולידו הלועזי בקטן ובאפור (components/HDate.tsx) */
+.hdate { white-space: nowrap; }
+.hdate .greg, .greg { font-size: 0.78em; font-weight: 400; color: var(--ink-3); font-family: var(--mono); margin-inline-start: 2px; }
+.date-input { display: flex; flex-direction: column; gap: 2px; }
+.date-input[data-heb]::after { content: attr(data-heb); font-size: 13px; font-weight: 400; color: var(--ink-3); }
+.week .dh { flex-wrap: wrap; }
+.month .dn { gap: 6px; }
+.month .dn > span:first-child { white-space: nowrap; }
+.heat button .greg { color: inherit; }

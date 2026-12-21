@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { post } from '../../api'
 import { useAuth } from '../../auth'
 import { todayIso } from '../../dates'
 import { useApi } from '../../hooks'
@@ -16,7 +15,7 @@ const B = T.student.board
 export default function StudentHome() {
   const { me } = useAuth()
   const [sp, setSp] = useSearchParams()
-  const { data, error } = useApi<BoardData>('/me/events')
+  const { data, error, reload } = useApi<BoardData>('/me/events')
   // המסרים הקבועים של מרכזות המקצועות שלה (U2). נטען יחד עם הלוח, ובלי מסרים לא מוצג כלום
   const { data: messages } = useApi<SubjectMessage[]>('/me/subject-messages')
   const [local, setLocal] = useState<BoardItem | null>(null)
@@ -40,13 +39,14 @@ export default function StudentHome() {
       </div>
       {Array.isArray(messages) && messages.length > 0 && <SubjectMessages items={messages} />}
       <UpcomingStrip items={data.items} today={t} onOpen={open} />
-      <StudentCalendar items={data.items} tabs={data.tabs} year={data.year} today={t} onOpen={open} />
+      <StudentCalendar items={data.items} tabs={data.tabs} year={data.year} today={t} student={data.student} onOpen={open} />
       {/* אזור החובות: התוכן נבנה במשימה 028 (#29) */}
       <section className="stack-sm" aria-labelledby="my-debts">
         <h2 id="my-debts">{T.student.debtsTitle}</h2>
         <Empty>{T.student.debtsEmpty}</Empty>
       </section>
-      {openId && <EventModal id={Number(openId)} onClose={() => setSp({})} />}
+      {/* פתיחת האירוע מסמנת בשרת שהתלמידה ראתה אותו, ולכן בסגירה טוענים את הלוח מחדש: התגית "חדש" והמונה מתעדכנים (FIX39) */}
+      {openId && <EventModal id={Number(openId)} onClose={() => { setSp({}); void reload() }} />}
       {local && <Modal title={local.title} onClose={() => setLocal(null)}><EventDetails e={local} /></Modal>}
     </div>
   )

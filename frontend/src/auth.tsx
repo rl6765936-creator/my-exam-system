@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, getToken, post, setToken, setUnauthorizedHandler } from './api'
+import { api, ApiError, errorText, getToken, post, setToken, setUnauthorizedHandler } from './api'
 
 export type Me = {
   id: number
@@ -23,12 +23,18 @@ export type Me = {
   idle_logout_minutes?: number | null
   /** נכנסה עם סיסמה זמנית: חובה להחליף לפני כל דבר אחר (משימה 107). */
   must_change_password?: boolean
+  /** מרכזת בכניסה הראשונה: עוד לא עברה על ההגדרות שלה (R2, #241). */
+  coordinator_setup_needed?: boolean
 }
 
 type Ctx = {
   me: Me | null
   loading: boolean
+  /** טעינת "מי אני" נכשלה בתקלה זמנית (רשת, שרת): הטוקן נשמר ואפשר לנסות שוב (החלטה 1210). */
+  loadError?: string | null
   firstInYear: boolean
+  /** שם השנה העברית של שנת הלימודים (למשל תשפ"ז), מהכניסה. FIX70 (#358) */
+  schoolYearName?: string | null
   login: (u: string, p: string) => Promise<void>
   logout: () => void
   refresh: () => Promise<void>
@@ -51,12 +57,15 @@ export const AuthCtx = createContext<Ctx>(null as unknown as Ctx)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(!!getToken())
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [firstInYear, setFirst] = useState(false)
+  const [schoolYearName, setSchoolYearName] = useState<string | null>(null)
 
   const qc = useQueryClient()
   const logout = useCallback(() => {
     setToken(null)
     setMe(null)
+    setLoadError(null)
     qc.clear() // מחשבים משותפים: נתונים של משתמשת אחת לא נשארים במטמון לבאה אחריה
   }, [qc])
 
@@ -64,8 +73,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!getToken()) return
     try {
       setMe(await api<Me>('/me'))
-    } catch {
-      logout()
+      setLoadError(null)
+    } catch (e) {
+      // רק 401 אומר שהכניסה פגה. תקלת רשת, שגיאת שרת או שבת וחג (503) לא מוחקות את הטוקן
+      if (e instanceof ApiError && e.status === 401) logout()
+      else setLoadError(errorText(e))
     } finally {
       setLoading(false)
     }
@@ -77,16 +89,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, logout])
 
   const login = async (username: string, password: string) => {
-    const r = await post<{ token: string; user: Me; first_in_year: boolean }>('/auth/login', { username, password })
+    const r = await post<{ token: string; user: Me; first_in_year: boolean; school_year_name?: string }>('/auth/login', { username, password })
     qc.clear()
     setToken(r.token)
     setFirst(r.first_in_year)
+    setSchoolYearName(r.school_year_name ?? null)
     setMe(r.user)
   }
 
   const has = (...roles: string[]) => hasRole(me, ...roles)
 
-  return <AuthCtx.Provider value={{ me, loading, firstInYear, login, logout, refresh, replaceMe: setMe, has }}>{children}</AuthCtx.Provider>
+  return <AuthCtx.Provider value={{ me, loading, loadError, firstInYear, schoolYearName, login, logout, refresh, replaceMe: setMe, has }}>{children}</AuthCtx.Provider>
 }
 
 export const useAuth = () => useContext(AuthCtx)
