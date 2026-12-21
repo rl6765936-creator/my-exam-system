@@ -23,7 +23,7 @@ from . import app_settings, bus
 from .attendance import approver_for_list, mark_postponed
 from .events import POSTPONE_TYPES, student_event_link
 from .groups import participant_ids
-from .history import record
+from .history import already_handled, handled_by_name, record
 from .makeup import create_debt, set_debt_status
 from .notify import mark_handled, notify
 from .school_calendar import SchoolDays
@@ -167,12 +167,20 @@ def cancel(db: Session, r: PostponeRequest, actor: User) -> None:
            body=r.event.title, channels=("digest",), ref_type="postpone", ref_id=r.id)
 
 
+def handled_message(db: Session, r: PostponeRequest) -> str:
+    """בקשה שכבר לא ממתינה: מי טיפלה בה (FIX70, החלטה 1421). התלמידה ביטלה – "(התלמידה ביטלה)" כמו קודם."""
+    if r.status == PostponeStatus.cancelled:
+        return already_handled(None, "התלמידה ביטלה")
+    return already_handled(handled_by_name(db, r.decided_by_id, "postpone", r.id),
+                           POSTPONE_STATUS_LABEL.get(r.status.value))
+
+
 def decide(db: Session, r: PostponeRequest, actor: User, approve: bool, note: str | None, *,
            private: bool = False, typed_by: User | None = None) -> None:
     """private: הנימוק נשמר רק בהיסטוריה, והתלמידה רואה רק את ההחלטה (תפקיד-על, R1).
     typed_by: מזכירה שאישרה בשם המרכזת `actor` (R2, #241)."""
     if r.status != PostponeStatus.pending:
-        bad("הבקשה כבר טופלה" + (" (התלמידה ביטלה)" if r.status == PostponeStatus.cancelled else ""))
+        bad(handled_message(db, r))
     note = (note or "").strip() or None
     if not approve and not note:
         bad("דחייה מחייבת נימוק")
