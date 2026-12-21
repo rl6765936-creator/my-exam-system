@@ -1,0 +1,119 @@
+# Render Blueprint לדמו חינמי אחד (לא לפריסה אמיתית: לשם כך render.yaml). הסבר מלא: docs/render-demo.md
+#
+# שימוש: Render > New > Blueprint > הריפו > ענף deploy/demo > Blueprint Path: render-demo.yaml
+# הקובץ מוגדר בנפרד מ-render.yaml (שתי סביבות, בלי תכנית חינמית למסד), ואין בו שום סוד.
+# סודות: generateValue (נוצר ב-Render) או sync: false (Render שואל בעת היצירה; ערכים אפשר לשנות אחר כך בלוח הבקרה).
+#
+# שימו לב: fromService/host ב-Render מחזיר את שם המארח הפרטי (ברשת הפנימית), לא את הכתובת הציבורית,
+# ולכן כתובות ה-onrender.com כתובות כאן במפורש לפי שמות השירותים. אם השם תפוס, Render מוסיף סיומת:
+# אז מתקנים את CORS_ORIGINS ו-FRONTEND_URL (ב-API) ואת VITE_API_URL (באתר) ומפעילים Manual Deploy. ראו docs/render-demo.md.
+
+databases:
+  - name: examsys-demo-db
+    plan: free            # תוקף 30 ימים מיצירה (ראו docs/render-demo.md)
+    region: frankfurt
+    postgresMajorVersion: "16"
+    databaseName: exam
+    user: exam
+
+services:
+  - type: web
+    name: examsys-demo-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    branch: deploy/demo
+    autoDeployTrigger: commit
+    buildCommand: pip install -r requirements.txt
+    # סקריפט כללי (עובד גם מחוץ ל-Render): מיגרציות, ואז השרת עולה מיד, וטעינת הנתונים רצה ברקע רק במסד ריק
+    startCommand: python scripts/start_demo.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      # staging = HTTPS בלבד וסודות חובה, אבל ה-seed מותר (בייצור הוא חסום). הדמו לא מחזיק נתונים אמיתיים
+      - key: APP_ENV
+        value: staging
+      - key: TZ
+        value: Asia/Jerusalem
+      - key: DATABASE_URL
+        fromDatabase:
+          name: examsys-demo-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # חובה: סיסמת כל משתמשות הדמו. לפחות 8 תווים, ולא demo1234 (אחרת ה-seed נכשל)
+      - key: SEED_PASSWORD
+        sync: false
+      # להפעלה מחדש של טעינת הנתונים (תאריכים רעננים): משנים את הערך לכל ערך אחר. ריק = לעולם לא מאפסים
+      - key: DEMO_RESEED_TOKEN
+        value: ""
+      - key: CORS_ORIGINS
+        value: https://examsys-demo-web.onrender.com
+      - key: FRONTEND_URL
+        value: https://examsys-demo-web.onrender.com
+      # מייל: ריק = console (שום מייל לא יוצא). לשליחה אמיתית (Brevo): EMAIL_BACKEND=smtp ועוד SMTP_USER, SMTP_PASSWORD, SMTP_FROM
+      - key: EMAIL_BACKEND
+        sync: false
+      - key: SMTP_HOST
+        value: smtp-relay.brevo.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # שיחות (צינתוק): dummy = לא מתקשר. twilio דורש את שלושת ערכי TWILIO_*
+      - key: CALLER_BACKEND
+        value: dummy
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      # שמות צוות אמיתיים וכתובת בסיס למיילים (plus-addressing). סודות: לעולם לא בקוד. ריק = שמות בדויים
+      - key: DEMO_EMAIL_BASE
+        sync: false
+      - key: DEMO_PEOPLE_JSON
+        sync: false
+      - key: SECRETARY_PHONE
+        value: 03-0000000
+      - key: ENABLE_SCHEDULER
+        value: "1"
+      # אחסון קבצים זמני: נמחק בכל הפעלה מחדש (שכבה חינמית בלי דיסק)
+      - key: UPLOAD_DIR
+        value: ./uploads
+
+  - type: web
+    name: examsys-demo-web
+    runtime: static
+    rootDir: frontend
+    branch: deploy/demo
+    autoDeployTrigger: commit
+    buildCommand: npm ci && VITE_RELEASE=$RENDER_GIT_COMMIT npm run build
+    staticPublishPath: dist
+    headers:
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_APP_ENV
+        value: staging
+      - key: VITE_API_URL
+        value: https://examsys-demo-api.onrender.com
