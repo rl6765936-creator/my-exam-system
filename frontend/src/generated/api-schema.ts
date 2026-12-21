@@ -557,7 +557,7 @@ export interface paths {
          * Central Calendar
          * @description הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
          *
-         *     `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
+         *     `scope` (למרכזת): `all` כל מה שנוגע אליה (STAFF-v6-all: לא כל המוסד) · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
          *     `my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.
          */
         get: operations["central_calendar_api_calendar_central_get"];

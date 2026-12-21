@@ -230,12 +230,13 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="staff-ui d-shell">
       <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
       <aside className="d-side no-print">
-        <header className="d-topbar no-print">{has('coordinator', 'secretary', 'super_role') && <QuickSearch />}<Bell /></header>
+        <header className="d-topbar no-print"><Bell /></header>
         <div className="d-brand">
           <b>{T.app.studentBrand}</b>
           <span>{T.app.staffTagline[role]}</span>
           {org && <span className="brand-org" data-testid="brand-org">{org}</span>}
         </div>
+        {has('coordinator', 'secretary', 'super_role') && <div className="d-search no-print"><QuickSearch /></div>}
         <nav className="d-sidenav" aria-label={T.app.mainNav}>
           <StaffNav has={has} homeCount={(count.data as any)?.count} />
         </nav>
