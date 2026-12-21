@@ -9658,6 +9658,49 @@
         "summary": "My Subject Messages"
       }
     },
+    "/api/me/subject-messages/{coordinator_id}/seen": {
+      "post": {
+        "description": "\"ראיתי\" על ההודעה של מרכזת (V5). אידמפוטנטי; ההודעה חוזרת להיות לא נקראה אם המרכזת תשנה את הנוסח.",
+        "operationId": "mark_subject_message_seen_api_me_subject_messages__coordinator_id__seen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "coordinator_id",
+            "required": true,
+            "schema": {
+              "title": "Coordinator Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Subject Message Seen"
+      }
+    },
     "/api/notifications": {
       "get": {
         "description": "ההתראות שלי (רק של המשתמשת המחוברת) ומספר שלא נקראו.",

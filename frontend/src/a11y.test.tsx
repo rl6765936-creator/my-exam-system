@@ -56,7 +56,7 @@ const NOTICES = { items: [{ id: 1, kind: 'event_moved', title: 'המבחן הו�
 function route(url: string) {
   if (url.includes('/me/events/1')) return { ...ITEMS[0], teacher_name: 'המורה כץ', postpone: { show_button: true, can_submit: true, deadline_passed: false, request: null } }
   if (url.includes('/me/events')) return BOARD
-  if (url.includes('/subject-messages')) return [{ coordinator: 'רחל', subjects: ['תנ"ך'], message: 'בהצלחה' }]
+  if (url.includes('/subject-messages')) return [{ coordinator_id: 7, coordinator: 'רחל', seen: false, subjects: ['תנ"ך'], message: 'בהצלחה' }]
   if (url.includes('/slots')) return [{ id: 7, date: '2027-01-10', time: '14:00', full: false }, { id: 8, date: '2027-01-12', time: '14:00', full: true }]
   if (url.includes('/me/duties')) return DUTIES
   if (url.includes('/me/requests')) return REQUESTS
@@ -99,7 +99,8 @@ describe('axe: אין הפרות נגישות במסכי התלמידה', () => 
   it('מסך הבית: פס 7 הימים, לוח שבועי, מסרים ומקרא', async () => {
     mount(<StudentHome />)
     await screen.findByTestId('upcoming')
-    await screen.findByText('בהצלחה')
+    fireEvent.click(await screen.findByRole('button', { name: /הודעות מהמרכזות/ }))
+    await screen.findByText('בהצלחה')  // חלונית ההודעות (V5) נפתחת מהכפתור
     expect(await violations()).toEqual([])
   })
 

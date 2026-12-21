@@ -2442,6 +2442,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/subject-messages/{coordinator_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Subject Message Seen
+         * @description "ראיתי" על ההודעה של מרכזת (V5). אידמפוטנטי; ההודעה חוזרת להיות לא נקראה אם המרכזת תשנה את הנוסח.
+         */
+        post: operations["mark_subject_message_seen_api_me_subject_messages__coordinator_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications": {
         parameters: {
             query?: never;
@@ -8577,6 +8597,37 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    mark_subject_message_seen_api_me_subject_messages__coordinator_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                coordinator_id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;

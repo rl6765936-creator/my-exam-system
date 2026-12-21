@@ -242,6 +242,18 @@ class CoordinatorPreference(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class StudentMessageAck(Base):
+    """"ראיתי" של תלמידה על ההודעה הקבועה של מרכזת (V5): שורה לכל תלמידה ומרכזת, עם גיבוב הנוסח שראתה.
+
+    ההודעה נחשבת נקראה רק כשהגיבוב השמור שווה לגיבוב הנוסח הנוכחי: מרכזת ששינתה את הנוסח – ההודעה שוב לא נקראה לכולן.
+    """
+    __tablename__ = "student_message_acks"
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    coordinator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    text_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class Channel(str, enum.Enum):
     in_app = "in_app"
     email = "email"
