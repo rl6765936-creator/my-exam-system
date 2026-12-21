@@ -18,11 +18,15 @@ function Where() {
   return <div data-testid="where">{loc.pathname}|{st?.prefill ?? ''}|{st?.assistantEvent ? JSON.stringify(st.assistantEvent) : ''}</div>
 }
 
-function setup(answer: Response) {
+const HEALTH = { status: 'ok', env: 'local', assistant_enabled: true }
+
+/** answer – התשובה ל-/api/assistant. /health מחזיר health (ברירת מחדל: העוזרת מוצגת). */
+function setup(answer: Response | (() => Response), health: unknown = HEALTH) {
   const calls: { url: string; body: any }[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith('/health')) return json(health)
     calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null })
-    return answer.clone()
+    return typeof answer === 'function' ? answer() : answer.clone()
   }))
   render(
     <MemoryRouter initialEntries={['/home']}>
@@ -34,8 +38,10 @@ function setup(answer: Response) {
   return calls
 }
 
-const ask = (text: string) => {
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(A.open) }))
+const openBox = async () => fireEvent.click(await screen.findByRole('button', { name: new RegExp(A.open) }))
+
+const ask = async (text: string) => {
+  await openBox()
   fireEvent.change(screen.getByRole('textbox', { name: A.label }), { target: { value: text } })
   fireEvent.click(screen.getByRole('button', { name: A.send }))
 }
@@ -54,7 +60,7 @@ const EVENT = {
 describe('עוזרת חכמה', () => {
   it('שולחת רק את המשפט, ועוברת לטופס עם הערכים ב-state ושורת סיכום', async () => {
     const calls = setup(json(EVENT))
-    ask('לקבוע מבחן בלקויות למידה ביום שלישי בעשר')
+    await ask('לקבוע מבחן בלקויות למידה ביום שלישי בעשר')
     await waitFor(() => expect(screen.getByTestId('where').textContent).toContain('/events/new|'))
     expect(calls[0].url).toContain('/api/assistant')
     expect(calls[0].body).toEqual({ text: 'לקבוע מבחן בלקויות למידה ביום שלישי בעשר' })
@@ -69,34 +75,33 @@ describe('עוזרת חכמה', () => {
 
   it('חיפוש תלמידה: prefill כמחרוזת, כמו בחיפוש המהיר', async () => {
     setup(json({ action: 'find_student', link: '/secretary/students', message: 'פתחתי', prefill: { search: 'שרה כהן' }, filled: ['תלמידה'], missing: [] }))
-    ask('איפה הפרטים של שרה כהן')
+    await ask('איפה הפרטים של שרה כהן')
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/secretary/students|שרה כהן|'))
   })
 
   it('בלי דף מתאים: ההודעה בחלונית, בלי מעבר', async () => {
     setup(json({ action: 'none', link: null, message: 'לא מצאתי דף מתאים מבין הדפים שלך.', prefill: null, filled: [], missing: ['דף'] }))
-    ask('משהו')
+    await ask('משהו')
     expect(await screen.findByText('לא מצאתי דף מתאים מבין הדפים שלך.')).toBeTruthy()
     expect(screen.getByTestId('where').textContent).toBe('/home||')
   })
 
   it('השרת מחזיר 503: "העוזרת לא זמינה כרגע", והמערכת נשארת במקום', async () => {
     setup(json({ code: 'assistant_unavailable', message_he: 'העוזרת לא זמינה כרגע' }, 503))
-    ask('לקבוע מבחן')
+    await ask('לקבוע מבחן')
     expect(await screen.findByText(A.unavailable)).toBeTruthy()
     expect(screen.getByTestId('where').textContent).toBe('/home||')
   })
 
   it('תקלת רשת: אותה הודעה', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network') }))
-    render(<MemoryRouter><AssistantBox /></MemoryRouter>)
-    ask('לקבוע מבחן')
+    setup(() => { throw new TypeError('network') })
+    await ask('לקבוע מבחן')
     expect(await screen.findByText(A.unavailable)).toBeTruthy()
   })
 
-  it('עד 200 תווים עם מונה, ושורת ההסבר מתחת לתיבה', () => {
+  it('עד 200 תווים עם מונה, ושורת ההסבר מתחת לתיבה', async () => {
     setup(json({}))
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(A.open) }))
+    await openBox()
     const box = screen.getByRole('textbox', { name: A.label }) as HTMLTextAreaElement
     expect(box.maxLength).toBe(200)
     expect(screen.getByTestId('assistant-count').textContent).toBe(A.chars(0, 200))
@@ -108,8 +113,25 @@ describe('עוזרת חכמה', () => {
 
   it('השרת מחזיר 400 (ארוך מדי): ההודעה שלו, לא "לא זמינה"', async () => {
     setup(json({ code: 'text_too_long', message_he: 'אפשר לכתוב עד 200 תווים. כדאי לקצר את המשפט' }, 400))
-    ask('לקבוע מבחן')
+    await ask('לקבוע מבחן')
     expect(await screen.findByText('אפשר לכתוב עד 200 תווים. כדאי לקצר את המשפט')).toBeTruthy()
+  })
+
+  it('השרת מחזיר 429 (יותר מדי בקשות): ההודעה שלו', async () => {
+    setup(json({ code: 'too_many_requests', message_he: 'יותר מדי בקשות, אפשר לנסות שוב בעוד דקה' }, 429))
+    await ask('לקבוע מבחן')
+    expect(await screen.findByText('יותר מדי בקשות, אפשר לנסות שוב בעוד דקה')).toBeTruthy()
+  })
+
+  it.each([
+    ['assistant_enabled=false (staging/production עם ספק הדמה)', { status: 'ok', assistant_enabled: false }],
+    ['שרת ישן בלי השדה', { status: 'ok' }],
+  ])('הכפתור לא מוצג: %s', async (_name, health) => {
+    const calls = setup(json(EVENT), health)
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringMatching(/\/health$/)))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByRole('button', { name: new RegExp(A.open) })).toBeNull()
+    expect(calls).toEqual([])
   })
 })
 

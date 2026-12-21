@@ -417,7 +417,8 @@ export interface paths {
         put?: never;
         /**
          * Ask Assistant
-         * @description משפט חופשי ← פעולה מותרת, קישור ושדות ממולאים. ארוך מ-200 תווים – 400. שירות ה-AI לא זמין – 503.
+         * @description משפט חופשי ← פעולה מותרת, קישור ושדות ממולאים. ארוך מ-200 תווים – 400. יותר מ-20 בקשות בדקה – 429.
+         *     שירות ה-AI לא זמין – 503.
          */
         post: operations["ask_assistant_api_assistant_post"];
         delete?: never;
@@ -3174,7 +3175,8 @@ export interface paths {
         };
         /**
          * Health
-         * @description בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה.
+         * @description בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה. assistant_enabled – האם הלקוח מציג
+         *     את כפתור העוזרת (החלטה 1710).
          */
         get: operations["health_health_get"];
         put?: never;

@@ -3,7 +3,7 @@
 // ב-state של הניווט. השמירה עצמה – בדף שנפתח, בלחיצה של המשתמשת ועם כל הבדיקות הרגילות.
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ApiError, post } from '../api'
+import { API, ApiError, post } from '../api'
 import { navState, type AssistantReply, type AssistantState } from '../assistant'
 import { T } from '../texts'
 import { Modal } from '../ui'
@@ -11,6 +11,24 @@ import '../assistant.css'
 
 const A = T.assistant
 const MAX = 200 // כמו MAX_TEXT בשרת (ארוך יותר – 400)
+const SERVER_MESSAGE = [400, 403, 429]
+
+/** האם להציג את העוזרת: השדה assistant_enabled ב-/health. ב-staging/production עם ספק הדמה – false.
+ *  עד שהתשובה מגיעה, או אם השרת לא ענה – הכפתור לא מוצג. */
+function useAssistantEnabled() {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => {
+    let alive = true
+    fetch(`${API}/health`)
+      .then(async (r) => (r.ok ? (await r.json())?.assistant_enabled === true : false))
+      .catch(() => false)
+      .then((on) => alive && setEnabled(on))
+    return () => {
+      alive = false
+    }
+  }, [])
+  return enabled
+}
 
 function SparkIcon() {
   return (
@@ -23,6 +41,8 @@ function SparkIcon() {
 /** הכפתור בסרגל העליון, והחלונית. */
 export default function AssistantBox() {
   const [open, setOpen] = useState(false)
+  const enabled = useAssistantEnabled()
+  if (!enabled) return null
   return (
     <>
       <button type="button" className="as-trigger" onClick={() => setOpen(true)} aria-haspopup="dialog" title={A.openHint}>
@@ -58,8 +78,9 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
       }
       setMessage(r.message)
     } catch (x) {
-      // הרשאה או משפט ארוך מדי: ההודעה מהשרת. שירות ה-AI לא זמין (503) או כל תקלה אחרת: המערכת ממשיכה לעבוד כרגיל
-      setError(x instanceof ApiError && (x.status === 403 || x.status === 400) ? x.message : A.unavailable)
+      // הרשאה, משפט ארוך מדי או יותר מדי בקשות: ההודעה מהשרת. שירות ה-AI לא זמין (503) או כל תקלה אחרת:
+      // "העוזרת לא זמינה כרגע", והמערכת ממשיכה לעבוד כרגיל
+      setError(x instanceof ApiError && SERVER_MESSAGE.includes(x.status) ? x.message : A.unavailable)
     } finally {
       setBusy(false)
     }

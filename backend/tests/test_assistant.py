@@ -11,6 +11,7 @@ import pytest
 from app.clock import today
 from app.config import Settings, settings
 from app.models import Event, EventStatus, EventType, GroupType, Specialization, Student, Subject, User
+from app.routers import assistant as assistant_router
 from app.services import ai, assistant
 from tests.test_route_roles import parse_route_roles
 
@@ -34,6 +35,14 @@ class Down(ai.AIProvider):
 
     def complete(self, instructions, text, schema):
         raise ai.AIError("timeout")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit():
+    """מונה הבקשות בזיכרון: מתחילים כל בדיקה מאפס, ולא משאירים ספירה לבדיקות אחרות."""
+    assistant_router.reset_rate_limit()
+    yield
+    assistant_router.reset_rate_limit()
 
 
 @pytest.fixture()
@@ -122,6 +131,32 @@ def test_only_sentence_sent_and_numbers_masked(client, as_, fake):
     assert "/admin/settings" not in instructions and "/admin/settings" not in schema["properties"]["page"]["enum"]
 
 
+@pytest.mark.parametrize("nid", ["123-456-789", "123 456 789", "12 34 5678", "050-1234567"])
+def test_numbers_with_dashes_or_spaces_masked(client, as_, fake, nid):
+    """ספרות עם מקפים או רווחים ביניהן, 5 ומעלה בסך הכול – מוסתרות, ושום חלק מהמספר לא יוצא."""
+    fake(action="none")
+    _ask(client, as_, COORD, f"מה החובות של {nid} בשעה 10:30")
+    text = Fake.sent[-1][1]
+    assert text == "מה החובות של [מספר1] בשעה 10:30"
+
+
+def test_mask_keeps_dates_times_and_short_numbers():
+    masked, found = assistant.mask_numbers("כיתה 11 2 ב-21-12-2026 10 30, 2026-12-22, 21 12 26, חדר 1234, 10:30")
+    assert found == {} and masked.startswith("כיתה 11 2 ב-21-12-2026")
+    masked, found = assistant.mask_numbers("ת\"ז 123-456-789 ו-987654321")
+    assert masked == "ת\"ז [מספר1] ו-[מספר2]" and found == {"[מספר1]": "123-456-789", "[מספר2]": "987654321"}
+
+
+def test_check_debts_nid_with_dashes(client, as_, fake, db):
+    """ת"ז שנכתבה עם מקפים: מוסתרת מה-AI, וחוזרת בשרת לחיפוש התלמידה."""
+    st = db.query(Student).order_by(Student.id).first()
+    nid = st.national_id.zfill(9)
+    fake(action="check_debts", national_id="[מספר1]")
+    res = _ask(client, as_, COORD, f"החובות של {nid[:3]}-{nid[3:6]}-{nid[6:]}")
+    assert nid not in Fake.sent[-1][1] and nid[:3] + "-" not in Fake.sent[-1][1]
+    assert res["prefill"]["search"] == st.national_id
+
+
 # ---------- יצירת אירוע ----------
 
 def test_create_event_matches_real_data(client, as_, fake, db):
@@ -151,6 +186,17 @@ def test_create_event_unsure_stays_empty(client, as_, fake):
         assert p.get(k) is None, k
     assert p["teacher_name"] == "מורה שלא קיימת בכלל" and "מורה" in res["filled"]
     assert set(res["missing"]) == {"מקצוע", "קבוצה", "תאריך", "שעה", "משך"}
+
+
+def test_create_event_restores_numbers_in_title_and_description(client, as_, fake):
+    """מספר ארוך שהוסתר מה-AI חוזר למקומו בשם ובתיאור. סימן שלא היה במשפט – נשאר כמו שהוא."""
+    fake(action="create_event", event_type="trip", title="טיול לחדר [מספר1]",
+         description="הסעה בטלפון [מספר2], חדר [מספר9]")
+    res = _ask(client, as_, COORD, "טיול לחדר 12345, הסעה בטלפון 050-1234567")
+    assert "12345" not in Fake.sent[-1][1] and "1234567" not in Fake.sent[-1][1]
+    p = res["prefill"]
+    assert p["title"] == "טיול לחדר 12345"
+    assert p["description"] == "הסעה בטלפון 050-1234567, חדר [מספר9]"
 
 
 @pytest.fixture()
@@ -255,6 +301,41 @@ def test_text_too_long(client, as_, fake):
     assert r.json()["code"] == "text_too_long" and "200" in r.json()["message_he"]
     assert Fake.sent == []  # לא נשלח ל-AI
     assert client.post("/api/assistant", json={"text": "א" * 200}, headers=as_(COORD)).status_code == 200
+    # בקשה ענקית – נחסמת כבר בקליטה (Field max_length), בלי להגיע ל-AI
+    assert client.post("/api/assistant", json={"text": "א" * 1001}, headers=as_(COORD)).status_code == 422
+    assert len(Fake.sent) == 1
+
+
+def test_rate_limit_per_user(client, as_, fake, monkeypatch):
+    """עד 20 בקשות בדקה לכל משתמשת. ה-21 – 429 בעברית, בלי פנייה ל-AI; משתמשת אחרת לא מושפעת; אחרי דקה – שוב מותר."""
+    clock = [1000.0]
+    monkeypatch.setattr(assistant_router, "_now", lambda: clock[0])
+    fake()
+    for _ in range(assistant_router.RATE_LIMIT):
+        _ask(client, as_, COORD, "שלום")
+    r = client.post("/api/assistant", json={"text": "שלום"}, headers=as_(COORD))
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "too_many_requests"
+    assert r.json()["message_he"] == "יותר מדי בקשות, אפשר לנסות שוב בעוד דקה"
+    assert len(Fake.sent) == 20
+    _ask(client, as_, SEC, "שלום")  # מונה נפרד לכל משתמשת
+    clock[0] += 59
+    _ask(client, as_, COORD, "שלום", status=429)
+    clock[0] += 2
+    _ask(client, as_, COORD, "שלום")
+
+
+def test_enabled_flag_in_health(client, monkeypatch):
+    """הכפתור מוצג לפי assistant_enabled ב-/health: ב-staging/production עם ספק הדמה – לא; בפיתוח מקומי – כן."""
+    assert client.get("/health").json()["assistant_enabled"] is True  # local + dummy
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "ai_backend", "dummy")
+    assert client.get("/health").json()["assistant_enabled"] is False
+    monkeypatch.setattr(settings, "ai_backend", "openai")
+    assert client.get("/health").json()["assistant_enabled"] is True
+    monkeypatch.setattr(settings, "app_env", "staging")
+    monkeypatch.setattr(settings, "ai_backend", "dummy")
+    assert assistant.enabled() is False
 
 
 def test_deployment_requires_openai_key():

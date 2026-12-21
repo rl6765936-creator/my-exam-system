@@ -17,6 +17,7 @@
       "AssistantIn": {
         "properties": {
           "text": {
+            "maxLength": 1000,
             "title": "Text",
             "type": "string"
           }
@@ -4557,7 +4558,7 @@
     },
     "/api/assistant": {
       "post": {
-        "description": "משפט חופשי ← פעולה מותרת, קישור ושדות ממולאים. ארוך מ-200 תווים – 400. שירות ה-AI לא זמין – 503.",
+        "description": "משפט חופשי ← פעולה מותרת, קישור ושדות ממולאים. ארוך מ-200 תווים – 400. יותר מ-20 בקשות בדקה – 429.\nשירות ה-AI לא זמין – 503.",
         "operationId": "ask_assistant_api_assistant_post",
         "requestBody": {
           "content": {
@@ -12011,7 +12012,7 @@
     },
     "/health": {
       "get": {
-        "description": "בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה.",
+        "description": "בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה. assistant_enabled – האם הלקוח מציג\nאת כפתור העוזרת (החלטה 1710).",
         "operationId": "health_health_get",
         "responses": {
           "200": {

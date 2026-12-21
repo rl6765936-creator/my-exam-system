@@ -19,6 +19,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..clock import today
+from ..config import settings
 from ..models import Event, EventType, GroupType, Role, Subject, User
 from ..security import STAFF, WORKERS, allowed_groups, has_role, is_secretary, served_coordinator_ids, serves_all
 from . import ai
@@ -87,13 +88,27 @@ LABELS = {
 WEEKDAYS = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]  # date.weekday(): 0 = שני
 SUBJECT_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
 
-_LONG_NUMBER = re.compile(r"\d{5,}")
+# רצף ספרות, ואפשר מקף או רווח בודדים ביניהן (123-456-789, 123 456 789). מסתירים כשיש בו 5 ספרות ומעלה.
+# תאריך לא מוסתר (ה-AI צריך אותו): 21-12-2026, 21 12 26, 2026-12-21. הוא נבדק ראשון, כדי ש"21-12-2026 10 30"
+# לא ייבלע כמספר אחד.
+_SEP = r"[-–־ ]"
+_LONG_NUMBER = re.compile(
+    rf"(?<!\d)(?P<date>(?P<y1>\d{{4}})-(?P<m1>\d{{1,2}})-(?P<d1>\d{{1,2}})"
+    rf"|(?P<d2>\d{{1,2}}){_SEP}(?P<m2>\d{{1,2}}){_SEP}(?:\d{{4}}|\d{{2}}))(?!\d)"
+    r"|\d(?:(?: ?[-–־] ?| )?\d)+")
+MIN_MASKED_DIGITS = 5
 _PLACEHOLDER = re.compile(r"\[מספר(\d+)\]")
 _TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 
 class AssistantUnavailable(Exception):
     """שירות ה-AI לא זמין. הנתב מחזיר 503 עם "העוזרת לא זמינה כרגע"."""
+
+
+def enabled() -> bool:
+    """האם להציג את העוזרת (שדה assistant_enabled ב-/health). ב-staging/production עם ספק הדמה – לא:
+    הוא מזהה רק כמה מילים קבועות, ומתאים לפיתוח ולבדיקות בלבד. בפיתוח מקומי – תמיד."""
+    return not (settings.is_deployed and settings.ai_backend == "dummy")
 
 
 # ---------- מה מותר למשתמשת ----------
@@ -117,13 +132,24 @@ def allowed_actions(user: User) -> list[str]:
 
 # ---------- מה נשלח ל-AI ----------
 
+def _is_date(m: re.Match) -> bool:
+    if not m.group("date"):
+        return False
+    day, month = (m.group("d1"), m.group("m1")) if m.group("y1") else (m.group("d2"), m.group("m2"))
+    return 1 <= int(day) <= 31 and 1 <= int(month) <= 12
+
+
 def mask_numbers(text: str) -> tuple[str, dict[str, str]]:
-    """ת"ז וכל מספר של 5 ספרות ומעלה מוחלפים ב-[מספר1], [מספר2]... ונשארים בשרת. תאריכים ושעות לא נפגעים."""
+    """ת"ז וכל מספר של 5 ספרות ומעלה – גם עם מקפים או רווחים בין הספרות (123-456-789) – מוחלפים ב-[מספר1],
+    [מספר2]... ונשארים בשרת. תאריכים ושעות לא נפגעים."""
     found: dict[str, str] = {}
 
     def sub(m: re.Match) -> str:
+        s = m.group(0)
+        if sum(c.isdigit() for c in s) < MIN_MASKED_DIGITS or _is_date(m):
+            return s
         key = f"[מספר{len(found) + 1}]"
-        found[key] = m.group(0)
+        found[key] = s
         return key
 
     return _LONG_NUMBER.sub(sub, text), found
@@ -270,6 +296,11 @@ def _unmask(raw: Any, numbers: dict[str, str]) -> str:
     return s if s in numbers.values() else ""
 
 
+def _restore(text: str, numbers: dict[str, str]) -> str:
+    """טקסט חופשי (שם, תיאור): כל סימן [מספרN] חוזר למספר המקורי מהמשפט. סימן שלא היה במשפט – נשאר כמו שהוא."""
+    return _PLACEHOLDER.sub(lambda m: numbers.get(m.group(0), m.group(0)), text)
+
+
 @dataclass
 class Result:
     action: str
@@ -295,7 +326,7 @@ class Result:
                 "filled": self.filled, "missing": self.missing, "message": self.message}
 
 
-def _create_event(db: Session, user: User, a: dict[str, Any]) -> Result:
+def _create_event(db: Session, user: User, a: dict[str, Any], numbers: dict[str, str]) -> Result:
     r = Result("create_event", "/events/new", "פתחתי טופס אירוע חדש. כדאי לבדוק את הפרטים, והשמירה – בלחיצה שלך.")
     etype: EventType | None = None
     if a.get("event_type"):
@@ -316,7 +347,7 @@ def _create_event(db: Session, user: User, a: dict[str, Any]) -> Result:
             if subject.coordinator_id != user.id:
                 owner = subject.coordinator
                 r.fill("coordinator", "on_behalf_of", subject.coordinator_id)
-    title = str(a.get("title") or "").strip()[:200] or (subject.name if subject else "")
+    title = _restore(str(a.get("title") or "").strip(), numbers)[:200] or (subject.name if subject else "")
     if title:
         r.fill("title", "title", title)
     if a.get("group"):
@@ -342,7 +373,7 @@ def _create_event(db: Session, user: User, a: dict[str, Any]) -> Result:
             r.miss("teacher")
         else:
             r.fill("teacher", "teacher_name", teacher)
-    desc = str(a.get("description") or "").strip()[:MAX_DESCRIPTION]
+    desc = _restore(str(a.get("description") or "").strip(), numbers)[:MAX_DESCRIPTION]
     if desc:
         r.fill("description", "description", desc)
     return r
@@ -429,7 +460,7 @@ def interpret(db: Session, user: User, text: str) -> dict[str, Any]:
                else "לא הבנתי מה לעשות. אפשר לכתוב, למשל: לקבוע מבחן בתנ\"ך ביום שלישי בעשר.")
         return Result("none", None, msg).out()
     if action == "create_event":
-        return _create_event(db, user, answer).out()
+        return _create_event(db, user, answer, numbers).out()
     if action == "find_student":
         return _find_student(db, user, answer).out()
     if action == "check_debts":
