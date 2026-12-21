@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { post } from '../../api'
 import { short } from '../../dates'
 import { T } from '../../texts'
-import { useAct } from '../../ui'
+import { Modal, useAct } from '../../ui'
+import { emptyForm, formPayload, formValid, kindOf, PostponeDetailsView, PostponeFields, type PostponeForm } from './PostponeFields'
 import '../../design-postpone.css'
 
 const X = T.postponements
@@ -15,7 +16,9 @@ export type PostponeState = {
   deadline?: string
   /** התלמידה כבר עברה להשלמה של המבחן בלי בקשה משלה (למשל השלמת קודש בשרשרת): "עבר להשלמה" במקום הכפתור */
   moved_to_makeup?: boolean
-  request: { id: number; status: string; reason: string; reason_text?: string | null; decision_note?: string | null } | null
+  /** תווית עילה ← סוג פרטים (family_event / illness), מהשרת: המיפוי נמצא במקום אחד, ב-services/postpone_details */
+  detail_kinds?: Record<string, string>
+  request: { id: number; status: string; reason: string; reason_text?: string | null; decision_note?: string | null; details?: Record<string, any> | null; note?: string | null } | null
 }
 
 /** בקשת דחייה בחלונית פרטי המבחן (P1): הכפתור, או סטטוס הבקשה במקומו (עם ביטול כשהיא ממתינה). עילה מהרשימה
@@ -31,7 +34,10 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
   const [asking, setAsking] = useState(false)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
+  const [form, setForm] = useState<PostponeForm>(emptyForm)
   const [msg, setMsg] = useState<string | null>(null)
+  // חלונית אישור אחרי שליחה מוצלחת: היום עוד לא נקבע, והאחריות לעקוב אצל התלמידה
+  const [sent, setSent] = useState(false)
   // נגישות (FIX72): הכפתור שנלחץ נעלם כשהטופס מחליף אותו, ולכן מעבירים את הפוקוס ביד – לטופס, להודעה או לכפתור החוזר
   const [focusTo, setFocusTo] = useState<'msg' | 'button' | null>(null)
   const msgRef = useRef<HTMLDivElement>(null)
@@ -46,12 +52,14 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
   const isOther = reason === X.other
   // טקסט חופשי נשלח רק כשנבחרה "אחר" (בלבד הוא מספיק, כמו קודם)
   const freeText = isOther ? text.trim() : ''
-  const valid = (!!reason && !isOther) || !!freeText
+  const kind = kindOf(reason, state.detail_kinds)
+  const valid = ((!!reason && !isOther) || !!freeText) && formValid(kind, form)
   return (
     <div className="pp-box">
       {r && r.status !== 'cancelled' ? (
         <div className={'d-note pp-note ' + tone}>
           <b>{X.status[r.status] ?? r.status}</b> ({X.reasonLabel}: {r.reason}{r.reason_text ? `, ${r.reason_text}` : ''})
+          <PostponeDetailsView details={r.details} note={r.note} />
           {r.decision_note && <div>{r.decision_note}</div>}
           {r.status === 'pending' && (
             <div>
@@ -87,15 +95,24 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
                 <textarea className="d-field" value={text} onChange={(x) => setText(x.target.value)} />
               </label>
             )}
+            <PostponeFields kind={kind} form={form} onChange={setForm} />
             <div className="pp-actions">
               <button className="d-btn" disabled={!valid} onClick={async () => {
-                const res = await act(() => post('/me/postpone', { event_id: eventId, reason: reason || null, reason_text: freeText || null }))
-                if (res) { setAsking(false); setMsg(res.message); setFocusTo('msg'); reload() }
+                const res = await act(() => post('/me/postpone', { event_id: eventId, reason: reason || null, reason_text: freeText || null, ...formPayload(kind, form) }))
+                if (res) { setAsking(false); setMsg(res.message); setSent(true); setForm(emptyForm); setReason(''); setText(''); reload() }
               }}>{X.send}</button>
               <button className="d-link" onClick={() => { setAsking(false); setFocusTo('button') }}>{X.cancel}</button>
             </div>
           </div>
         )
+      )}
+      {sent && (
+        <Modal title={X.sentTitle} onClose={() => { setSent(false); setFocusTo('msg') }} className="pp-sent">
+          <div className="stack">
+            <p>{X.sentBody}</p>
+            <button className="d-btn" autoFocus onClick={() => { setSent(false); setFocusTo('msg') }}>{X.sentOk}</button>
+          </div>
+        </Modal>
       )}
       {/* אזור חי קבוע, כדי שקורא המסך יכריז על ההודעה מהשרת (FIX72) */}
       <div role="status">

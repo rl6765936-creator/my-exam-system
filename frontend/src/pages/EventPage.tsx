@@ -21,6 +21,7 @@ import { T } from '../texts'
 import { EditDetails } from './EditDetails'
 import { History } from './EventHistory'
 import { EventAttendance } from './EventAttendance'
+import { emptyForm, formPayload, formValid, kindOf, PostponeFields, type PostponeForm } from './student/PostponeFields'
 
 type Tab = 'details' | 'students' | 'attendance' | 'files' | 'history'
 
@@ -180,9 +181,11 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
   const [pp, setPp] = useState<number | null>(null)
   const [ppReason, setPpReason] = useState('')
   const [ppText, setPpText] = useState('')
+  const [ppForm, setPpForm] = useState<PostponeForm>(emptyForm)
   const [ppBusy, ppOnce] = useOnce()
   // כמו במסך התלמידה (PostponeBox): "אחר" מחייב פירוט, והוא נשלח כ-reason_text (FIX67)
-  const ppValid = (!!ppReason && ppReason !== T.postponements.other) || !!ppText.trim()
+  const ppKind = kindOf(ppReason, me?.postpone_detail_kinds)
+  const ppValid = ((!!ppReason && ppReason !== T.postponements.other) || !!ppText.trim()) && formValid(ppKind, ppForm)
   const canChange = e.can_manage && e.status === 'published'
   const active = e.participants.filter((p: any) => !p.manually_excluded)
   const send = async (add: number[], rem: number[], reason: string) => {
@@ -222,7 +225,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       <div className="faint">{T.eventPage.activeCount(active.length)}</div>
       {adding && <AddStudents e={e} onClose={() => setAdding(false)} onSend={(ids, reason) => send(ids, [], reason)} />}
       {pp && (
-        <Modal title={T.eventPage.postponeTitle} onClose={() => { setPp(null); setPpText('') }}>
+        <Modal title={T.eventPage.postponeTitle} onClose={() => { setPp(null); setPpText(''); setPpForm(emptyForm) }}>
           <div className="stack">
             <div className="note">{T.eventPage.postponeNote}</div>
             <Field label={T.eventPage.postponeReason}>
@@ -232,9 +235,10 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
               </select>
             </Field>
             <Field label={T.eventPage.postponeText}><textarea value={ppText} onChange={(x) => setPpText(x.target.value)} /></Field>
+            <PostponeFields kind={ppKind} form={ppForm} onChange={setPpForm} />
             <button className="btn primary" disabled={!ppValid || ppBusy} onClick={() => ppOnce(async () => {
-              const body = { event_id: e.id, student_id: pp, reason: ppReason || null, reason_text: ppText.trim() || null }
-              if (await act(() => post('/me/postpone', body), T.eventPage.postponeSent)) { setPp(null); setPpText('') }
+              const body = { event_id: e.id, student_id: pp, reason: ppReason || null, reason_text: ppText.trim() || null, ...formPayload(ppKind, ppForm) }
+              if (await act(() => post('/me/postpone', body), T.eventPage.postponeSent)) { setPp(null); setPpText(''); setPpForm(emptyForm) }
             })}>{T.eventPage.send}</button>
           </div>
         </Modal>

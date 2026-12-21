@@ -18,6 +18,8 @@ const X = T.postponements
 const ROWS = [
   { id: 1, student: 'רחל לוי', event: 'מבחן א', event_id: 10, event_date: '2027-01-10', reason: 'מחלה', reason_text: null, status: 'pending', status_label: 'ממתינה', decision_note: null, urgent: true, by_secretary: false },
   { id: 2, student: 'שרה כהן', event: 'מבחן ב', event_id: 11, event_date: '2027-01-11', reason: 'אחר', reason_text: 'נסיעה', status: 'expired', status_label: 'לא טופלה', decision_note: null, urgent: false, by_secretary: true },
+  { id: 3, student: 'לאה גולד', event: 'מבחן ג', event_id: 12, event_date: '2027-01-12', reason: 'אירוע משפחתי', reason_text: null, status: 'rejected', status_label: 'נדחתה', decision_note: 'אין צורך', urgent: false, by_secretary: false,
+    details: { kind: 'family_event', simcha_type: 'wedding', date: '2027-01-12', kinship: 1 }, note: 'צריכה לנסוע מראש' },
 ]
 
 function setup() {
@@ -55,5 +57,15 @@ describe('בקשות דחייה אצל המרכזת', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true))
     const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!
     expect(JSON.parse(String(call[1]?.body))).toEqual({ approve: false, note: 'אין אישור' })
+  })
+
+  it('מציג למרכזת את פרטי השמחה, רמת הקרבה עם הדוגמאות וההערה', async () => {
+    setup()
+    expect(await screen.findByText('לאה גולד')).toBeTruthy()
+    const txt = screen.getByTestId('pp-view').textContent ?? ''
+    expect(txt).toContain(T.postponements.simchaTypes.wedding)
+    expect(txt).toContain(T.postponements.kinship[1].name)
+    expect(txt).toContain(T.postponements.kinship[1].examples)
+    expect(txt).toContain('צריכה לנסוע מראש')
   })
 })

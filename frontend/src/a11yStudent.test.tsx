@@ -68,7 +68,8 @@ describe('א. בקשת דחייה בחלונית: פוקוס והודעה', () =
     const msg = await screen.findByText('הבקשה נשלחה למרכזת')
     const live = msg.closest('[role=status],[role=alert],[aria-live]')
     expect(live, 'ההודעה לא באזור חי').not.toBeNull()
-    expect(screen.getByRole('dialog').contains(document.activeElement), 'הפוקוס נפל ל-body').toBe(true)
+    // אחרי השליחה נפתחת גם חלונית האישור (V5): הפוקוס בתוך אחת החלוניות
+    expect(screen.getAllByRole('dialog').some((d) => d.contains(document.activeElement)), 'הפוקוס נפל ל-body').toBe(true)
   })
 
   it('A3 ביטול הטופס מחזיר את הפוקוס לכפתור "בקשת דחייה"', () => {

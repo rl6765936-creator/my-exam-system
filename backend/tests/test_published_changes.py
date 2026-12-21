@@ -860,7 +860,8 @@ def _approved_postponement(db, e):
     """בקשת דחייה שאושרה בדרך האמיתית: "נדחה באישור" וחובת "דחייה מאושרת"."""
     from app.services import postponements as pp
     st = db.get(Student, sorted(participant_ids(e))[0])
-    r = pp.submit(db, e, st, "מחלה", None, db.query(User).filter_by(student_id=st.id).one())
+    r = pp.submit(db, e, st, "מחלה", None, db.query(User).filter_by(student_id=st.id).one(),
+                  details={"from": "2026-12-01"})
     db.commit()
     pp.decide(db, r, _user(db, "chana"), True, None)
     db.commit()
@@ -895,7 +896,7 @@ def test_a_new_postponement_can_be_submitted_after_the_exam_moved(client, as_, d
     assert _change(client, as_, "chana", e.id, _day(db)).status_code == 200
     db.expire_all()
     r2 = pp.submit(db, db.get(Event, e.id), db.get(Student, st.id), "מחלה", None,
-                   db.query(User).filter_by(student_id=st.id).one())
+                   db.query(User).filter_by(student_id=st.id).one(), details={"from": "2026-12-01"})
     assert r2.status == PostponeStatus.pending
 
 
@@ -984,7 +985,7 @@ def test_a_new_postponement_after_the_move_can_be_approved_again(client, as_, db
     assert _change(client, as_, "chana", e.id, _day(db)).status_code == 200
     db.expire_all()
     r2 = pp.submit(db, db.get(Event, e.id), db.get(Student, st.id), "מחלה", None,
-                   db.query(User).filter_by(student_id=st.id).one())
+                   db.query(User).filter_by(student_id=st.id).one(), details={"from": "2026-12-01"})
     db.commit()
     pp.decide(db, r2, _user(db, "chana"), True, None)
     db.commit()

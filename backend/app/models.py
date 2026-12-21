@@ -9,6 +9,7 @@ from sqlalchemy import (
     JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time,
     UniqueConstraint, false, text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym, validates
 
 from .clock import now
@@ -731,6 +732,8 @@ class PostponeRequest(Base):
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
     reason: Mapped[str] = mapped_column(String(200))
     reason_text: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict | None] = mapped_column(JSONB)  # פרטים לפי עילה (שמחה משפחתית, מחלה), V5: services/postpone_details
+    note: Mapped[str | None] = mapped_column(Text)  # "להוסיף למרכזת עוד משהו": אופציונלי לכל עילה (V5)
     submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # מזכירה שהגישה בשם התלמידה
     status: Mapped[PostponeStatus] = mapped_column(E(PostponeStatus), default=PostponeStatus.pending)
     urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # הוגשה קרוב למבחן (F2)

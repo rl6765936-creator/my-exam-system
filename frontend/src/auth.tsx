@@ -19,6 +19,8 @@ export type Me = {
   student?: any
   secretary_phone: string
   postpone_reasons: string[]
+  /** תווית עילה ← סוג פרטים (family_event / illness), מהשרת */
+  postpone_detail_kinds?: Record<string, string>
   /** ניתוק אחרי חוסר פעילות, בדקות. רק לתלמידה (החלטה 92). */
   idle_logout_minutes?: number | null
   /** נכנסה עם סיסמה זמנית: חובה להחליף לפני כל דבר אחר (משימה 107). */

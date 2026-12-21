@@ -881,6 +881,33 @@ export const T = {
     rejectReason: 'נימוק (חובה, מוצג לתלמידה)',
     approved: 'אושר',
     rejected: 'נדחה',
+    // פרטים לפי עילה והערה למרכזת (V5, החלטה 1591). המיפוי מתווית עילה לסוג פרטים מגיע מהשרת (detail_kinds)
+    note: 'להוסיף למרכזת עוד משהו',
+    noteHint: 'לא חובה',
+    noteTooLong: 'ההערה ארוכה מדי (עד 500 תווים)',
+    noteLabel: 'הערה',
+    simchaType: 'איזו שמחה?',
+    simchaTypes: { wedding: 'חתונה', brit: 'ברית', bar_mitzvah: 'בר מצווה', bat_mitzvah: 'בת מצווה', other: 'אחר' } as Record<string, string>,
+    simchaOther: 'איזו שמחה? (בקצרה)',
+    simchaDate: 'תאריך השמחה',
+    kinshipLabel: 'מידת הקרבה',
+    // שם הרמה, והדוגמאות מתחתיו (הרמה נשמרת כקוד 1..4)
+    kinship: {
+      1: { name: 'קרבה ראשונה', examples: 'הורים, סבא וסבתא, אחים ואחיות' },
+      2: { name: 'קרבה שנייה', examples: 'דודים ודודות, אחיינים ואחייניות' },
+      3: { name: 'קרבה שלישית', examples: 'בני ובנות דודים' },
+      4: { name: 'קרבה רביעית', examples: 'שכנה או חברה' },
+    } as Record<number, { name: string; examples: string }>,
+    illFrom: 'מתאריך',
+    illTo: 'עד תאריך',
+    illHint: 'באילו ימים לא הרגשת טוב? (עד תאריך: רק אם יותר מיום אחד)',
+    detailsLabel: 'פרטים',
+    simchaShort: (type: string, date: string) => `${type}, ${date}`,
+    illShort: (from: string, to?: string | null) => (to && to !== from ? `חולה ${from} עד ${to}` : `חולה ${from}`),
+    noteShort: (n: string) => `הערה: ${n}`,
+    sentTitle: 'הבקשה נשלחה',
+    sentBody: 'יום השלמה עוד לא נקבע. כשהמרכזת תאשר את הבקשה תקבלי הודעה. עד אז באחריותך לבדוק במערכת מה התקדם.',
+    sentOk: 'הבנתי',
   },
   // בקשות אישור על התנגשות (E4, #154)
   approvals: {

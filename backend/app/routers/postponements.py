@@ -37,6 +37,8 @@ class PostponeIn(BaseModel):
     reason: str | None = None  # מהרשימה (postponement.reasons), או "אחר" עם טקסט חופשי
     reason_text: str | None = None
     student_id: int | None = None
+    details: dict | None = None  # לפי העילה (services/postpone_details): שמחה משפחתית, מחלה
+    note: str | None = None  # "להוסיף למרכזת עוד משהו", עד 500 תווים
 
 
 @student_router.post("/postpone")
@@ -45,7 +47,7 @@ def submit(body: PostponeIn, user: User = Depends(STUDENT), db: Session = Depend
     e = db.get(Event, body.event_id)
     if e is None:
         raise HTTPException(404, "לא נמצא")
-    r = pp.submit(db, e, st, body.reason, body.reason_text, user)
+    r = pp.submit(db, e, st, body.reason, body.reason_text, user, details=body.details, note=body.note)
     db.commit()
     return {"id": r.id, "status": r.status.value, "urgent": r.urgent, "message": pp.WAITING_MESSAGE}
 
@@ -121,6 +123,7 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
                                 and secretary_allowed(db, appr, SECRETARY_POSTPONE))
         out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
+                    "details": r.details, "note": r.note,
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
                     "decision_note": r.decision_note, "urgent": r.urgent,
                     "by_secretary": r.submitted_by_id is not None,

@@ -45,7 +45,7 @@ describe('בקשת דחייה בחלונית המבחן', () => {
     const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
     fireEvent.click(screen.getByRole('button', { name: 'אחר' }))
     expect(send.disabled).toBe(true)
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'נסיעה משפחתית' } })
+    fireEvent.change(screen.getByLabelText(X.freeText), { target: { value: 'נסיעה משפחתית' } })
     expect(send.disabled).toBe(false)
   })
 
@@ -89,5 +89,94 @@ describe('בקשת דחייה בחלונית המבחן', () => {
   it('אחרי ביטול הכפתור חוזר', () => {
     setup({ ...free, request: { id: 5, status: 'cancelled', reason: 'מחלה' } })
     expect(screen.getByRole('button', { name: X.button })).toBeTruthy()
+  })
+
+  describe('פרטים לפי עילה והערה (V5)', () => {
+    const kinds = { 'שמחה משפחתית': 'family_event', 'אירוע משפחתי': 'family_event', 'מחלה': 'illness' }
+    const withKinds: PostponeState = { ...free, detail_kinds: kinds }
+
+    function open(reasons: string[]) {
+      const fetchMock = vi.fn(async () => json({ id: 5, status: 'pending', message: 'עד שתתקבל תשובה, המבחן מתקיים במועדו' }))
+      vi.stubGlobal('fetch', fetchMock)
+      const reload = vi.fn()
+      render(<MemoryRouter><ToastProvider><PostponeBox eventId={9} state={withKinds} reasons={reasons} reload={reload} /></ToastProvider></MemoryRouter>)
+      fireEvent.click(screen.getByRole('button', { name: X.button }))
+      return { fetchMock, reload }
+    }
+    const body = (fetchMock: ReturnType<typeof vi.fn>) => JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+
+    it('שמחה משפחתית: חובה סוג, תאריך וקרבה (עם דוגמאות), וההערה אופציונלית', async () => {
+      const { fetchMock } = open(['שמחה משפחתית', 'אחר'])
+      fireEvent.click(screen.getByRole('button', { name: 'שמחה משפחתית' }))
+      const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
+      expect(screen.getByTestId('pp-family')).toBeTruthy()
+      expect(send.disabled).toBe(true)
+      // ארבע רמות, כל אחת עם הדוגמאות שלה
+      for (const n of [1, 2, 3, 4]) expect(screen.getByRole('button', { name: new RegExp(X.kinship[n].name) }).textContent).toContain(X.kinship[n].examples)
+      fireEvent.click(screen.getByRole('button', { name: X.simchaTypes.wedding }))
+      fireEvent.change(screen.getByLabelText(X.simchaDate), { target: { value: '2027-01-12' } })
+      expect(send.disabled).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(X.kinship[2].name) }))
+      expect(send.disabled).toBe(false)
+      fireEvent.change(screen.getByLabelText(new RegExp(X.note)), { target: { value: 'עוד מבחן ביום אחרי' } })
+      fireEvent.click(send)
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+      expect(body(fetchMock)).toEqual({ event_id: 9, reason: 'שמחה משפחתית', reason_text: null,
+        details: { simcha_type: 'wedding', date: '2027-01-12', kinship: 2 }, note: 'עוד מבחן ביום אחרי' })
+    })
+
+    it('התווית "אירוע משפחתי" מתנהגת אותו דבר, ו"אחר" בסוג השמחה מחייב טקסט קצר', () => {
+      open(['אירוע משפחתי'])
+      fireEvent.click(screen.getByRole('button', { name: 'אירוע משפחתי' }))
+      fireEvent.click(screen.getByRole('button', { name: X.simchaTypes.other }))
+      fireEvent.change(screen.getByLabelText(X.simchaDate), { target: { value: '2027-01-12' } })
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(X.kinship[1].name) }))
+      const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
+      expect(send.disabled).toBe(true)
+      fireEvent.change(screen.getByLabelText(X.simchaOther), { target: { value: 'אירוסין' } })
+      expect(send.disabled).toBe(false)
+    })
+
+    it('מחלה: חובה "מתאריך", "עד תאריך" אופציונלי ולא לפני "מתאריך"', async () => {
+      const { fetchMock } = open(['מחלה', 'אחר'])
+      fireEvent.click(screen.getByRole('button', { name: 'מחלה' }))
+      const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
+      expect(screen.getByTestId('pp-illness')).toBeTruthy()
+      expect(send.disabled).toBe(true)
+      fireEvent.change(screen.getByLabelText(X.illFrom), { target: { value: '2027-01-05' } })
+      expect(send.disabled).toBe(false)
+      fireEvent.change(screen.getByLabelText(X.illTo), { target: { value: '2027-01-03' } })
+      expect(send.disabled).toBe(true)
+      fireEvent.change(screen.getByLabelText(X.illTo), { target: { value: '2027-01-07' } })
+      fireEvent.click(send)
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+      expect(body(fetchMock).details).toEqual({ from: '2027-01-05', to: '2027-01-07' })
+      expect(body(fetchMock).note).toBeUndefined()
+    })
+
+    it('עילה אחרת: בלי שדות חובה, רק הערה אופציונלית', () => {
+      open(['מחלה', 'התנגשות עם מבחן אחר'])
+      fireEvent.click(screen.getByRole('button', { name: 'התנגשות עם מבחן אחר' }))
+      expect(screen.queryByTestId('pp-family')).toBeNull()
+      expect(screen.queryByTestId('pp-illness')).toBeNull()
+      expect((screen.getByRole('button', { name: X.send }) as HTMLButtonElement).disabled).toBe(false)
+      expect(screen.getByLabelText(new RegExp(X.note))).toBeTruthy()
+    })
+
+    it('אחרי שליחה מוצלחת נפתחת חלונית "הבקשה נשלחה" עם הטקסט וכפתור "הבנתי"', async () => {
+      open(['התנגשות עם מבחן אחר'])
+      fireEvent.click(screen.getByRole('button', { name: 'התנגשות עם מבחן אחר' }))
+      fireEvent.click(screen.getByRole('button', { name: X.send }))
+      const dlg = await screen.findByRole('dialog', { name: X.sentTitle })
+      expect(dlg.textContent).toContain(X.sentBody)
+      fireEvent.click(screen.getByRole('button', { name: X.sentOk }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('בקשה ממתינה מציגה את הפרטים וההערה', () => {
+      setup({ ...free, show_button: false, can_submit: false, request: { id: 5, status: 'pending', reason: 'מחלה',
+        details: { kind: 'illness', from: '2027-01-05' }, note: 'הערה שלי' } })
+      expect(screen.getByTestId('pp-view').textContent).toContain('הערה שלי')
+    })
   })
 })
