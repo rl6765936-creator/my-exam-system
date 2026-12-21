@@ -4,7 +4,7 @@ import { ApiError, errorText } from '../api'
 import { useAuth } from '../auth'
 import { T } from '../texts'
 import HealthStatus from '../components/HealthStatus'
-import { Field, Icon } from '../ui'
+import '../design-login.css'
 
 // משתמשות הדמו (נוצרות ב-seed). הסיסמה של כולן: demo1234 אלא אם הוגדר אחרת בשרת.
 const DEMO: [string, string][] = T.login.demoUsers
@@ -34,62 +34,44 @@ export default function Login() {
   }
 
   return (
-    <div className="login">
-      <div className="login-art">
-        <div>
-          <div className="stamp" style={{ color: 'var(--marker)', marginBottom: 26 }}>{T.login.prototype}</div>
-          <h1>{T.login.heroLine1}<br />{T.login.heroLine2}</h1>
-          <p style={{ fontSize: 21, maxWidth: 520, marginTop: 18, opacity: 0.9 }}>
-            {T.login.heroText}
-          </p>
-        </div>
-        <svg viewBox="0 0 420 210" width="420" aria-hidden style={{ opacity: 0.95 }}>
-          {Array.from({ length: 7 }).map((_, i) => (
-            <g key={i} transform={`translate(${i * 58},0)`}>
-              <rect x="2" y="2" width="52" height="200" fill="none" stroke="#eef2e8" strokeWidth="2" />
-              <rect x="2" y="2" width="52" height="26" fill="#eef2e8" opacity=".18" />
-              {i === 1 && <rect x="8" y="44" width="40" height="34" fill="#f2d64b" stroke="#1d2620" strokeWidth="2" />}
-              {i === 3 && <rect x="8" y="90" width="40" height="34" fill="#f3f4ec" stroke="#1d2620" strokeWidth="2" />}
-              {i === 4 && <path d="M2 30 L54 82 M2 60 L54 112 M2 90 L54 142" stroke="#a8382a" strokeWidth="3" opacity=".7" />}
-              {i === 5 && <rect x="8" y="140" width="40" height="34" fill="none" stroke="#f2d64b" strokeWidth="2" strokeDasharray="5 4" />}
-            </g>
-          ))}
-        </svg>
-      </div>
-      <div className="login-form">
-        <div className="card stack">
-          <h2>{T.login.title}</h2>
-          <HealthStatus />
-          <form className="stack" onSubmit={submit}>
-            <Field label={T.login.userLabel} hint={T.login.userHint}>
-              <input type="text" value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" />
-            </Field>
-            <Field label={T.login.password}>
-              <input type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" />
-            </Field>
+    <div className="dl-login">
+      <section className="dl-art d-paper">
+        <div className="d-margin-line" />
+        <div className="dl-eyebrow">{T.login.eyebrow}</div>
+        <h2 className="dl-hero">{T.login.heroLine1}<br /><span className="d-mark">{T.login.heroLine2}</span></h2>
+        <p className="dl-hero-text">{T.login.heroText}</p>
+      </section>
+      <section className="dl-form">
+        <h1>{T.login.title}</h1>
+        <form onSubmit={submit} className="dl-fields">
+          <label htmlFor="login-user" className="dl-label dl-label-hint">{T.login.userLabel}</label>
+          <div id="login-user-hint" className="dl-hint">{T.login.userHint}</div>
+          <input id="login-user" className="d-field" type="text" value={u} onChange={(e) => setU(e.target.value)} autoFocus autoComplete="username" aria-describedby="login-user-hint" style={{ marginBottom: 16 }} />
+          <label htmlFor="login-pass" className="dl-label">{T.login.password}</label>
+          <input id="login-pass" className="d-field" type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" />
+          <div className="dl-err" aria-live="polite">
             {err && (
-              <div className="note bad row top" role="alert">
-                <Icon name="lock" /> <span>{locked && <b>{T.auth.locked}. </b>}{err}</span>
-              </div>
+              <div role="alert">{locked && <b>{T.auth.locked}. </b>}{err}</div>
             )}
-            <button className="btn primary big" disabled={busy || !u || !p}>{T.login.submit}</button>
-          </form>
-          <div className="row spread">
-            <Link to="/forgot-password">{T.auth.forgot}</Link>
-            <span className="faint">{T.auth.studentForgot}</span>
           </div>
-          <div>
-            <div className="faint" style={{ marginBottom: 6 }}>{T.login.demoHint}</div>
-            <div className="demo-users">
-              {DEMO.map(([name, label]) => (
-                <button key={name} type="button" onClick={() => { setU(name); setP('demo1234'); submit(undefined, name, 'demo1234') }}>
-                  {label}
-                </button>
-              ))}
-            </div>
+          <button className="d-btn dl-submit" disabled={busy || !u || !p}>{T.login.submit}</button>
+        </form>
+        <Link to="/forgot-password" className="d-link dl-forgot">{T.auth.forgot}</Link>
+        <div className="dl-extra">
+        <HealthStatus />
+        <div className="d-note dl-forgot-note">{T.auth.studentForgot}</div>
+        <details className="dl-demo">
+          <summary>{T.login.demoHint}</summary>
+          <div className="dl-demo-users">
+            {DEMO.map(([name, label]) => (
+              <button key={name} type="button" onClick={() => { setU(name); setP('demo1234'); submit(undefined, name, 'demo1234') }}>
+                {label}
+              </button>
+            ))}
           </div>
+        </details>
         </div>
-      </div>
+      </section>
     </div>
   )
 }

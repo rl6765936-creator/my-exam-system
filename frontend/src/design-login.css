@@ -1,0 +1,27 @@
+/* מסך הכניסה - לפי "1 · כניסה למערכת" (1280x800). ערכים מה-HTML של הדמות. */
+.dl-login { min-height: 100vh; display: flex; direction: rtl; font-family: var(--d-font); color: var(--d-ink); background: #EEEBE3; }
+.dl-art { flex: 1; position: relative; box-sizing: border-box; padding: 96px 110px 80px 80px; display: flex; flex-direction: column; }
+.dl-art .d-margin-line { right: 72px; }
+.dl-eyebrow { line-height: 22px; font-size: 15px; letter-spacing: 2px; color: var(--d-text-3); }
+.dl-art .dl-hero { margin: 18px 0 0; font-family: var(--d-serif); font-size: 70px; font-weight: 700; line-height: 1.05; color: var(--d-ink); }
+.dl-hero-text { font-size: 19px; line-height: 1.7; color: var(--d-text-2); max-width: 540px; margin: 26px 0 0; }
+.dl-form { width: 460px; flex: none; box-sizing: border-box; padding: 0 60px; display: flex; flex-direction: column; justify-content: center; position: relative; background: var(--d-white); border-right: 1px solid #DDD8CC; }
+.dl-form h1 { margin: 0 0 28px; line-height: 44px; font-family: var(--d-font); font-size: 30px; font-weight: 700; color: var(--d-ink); }
+.dl-extra { position: absolute; left: 60px; right: 60px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; }
+.dl-extra [role="status"] { font-size: 13px; color: var(--d-text-3); }
+.dl-fields { display: flex; flex-direction: column; margin: 0; }
+.dl-label { line-height: 22px; font-size: 15px; font-weight: 500; margin-bottom: 6px; color: var(--d-ink); }
+.dl-label-hint { margin-bottom: 4px; }
+.dl-hint { line-height: 19px; font-size: 13px; color: var(--d-text-3); margin-bottom: 6px; }
+.dl-form input.d-field { width: 100%; height: var(--d-field-h); box-sizing: border-box; padding: 0 14px; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); font-size: 16px; color: var(--d-ink); box-shadow: none; }
+.dl-form input.d-field:focus { outline: 2px solid var(--d-blue); outline-offset: 2px; box-shadow: none; }
+.dl-err { min-height: 24px; font-size: 14px; color: var(--d-error); margin-top: 6px; }
+.dl-submit { width: 100%; min-height: 48px; font-size: 16px; }
+.dl-forgot { text-underline-offset: 1px; align-self: flex-start; margin-top: 8px; }
+.dl-forgot-note { margin: 0; }
+.dl-demo { margin: 0; font-size: 13px; color: var(--d-text-3); }
+.dl-demo summary { cursor: pointer; min-height: 32px; }
+.dl-demo-users { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 6px; }
+.dl-demo-users button { text-align: right; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); color: var(--d-ink); font: inherit; font-size: 13px; padding: 5px 10px; min-height: 32px; cursor: pointer; }
+.dl-demo-users button:hover { background: var(--d-hover-2); }
+.dl-demo summary:focus-visible, .dl-demo-users button:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
