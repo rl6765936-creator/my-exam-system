@@ -75,14 +75,15 @@ body:has(.staff-ui) { background: var(--d-paper); }
 .staff-ui .d-brand b { font-family: var(--d-serif); }
 
 /* ---------- סרגל צד: אותו מבנה כמו אצל התלמידה, עם כותרות קטעים שקטות ---------- */
-.staff-ui .d-side { overflow-y: auto; height: 100vh; position: sticky; top: 0; }
+.staff-ui .d-side { overflow: hidden; height: 100vh; position: sticky; top: 0; }
 .staff-ui .d-brand { padding-bottom: 18px; }
-.staff-ui .d-nav { min-height: 42px; font-size: 15px; flex: none; }
-.staff-ui .d-sidenav { flex: 1; min-height: 0; }
+.staff-ui .d-nav { min-height: 38px; font-size: 15px; flex: none; }
+.staff-ui .d-sidenav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .staff-ui .d-sidenav .nav-sec { padding: 14px 16px 4px; font-size: 12px; font-weight: 500; letter-spacing: .04em; color: var(--d-text-3); }
 .staff-ui .d-nav .d-badge { min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 10px; font-size: 12px; line-height: 1; }
-.staff-ui .d-user { flex: none; position: sticky; bottom: 0; background: var(--d-paper); }
+.staff-ui .d-user { flex: none; margin-top: 0; }
 .staff-ui .d-user-sub { line-height: 1.3; }
+.staff-ui .d-nav-on, .staff-ui .d-nav-on:hover, .staff-ui .d-nav.active { background: var(--d-white); }
 .staff-ui .d-topbar { top: 22px; }
 
 /* ---------- הדף הלבן (st-sheet): כמו הלוח של התלמידה ---------- */
@@ -236,3 +237,8 @@ a.st-tile:hover { border-color: var(--d-blue); }
 .st-list-foot { margin-top: auto; padding: 16px 28px 20px; font-size: 13px; line-height: 1.6; color: var(--d-text-3); border-top: 1px solid #EEF1F7; }
 .st-list-empty { padding: 18px 28px; font-size: 14px; color: var(--d-text-3); border-top: 1px solid #EEF1F7; }
 .st-status-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.st-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.st-home > * + .banner, .st-home .banner, .st-home .note { margin-bottom: 14px; }
+.st-home .st-table b { font-weight: 500; }
+.st-section-h .st-link { font-weight: 400; margin-left: 0; }
+.staff-ui .hdate .greg { display: inline; font-family: var(--d-font); font-size: 13px; color: var(--d-text-3); }

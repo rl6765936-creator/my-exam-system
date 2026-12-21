@@ -1075,6 +1075,8 @@ export const T = {
   },
   // מסך הבית של המרכזת (CoordinatorHome)
   coordinatorHome: {
+    tiles: { pending: 'ממתינות לטיפול', urgent: 'דחופות', upcoming: 'מבחנים קרובים', updates: 'עדכונים חדשים' },
+    cols: { request: 'בקשה', type: 'סוג', due: 'מועד' },
     typeLabels: {
       approval: 'אישור התנגשות', postpone: 'בקשת דחייה', eligibility: 'בקשות השלמה',
       eligibility_in_person: 'בקשות השלמה – להגיע אלייך', makeup_change: 'החלפת יום השלמה', draft: 'מועד לא סופי', missing_form: 'טופס השלמה', import_clash: 'התנגשות מהלוח המיובא',
