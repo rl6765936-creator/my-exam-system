@@ -530,18 +530,24 @@ def half_time_passed(req: ApprovalRequest) -> bool:
     return now() >= _half_time(req)
 
 
-def secretary_may_approve(db: Session, req: ApprovalRequest, allowed: dict[int, bool] | None = None) -> bool:
-    """הבקשה פתוחה, וכל מרכזת שעוד לא ענתה בה התירה למזכירות לאשר בשמה סוג בקשה כזה (R2, #241, ט60).
-    מרכזת שלא התירה – רק תפקיד-על מאשרת במקומה (services/super_role). המזכירה מאשרת מיד, בלי לחכות לתזכורת.
+def secretary_votes(db: Session, req: ApprovalRequest,
+                    allowed: dict[int, bool] | None = None) -> list[ApprovalDecision]:
+    """הקולות הפתוחים שהמזכירה רשאית לאשר: של מרכזת שהתירה למזכירות לאשר בשמה סוג בקשה כזה (R2, #241, ט60).
+    בקשה שממתינה לכמה מרכזות: רק הקולות של מי שהתירה. השאר נשארים פתוחים, והמרכזות מאשרות בעצמן (תשובות
+    המרכזות 20.12, ט890; החלטה 1350). מרכזת שלא התירה – רק היא או תפקיד-על (services/super_role).
     ההגדרה של המאשרת המקורית חלה גם כשמחליפה עונה במקומה (החלטה 890).
     allowed = secretary_allowed_for(db, reqs) שחושב מראש לרשימה שלמה (FIX75)."""
     if req.status != RequestStatus.pending:
-        return False
-    open_votes = [v for v in req.decisions if v.decision is None]
+        return []
     allowed = allowed or {}
-    return bool(open_votes) and all(
-        allowed[v.approver_id] if v.approver_id in allowed else secretary_allowed(db, v.approver, SECRETARY_CONFLICT)
-        for v in open_votes)
+    return [v for v in req.decisions if v.decision is None and (
+        allowed[v.approver_id] if v.approver_id in allowed else secretary_allowed(db, v.approver, SECRETARY_CONFLICT))]
+
+
+def secretary_may_approve(db: Session, req: ApprovalRequest, allowed: dict[int, bool] | None = None) -> bool:
+    """יש בבקשה הפתוחה לפחות קול אחד שהמזכירה רשאית לאשר (`secretary_votes`). המזכירה מאשרת מיד, בלי
+    לחכות לתזכורת."""
+    return bool(secretary_votes(db, req, allowed))
 
 
 def secretary_allowed_for(db: Session, reqs: list[ApprovalRequest]) -> dict[int, bool]:
@@ -687,15 +693,18 @@ def vote(db: Session, req: ApprovalRequest, user: User, decision: str, note: str
 
 def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: str,
                        note: str | None) -> ApprovalRequest:
-    """המזכירה מאשרת בשם מרכזת שהתירה זאת בהגדרות שלה (R2, ט60; החלטה 505): כל הקולות הפתוחים, כל אחד נרשם בנפרד בהיסטוריה –
-    מי אישרה (המזכירה) ובשם מי (המרכזת). דחייה – רק המרכזת עצמה. בלי commit."""
+    """המזכירה מאשרת בשם המרכזות שהתירו זאת בהגדרות שלהן (R2, ט60; החלטה 505): רק הקולות שלהן
+    (`secretary_votes`), כל אחד נרשם בנפרד בהיסטוריה – מי אישרה (המזכירה) ובשם מי (המרכזת), וכל מרכזת מקבלת
+    הודעה. הקולות של מי שלא התירה נשארים פתוחים, והבקשה מתבצעת רק כשכל הקולות אושרו (ט890; החלטה 1350).
+    דחייה – רק המרכזת עצמה. בלי commit."""
     if decision != "approved":
         forbid("המזכירות יכולות רק לאשר במקום מרכזת שלא ענתה. דחייה – רק המרכזת")
-    if not secretary_may_approve(db, req):
+    votes = secretary_votes(db, req)
+    if not votes:
         forbid("המרכזת לא התירה למזכירות לאשר בשמה בקשה כזו")
     note = (note or "").strip() or None
     t = now()
-    for v in [v for v in req.decisions if v.decision is None]:
+    for v in votes:
         v.decision, v.note, v.decided_at, v.recorded_by_id = "approved", note, t, user.id
         coordinator = db.get(User, v.acting_id or v.approver_id)  # מי שהקול חיכה לה (המאשרת או המחליפה)
         record(db, "approval", req.id, "אישור של המזכירות במקום המרכזת", actor=v.approver, typed_by=user,
@@ -704,7 +713,8 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
                f"{user.full_name} אישרה במקומך את בקשת האישור: {req.event.title}",
                body="בהתאם להגדרה שלך, המזכירות רשאיות לאשר בשמך בקשות כאלה", link=request_link(req),
                ref_type="approval", ref_id=req.id)
-    execute(db, req, user)
+    if _all_approved(req):
+        execute(db, req, user)
     db.flush()
     return req
 
@@ -984,7 +994,7 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None, *
         "event": {"id": e.id, "title": e.title, "date": e.date.isoformat(), "time": e.time.strftime("%H:%M"),
                   "status": e.status.value},
         "requester": _person(req.requester), "approvers": approvers, "clashes": clashes,
-        "can_vote": False, "can_cancel": False, "approve_only": False,
+        "can_vote": False, "can_cancel": False, "approve_only": False, "secretary_on_behalf": [],
     }
     if req.kind == RequestKind.chain:
         from . import chain
@@ -996,8 +1006,10 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None, *
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
         out["can_cancel"] = can_cancel(db, viewer, req, scope=scope)
-        if not out["can_vote"] and can_secretary_vote(db, viewer, req, allowed):
+        if not out["can_vote"] and is_secretary(viewer) and (votes := secretary_votes(db, req, allowed)):
             out["can_vote"] = out["approve_only"] = True  # מזכירה: רק אישור, במקום מרכזת שלא ענתה
+            # על אילו מרכזות האישור חל. מי שלא ברשימה – מאשרת בעצמה (ט890, החלטה 1350)
+            out["secretary_on_behalf"] = [v.approver.full_name for v in votes]
     return out
 
 
