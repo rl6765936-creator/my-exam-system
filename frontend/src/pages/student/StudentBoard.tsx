@@ -16,6 +16,9 @@ import {
 const B = T.student.board
 const isSat = (d: string) => parse(d).getDay() === 6
 const MAX_CHIPS = 2
+/** זוהר עדין סביב אירוע חדש או שהוזז: דקה אחת מהרגע שהלוח מוצג (טיימר אחד לכל הלוח), ואז דועך. */
+const GLOW_MS = 60_000
+const fresh = (it: BoardItem) => it.is_new || it.moved
 
 type PrintMode = 'week' | 'month' | 'all'
 
@@ -46,7 +49,7 @@ export function BoardLine({ it, onOpen, showSpec }: { it: BoardItem; onOpen: (it
   return (
     <button className="v5-line" onClick={() => onOpen(it)} data-kind={it.kind} data-type={it.type}>
       <span className="v5-tm">{it.time}</span>
-      <span className={'v5-nm mkr-' + mark}>{it.title}</span>
+      <span className={'v5-nm mkr-' + mark + (fresh(it) ? ' v5-fresh' : '')}>{it.title}</span>
       {/* בהדפסה: מילת הסוג, כדי שהלוח יהיה קריא גם בשחור-לבן */}
       <span className="print-only small-tag"> ({it.type_label})</span>
       <Flags it={it} showSpec={showSpec} />
@@ -59,7 +62,7 @@ function MonthChip({ it, onOpen }: { it: BoardItem; onOpen: (it: BoardItem) => v
   const mark = markOf(it)
   const text = it.kind === 'holiday' ? it.title : it.kind === 'makeup_general' ? `${B.generalMakeup} ${it.time}` : `${it.time} ${it.title}`
   return (
-    <button className={'v5-chip' + (it.kind === 'holiday' ? ' v5-hol' : '')} title={it.title} onClick={() => onOpen(it)}
+    <button className={'v5-chip' + (it.kind === 'holiday' ? ' v5-hol' : '') + (fresh(it) ? ' v5-fresh' : '')} title={it.title} onClick={() => onOpen(it)}
       data-kind={it.kind} data-type={it.type}>
       <span className={'v5-nm mkr-' + mark}>{text}</span>
       <span className="print-only small-tag"> ({it.type_label})</span>
@@ -119,6 +122,11 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen, dut
   const [view, setView] = useState<View>('week')
   const [anchor, setAnchor] = useState(() => clampToYear(today, year))
   const [printing, setPrinting] = useState<{ mode: PrintMode; view: View; anchor: string } | null>(null)
+  const [glow, setGlow] = useState(true)
+  useEffect(() => {
+    const t = setTimeout(() => setGlow(false), GLOW_MS)
+    return () => clearTimeout(t)
+  }, [])
   const filter = useMenu()
   const print = useMenu()
   const panelId = useId()
@@ -234,7 +242,7 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen, dut
   }
 
   return (
-    <section className={'v5 stack-sm' + (printing?.mode === 'all' ? ' v5-printing-all' : '')}>
+    <section className={'v5 stack-sm' + (glow ? ' v5-glow' : '') + (printing?.mode === 'all' ? ' v5-printing-all' : '')}>
       {student && (
         <div className="print-only print-header" data-testid="print-header">
           <h1>{student.name}</h1>

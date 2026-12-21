@@ -10,6 +10,8 @@ import type { BoardData, BoardItem } from './board'
 import { canNext, canPrev, hebMonthRange, inTab, move } from './board'
 import { EventDetails, StudentCalendar } from './StudentBoard'
 import StudentHome from './StudentHome'
+import boardCss from '../../design-board-v5.css?raw'
+import { act } from '@testing-library/react'
 
 afterEach(() => {
   cleanup()
@@ -428,5 +430,45 @@ describe('תגיות "חדש" ו"הוזז" (S2 #168)', () => {
     render(<EventDetails e={ev({ id: 12, title: 'מבחן שהוזז', moved: true })} />)
     expect(screen.getByText('הוזז')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/במקור|היה אמור/)
+  })
+})
+
+describe('זוהר לאירוע חדש או שהוזז (דקה)', () => {
+  const items = [ev({ id: 21, title: 'מבחן חדש', is_new: true }), ev({ id: 22, title: 'מבחן שהוזז', moved: true, time: '10:00' }), ev({ id: 23, title: 'מבחן רגיל', time: '11:00' }),
+    ev({ id: 24, title: 'חדש בשבוע הבא', is_new: true, date: '2027-01-20' })]
+
+  it('הקלאס קיים בהתחלה רק על חדש והוזז, ומוסר אחרי 60 שניות; התגית נשארת', () => {
+    vi.useFakeTimers()
+    renderCalendar(items)
+    const root = document.querySelector('section.v5')!
+    expect(root.className).toContain('v5-glow')
+    expect(screen.getByText('מבחן חדש').className).toContain('v5-fresh')
+    expect(screen.getByText('מבחן שהוזז').className).toContain('v5-fresh')
+    expect(screen.getByText('מבחן רגיל').className).not.toContain('v5-fresh')
+    act(() => { vi.advanceTimersByTime(59_000) })
+    expect(root.className).toContain('v5-glow')
+    act(() => { vi.advanceTimersByTime(1_500) })
+    expect(root.className).not.toContain('v5-glow')
+    expect(screen.getByText('חדש')).toBeTruthy()
+  })
+
+  it('המעבר לשבוע או לחודש בתוך הדקה: האירועים החדשים בתצוגה החדשה עדיין זוהרים, ובחודש גם השבבים', () => {
+    vi.useFakeTimers()
+    renderCalendar(items)
+    act(() => { vi.advanceTimersByTime(30_000) })
+    fireEvent.click(screen.getByRole('button', { name: 'הבא' }))
+    expect(screen.getByText('חדש בשבוע הבא').className).toContain('v5-fresh')
+    fireEvent.click(screen.getByRole('tab', { name: 'חודש' }))
+    expect(screen.getByText(/09:00 מבחן חדש/).closest('button')!.className).toContain('v5-fresh')
+    act(() => { vi.advanceTimersByTime(30_500) })
+    expect(document.querySelector('section.v5')!.className).not.toContain('v5-glow')
+  })
+
+  it('בהדפסה אין זוהר, ובתנועה מופחתת יש מסגרת קבועה בלי אנימציה', () => {
+    const print = boardCss.slice(boardCss.lastIndexOf('@media print'))
+    expect(print).toContain('.v5-fresh::after { display: none !important; }')
+    const reduced = boardCss.slice(boardCss.indexOf('prefers-reduced-motion'))
+    expect(reduced).toContain('animation: none')
+    expect(reduced).toContain('border: 2px solid')
   })
 })

@@ -132,3 +132,13 @@
 .v5-filter-menu { min-width: 300px; max-width: 340px; white-space: normal; }
 .v5-menu-hint { margin: 4px 8px 6px; font-size: 13px; line-height: 1.5; color: var(--d-text-3); }
 .v5-menu-items { display: flex; flex-direction: column; }
+
+/* זוהר לדקה סביב אירוע חדש או שהוזז: הילה צהובה עם פעימה איטית, ואז דועך; התגית נשארת. לא בהדפסה */
+.v5-fresh { position: relative; }
+.v5-fresh::after { content: ''; position: absolute; inset: -3px -4px; border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity 2.5s ease; box-shadow: 0 0 10px 3px rgba(255, 204, 26, .85); }
+.v5-glow .v5-fresh::after { opacity: 1; animation: v5-pulse 2.6s ease-in-out infinite; }
+@keyframes v5-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+@media (prefers-reduced-motion: reduce) {
+  .v5-glow .v5-fresh::after { animation: none; box-shadow: none; border: 2px solid var(--d-yellow); }
+}
+@media print { .v5-fresh::after { display: none !important; } }
