@@ -3058,6 +3058,11 @@ export interface components {
             blocked_after: number;
             /** Blocked Before */
             blocked_before: number;
+            /**
+             * Can Move
+             * @default false
+             */
+            can_move: boolean;
             /** Color */
             color: string | null;
             /** Date */
