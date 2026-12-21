@@ -237,6 +237,12 @@ def _manage(db: Session, user: User, e: Event) -> User | None:
     return user if user.id != e.owner_id else None
 
 
+def _acting(db: Session, user: User, e: Event) -> tuple[User, User | None]:
+    """(בשם מי נרשם השינוי, מי הקלידה – רק כשזו מישהי אחרת), החלטות 535, 1580."""
+    actor = acting_for(db, user, e)
+    return actor, user if user.id != actor.id else None
+
+
 @router.get("/events/{eid}")
 def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     e = _get_event(db, eid, with_students=True)
@@ -353,9 +359,8 @@ def edit_after_publish(eid: int, body: DetailsIn, user: User = Depends(require_r
     if body.model_extra:
         event_edit.not_editable_error(body.model_extra)
     sent = {f: getattr(body, f) for f in body.model_fields_set if f != "notify_students"}
-    actor = acting_for(db, user, e)  # מי שתיקנה בזכות עצמה נרשמת בשמה, ולא בשם בעלת האירוע (החלטה 535)
-    res = event_edit.fix_details(db, e, sent, actor=actor, typed_by=user if user.id != actor.id else None,
-                                 notify_students=body.notify_students)
+    actor, typed_by = _acting(db, user, e)
+    res = event_edit.fix_details(db, e, sent, actor=actor, typed_by=typed_by, notify_students=body.notify_students)
     if res["new"]:
         db.commit()
     return event_out(db, user, e)
@@ -409,7 +414,8 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
 def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("שינוי תאריך רק לאירוע שפורסם. לפני הפרסום עורכים את האירוע")
@@ -422,7 +428,7 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
     if exc and not body.confirm_friday:
         return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     findings = svc.check_event(db, e, on_date=body.date)
-    requester = e.owner
+    requester = e.owner  # קובעת מי מאשרת, גם כשמרכזת אחרת פעלה (החלטה 1580)
     # FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת (החלטות 834, 1390)
     kodesh = chain.kodesh_for_move(db, e, body.date)
     # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
@@ -433,27 +439,28 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
             return {"saved": False, **a, **_kodesh_view(e, a, kodesh)}
         if exc:
-            svc.record_exceptional_day(db, e, body.date, requester, typed_by)
+            svc.record_exceptional_day(db, e, body.date, actor, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
                                  new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by,
-                                 approver_ids=others)
+                                 approver_ids=others, sent_actor=actor)
         if kodesh:
             chain.attach_single_move(db, req, e, body.date, kodesh)
-        # FIX70 (#358): בקשה שנשלחה בשם המרכזת – המרכזת יודעת
-        svc.notify_owner_of_change(db, e, requester, typed_by, "שלחה בקשת שינוי תאריך",
-                                   f"{fmt_date(e.date)} ← {fmt_date(body.date)}. סיבה: {body.reason}")
+        if typed_by is not None or actor.id != requester.id:
+            # FIX70 (#358): בקשה שמישהי אחרת שלחה – בעלת האירוע יודעת, עם השם של מי שפעלה (#260, החלטה 1581)
+            event_edit.notify_change(db, e, actor, typed_by, "שלחה בקשת שינוי תאריך",
+                                     f"{fmt_date(e.date)} ← {fmt_date(body.date)}. סיבה: {body.reason}")
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
-    approvals.record_self_approval(db, e, findings, requester, typed_by)
+    approvals.record_self_approval(db, e, findings, requester, typed_by, actor=actor)
     if exc:
-        svc.record_exceptional_day(db, e, body.date, requester, typed_by)
+        svc.record_exceptional_day(db, e, body.date, actor, typed_by)
     old_date = e.date
-    svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
+    svc.apply_date_change(db, e, body.date, body.reason, actor, typed_by=typed_by)
     if kodesh:
         db.flush()
-        chain.move_now_with_kodesh(db, e, old_date, kodesh, requester)
+        chain.move_now_with_kodesh(db, e, old_date, kodesh, actor, typed_by=typed_by)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
 
@@ -491,13 +498,15 @@ def chain_preview(eid: int, body: ChainPreviewIn, user: User = Depends(require_r
 def send_chain(eid: int, body: ChainIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("שרשרת החלפות רק למבחן שפורסם")
     if not body.reason.strip():
         bad("סיבה היא שדה חובה")
-    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent, typed_by=typed_by)
+    req = svc.chain_request(db, e, body.steps, body.reason, e.owner, body.urgent, typed_by=typed_by,
+                            sent_actor=actor)
     db.commit()
     return {"request_id": req.id, "status": req.status.value}
 
@@ -519,12 +528,13 @@ def cancel_preview(eid: int, user: User = Depends(require_roles(*WORKERS)), db: 
 @router.post("/events/{eid}/cancel")
 def cancel(eid: int, body: ReasonIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("אפשר לבטל רק אירוע שפורסם")
-    # בשם בעלת האירוע; מי שפעלה בפועל (מזכירה, השותפה לקודש, מרכזת אחרת) ב-typed_by, וההודעה לבעלת האירוע לפיה
-    svc.cancel_event(db, e, body.reason, e.owner if typed_by else user, typed_by=typed_by)
+    # #260 (החלטה 1580): בשם מי שפעלה בזכות עצמה (security.acting_for); מזכירה ומחליפה – ב-typed_by
+    svc.cancel_event(db, e, body.reason, actor, typed_by=typed_by)
     db.commit()
     return {"ok": True}
 
@@ -540,14 +550,15 @@ class ListIn(BaseModel):
 def change_participants(eid: int, body: ListIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     approvals.lock_decisions(db)  # הסטטוס נקרא אחרי שפעולה מקבילה נשמרה (החלטה 1380)
     e = _get_event(db, eid)
-    typed_by = _manage(db, user, e)
+    _manage(db, user, e)
+    actor, typed_by = _acting(db, user, e)
     approvals.assert_unlocked(db, e)
     if e.status != EventStatus.published:
         bad("לפני הפרסום משנים את הרשימה בעריכת האירוע")
     if body.add and set(body.add) - addable_ids(db, e.owner, e.type):
         forbid(ADD_OUT_OF_SCOPE)
-    res = svc.change_list(db, e, set(body.add), set(body.remove), body.reason, e.owner, typed_by=typed_by,
-                          urgent=body.urgent)
+    res = svc.change_list(db, e, set(body.add), set(body.remove), body.reason, actor, typed_by=typed_by,
+                          urgent=body.urgent, requester=e.owner)
     db.commit()
     return res
 

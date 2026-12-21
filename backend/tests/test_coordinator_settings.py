@@ -105,6 +105,7 @@ def test_defaults(client, as_):
     assert s["makeups.voice_reminder"]["value"] is True  # דלוק כברירת מחדל
     assert s["subject.student_message"]["value"] == ""
     assert s["subject.exam_count"]["value"] is None
+    assert s["events.notify_list_and_files"]["value"] is True
 
 
 def test_general_default_is_22(db):

@@ -15,13 +15,13 @@ from . import app_settings
 from ..models import (
     EXAM_TYPES, ApprovalDecision, ApprovalRequest, Event, EventParticipant, EventSource, EventStatus, EventType, ListStatus, ParticipantOrigin, RequestKind, RequestStatus, Student, User,
 )
-from ..security import bad, is_kodesh, is_kodesh_domain, is_secretary
+from ..security import bad, is_kodesh, is_kodesh_domain
 from . import bus
 from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import notify, users_with
-from .event_edit import check_limits, record_change
+from .event_edit import _EVENT_LINK, check_limits, notify_change, record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
 from .student_updates import NEW_DATE_PREFIX, merge_date_change
@@ -159,33 +159,24 @@ def kodesh_partners(db: Session, user: User) -> list[User]:
     return [u for u in users_with(db, "coordinator") if u.has_perm("kodesh") and u.id != user.id]
 
 
-_EVENT_LINK = object()  # ברירת מחדל: קישור לדף האירוע
-
-
-def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str, link=_EVENT_LINK) -> None:
+def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str, body: str | None = None,
+                          group_key: str | None = None, link=_EVENT_LINK) -> None:
     """ברכה ופסי: כשאחת משנה אירוע שהשנייה יצרה, השנייה מקבלת הודעה. link=None – בלי קישור (האירוע נמחק)."""
     if is_kodesh_domain(event) and event.owner_id != actor.id and event.owner and event.owner.has_perm("kodesh"):
         notify(db, event.owner, "kodesh_partner", f"{actor.full_name} {what}: {event.title}",
-               body=fmt_date(event.date), link=event_link(event) if link is _EVENT_LINK else link,
-               channels=("in_app",))
+               body=body or fmt_date(event.date), link=event_link(event) if link is _EVENT_LINK else link,
+               channels=("in_app",), group_key=group_key)
 
 
 def notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: User | None, what: str,
                            body: str | None, link=_EVENT_LINK) -> None:
-    """FIX57 (#325, החלטה 1270): הודעה לבעלת האירוע כשמישהי אחרת פעלה באירוע שלה. actor הוא בשם מי (בעלת
-    האירוע), ו-typed_by היא מי שפעלה בפועל. השותפה לקודש (ברכה / פסי) – הודעת kodesh_partner בשמה, בלי "בשמך",
-    כמו בתיקון פרטים. מזכירה – "מזכירה ... בשמך". מרכזת אחרת (מחליפה, או שקיבלה את המקצוע) – "בשמך" עם שמה.
-    FIX70 (#358, החלטה 1426): גם בשינוי רשימה, במחיקה לפני פרסום, ובשליחת בקשת שינוי תאריך או שרשרת.
+    """FIX57 (#325, החלטה 1270), FIX70 (#358, החלטה 1426): הודעה לבעלת האירוע כשמישהי אחרת פעלה באירוע שלה.
+    מאז #260 (החלטה 1581) – דרך `event_edit.notify_change`, עם השם של מי שפעלה ולא "מזכירה". actor – בשם מי,
+    typed_by – מי שהקלידה. שותפה לקודש שהועברה כ-typed_by פועלת בזכות עצמה (החלטה 535).
     link=None – בלי קישור (האירוע נמחק)."""
-    if typed_by is None or typed_by.id == event.owner_id:
-        notify_kodesh_partner(db, event, actor, what, link)
-        return
-    if is_kodesh(typed_by) and is_kodesh_domain(event):
-        notify_kodesh_partner(db, event, typed_by, what, link)
-        return
-    who = "מזכירה" if is_secretary(typed_by) else typed_by.full_name
-    notify(db, event.owner, "on_behalf", f"{who} {what} בשמך: {event.title}", body=body,
-           link=event_link(event) if link is _EVENT_LINK else link, channels=("digest",))
+    if typed_by is not None and is_kodesh(typed_by) and is_kodesh_domain(event):
+        actor, typed_by = typed_by, None
+    notify_change(db, event, actor, typed_by, what, body or "", link=link)
 
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
@@ -295,12 +286,13 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
                    approver_ids: set[int] | None = None, target_date: date | None = None,
-                   typed_by: User | None = None, urgent_dates: Iterable[date] = ()) -> ApprovalRequest:
+                   typed_by: User | None = None, urgent_dates: Iterable[date] = (),
+                   sent_actor: User | None = None) -> ApprovalRequest:
     from . import approvals
     return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
                                              reason=reason, urgent=urgent_flag, old=old, new=new,
                                              approver_ids=approver_ids, target_date=target_date, typed_by=typed_by,
-                                             urgent_dates=urgent_dates)
+                                             urgent_dates=urgent_dates, sent_actor=sent_actor)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
@@ -399,7 +391,9 @@ def change_date_impact(db: Session, event: Event, new_date: date) -> dict:
 
 
 def apply_date_change(db: Session, event: Event, new_date: date, reason: str | None, actor: User, *,
-                      typed_by: User | None = None, approver: User | None = None, by_chain: bool = False) -> None:
+                      typed_by: User | None = None, approver: User | None = None, by_chain: bool = False,
+                      tell_owner: bool = True) -> None:
+    """tell_owner=False: בעלת האירוע מקבלת על השינוי הודעה אחרת (תשובה לבקשה, הזזה אוטומטית), החלטה 1581."""
     old = event.date
     adj = adjacent_coordinators(db, event, [old, new_date])
     event.date = new_date
@@ -418,8 +412,8 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {plural_he(c, 'תלמידה אחת משותפת', 'תלמידות משותפות')} עם \"{e.title}\"",
                link=f"/board?date={new_date.isoformat()}", channels=("digest",), ref_type="event", ref_id=event.id)
-    notify_owner_of_change(db, event, actor, typed_by, "שינתה תאריך",
-                            f"{typed_by.full_name if typed_by else actor.full_name}: {fmt_date(old)} ← {fmt_date(new_date)}")
+    if tell_owner:
+        notify_change(db, event, actor, typed_by, "שינתה תאריך", f"{fmt_date(old)} ← {fmt_date(new_date)}")
     # הימים החסומים זזים עם המבחן (מחושבים מהתאריך). בדיקה חוזרת לטיוטות:
     notify_draft_owners(db, event)
     # התאמת תוצאות/בקשות דחייה ממתינות – נשארות על המבחן
@@ -448,14 +442,16 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
-    notify_owner_of_change(db, event, actor, typed_by, "ביטלה", reason)
+    notify_change(db, event, actor, typed_by, "ביטלה", reason)
     bus.publish(db, bus.EventCancelled(event=event, reason=reason, actor=actor))
 
 
 # ---------------- שינוי רשימה (085) ----------------
 
 def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[int], reason: str, actor: User,
-                typed_by: User | None = None, urgent: bool = False) -> dict:
+                typed_by: User | None = None, urgent: bool = False, requester: User | None = None) -> dict:
+    """actor – מי שינתה (להיסטוריה ולהודעות); requester – מי שקובעת אילו התנגשויות צריכות אישור (בעלת האירוע)."""
+    requester = requester or actor
     if not (reason or "").strip():
         bad("סיבה היא שדה חובה")
     existing = {p.student_id: p for p in event.participants}
@@ -477,7 +473,7 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     findings = []
     if to_add and event.type in EXAM_TYPES:
         findings = check_event(db, event, student_ids=set(to_add))
-    clash_students = {sid for f in findings if f.kind == "clash" and f.approver_id != actor.id for sid in f.student_ids}
+    clash_students = {sid for f in findings if f.kind == "clash" and f.approver_id != requester.id for sid in f.student_ids}
     for sid in to_add:
         p = existing.get(sid)
         if p is None:
@@ -499,15 +495,16 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
     record_change(db, event, "participants", "שינוי רשימת נבחנות", actor=actor, typed_by=typed_by,
                             new={"added": added, "removed": removed, "pending": pending}, reason=reason)
     if added or removed or pending:
-        # FIX70 (#358): בעלת האירוע יודעת כשמזכירה, השותפה לקודש או מרכזת אחרת שינתה את הרשימה בשמה
-        notify_owner_of_change(db, event, actor, typed_by, "שינתה את רשימת הנבחנות",
-                               f"נוספו {len(added)}, הוצאו {len(removed)}, ממתינות לאישור {len(pending)}. "
-                               f"סיבה: {reason}")
+        # FIX70 (#358): בעלת האירוע יודעת כשמישהי אחרת שינתה את הרשימה. #260: עם השם של מי שפעלה, ולפי
+        # ההגדרה האישית שלה (events.notify_list_and_files, החלטה 1581)
+        notify_change(db, event, actor, typed_by, "שינתה את רשימת הנבחנות",
+                      f"נוספו {len(added)}, הוצאו {len(removed)}, ממתינות לאישור {len(pending)}. סיבה: {reason}",
+                      optional=True)
     req = None
     if pending:
         rel = [f for f in findings if set(f.student_ids) & set(pending)]
-        req = create_request(db, event=event, kind=RequestKind.list, findings=rel, requester=actor, reason=reason,
-                             urgent_flag=urgent, new={"add": pending}, typed_by=typed_by)
+        req = create_request(db, event=event, kind=RequestKind.list, findings=rel, requester=requester, reason=reason,
+                             urgent_flag=urgent, new={"add": pending}, sent_actor=actor, typed_by=typed_by)
     return {"added": added, "removed": removed, "pending": pending, "request_id": req.id if req else None}
 
 
@@ -522,6 +519,6 @@ def chain_search(db: Session, event: Event, target: date, max_swaps: int | None 
 
 
 def chain_request(db: Session, event: Event, steps: list[dict], reason: str, actor: User, urgent: bool,
-                  typed_by: User | None = None) -> ApprovalRequest:
+                  typed_by: User | None = None, sent_actor: User | None = None) -> ApprovalRequest:
     from . import chain
-    return chain.request(db, event, steps, reason, actor, urgent, typed_by=typed_by)
+    return chain.request(db, event, steps, reason, actor, urgent, typed_by=typed_by, sent_actor=sent_actor)
