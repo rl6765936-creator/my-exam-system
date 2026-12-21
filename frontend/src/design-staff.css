@@ -84,6 +84,11 @@ body:has(.staff-ui) { background: var(--d-paper); }
 .staff-ui .d-user { flex: none; margin-top: 0; }
 .staff-ui .d-user-sub { line-height: 1.3; }
 .staff-ui .d-nav-on, .staff-ui .d-nav-on:hover, .staff-ui .d-nav.active { background: var(--d-white); }
+.staff-ui .d-nav-more { justify-content: flex-start; color: var(--d-blue); gap: 6px; }
+.staff-ui .d-nav-more:hover { color: var(--d-blue); }
+.staff-ui .d-nav-caret { font-size: 11px; }
+.staff-ui .d-nav-more-list[hidden] { display: none; }
+.staff-ui .d-nav-more-list { display: flex; flex-direction: column; gap: 4px; }
 .staff-ui .d-topbar { top: 22px; }
 
 /* ---------- הדף הלבן (st-sheet): כמו הלוח של התלמידה ---------- */
