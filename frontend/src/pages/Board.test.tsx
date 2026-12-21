@@ -68,7 +68,7 @@ describe('הלוח המרכזי', () => {
     const url = centralCalls(f)[0]
     expect(url).toContain('start=2027-03-07')
     expect(url).toContain('with_load=true')
-    expect(screen.getByText('12')).toBeTruthy()
+    expect(screen.getByLabelText(/12 תלמידות/)).toBeTruthy()
     expect(screen.getByText(/חינוך מיוחד \(לחלק מהכיתה\)/)).toBeTruthy()
     expect(screen.getByText(/מועד השלמה 14:00/)).toBeTruthy()
     expect(screen.getByText('פורים')).toBeTruthy()
@@ -117,5 +117,26 @@ describe('הלוח המרכזי', () => {
     renderBoard(SEC)
     fireEvent.click(await screen.findByText(/מועד השלמה 14:00/))
     expect(screen.getByTestId('where').textContent).toBe('/slots/4')
+  })
+})
+
+describe('הלוח המרכזי: חודש בנקודות', () => {
+  it('חודש מציג נקודות לפי סוג, ולחיצה על יום פותחת פרטים עם קישור לאירוע', async () => {
+    renderBoard({ ...SEC, me: { id: 9, full_name: 'שרה', settings: { board_view: 'month' } } })
+    expect(await screen.findByText('מקרא הנקודות')).toBeTruthy()
+    const cell = document.querySelector(`button[data-date="${DAY}"]`) as HTMLElement
+    expect(cell.closest('.st-md')!.querySelectorAll('.st-ldot')).toHaveLength(2) // אירוע + מועד השלמה
+    // כל נקודה היא כפתור בפני עצמו: לחיצה על נקודת האירוע פותחת אותו ישירות
+    fireEvent.click(cell.closest('.st-md')!.querySelector('button.st-dotbtn[aria-label^="מבחן בלקויות למידה"]') as HTMLElement)
+    expect(screen.getByTestId('where').textContent).toBe('/events/7')
+  })
+
+  it('לחיצה על היום (לא על נקודה) פותחת את פרטי היום', async () => {
+    renderBoard({ ...SEC, me: { id: 9, full_name: 'שרה', settings: { board_view: 'month' } } })
+    await screen.findByText('מקרא הנקודות')
+    const cell = document.querySelector(`button[data-date="${DAY}"]`) as HTMLElement
+    fireEvent.click(cell)
+    fireEvent.click(await screen.findByText('מבחן בלקויות למידה'))
+    expect(screen.getByTestId('where').textContent).toBe('/events/7')
   })
 })

@@ -149,8 +149,8 @@ def test_deployment_requires_real_smtp_from():
 class FakeSMTP:
     instances: list = []
 
-    def __init__(self, host, port, timeout=None):
-        self.host, self.port, self.timeout = host, port, timeout
+    def __init__(self, host, port, timeout=None, local_hostname=None):
+        self.host, self.port, self.timeout, self.local_hostname = host, port, timeout, local_hostname
         self.calls, self.messages = [], []
         FakeSMTP.instances.append(self)
 
@@ -237,3 +237,100 @@ def test_template_without_link_points_to_system_root(monkeypatch):
     text = render_email_text("כותרת", None, "events/5")
     assert text.splitlines()[0] == "כותרת"
     assert "כניסה למערכת: https://exams.example.org/events/5" in text
+
+
+# ---- Brevo (smtp-relay.brevo.com:587, STARTTLS) מול SMTP מדומה ----
+
+def _brevo(monkeypatch):
+    for k, v in dict(email_backend="smtp", smtp_host="smtp-relay.brevo.com", smtp_port=587,
+                     smtp_user="login@brevo.test", smtp_password="xsmtpsib-secret-key-123",
+                     smtp_from="מוסד הלימוד <exams@school.org.il>", smtp_ssl=False, smtp_starttls=True,
+                     smtp_timeout=20).items():
+        monkeypatch.setattr(settings, k, v)
+
+
+def _addr(value):
+    from email.utils import parseaddr
+    return parseaddr(str(value))[1]
+
+
+def test_brevo_flow_starttls_login_and_hebrew_utf8(fake_smtp, monkeypatch):
+    _brevo(monkeypatch)
+    title = "תזכורת: מבחן בהלכה"
+    SmtpEmail().send("a@example.org", title, render_email(title, "שלום\nגוף", "/x"),
+                     render_email_text(title, "שלום\nגוף", "/x"))
+    [conn] = fake_smtp.instances
+    assert (conn.host, conn.port, conn.timeout) == ("smtp-relay.brevo.com", 587, 20)
+    assert conn.calls == ["starttls", ("login", "login@brevo.test", "xsmtpsib-secret-key-123")]
+    [msg] = conn.messages
+    head = msg.as_bytes().split(b"\n\n")[0].lower()
+    assert b"=?utf-8?" in head  # נושא ושם שולחת מקודדים
+    assert msg["Subject"] == title
+    assert _addr(msg["From"]) == "exams@school.org.il" and "מוסד הלימוד" in msg["From"]
+    assert msg["Date"] and msg["Message-ID"].endswith("@school.org.il>")
+    assert msg.get_body(("plain",)).get_content().startswith(title)
+    html_part = msg.get_body(("html",))
+    assert html_part.get_content_charset() == "utf-8" and 'dir="rtl"' in html_part.get_content()
+
+
+@pytest.mark.parametrize("exc", [
+    smtplib.SMTPAuthenticationError(535, b"5.7.8 Authentication failed"),
+    smtplib.SMTPSenderRefused(553, b"sender not verified", "exams@school.org.il"),
+    smtplib.SMTPServerDisconnected("gone"),
+    TimeoutError("timed out"),
+    OSError("network down"),
+])
+def test_brevo_failures_do_not_raise_and_are_recorded_failed(db, monkeypatch, exc):
+    _brevo(monkeypatch)
+
+    class Boom(FakeSMTP):
+        def login(self, user, password):
+            raise exc
+    monkeypatch.setattr(smtplib, "SMTP", Boom)
+    subject = "כשל " + uuid4().hex[:6]
+    assert send_email(db, "a@example.org", subject, render_email(subject, None, None)) == "failed"
+    db.flush()
+    assert db.query(EmailOutbox).filter_by(subject=subject).one().status == "failed"
+    db.rollback()
+
+
+def test_connection_failure_does_not_raise(db, monkeypatch):
+    _brevo(monkeypatch)
+
+    def refuse(*a, **kw):
+        raise ConnectionRefusedError("refused")
+    monkeypatch.setattr(smtplib, "SMTP", refuse)
+    assert send_email(db, "a@example.org", "x", "<p>x</p>") == "failed"
+    db.rollback()
+
+
+def test_failure_log_never_contains_secret(db, monkeypatch):
+    _brevo(monkeypatch)
+    logged = []
+    monkeypatch.setattr(notify_mod.log, "warning", lambda msg, *args: logged.append(msg % args))
+
+    class Leaky(FakeSMTP):
+        def login(self, user, password):
+            raise smtplib.SMTPAuthenticationError(535, f"bad key {password} for {user}".encode())
+    monkeypatch.setattr(smtplib, "SMTP", Leaky)
+    assert send_email(db, "a@example.org", "x", "<p>x</p>") == "failed"
+    assert logged and "SMTPAuthenticationError" in logged[0]
+    assert "xsmtpsib-secret-key-123" not in logged[0] and "login@brevo.test" not in logged[0]
+    db.rollback()
+
+
+def test_smtp_env_vars_are_read(monkeypatch):
+    for k, v in dict(EMAIL_BACKEND="smtp", SMTP_HOST="smtp-relay.brevo.com", SMTP_PORT="587", SMTP_USER="u",
+                     SMTP_PASSWORD="k", SMTP_FROM="a@b.org", SMTP_STARTTLS="1", SMTP_SSL="0").items():
+        monkeypatch.setenv(k, v)
+    s = Settings()
+    assert (s.email_backend, s.smtp_host, s.smtp_port, s.smtp_user, s.smtp_password, s.smtp_from) == \
+        ("smtp", "smtp-relay.brevo.com", 587, "u", "k", "a@b.org")
+    assert s.smtp_starttls and not s.smtp_ssl
+
+
+def test_helo_name_comes_from_sender_domain_not_machine_name(fake_smtp, monkeypatch):
+    """שם מחשב בעברית שבר את smtplib (idna) ב-Windows: שם ה-EHLO נקבע מדומיין השולח."""
+    _brevo(monkeypatch)
+    SmtpEmail().send("a@example.org", "x", "<p>x</p>", "x")
+    assert fake_smtp.instances[-1].local_hostname == "school.org.il"

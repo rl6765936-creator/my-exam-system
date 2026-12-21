@@ -21,3 +21,9 @@
 .mk-card .num, .mk-card .hdate .num { font-family: inherit; font-feature-settings: normal; }
 .mk-card small.greg { font-size: .8em; }
 .mk-card .hdate .greg, .mk-card .hdate .num { font-family: inherit; }
+
+/* החלטה 1690: "אושרה, אך עדיין לא רשומה" – הודעה בולטת עם מרקר צהוב, עד שהמזכירה מסמנת "שולם" */
+.mk-unpaid { background: var(--d-note); border-radius: var(--d-r); border-right: 5px solid var(--d-yellow); padding: 12px 16px; font-size: 15px; line-height: 1.8; color: var(--d-ink); }
+.mk-unpaid-lead { font-size: 17px; background: linear-gradient(transparent 55%, var(--d-yellow) 55%); padding: 0 4px; }
+.mk-unpaid .d-mark { font-weight: 700; white-space: nowrap; }
+.mk-unpaid-left { display: block; font-size: 13px; color: var(--d-text-2); }

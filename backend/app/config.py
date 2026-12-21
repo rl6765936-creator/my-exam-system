@@ -72,8 +72,11 @@ class Settings:
     smtp_timeout: int = 20
     # שם השולחת שמוצג בתיבת הדואר, כש-SMTP_FROM הוא כתובת בלבד
     email_from_name: str = "מערכת ניהול מבחנים"
-    # ספק שיחות: dummy (ברירת מחדל)
+    # ספק שיחות: dummy (ברירת מחדל) או twilio
     caller_backend: str = field(default_factory=lambda: _env("CALLER_BACKEND", "dummy"))
+    twilio_account_sid: str | None = field(default_factory=lambda: _env("TWILIO_ACCOUNT_SID"))
+    twilio_auth_token: str | None = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
+    twilio_from_number: str | None = field(default_factory=lambda: _env("TWILIO_FROM_NUMBER"))
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
     # משימות רקע (אפיון טכנולוגי §6). הן רצות בתהליך Worker נפרד: python -m app.worker
     # ENABLE_SCHEDULER=1 מריץ את המתזמן גם בתוך תהליך ה-API (רק כשאין Worker, למשל Render חינמי).
@@ -139,6 +142,10 @@ class Settings:
                 url = url.strip()
                 if url.lower().startswith("http://"):
                     errors.append(f"{name.upper()} חייב להיות https: {url}")
+        if self.caller_backend == "twilio":
+            for name in ("twilio_account_sid", "twilio_auth_token", "twilio_from_number"):
+                if not getattr(self, name):
+                    errors.append(f"{name.upper()} חייב להיות מוגדר במשתני הסביבה (CALLER_BACKEND=twilio)")
         if self.email_backend not in ("console", "smtp"):
             errors.append(f"EMAIL_BACKEND לא מוכר: {self.email_backend} (console או smtp)")
         if self.email_backend == "smtp" and not self.smtp_host:

@@ -9,6 +9,7 @@ from .services import importer
 from .services.approvals import tick as approvals_tick_run
 from .services import auto_sync
 from .services import makeup_requests
+from .services import voice as voice_provider
 from .services import voice_calls
 from .services.jobs import job
 from .services.graduates import run_semiannual
@@ -109,6 +110,14 @@ def makeups_expire_requests(db):
     return expire_pending(db)
 
 
+@job("makeups.payment_deadline", daily_at=daily_jobs_time)
+def makeups_payment_deadline(db):
+    """השלמה שאושרה וממתינה לתשלום במזכירות (החלטה 1690): שחרור מי שלא שילמה עד המועד האחרון (המקום חוזר, והיא
+    בוחרת יום מחדש, עם הודעה), ותזכורת אחת יומיים לפני. אידמפוטנטית: רק מי שעדיין ממתינה לתשלום."""
+    from .services.makeup_payment import daily
+    return daily(db)
+
+
 def voice_plan_time() -> time:
     """שעת התכנון היומי של הצינתוקים (voice.plan_time, ברירת מחדל 12:00)."""
     h, m = (int(x) for x in app_settings.get("voice.plan_time").split(":"))
@@ -126,6 +135,12 @@ def voice_plan_tomorrow(db):
 def voice_dispatch(db):
     """שליחת צינתוקים שהגיע זמנם דרך ספק השיחות (§6, §5.7). אידמפוטנטית: שיחה שנשלחה לא נשלחת שוב."""
     return voice_calls.dispatch(db)
+
+
+@job("voice.deliver_due", every_minutes=1)
+def voice_deliver_due(db):
+    """שיחות שתוזמנו לעתיד (place_call עם at) ושהגיע זמנן: שליחה דרך הספק, פעם אחת לכל שיחה."""
+    return voice_provider.deliver_due(db)
 
 
 @job("class_messages.dispatch_calls", every_minutes=settings.voice_dispatch_minutes)

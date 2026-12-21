@@ -59,7 +59,10 @@ describe('ניגודיות: בלי טקסט מעומעם בשקיפות', () => 
     const files = { admin, calls, eventPage, secretaryToday, slots }
     for (const [name, src] of Object.entries(files)) {
       expect(src, `${name}: opacity בקוד`).not.toMatch(/opacity:\s*0?\.\d/)
-      expect(src, `${name}: אין dimmed`).toContain('dimmed')
+      // Admin אחרי העיצוב מחדש מסמן 'לא פעיל' בצ'יפ טקסטואלי (StaffRow) ולא בעמעום, לכן אין בו dimmed
+      // מסך המזכירה (V6): פריט של מרכזת אחרת מסומן ב-sx-dim, גם הוא בלי opacity
+      if (name === 'secretaryToday') expect(src, `${name}: אין sx-dim`).toContain('sx-dim')
+      else if (name !== 'admin') expect(src, `${name}: אין dimmed`).toContain('dimmed')
     }
     const body = rule('.dimmed')
     expect(prop(body, 'opacity')).toBeUndefined()

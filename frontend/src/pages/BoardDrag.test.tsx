@@ -72,8 +72,8 @@ function renderBoard() {
 
 const calls = (f: ReturnType<typeof vi.fn>, part: string) => f.mock.calls.filter(([u]) => String(u).includes(part))
 const previews = (f: ReturnType<typeof vi.fn>) => calls(f, '/change-date/preview').map(([, i]) => JSON.parse(String(i.body)).date)
-const cell = (c: HTMLElement, d: string) => c.querySelector(`.day[data-day="${d}"]`) as HTMLElement
-const chip = (title: string) => screen.getByText(title).closest('button') as HTMLElement
+const cell = (c: HTMLElement, d: string) => c.querySelector(`[data-day="${d}"]`) as HTMLElement
+const chip = (title: string) => screen.getByText(title).closest('[data-can-move]') as HTMLElement
 const dt = () => ({ setData: vi.fn(), effectAllowed: '', dropEffect: '' })
 
 describe('גרירת אירוע בלוח', () => {

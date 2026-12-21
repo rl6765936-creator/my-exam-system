@@ -178,6 +178,8 @@ def _eligibility_line(r: dict) -> str:
         parts.append(fmt_date(date.fromisoformat(r["slot"]["date"])))
     if r.get("request_reason"):
         parts.append(f"סיבה: {r['request_reason']}")
+    if r.get("details"):
+        parts.append(postpone_details.summary(r["details"]))
     return f"{r['student']} – {', '.join(parts)}"
 
 

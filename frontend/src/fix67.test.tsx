@@ -156,12 +156,11 @@ describe('S8-7 בקשות דחייה: דחייה שנכשלה', () => {
       status: 'pending', status_label: 'ממתינה', decision_note: null, urgent: false, by_secretary: false, can_decide: true, secretary_can_approve: false }
     stubFetch((url, init) => (init?.method === 'POST' ? err(403, 'רק מרכזת המקצוע מחליטה על בקשת דחייה') : json([row])))
     wrap(<Postpones />)
-    fireEvent.click(await screen.findByText(T.postponements.reject))
-    const box = screen.getByRole('textbox')
+    const box = await screen.findByLabelText(T.postponements.studentNote)
     fireEvent.change(box, { target: { value: 'אין אפשרות' } })
-    fireEvent.click(screen.getAllByText(T.postponements.reject).find((b) => b.className.includes('danger'))!)
+    fireEvent.click(await screen.findByRole('button', { name: T.postponements.reject }))
     await screen.findByText('רק מרכזת המקצוע מחליטה על בקשת דחייה')
-    expect((screen.queryByRole('textbox') as HTMLTextAreaElement | null)?.value).toBe('אין אפשרות')
+    expect((screen.getByLabelText(T.postponements.studentNote) as HTMLTextAreaElement).value).toBe('אין אפשרות')
   })
 })
 

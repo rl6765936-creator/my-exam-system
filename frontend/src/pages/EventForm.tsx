@@ -12,7 +12,9 @@ import { savedEventMessage } from '../eventStatus'
 import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { EV_TYPES, EXAM_TYPES, Field, Loading, PageHead, Seg, useAct, useToast } from '../ui'
+import { EV_TYPES, EXAM_TYPES, Field, Loading, Seg, useAct, useToast } from '../ui'
+import '../design-staff-events.css'
+import { StaffHead } from '../components/StaffUI'
 
 export default function EventForm() {
   const { id } = useParams()
@@ -185,9 +187,12 @@ export default function EventForm() {
 
   return (
     <div>
-      <PageHead title={id ? T.eventForm.editTitle : T.eventForm.newTitle} sub={f.date ? <HDate d={f.date} long /> : T.eventForm.sub} />
-      <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 24, alignItems: 'start' }}>
-        <div className="card stack">
+      <StaffHead title={id ? T.eventForm.editTitle : T.eventForm.newTitle} sub={f.date ? <HDate d={f.date} long /> : T.eventForm.sub} />
+      <div className="se-form">
+        <div className="se-form-main">
+          <section className="st-card" aria-labelledby="ef-basics">
+          <h2 className="st-section-h" id="ef-basics">{T.stEvents.formBasics}</h2>
+          <p className="st-sub st-help">{T.stEvents.formBasicsHelp}</p>
           {has('secretary') && !id && (
             <Field label={T.eventForm.onBehalf} hint={isCoord ? T.eventForm.onBehalfHintCoord : T.eventForm.onBehalfHint}>
               <select value={onBehalf} onChange={(e) => { setOnBehalf(e.target.value ? Number(e.target.value) : ''); set('group', '') }}>
@@ -198,10 +203,11 @@ export default function EventForm() {
           )}
           <div>
             <div className="field"><span>{T.eventForm.type}</span></div>
-            <div className="row wrap" style={{ marginTop: 4 }}>
+            <div className="se-types">
               {Object.entries(EV_TYPES).map(([k, v]) => (
-                <button key={k} type="button" className={'btn sm' + (f.type === k ? ' mark' : '')} onClick={() => set('type', k)}
-                  style={{ borderRightWidth: 6, borderRightColor: v.color }}>{v.label}</button>
+                <button key={k} type="button" className={'st-filter' + (f.type === k ? ' st-filter-on' : '')} aria-pressed={f.type === k} onClick={() => set('type', k)}>
+                  <span className="se-type-dot" style={{ background: v.color }} aria-hidden="true" />{v.label}
+                </button>
               ))}
             </div>
           </div>
@@ -222,6 +228,15 @@ export default function EventForm() {
             <Field label={T.eventForm.name} required error={errors.title}>
               <input type="text" value={f.title} onChange={(e) => set('title', e.target.value)} />
             </Field>
+            <Field label={T.eventForm.teacher} hint={T.eventForm.shownIfFilled}><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>
+            <Field label={T.eventForm.description} hint={T.eventForm.shownIfFilled} className="full"><textarea value={f.description} onChange={(e) => set('description', e.target.value)} /></Field>
+            <Field label={T.eventForm.internalNotes} hint={T.eventForm.internalNotesHint} className="full"><textarea value={f.internal_notes} onChange={(e) => set('internal_notes', e.target.value)} style={{ minHeight: 50 }} /></Field>
+          </div>
+          </section>
+          <section className="st-card" aria-labelledby="ef-when">
+            <h2 className="st-section-h" id="ef-when">{T.stEvents.formWhen}</h2>
+            <p className="st-sub st-help">{T.stEvents.formWhenHelp}</p>
+            <div className="form-grid">
             <Field label={T.eventForm.group} required error={errors.group}>
               <select value={f.group} onChange={(e) => { set('group', e.target.value); setExclude([]); setAdd([]) }}>
                 <option value="">{T.eventForm.chooseGroup}</option>
@@ -231,14 +246,13 @@ export default function EventForm() {
             <Field label={T.eventForm.time} required error={errors.time}><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
             <Field label={T.eventForm.date} required error={errors.date} hint={T.eventForm.dateHint}><DateInput value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
             <div className="full row wrap">
-              <button type="button" className="btn" disabled={!!findBlocked} aria-describedby="find-day-hint" onClick={() => setFindOpen(true)}>{T.findDay.open}</button>
+              <button type="button" className="st-btn st-btn-sm" disabled={!!findBlocked} aria-describedby="find-day-hint" onClick={() => setFindOpen(true)}>{T.findDay.open}</button>
               <small id="find-day-hint" className="faint">{findBlocked || T.findDay.openHint}</small>
             </div>
             {fl.prepStart && (
               <Field label={T.eventForm.prepStart} error={errors.prep_start}><DateInput value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
             <Field label={T.eventForm.duration} hint={fl.blockedDays ? T.eventForm.durationHintBlocked : T.eventForm.shownIfFilled} error={errors.duration_hours}><input type="number" min={0.25} step={0.25} value={f.duration_hours} aria-label={T.eventForm.durationAria} onChange={(e) => set('duration_hours', numIn(e.target.value))} /></Field>
-            <Field label={T.eventForm.teacher} hint={T.eventForm.shownIfFilled}><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>
             {fl.blockedDays && (
               <>
                 <Field label={T.eventForm.blockedBefore} required error={errors.blocked_before} hint={T.eventForm.blockedBeforeHint}><input type="number" min={0} value={f.blocked_before} onChange={(e) => set('blocked_before', numIn(e.target.value))} /></Field>
@@ -246,9 +260,11 @@ export default function EventForm() {
                 <label className="check full"><input type="checkbox" checked={f.partial_class} onChange={(e) => set('partial_class', e.target.checked)} /> {T.eventForm.partialClass}</label>
               </>
             )}
-            <Field label={T.eventForm.description} hint={T.eventForm.shownIfFilled} className="full"><textarea value={f.description} onChange={(e) => set('description', e.target.value)} /></Field>
-            <Field label={T.eventForm.internalNotes} hint={T.eventForm.internalNotesHint} className="full"><textarea value={f.internal_notes} onChange={(e) => set('internal_notes', e.target.value)} style={{ minHeight: 50 }} /></Field>
-          </div>
+            </div>
+          </section>
+          <section className="st-card" aria-labelledby="ef-rules">
+            <h2 className="st-section-h" id="ef-rules">{T.stEvents.formRules}</h2>
+            <p className="st-sub st-help">{T.stEvents.formRulesHelp}</p>
           <div className="stack-sm">
             <div className="field"><span>{T.eventForm.fixedOrFlexible}<b className="req" title={T.eventForm.required}> *</b></span></div>
             {fl.fixedLocked ? (
@@ -273,17 +289,25 @@ export default function EventForm() {
               {errors.max_advance_days && <span className="err" role="alert">{errors.max_advance_days}</span>}
             </div>
           )}
+          </section>
           {students && (
-            <ParticipantsPicker groupStudents={students} candidates={candidates} exclude={exclude} add={add}
-              onExclude={setExclude} onAdd={setAdd} />
+            <section className="st-card" aria-labelledby="ef-people">
+              <h2 className="st-section-h" id="ef-people">{T.stEvents.formParticipants}</h2>
+              <p className="st-sub st-help">{T.stEvents.formParticipantsHelp}</p>
+              <ParticipantsPicker groupStudents={students} candidates={candidates} exclude={exclude} add={add}
+                onExclude={setExclude} onAdd={setAdd} />
+            </section>
           )}
+          <section className="st-card" aria-labelledby="ef-check">
+          <h2 className="st-section-h" id="ef-check">{T.stEvents.formCheck}</h2>
+          <p className="st-sub st-help">{T.stEvents.formCheckHelp}</p>
           {!analysis && (
-            <div className="stack-sm" style={{ borderTop: '2px solid var(--ink)', paddingTop: 14 }}>
+            <div className="se-submit">
               <CheckStatus a={live} checking={checking} />
               {live && <Alternatives a={live} onPick={(d) => set('date', d)} />}
               <div className="row">
-                <button className="btn primary big" disabled={busy} onClick={() => submit()}>{T.eventForm.checkAndPublish}</button>
-                <button className="btn" disabled={busy} onClick={() => submit({ draft: true })}>{T.clash.saveDraft}</button>
+                <button className="st-btn st-btn-primary big" disabled={busy} onClick={() => submit()}>{T.eventForm.checkAndPublish}</button>
+                <button className="st-btn" disabled={busy} onClick={() => submit({ draft: true })}>{T.clash.saveDraft}</button>
               </div>
               <span className="faint">{T.draft.hint}</span>
             </div>
@@ -296,8 +320,9 @@ export default function EventForm() {
               onDraft={() => submit({ draft: true })}
               onBack={() => setAnalysis(null)} />
           )}
+          </section>
         </div>
-        <div className="stack">
+        <div className="se-form-side">
           <LoadCalendar value={f.date} onPick={(d) => set('date', d)}
             query={{ group: f.group, exclude, add, eventId: undefined, excludeEventId: id ? Number(id) : undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
         </div>

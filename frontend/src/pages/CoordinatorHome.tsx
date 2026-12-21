@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, del, post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, dayName, dueLabel, greg, hebDay, todayIso } from '../dates'
+import { addDays, dateTime, dayName, dueLabel, todayIso } from '../dates'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
+import { EV_TYPES, EXAM_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
 import { HandledButton } from '../components/HandledButton'
+import { StaffHead, StaffHomeCards } from '../components/StaffUI'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 type Action = {
@@ -51,124 +52,77 @@ const INFO_GROUP: [string, string, (k: string) => boolean][] = [
 export default function CoordinatorHome() {
   const { me, firstInYear, schoolYearName } = useAuth()
   const { data, error, reload } = useApi<Home>('/home/coordinator', { every: 120000 })
+  const [sp] = useSearchParams()
   const s = me?.settings || {}
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(s.collapsed || {})
-  const [full, setFull] = useState(false)
   if (!data) return <Loading error={error} />
   const urgentCount = data.actions.filter(isUrgent).length
-  const upcoming = data.board.days.flatMap((d) => d.events.map((e) => ({ d: d.date, e })))
   const noSpec = me && me.specializations.length === 0 && !me.perms.includes('kodesh') && me.subjects.length === 0
 
-  const Z = ({ n, title, extra, id, children }: { n: number; title: string; extra?: React.ReactNode; id: string; children: React.ReactNode }) => (
-    <section className="zone">
-      <div className="zone-head">
-        <span className="idx">{n}</span>
-        <h2 className="grow">{title}</h2>
-        {extra}
-        {n >= 3 && (
-          <button className="btn sm ghost" onClick={() => setCollapsed({ ...collapsed, [id]: !collapsed[id] })}>
-            {collapsed[id] ? T.coordinatorHome.expand : T.coordinatorHome.collapse}
-          </button>
-        )}
-      </div>
-      {!collapsed[id] && <div className="zone-body">{children}</div>}
-    </section>
-  )
+  const CH = T.coordinatorHome
+  const pendingN = data.actions.length
+  // "מבחנים השבוע": מבחנים (פנימיים וחיצוניים) ב-7 הימים הקרובים מתוך לוח הבית
+  const today = todayIso()
+  const weekEnd = addDays(today, 6)
+  const examsWeek = data.board.days.filter((d) => d.date >= today && d.date <= weekEnd)
+    .reduce((n, d) => n + d.events.filter((e) => EXAM_TYPES.includes(e.type)).length, 0)
+  const debts = data.counters.find((c) => c.key === 'debts')?.value ?? 0
+  const requestsView = sp.get('view') === 'requests'
 
   return (
-    <div className="stack" style={{ marginTop: 0 }}>
-      {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
-      {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
+    <div className="st-home">
+      {firstInYear && <div className="banner"><Icon name="holiday" /> {CH.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
+      {noSpec && <div className="note">{CH.noSpec}</div>}
 
-      {/* לוח מחוונים: פתיחה, פעולות מהירות ומה שדורש טיפול; בצד אירועים קרובים, תמונת מצב ומצב כללי */}
-      <div className="dash">
-        <div className="dash-main">
-          <div className="welcome">
-            <div className="welcome-date"><HDate d={todayIso()} long /></div>
-            <h1>{T.coordinatorHome.welcome(me?.full_name?.split(' ')[0])}</h1>
-            <p>{data.actions.length
-              ? <>{T.coordinatorHome.waitingPrefix} <b className="num">{data.actions.length}</b> {T.coordinatorHome.waitingItems}{urgentCount ? <>{T.coordinatorHome.waitingOfThem} <b className="num">{urgentCount}</b> {T.coordinatorHome.waitingUrgent}</> : null}.</>
-              : T.coordinatorHome.nothingWaiting}</p>
-          </div>
+      <StaffHead title={CH.welcome(me?.full_name?.split(' ')[0])}
+        sub={<><HDate d={todayIso()} long /> · {CH.whatToday}</>}>
+        <Link className="st-btn st-btn-yellow" to="/events/new">{CH.quickNewEvent}</Link>
+      </StaffHead>
 
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="clock" /> {T.coordinatorHome.quickTitle}</h2>
-            <div className="quick-grid">
-              <Link to="/events/new"><Icon name="plus" /><span>{T.coordinatorHome.quickNewEvent}</span></Link>
-              <Link to="/approvals"><Icon name="approval" /><span>{T.coordinatorHome.quickApprovals}</span></Link>
-              <Link to="/makeup-sessions"><Icon name="makeup" /><span>{T.coordinatorHome.quickMakeup}</span></Link>
-              <Link to="/board"><Icon name="list" /><span>{T.coordinatorHome.quickBoard}</span></Link>
-            </div>
-          </section>
+      <StaffHomeCards cards={[
+        { key: 'requests', label: CH.cards.requests, value: pendingN, caption: urgentCount ? `${CH.cards.requestsCap} · ${CH.waitingOfThem.replace(/^, /, '')} ${urgentCount} ${CH.waitingUrgent}` : CH.cards.requestsCap, cta: CH.cards.requestsGo, to: '/approvals', hot: pendingN > 0 },
+        { key: 'exams', label: CH.cards.exams, value: examsWeek, caption: CH.cards.examsCap, cta: CH.cards.examsGo, to: '/board' },
+        { key: 'makeups', label: CH.cards.makeups, value: debts, caption: CH.cards.makeupsCap, cta: CH.cards.makeupsGo, to: '/coordinator/debts' },
+      ]} />
+      <p className="st-home-note">{CH.updatesLine(data.info.length)}</p>
+      {!requestsView && <p className="st-home-note"><Link className="st-link" to="/home?view=requests">{CH.allPending}</Link></p>}
 
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="list" /> {T.coordinatorHome.actionsTitle}
-              <span className="grow" />
-              {data.actions.length > 0 && <button className="link-btn" onClick={() => setFull(!full)}>{full ? T.coordinatorHome.hideAllActions : T.coordinatorHome.openAllActions}</button>}
-            </h2>
-            {data.unavailable ? <Empty>{T.coordinatorHome.unavailable}</Empty>
-              : !data.actions.length ? <div className="dempty">{T.coordinatorHome.noTasks}</div>
-              : full ? <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
-              : (
-                <table className="dtable">
-                  <tbody>
-                    {data.actions.slice(0, 6).map((a) => {
-                      const due = dueLabel(a.due_at)
-                      return (
-                        <tr key={a.type + a.id} onClick={() => setFull(true)}>
-                          <td className="dt-title">{a.title}</td>
-                          <td><span className="tag">{TYPE_LABEL[a.type] || a.type}</span></td>
-                          <td className="dt-due">{isUrgent(a) ? <span className="tag bad">{T.coordinatorHome.urgent}</span> : due ? <span className="faint">{due.text}</span> : null}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              )}
-          </section>
-        </div>
+      {requestsView && <RequestsSection data={data} sort={s.sort || 'urgency'} reload={reload} />}
+    </div>
+  )
+}
 
-        <aside className="dash-side">
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="exam" /> {T.coordinatorHome.upcomingTitle}</h2>
-            {!upcoming.length && <div className="dempty">{T.coordinatorHome.noUpcoming}</div>}
-            <ul className="upc">
-              {upcoming.slice(0, 5).map(({ d, e }) => (
-                <li key={e.id}>
-                  <Link to={`/events/${e.id}`}>
-                    <span className="upc-date"><b>{hebDay(d)}</b><small>{greg(d)}</small></span>
-                    <span className="upc-body"><b>{e.title}</b><small>{dayName(d)} · {e.time} · {e.group}</small></span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <Link to="/board" className="dcard-more">{T.coordinatorHome.toFullBoard}</Link>
-          </section>
-
-          <section className="dcard">
-            <h2 className="dcard-h"><Icon name="file" /> {T.coordinatorHome.countersTitle}</h2>
-            <ul className="stats">
-              {data.counters.map((c) => (
-                <li key={c.key}><Link to={c.link}><span>{c.label}</span><b className="num">{c.value}</b></Link></li>
-              ))}
-            </ul>
-          </section>
-
-          <section className={'dcard status' + (urgentCount ? ' warn' : '')}>
-            <b>{urgentCount ? T.coordinatorHome.statusUrgent(urgentCount) : T.coordinatorHome.statusOk}</b>
-            <span>{urgentCount ? T.coordinatorHome.statusUrgentHint : T.coordinatorHome.statusOkHint}</span>
-          </section>
-        </aside>
-      </div>
-
-      <div className="grid2" style={{ alignItems: 'start' }}>
-        <InfoZone data={data} reload={reload} />
-        <Z n={3} id="sent" title={T.coordinatorHome.sentTitle}>
-          {!data.sent.length && <Empty>{T.coordinatorHome.noSent}</Empty>}
+/** רשימת הבקשות המלאה, שמסך הבקשות (02, /approvals) מכסה רק בקשות אישור; דחיות, שינויי השלמה וטיוטות נשארות כאן, ונפתחות מהקישור מתחת לכרטיסים. */
+function RequestsSection({ data, sort, reload }: { data: Home; sort: string; reload: () => void }) {
+  const CH = T.coordinatorHome
+  return (
+    <div className="st-section">
+      <section aria-labelledby="st-home-actions">
+        <h2 className="st-section-h" id="st-home-actions">{CH.actionsTitle} <Link className="st-link" to="/home">{CH.hideAllActions}</Link></h2>
+        {data.unavailable ? <Empty>{CH.unavailable}</Empty> : <ActionList groups={data.groups} sort={sort} reload={reload} />}
+      </section>
+      <div className="st-more-list st-more-bars">
+        <More title={CH.infoTitle} count={data.info.length} caption={CH.infoCaption}>
+          <InfoZone data={data} reload={reload} />
+        </More>
+        <More title={CH.sentTitle} count={data.sent.length} caption={CH.sentCaption}>
+          {!data.sent.length && <Empty>{CH.noSent}</Empty>}
           {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
-        </Z>
+        </More>
       </div>
     </div>
+  )
+}
+
+/** אזור משני סגור כברירת מחדל: שורה אחת שקטה עם מונה, נפתחת ל"עוד" */
+function More({ title, count, caption, children }: { title: string; count?: number; caption?: string; children: React.ReactNode }) {
+  return (
+    <details className="st-more">
+      <summary><span>{title}</span>{count !== undefined && <span className="st-more-n num">{count}</span>}</summary>
+      <div className="st-more-body">
+        {caption && <p className="st-more-cap">{caption}</p>}
+        {children}
+      </div>
+    </details>
   )
 }
 
@@ -310,15 +264,11 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
   const rest = data.info.filter((n) => !INFO_GROUP.some(([, , f]) => f(n.kind)))
   const all = [...groups, ['other', T.coordinatorHome.infoOther, rest] as const].filter((g) => g[2].length)
   return (
-    <section className="zone">
-      <div className="zone-head">
-        <span className="idx">2</span>
-        <h2 className="grow">{T.coordinatorHome.infoTitle}</h2>
-        {data.info.length > 0 && (
-          <button className="btn sm" onClick={async () => { await act(() => post('/notifications/read-all')); reload() }}>{T.coordinatorHome.readAll}</button>
-        )}
-      </div>
-      <div className="zone-body">
+    <div>
+      {data.info.length > 0 && (
+        <div style={{ marginBottom: 10 }}><button className="btn sm" onClick={async () => { await act(() => post('/notifications/read-all')); reload() }}>{T.coordinatorHome.readAll}</button></div>
+      )}
+      <div>
         {data.info.length > 0 ? (
           <p className="muted" style={{ marginTop: 0 }}>
             <span className="hl">{T.coordinatorHome.updatesCount(data.info.length)}</span> {data.info_since ? T.coordinatorHome.since(dateTime(data.info_since)) : T.coordinatorHome.sinceFirst}
@@ -351,7 +301,7 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
           </div>
         )}
       </div>
-    </section>
+    </div>
   )
 }
 

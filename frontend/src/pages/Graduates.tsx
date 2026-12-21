@@ -3,7 +3,9 @@ import { patch, post } from '../api'
 import { HDate } from '../components/HDate'
 import { long } from '../dates'
 import { useApi } from '../hooks'
-import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct, useToast } from '../ui'
+import { Field, Loading, Modal, useAct, useToast } from '../ui'
+import { Chip, StaffEmpty, StaffHead, StaffPager, StatTiles, usePaged } from '../components/StaffUI'
+import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 import { GradAssign } from './Debts'
@@ -21,27 +23,31 @@ export type GraduateRow = {
 export function GraduatesTable({ rows, onEdit, onDebts, onCert }: {
   rows: GraduateRow[]; onEdit: (g: GraduateRow) => void; onDebts: (g: GraduateRow) => void; onCert: (g: GraduateRow) => void
 }) {
-  if (!rows.length) return <Empty>{G.empty}</Empty>
+  const { pageItems, pager } = usePaged(rows)
+  if (!rows.length) return <StaffEmpty title={G.empty} />
   return (
-    <div className="t-wrap">
-      <table className="t">
+    <>
+    <div className="sx-table-wrap">
+      <table className="st-table">
         <thead><tr><th>{G.colName}</th><th>{G.colId}</th><th>{G.colClass}</th><th>{G.colContact}</th><th>{G.colState}</th><th>{G.colOpen}</th><th>{G.colSince}</th><th /></tr></thead>
-        <tbody>{rows.map((g) => (
-          <tr key={g.id}>
-            <td>{g.full_name}{g.stop_reminders && <div className="faint">{G.noReminders}</div>}</td>
-            <td className="num">{maskNationalId(g.national_id)}</td><td>{g.home_class}</td>
-            <td><div className="num">{g.phone}</div><div className="faint">{g.email}</div></td>
-            <td><span className={'tag ' + (g.grad_status === 'got_cert' ? 'ok' : g.grad_status === 'waiting_cert' ? 'mark' : '')}>{g.grad_status_label}</span></td>
-            <td className="num">{g.remaining}</td><td>{g.grad_since && <HDate d={g.grad_since} long />}</td>
-            <td style={{ whiteSpace: 'nowrap' }}>
-              <button className="btn sm" onClick={() => onDebts(g)}>{G.debts}</button>
-              <button className="btn sm ghost" onClick={() => onEdit(g)}>{G.edit}</button>
-              {g.grad_status === 'waiting_cert' && g.remaining === 0 && <button className="btn sm primary" onClick={() => onCert(g)}>{G.gotCert}</button>}
+        <tbody>{pageItems.map((g) => (
+          <tr key={g.id} className={g.grad_status === 'waiting_cert' && g.remaining === 0 ? 'st-hot' : undefined}>
+            <td><b className="sx-nowrap">{g.full_name}</b>{g.stop_reminders && <span className="sx-sub">{G.noReminders}</span>}</td>
+            <td><span className="sx-id">{maskNationalId(g.national_id)}</span></td><td>{g.home_class}</td>
+            <td><span className="st-num" dir="ltr">{g.phone}</span><span className="sx-sub" dir="ltr">{g.email}</span></td>
+            <td><Chip tone={g.grad_status === 'got_cert' ? 'green' : g.grad_status === 'waiting_cert' ? 'yellow' : 'gray'}>{g.grad_status_label}</Chip></td>
+            <td className="st-num">{g.remaining}</td><td>{g.grad_since && <HDate d={g.grad_since} long />}</td>
+            <td className="st-cell-actions">
+              {g.grad_status === 'waiting_cert' && g.remaining === 0 && <button type="button" className="st-btn st-btn-sm st-btn-primary" onClick={() => onCert(g)}>{G.gotCert}</button>}
+              <button type="button" className="st-link" onClick={() => onDebts(g)}>{G.debts}</button>
+              <button type="button" className="st-link st-link-muted" onClick={() => onEdit(g)}>{G.edit}</button>
             </td>
           </tr>
         ))}</tbody>
       </table>
     </div>
+    <StaffPager {...pager} />
+    </>
   )
 }
 
@@ -69,26 +75,28 @@ function GraduateDebts({ g, onClose }: { g: GraduateRow; onClose: () => void }) 
   const { data, error, reload } = useApi<any[]>(`/graduates/${g.id}/debts`)
   const [onBehalf, setOnBehalf] = useState<any>(null)
   const [assign, setAssign] = useState<any>(null)
+  const dp = usePaged(data ?? [])
   return (
     <Modal title={G.debtsTitle(g.full_name)} onClose={onClose} wide>
       <div className="stack-sm">
-        <div className="faint">{G.debtsHint}</div>
-        {!data ? <Loading error={error} /> : !data.length ? <Empty>{G.noDebts}</Empty> : (
-          <div className="t-wrap">
-            <table className="t">
+        <p className="sx-hint">{G.debtsHint}</p>
+        {!data ? <Loading error={error} /> : !data.length ? <StaffEmpty title={G.noDebts} /> : (
+          <div className="sx-table-wrap">
+            <table className="st-table">
               <thead><tr><th>{G.colExam}</th><th>{G.colDebtState}</th><th>{G.colRequest}</th><th /></tr></thead>
-              <tbody>{data.map((d) => (
+              <tbody>{dp.pageItems.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.event}<div className="faint">{d.subject} · <HDate d={d.event_date} /></div></td>
+                  <td>{d.event}<span className="sx-sub">{d.subject} · <HDate d={d.event_date} /></span></td>
                   <td>{d.status_label}</td>
-                  <td>{d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint"><HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</div>}</> : '—'}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {!d.active_request && ['open', 'in_progress'].includes(d.status) && <button className="btn sm" onClick={() => setOnBehalf(d)}>{G.openRequest}</button>}
-                    {d.active_request?.status === 'awaiting_session_choice' && <button className="btn sm mark" onClick={() => setAssign(d)}>{G.assign}</button>}
+                  <td>{d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <span className="sx-sub"><HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</span>}</> : '—'}</td>
+                  <td className="st-cell-actions">
+                    {!d.active_request && ['open', 'in_progress'].includes(d.status) && <button type="button" className="st-btn st-btn-sm" onClick={() => setOnBehalf(d)}>{G.openRequest}</button>}
+                    {d.active_request?.status === 'awaiting_session_choice' && <button type="button" className="st-btn st-btn-sm st-btn-yellow" onClick={() => setAssign(d)}>{G.assign}</button>}
                   </td>
                 </tr>
               ))}</tbody>
             </table>
+            <StaffPager {...dp.pager} />
           </div>
         )}
       </div>
@@ -104,6 +112,7 @@ function GraduateDebts({ g, onClose }: { g: GraduateRow; onClose: () => void }) 
 export default function Graduates() {
   const act = useAct()
   const toast = useToast()
+  const X = T.staffStudents
   const [tab, setTab] = useState<'list' | 'transition' | 'reminders'>('list')
   const list = useApi<GraduateRow[]>('/graduates')
   const sugg = useApi<any[]>(tab === 'transition' ? '/graduates/suggested' : null)
@@ -111,54 +120,73 @@ export default function Graduates() {
   const [sel, setSel] = useState<number[]>([])
   const [editing, setEditing] = useState<GraduateRow | null>(null)
   const [debtsOf, setDebtsOf] = useState<GraduateRow | null>(null)
+  const sp = usePaged(sugg.data ?? [])
+  const rp = usePaged(rem.data ?? [])
+  const rows = list.data ?? []
+  const pct = (n: number) => (rows.length ? Math.round((n / rows.length) * 100) : 0)
+  const waiting = rows.filter((g) => g.grad_status === 'waiting_cert').length
+  const got = rows.filter((g) => g.grad_status === 'got_cert').length
+  const withDebts = rows.filter((g) => g.remaining > 0).length
   return (
-    <div className="stack">
-      <PageHead title={G.title} sub={G.sub} />
-      <Tabs value={tab} onChange={setTab} tabs={[['list', G.tabList], ['transition', G.tabTransition], ['reminders', G.tabReminders]]} />
+    <div>
+      <StaffHead title={G.title} sub={G.sub} />
+      <div className="st-filters sx-filters" role="group" aria-label={X.viewLabel}>
+        {([['list', G.tabList], ['transition', G.tabTransition], ['reminders', G.tabReminders]] as ['list' | 'transition' | 'reminders', string][]).map(([k, l]) => (
+          <button key={k} type="button" className={'st-filter' + (tab === k ? ' st-filter-on' : '')} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </div>
       {tab === 'list' && (!list.data ? <Loading error={list.error} /> : (
-        <GraduatesTable rows={list.data} onEdit={setEditing} onDebts={setDebtsOf}
-          onCert={async (g) => { if (await act(() => post(`/graduates/${g.id}/certificate`), G.certMarked)) list.reload() }} />
+        <>
+          <StatTiles tiles={[
+            { key: 'grads-total', value: rows.length, label: X.tileGradTotal, pct: 100, color: 'var(--d-blue)' },
+            { key: 'grads-waiting', value: waiting, label: X.tileWaiting, pct: pct(waiting), color: 'var(--d-yellow)' },
+            { key: 'grads-got', value: got, label: X.tileGotCert, pct: pct(got), color: 'var(--st-dot-green)' },
+            { key: 'grads-debts', value: withDebts, label: X.tileWithDebts, pct: pct(withDebts), color: 'var(--d-red)' },
+          ]} />
+          <GraduatesTable rows={list.data} onEdit={setEditing} onDebts={setDebtsOf}
+            onCert={async (g) => { if (await act(() => post(`/graduates/${g.id}/certificate`), G.certMarked)) list.reload() }} />
+        </>
       ))}
       {tab === 'transition' && (!sugg.data ? <Loading error={sugg.error} /> : (
         <>
-          <div className="row">
-            <span className="muted">{G.transitionHint}</span>
-            <span className="grow" />
-            <button className="btn primary" disabled={!sel.length} onClick={async () => {
+          <div className="sx-bar">
+            <p className="sx-hint" style={{ margin: 0, flex: 1 }}>{G.transitionHint}</p>
+            <button type="button" className="st-btn st-btn-primary" disabled={!sel.length} onClick={async () => {
               const r = await act(() => post<{ count: number }>('/graduates/transition', { ids: sel }))
               if (r) { setSel([]); sugg.reload(); list.reload(); toast(G.transitioned(r.count)) }
             }}>{G.transitionBtn(sel.length)}</button>
           </div>
-          {!sugg.data.length ? <Empty>{G.noSuggested}</Empty> : (
-            <div className="t-wrap">
-              <table className="t">
+          {!sugg.data.length ? <StaffEmpty title={G.noSuggested} /> : (
+            <div className="sx-table-wrap">
+              <table className="st-table">
                 <thead><tr><th><input type="checkbox" aria-label={G.selectAll} onChange={(e) => setSel(e.target.checked ? sugg.data!.map((s) => s.id) : [])} /></th><th>{G.colName}</th><th>{G.colClass}</th><th>{G.colYear}</th><th>{G.colOpen}</th></tr></thead>
-                <tbody>{sugg.data.map((s) => (
+                <tbody>{sp.pageItems.map((s) => (
                   <tr key={s.id}>
                     <td><input type="checkbox" aria-label={G.select(s.full_name)} checked={sel.includes(s.id)} onChange={(e) => setSel(e.target.checked ? [...sel, s.id] : sel.filter((x) => x !== s.id))} /></td>
-                    <td>{s.full_name}</td><td>{s.home_class}</td><td className="num">{s.graduation_year}</td><td className="num">{s.remaining}</td>
+                    <td><b>{s.full_name}</b></td><td>{s.home_class}</td><td className="st-num">{s.graduation_year}</td><td className="st-num">{s.remaining}</td>
                   </tr>
                 ))}</tbody>
               </table>
+              <StaffPager {...sp.pager} />
             </div>
           )}
         </>
       ))}
-      {tab === 'reminders' && (!rem.data ? <Loading error={rem.error} /> : !rem.data.length ? <Empty>{G.noPrepared}</Empty> : rem.data.map((r) => (
-        <div key={r.id} className="card stack-sm">
-          <div className="row spread">
-            <h3>{G.reminderFor(long(r.date))}</h3>
-            {r.status === 'prepared' ? <button className="btn primary" onClick={async () => { if (await act(() => post(`/graduates/reminders/${r.id}/send-now`), G.sentOk)) rem.reload() }}>{G.sendNow}</button> : <span className="tag ok">{G.sent}</span>}
+      {tab === 'reminders' && (!rem.data ? <Loading error={rem.error} /> : !rem.data.length ? <div className="sx-empty-box" role="status">{G.noPrepared}</div> : <>{rp.pageItems.map((r) => (
+        <div key={r.id} className="st-card sx-reminder">
+          <div className="sx-card-row">
+            <h3 className="sx-grow">{G.reminderFor(long(r.date))}</h3>
+            {r.status === 'prepared' ? <button type="button" className="st-btn st-btn-primary" onClick={async () => { if (await act(() => post(`/graduates/reminders/${r.id}/send-now`), G.sentOk)) rem.reload() }}>{G.sendNow}</button> : <Chip tone="green">{G.sent}</Chip>}
           </div>
-          <div className="faint">{G.channels((r.channels || []).map((c: string) => G.channelLabel[c] ?? c).join(', '))}</div>
+          <p className="sx-hint" style={{ marginTop: 4 }}>{G.channels((r.channels || []).map((c: string) => G.channelLabel[c] ?? c).join(', '))}</p>
           {r.recipients.map((x: any) => (
-            <label key={x.id} className="check" style={{ display: 'flex', opacity: x.removed ? 0.5 : 1 }}>
+            <label key={x.id} className="sx-recipient" style={{ opacity: x.removed ? 0.5 : 1 }}>
               <input type="checkbox" checked={!x.removed} disabled={r.status !== 'prepared'} onChange={async () => { await act(() => post(`/graduates/reminders/recipients/${x.id}/toggle`)); rem.reload() }} />
-              {x.student} <span className="faint">({G.openDebts(x.remaining)}{x.removed && x.removed_by ? ` · ${G.removedBy(x.removed_by)}` : ''})</span>
+              {x.student} <span className="sx-count">({G.openDebts(x.remaining)}{x.removed && x.removed_by ? ` · ${G.removedBy(x.removed_by)}` : ''})</span>
             </label>
           ))}
         </div>
-      )))}
+      ))}<StaffPager {...rp.pager} /></>)}
       {editing && <EditGraduate g={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload() }} />}
       {debtsOf && <GraduateDebts g={debtsOf} onClose={() => { setDebtsOf(null); list.reload() }} />}
     </div>

@@ -138,6 +138,11 @@ def test_scheduled_call_status_is_refreshed_from_provider(tx, flaky, monkeypatch
     voice.place_call(tx, st.phone, "טקסט", ref="call-later", student_id=st.id, at=now() + timedelta(hours=3))
     row = tx.query(CallLog).filter_by(ref="call-later").one()
     assert row.status == voice.SCHEDULED and row.provider == "flaky"
+    monkeypatch.setattr(voice, "now", lambda: now() + timedelta(hours=4))
+    monkeypatch.setattr(_FlakyProvider, "get_status", lambda self, ref: voice.SCHEDULED)
+    assert voice.deliver_due(tx) == {"sent": 1, "failed": 0}
+    row = tx.query(CallLog).filter_by(ref="call-later").one()
+    assert row.provider_ref
 
     monkeypatch.setattr(_FlakyProvider, "get_status", lambda self, ref: voice.FAILED)
     assert voice.refresh_status(tx, row) == voice.FAILED
@@ -181,3 +186,124 @@ def test_migration_downgrade_and_upgrade():
     command.upgrade(cfg, "head")
     cols = {c["name"] for c in inspect(engine).get_columns("call_log")}
     assert {"student_id", "scheduled_at", "provider", "provider_ref", "attempts", "error", "updated_at"} <= cols
+
+
+# ---- Twilio (HTTP ממוקם בלבד) ----
+import httpx  # noqa: E402
+
+
+@pytest.fixture()
+def twilio(monkeypatch):
+    monkeypatch.setattr(settings, "twilio_account_sid", "ACtest")
+    monkeypatch.setattr(settings, "twilio_auth_token", "tok")
+    monkeypatch.setattr(settings, "twilio_from_number", "+15550001111")
+    return voice.TwilioVoiceProvider()
+
+
+def test_twilio_registered_and_requires_env(monkeypatch):
+    assert voice.PROVIDERS["twilio"] is voice.TwilioVoiceProvider
+    monkeypatch.setattr(settings, "twilio_account_sid", None)
+    with pytest.raises(voice.VoiceError):
+        voice.TwilioVoiceProvider()
+
+
+def test_twilio_schedule_call_posts_twiml(twilio, monkeypatch):
+    seen = {}
+
+    def fake_post(url, **kw):
+        seen.update(url=url, **kw)
+        return httpx.Response(201, json={"sid": "CA123"})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert twilio.schedule_call("+972501234567", "שלום <b>") == "CA123"
+    assert seen["url"].endswith("/Accounts/ACtest/Calls.json")
+    assert seen["data"]["To"] == "+972501234567" and seen["data"]["From"] == "+15550001111"
+    assert 'language="he-IL"' in seen["data"]["Twiml"] and "&lt;b&gt;" in seen["data"]["Twiml"]
+
+
+def test_twilio_trial_error_is_clear(twilio, monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(
+        400, json={"code": 21219, "message": "The number is unverified. Trial accounts may only call verified numbers"}))
+    with pytest.raises(voice.VoiceError, match="21219"):
+        twilio.schedule_call("+972501234567", "x")
+
+
+def test_twilio_network_error_becomes_voice_error(twilio, monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ConnectTimeout("t")
+
+    monkeypatch.setattr(httpx, "post", boom)
+    with pytest.raises(voice.VoiceError):
+        twilio.schedule_call("+972501234567", "x")
+
+
+@pytest.mark.parametrize("tw,expected", [("queued", "scheduled"), ("ringing", "scheduled"), ("in-progress", "sent"),
+                                          ("completed", "sent"), ("busy", "failed"), ("no-answer", "failed"),
+                                          ("failed", "failed"), ("canceled", "failed")])
+def test_twilio_status_mapping(twilio, monkeypatch, tw, expected):
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(200, json={"status": tw}))
+    assert twilio.get_status("CA1") == expected
+
+
+def test_twilio_place_call_failure_marks_failed(db, twilio, monkeypatch):
+    monkeypatch.setattr(settings, "caller_backend", "twilio")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(400, json={"code": 21219, "message": "unverified"}))
+    assert voice.place_call(db, "+972501234567", "x") == voice.FAILED
+
+
+# ---- שיחות מתוזמנות (deliver_due) ----
+def _later_clock(monkeypatch, hours):
+    from datetime import timedelta
+
+    from app.clock import now as real_now
+    monkeypatch.setattr(voice, "now", lambda: real_now() + timedelta(hours=hours))
+
+
+def test_future_call_is_stored_not_sent(tx, flaky):
+    from datetime import timedelta
+
+    from app.clock import now
+    st = _student(tx)
+    assert voice.place_call(tx, st.phone, "t", ref="c-fut", student_id=st.id, at=now() + timedelta(hours=2)) == voice.SCHEDULED
+    row = tx.query(CallLog).filter_by(ref="c-fut").one()
+    assert row.provider_ref is None and row.attempts == 0 and _FlakyProvider.calls == 0
+    assert voice.deliver_due(tx) == {"sent": 0, "failed": 0}  # עוד לא הגיע הזמן
+    assert _FlakyProvider.calls == 0
+
+
+def test_past_or_none_at_goes_immediately(tx, flaky):
+    from datetime import timedelta
+
+    from app.clock import now
+    st = _student(tx)
+    assert voice.place_call(tx, st.phone, "t", ref="c-past", at=now() - timedelta(minutes=1)) == voice.SENT
+    assert voice.place_call(tx, st.phone, "t", ref="c-none") == voice.SENT
+    assert _FlakyProvider.calls == 2
+
+
+def test_due_call_sent_once_even_if_job_runs_twice(tx, flaky, monkeypatch):
+    from datetime import timedelta
+
+    from app.clock import now
+    st = _student(tx)
+    voice.place_call(tx, st.phone, "t", ref="c-once", at=now() + timedelta(hours=1))
+    _later_clock(monkeypatch, 2)
+    assert voice.deliver_due(tx)["sent"] >= 1
+    calls = _FlakyProvider.calls
+    assert voice.deliver_due(tx) == {"sent": 0, "failed": 0}
+    assert _FlakyProvider.calls == calls
+    assert tx.query(CallLog).filter_by(ref="c-once").one().provider_ref
+
+
+def test_due_call_retry_then_failed_notifies(tx, flaky, monkeypatch):
+    from datetime import timedelta
+
+    from app.clock import now
+    _FlakyProvider.fail_times = 99
+    st = _student(tx)
+    voice.place_call(tx, st.phone, "t", ref="c-fail", student_id=st.id, at=now() + timedelta(hours=1))
+    _later_clock(monkeypatch, 2)
+    assert voice.deliver_due(tx)["failed"] >= 1
+    row = tx.query(CallLog).filter_by(ref="c-fail").one()
+    assert row.status == voice.FAILED and row.attempts == 2
+    assert tx.query(Notification).filter_by(kind="call_failed", ref_id=row.id).count() == len(secretaries(tx))

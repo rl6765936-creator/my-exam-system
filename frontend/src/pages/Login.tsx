@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { canAccess } from '../access'
 import { ApiError, errorText } from '../api'
 import { useAuth } from '../auth'
 import { T } from '../texts'
@@ -12,6 +13,8 @@ const DEMO: [string, string][] = T.login.demoUsers
 
 export default function Login() {
   const { login } = useAuth()
+  const nav = useNavigate()
+  const { pathname } = useLocation()
   const [u, setU] = useState('')
   const [p, setP] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -25,7 +28,8 @@ export default function Login() {
     setErr(null)
     setLocked(false)
     try {
-      await login(user, pass)
+      // הכתובת נשארת מהמשתמשת הקודמת (יציאה וכניסה כתפקיד אחר, או פקיעת כניסה): אם היא לא שלה, ישר למסך הבית שלה, בלי הודעת "אין הרשאה"
+      await login(user, pass, (me) => { if (pathname !== '/' && !canAccess(me, pathname)) nav('/', { replace: true }) })
     } catch (x) {
       // נעילה אחרי ניסיונות כושלים (משימה 107): ההודעה מהשרת, עם כותרת משלה
       setLocked(x instanceof ApiError && x.code === 'account_locked')

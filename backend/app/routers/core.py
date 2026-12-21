@@ -406,9 +406,11 @@ def list_students(q: str = "", status: StudentStatus | None = None, home_class_i
     if specialization_id:
         query = query.join(StudentSpecialization).filter(StudentSpecialization.specialization_id == specialization_id)
     if q:
-        like = f"%{q.strip()}%"
-        query = query.filter((Student.first_name.ilike(like)) | (Student.last_name.ilike(like)) |
-                             (Student.national_id.ilike(like)))
+        # כל מילה בחיפוש חייבת להתאים לשם הפרטי, לשם המשפחה או לת"ז (שם מלא "שרה כהן" וגם ת"ז מלאה או חלקית)
+        for word in q.split():
+            like = f"%{word}%"
+            query = query.filter((Student.first_name.ilike(like)) | (Student.last_name.ilike(like)) |
+                                 (Student.national_id.ilike(like)))
     return [student_out(s, with_contact=is_secretary(user)) for s in query.order_by(Student.last_name, Student.first_name).limit(500).all()]
 
 

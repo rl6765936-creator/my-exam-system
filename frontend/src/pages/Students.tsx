@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
-import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
+import { Field, Loading, Modal, useAct } from '../ui'
+import { Chip, DefList, StaffEmpty, StaffHead, StaffPanel, StaffRow, usePaged } from '../components/StaffUI'
+import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 import { OpenRequestModal } from '../components/OpenRequestModal'
@@ -13,48 +15,74 @@ export default function Students() {
   const loc = useLocation()
   const prefill = (loc.state as { prefill?: string } | null)?.prefill
   useEffect(() => { if (prefill) setQ(prefill) }, [prefill, loc.key])
-  const [hc, setHc] = useState('')
+  const [tab, setTab] = useState('all')
   const base = useApi<any>('/basedata')
-  const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}${hc ? `&home_class_id=${hc}` : ''}`)
+  const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}`)
   const [edit, setEdit] = useState<any>(null)
+  const [selId, setSelId] = useState<number | null>(null)
   const [onBehalf, setOnBehalf] = useState<{ id: number; name: string } | null>(null)
   const [temp, setTemp] = useState<{ name: string; password: string; login: string } | null>(null)
   const act = useAct()
+  const X = T.staffStudents
   // איפוס סיסמה לתלמידה (משימה 107): הסיסמה הזמנית מוצגת פעם אחת בלבד
   const resetPassword = async (s: any) => {
     if (!window.confirm(T.auth.resetStudentConfirm(s.full_name))) return
     const r = await act(() => post<{ temp_password: string; login: string }>(`/students/${s.id}/reset-password`))
     if (r) setTemp({ name: s.full_name, password: r.temp_password, login: r.login })
   }
+  const all = data ?? []
+  const classNames: string[] = []
+  for (const c of base.data?.home_classes ?? []) if (all.some((s) => s.home_class === c.name && s.status !== 'graduate')) classNames.push(c.name)
+  for (const s of all) if (s.home_class && s.status !== 'graduate' && !classNames.includes(s.home_class)) classNames.push(s.home_class)
+  const grads = all.filter((s) => s.status === 'graduate')
+  const shown = tab === 'all' ? all : tab === 'grad' ? grads : all.filter((s) => s.status !== 'graduate' && `c:${s.home_class}` === tab)
+  const { pageItems, pager } = usePaged(shown, undefined, tab + q)
+  const sel = all.find((s) => s.id === selId) ?? null
   return (
     <div>
-      <PageHead title={T.students.title} sub={T.students.sub}>
-        <Link className="btn" to="/secretary/student-passwords">{T.studentPasswords.open}</Link>
-        <button className="btn primary" onClick={() => setEdit({})}>{T.students.newStudent}</button>
-      </PageHead>
-      <div className="row wrap" style={{ marginBottom: 14 }}>
-        <input type="search" placeholder={T.students.search} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={hc} onChange={(e) => setHc(e.target.value)}><option value="">{T.students.allClasses}</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <span className="faint">{data?.length ?? ''} {T.students.count}</span>
+      <StaffHead title={T.students.title} sub={X.searchSub}>
+        <Link className="st-btn" to="/secretary/student-passwords">{T.studentPasswords.open}</Link>
+        <button type="button" className="st-btn st-btn-yellow" onClick={() => setEdit({})}>{T.students.newStudent}</button>
+      </StaffHead>
+      <div className="sx-searchbar">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+        <input type="search" aria-label={T.students.search} placeholder={X.searchPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>{T.students.empty}</Empty> : (
-        <div className="t-wrap">
-          <table className="t">
-            <thead><tr><th>{T.students.colName}</th><th>{T.students.colId}</th><th>{T.students.colHomeClass}</th><th>{T.students.colSpecs}</th><th>{T.students.colPhone}</th><th>{T.students.colState}</th><th /></tr></thead>
-            <tbody>{data.map((s) => (
-              <tr key={s.id}>
-                <td><b>{s.full_name}</b></td><td className="num">{maskNationalId(s.national_id)}</td><td>{s.home_class}</td>
-                <td>{s.specializations.map((x: any) => x.name).join(', ')}</td><td className="num">{s.phone}</td>
-                <td>{s.status === 'graduate' ? <span className="tag mark">{T.students.graduate}</span> : ''}</td>
-                <td className="row">
-                  <button className="btn sm" onClick={() => setEdit(s)}>{T.students.edit}</button>
-                  {s.status !== 'graduate' && <button className="btn sm" onClick={() => resetPassword(s)}>{T.auth.resetStudent}</button>}
-                  <button className="btn sm" onClick={() => setOnBehalf({ id: s.id, name: s.full_name })}>{T.makeups.onBehalf}</button>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={X.listLabel} activeTab={tab} onTab={setTab} pager={pager}
+          tabs={[
+            { key: 'all', label: X.tabAll, count: all.length },
+            ...classNames.map((c) => ({ key: `c:${c}`, label: c, count: all.filter((s) => s.status !== 'graduate' && s.home_class === c).length })),
+            { key: 'grad', label: X.tabGraduates, count: grads.length },
+          ]}
+          empty={<StaffEmpty title={T.students.empty} />}>
+          {pageItems.length ? pageItems.map((s, i) => (
+            <StaffRow key={s.id} name={s.full_name} avatar={s.full_name.trim().charAt(0)} avatarIdx={i}
+              sub={[s.home_class || X.noClass, s.specializations.length ? s.specializations.map((x: any) => x.name).join(', ') : X.noSpecs].join(' · ')}
+              chips={s.status === 'graduate' ? <Chip tone="yellow">{T.students.graduate}</Chip> : undefined}
+              action={<button type="button" className="st-btn st-btn-sm" data-testid={`stu-item-${s.id}`} aria-label={`${X.details}: ${s.full_name}`} onClick={() => setSelId(s.id)}>{X.details}</button>} />
+          )) : undefined}
+        </StaffPanel>
+      )}
+      {sel && (
+        <Modal title={sel.full_name} onClose={() => setSelId(null)}>
+          <div className="stack" aria-live="polite">
+            <div className="st-detail-sub">{sel.status === 'graduate' ? T.students.graduate : X.active}</div>
+            <DefList rows={[
+              [T.students.colId, <span className="sx-id">{maskNationalId(sel.national_id)}</span>],
+              [T.students.colHomeClass, sel.home_class],
+              [T.students.colSpecs, sel.specializations.length ? sel.specializations.map((x: any) => x.name).join(', ') : X.noSpecs],
+              [T.students.colPhone, sel.phone ? <span className="st-num" dir="ltr">{sel.phone}</span> : null],
+              [T.students.email, sel.email ? <span dir="ltr">{sel.email}</span> : null],
+              [T.students.graduationYear, sel.graduation_year ? <span className="st-num">{sel.graduation_year}</span> : null],
+            ]} />
+            <div className="st-actions">
+              <button type="button" className="st-btn st-btn-primary" onClick={() => { setEdit(sel); setSelId(null) }}>{T.students.edit}</button>
+              {sel.status !== 'graduate' && <button type="button" className="st-btn" onClick={() => resetPassword(sel)}>{T.auth.resetStudent}</button>}
+              <button type="button" className="st-btn" onClick={() => { setOnBehalf({ id: sel.id, name: sel.full_name }); setSelId(null) }}>{T.makeups.onBehalf}</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {temp && (
         <Modal title={T.auth.resetStudentTitle(temp.name)} onClose={() => setTemp(null)}>

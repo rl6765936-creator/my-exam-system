@@ -18,7 +18,8 @@ from ..models import (
     RequestStatus, Student, StudentStatus, User,
 )
 from ..security import (
-    allowed_groups, bad, can_manage_event, has_role, is_kodesh, manage_scope, my_specialization_ids, scope_filter,
+    allowed_groups, bad, can_manage_event, has_role, is_kodesh, is_kodesh_domain, manage_scope, my_specialization_ids, my_subject_ids,
+    scope_filter, sees_whole_institution,
 )
 from . import clash as engine
 from .groups import group_students, participant_ids
@@ -31,7 +32,7 @@ MAX_RANGE_DAYS = 100
 SHOWN = (EventStatus.published, EventStatus.pending_approval, EventStatus.draft)
 # מועד השלמה שלא בוטל (פורסם, שונה, התקיים, הושלם) – כמו בלוח של התלמידה (החלטה 242)
 # מי נספרת במועד השלמה: מי ששובצה, ומי שבחרה בו ומחכה לאישור (החלטה 343, שאלה ט22). מאז M4 (החלטה 310) "מחכה לאישור" = awaiting_eligibility
-SLOT_STUDENTS = (MRStatus.placed, MRStatus.awaiting_eligibility)
+SLOT_STUDENTS = (MRStatus.placed, MRStatus.awaiting_eligibility, MRStatus.approved_unpaid)
 # טווחי התצוגה של מרכזת (החלטה 342). "all" – כל המוסד
 SCOPES = ("all", "mine", "my_students", "my_spec")
 
@@ -53,6 +54,23 @@ def coordinator_students(db: Session, user: User) -> set[int]:
             continue
         ids |= {s.id for s in group_students(db, GroupType(gt), gid)}
     return ids
+
+
+def coordinator_only(user: User) -> bool:
+    """מרכזת שאינה גם מזכירה או תפקיד-על: הלוח שלה מוגבל למה שנוגע אליה (STAFF-v6-all, החלטה 1690)."""
+    return has_role(user, Role.coordinator) and not sees_whole_institution(user)
+
+
+def touches_coordinator(db: Session, user: User, e: Event, mine: set[int], specs: set[int], scope, kodesh: bool) -> bool:
+    """האם האירוע נוגע למרכזת: (א) אחראית עליו (בעלת האירוע, מחליפה, מקצוע שלה או שהועבר אליה, מי שהקלידה),
+    (ב) הוא בהתמחות שלה, (ג) קודש: כיתות אם וכל המוסד, (ד) משתתפות בו תלמידות שלה – גם מבחן של מסלול אחר."""
+    if e.typed_by_id == user.id or can_manage_event(db, user, e, scope):
+        return True
+    if e.group_type == GroupType.specialization and e.group_id in specs:
+        return True
+    if kodesh and is_kodesh_domain(e):
+        return True
+    return bool(participant_ids(e) & mine)
 
 
 def _visible_draft(user: User, e: Event) -> bool:
@@ -77,6 +95,13 @@ def _scoped_events(db: Session, user: User, start: date, end: date, f: Filters) 
         q = scope_filter(db, user, q, subject_col=Event.subject_id, owner_col=Event.owner_id)
     evs = [e for e in q.order_by(Event.date, Event.time, Event.id).all()
            if e.status != EventStatus.draft or _visible_draft(user, e)]
+    if coordinator_only(user):
+        # הגבלה בשרת (לא רק בתצוגה): גם ב-scope=all מרכזת רואה רק אירועים שנוגעים אליה
+        mine_all = coordinator_students(db, user)
+        specs_all = my_specialization_ids(db, user)
+        scope_all = manage_scope(db, user)
+        kodesh_all = is_kodesh(user)
+        evs = [e for e in evs if touches_coordinator(db, user, e, mine_all, specs_all, scope_all, kodesh_all)]
     if f.scope == "my_students" and coordinator:
         mine = coordinator_students(db, user)
         evs = [e for e in evs if participant_ids(e) & mine or e.owner_id == user.id]
@@ -130,14 +155,23 @@ def _event_item(e: Event, homes: dict[int, str], specs: dict[int, Specialization
     }
 
 
-def _sessions(db: Session, start: date, end: date) -> list[dict]:
+def _sessions(db: Session, start: date, end: date, user: User | None = None) -> list[dict]:
     out = []
+    only = user is not None and coordinator_only(user)
+    mine = coordinator_students(db, user) if only else set()
+    my_subjects = my_subject_ids(db, user) if only else set()
     rows = (db.query(MakeupSlot).filter(MakeupSlot.date.between(start, end), MakeupSlot.status != SlotStatus.cancelled)
             .order_by(MakeupSlot.date, MakeupSlot.time, MakeupSlot.id).all())
     for s in rows:
+        examinees = slot_examinees(db, s, SLOT_STUDENTS, detailed=only)
+        if only:
+            # מועד השלמה: רק אם תלמידה שלה משובצת בו או שהמקצוע שלו שלה
+            ids = {r.debt.student_id for r in examinees}
+            if not (ids & mine or {x.id for x in s.subjects} & my_subjects):
+                continue
         out.append({"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time), "status": s.status.value,
                     "subjects": [x.name for x in s.subjects] + [x.title for x in s.events],
-                    "students": len(slot_examinees(db, s, SLOT_STUDENTS))})
+                    "students": len(examinees)})
     return out
 
 
@@ -174,4 +208,4 @@ def central(db: Session, user: User, start: date, end: date, f: Filters, with_lo
         ids = load_population(db, user, f)
         scores = engine.load_by_day(db, start, end, ids)
         load = {d.isoformat(): {"score": v, "level": engine.load_level(v, len(ids))} for d, v in sorted(scores.items())}
-    return {"events": events, "makeup_sessions": _sessions(db, start, end), "holidays": holidays, "load": load}
+    return {"events": events, "makeup_sessions": _sessions(db, start, end, user), "holidays": holidays, "load": load}

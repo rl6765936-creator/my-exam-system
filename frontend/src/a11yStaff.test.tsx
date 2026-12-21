@@ -81,9 +81,9 @@ describe('ו. שדות בלי תווית במסכי הצוות', () => {
     auth.current = SEC
     stub((u) => (u.includes('/basedata') ? BASE : []))
     mount(<Admin />, '/admin')
-    fireEvent.click(await screen.findByRole('button', { name: /מקצועות/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: /מקצועות/ }))
     const a = unlabeled()
-    fireEvent.click(screen.getByRole('button', { name: /התמחויות/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /התמחויות/ }))
     expect([...a, ...unlabeled()]).toEqual([])
   })
 
@@ -109,10 +109,9 @@ describe('ז. מקלדת במסכי הצוות', () => {
     auth.current = COORD
     stub(() => [{ id: 7, title: 'מבחן בלקויות למידה', type: 'internal_exam', date: '2027-03-10', time: '09:00', group: 'חינוך מיוחד', students_count: 12, status: 'published', status_label: 'מפורסם', list_status: 'none' }])
     mount(<MyEvents />, '/coordinator/events')
-    const cell = await screen.findByText('מבחן בלקויות למידה')
-    const row = cell.closest('tr')!
-    expect(row.querySelector('a[href], button, [tabindex="0"]'), 'השורה נפתחת רק בעכבר').not.toBeNull()
-    expect(screen.getByRole('link', { name: 'מבחן בלקויות למידה' }).getAttribute('href')).toBe('/events/7')
+    // V6: השורה היא כפתור בתוך מלבן הרשימה, לא טבלה
+    const open = (await screen.findAllByRole('button', { name: /מבחן בלקויות למידה/ }))[0]
+    expect(open.tagName, 'השורה נפתחת רק בעכבר').toBe('BUTTON')
   })
 
   it('G2 הלוח המרכזי: מועד השלמה בלוח ניתן להפעלה במקלדת', async () => {

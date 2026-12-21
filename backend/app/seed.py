@@ -95,6 +95,12 @@ def reset():
 
 
 def run():
+    from .services import makeup_payment
+    with makeup_payment.suspended():  # החלטה 1690: בנתוני הדמו ההשלמות כבר רשומות
+        _run()
+
+
+def _run():
     check_environment()
     random.seed(7)
     db = SessionLocal()
@@ -329,8 +335,10 @@ def run():
     for d in ms_debts[:1]:
         slot = next((s for s in (slot1, slot2) if placement.slot_matches(s, d)), None)
         if slot is not None:
-            placement.request_makeup(db, d, slot, "מחלה", None,
-                                     db.query(User).filter_by(student_id=d.student_id).one())
+            placement.request_makeup(db, d, slot, "שמחה משפחתית", None,
+                                     db.query(User).filter_by(student_id=d.student_id).one(),
+                                     details={"simcha_type": "wedding", "date": sday(5).isoformat(), "kinship": 2},
+                                     note="החתונה בעיר אחרת")
     # משובצות במועד שעבר (ממתין לתוצאות)
     for d in cs_debts[:2]:
         r = placement.request_makeup(db, d, slot1, "מחלה", None, sara)  # יום וסיבה (R4, החלטה 1410)

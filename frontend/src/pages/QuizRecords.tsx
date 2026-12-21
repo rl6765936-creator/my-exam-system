@@ -6,7 +6,9 @@ import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
-import { Empty, Field, Loading, PageHead, Tabs, useAct } from '../ui'
+import { Field, Loading, useAct } from '../ui'
+import '../design-staff-events.css'
+import { StaffEmpty, StaffHead, StaffPager, usePaged } from '../components/StaffUI'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
 import { ImportPreview, type ImportView } from '../components/ImportPreview'
 
@@ -69,19 +71,26 @@ export function QuizRecords() {
   if (end) q.set('end', end)
   const records = useApi<{ total: number; items: QuizRecordRow[] }>(`/quiz-records?${q}`)
   const canImport = has('coordinator', 'secretary')
+  const paged = usePaged(records.data?.items ?? [], undefined, `${kind}|${subject}|${presence}|${text}|${start}|${end}`)
 
   return (
-    <div className="stack">
-      <PageHead title={Q.title} sub={has('secretary', 'super_role') ? Q.subAll : Q.subMine} />
-      <Tabs value={kind} tabs={[['quiz', Q.kinds.quiz], ['viewing', Q.kinds.viewing]]}
-        onChange={(k) => { setKind(k); setPresence(''); setPreview(null); setResult(null) }} />
+    <div>
+      <StaffHead title={Q.title} sub={has('secretary', 'super_role') ? Q.subAll : Q.subMine} />
+      <div className="se-bar" role="group" aria-label={Q.title}>
+        {(['quiz', 'viewing'] as Kind[]).map((k) => (
+          <button key={k} type="button" className={'st-filter' + (k === kind ? ' st-filter-on' : '')} aria-pressed={k === kind}
+            onClick={() => { setKind(k); setPresence(''); setPreview(null); setResult(null) }}>{Q.kinds[k]}</button>
+        ))}
+      </div>
 
       {canImport && (
-        <div className="card stack-sm">
-          <h3>{Q.importTitle(Q.kinds[kind])}</h3>
-          <div className="muted">{Q.importHint[kind]}</div>
-          <div className="row wrap">
-            <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, T.imports.templateFile(kind)))}>{Q.template}</button>
+        <div className="se-box se-stack" style={{ marginBottom: 20 }}>
+          <div>
+            <h3>{Q.importTitle(Q.kinds[kind])}</h3>
+            <div className="st-sub" style={{ marginTop: 0 }}>{Q.importHint[kind]}</div>
+          </div>
+          <div className="se-row">
+            <button className="st-btn st-btn-sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, T.imports.templateFile(kind)))}>{Q.template}</button>
             <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={['.xlsx']}
               label={T.imports.pick} hint={T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
               onUploaded={(p) => { setResult(null); setPreview(p as ImportView) }} />
@@ -90,7 +99,7 @@ export function QuizRecords() {
       )}
       {preview && <ImportPreview p={preview} onDone={(r) => { setPreview(null); setResult(r ?? null); records.reload() }} />}
       {result && (
-        <div className="card row wrap">
+        <div className="se-box se-result" style={{ marginBottom: 20 }} role="status">
           <span className="tag ok">{Q.result.saved}: <b className="num">{result.saved}</b></span>
           <span className="tag mark">{Q.result.queued}: <b className="num">{result.queued}</b></span>
           <span className="tag">{Q.result.duplicates}: <b className="num">{result.duplicates}</b></span>
@@ -98,7 +107,7 @@ export function QuizRecords() {
         </div>
       )}
 
-      <div className="row wrap">
+      <div className="se-filters" role="group" aria-label={T.stEvents.quizFilters}>
         <Field label={Q.filters.search}><input type="search" value={text} onChange={(e) => setText(e.target.value)} /></Field>
         <Field label={Q.filters.subject}>
           <select value={subject} onChange={(e) => setSubject(e.target.value)}>
@@ -117,27 +126,28 @@ export function QuizRecords() {
         <Field label={Q.filters.to}><DateInput value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
       </div>
 
-      {!records.data ? <Loading error={records.error} /> : !records.data.items.length ? <Empty>{Q.empty}</Empty> : (
+      {!records.data ? <Loading error={records.error} /> : !records.data.items.length ? <StaffEmpty title={Q.empty} /> : (
         <>
-          <div className="faint">{Q.total(records.data.items.length, records.data.total)}</div>
-          <div className="t-wrap">
-            <table className="t">
+          <div className="se-foot">{Q.total(records.data.items.length, records.data.total)}</div>
+          <div>
+            <table className="st-table">
               <thead><tr>
                 <th>{Q.cols.student}</th><th>{Q.cols.nid}</th><th>{Q.cols.item}</th><th>{Q.cols.subject}</th>
                 <th>{Q.cols.date}</th><th>{kind === 'quiz' ? Q.cols.result : Q.cols.presence}</th><th>{Q.cols.file}</th>
               </tr></thead>
-              <tbody>{records.data.items.map((r) => (
+              <tbody>{paged.pageItems.map((r) => (
                 <tr key={r.id}>
                   <td>{r.student}</td>
-                  <td className="num faint">{maskNationalId(r.national_id)}</td>
+                  <td className="st-num" style={{ color: 'var(--d-text-3)' }}>{maskNationalId(r.national_id)}</td>
                   <td>{r.item}</td>
                   <td>{r.subject}</td>
-                  <td className="num"><HDate d={r.date} /></td>
+                  <td className="st-num"><HDate d={r.date} /></td>
                   <td>{r.result === 'fail' ? <span className="tag bad">{Q.failed}</span> : r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
-                  <td className="faint">{r.filename ?? Q.manual}</td>
+                  <td style={{ color: 'var(--d-text-3)' }}>{r.filename ?? Q.manual}</td>
                 </tr>
               ))}</tbody>
             </table>
+            <StaffPager {...paged.pager} />
           </div>
         </>
       )}

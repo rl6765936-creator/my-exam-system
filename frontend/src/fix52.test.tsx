@@ -126,8 +126,12 @@ describe('שם של קבוצת בחירה', () => {
     )
     const pressed = () => screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
     const before = pressed()
-    for (const l of [T.settings.landing, T.settings.boardView, T.settings.zones]) fireEvent.click(screen.getByText(l))
+    for (const l of [T.settings.landing, T.settings.boardView]) fireEvent.click(screen.getByText(l))
     expect(pressed()).toEqual(before)
+    fireEvent.click(screen.getByRole('tab', { name: T.staffAdmin.settingsMailTitle }))
+    const mailBefore = pressed()
+    fireEvent.click(screen.getByText(T.settings.zones))
+    expect(pressed()).toEqual(mailBefore)
     expect(screen.getAllByRole('checkbox').some((c) => (c as HTMLInputElement).checked)).toBe(false)
   })
 })
@@ -144,7 +148,7 @@ describe('קישור ללוח עם תאריך', () => {
       </AuthCtx.Provider>, '/board',
     )
     const last = () => f.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/calendar/central')).at(-1)
-    const shown = () => screen.getByRole('heading', { level: 1 }).parentElement!.textContent
+    const shown = () => document.querySelector('.st-period')!.textContent
     fireEvent.click(screen.getByText('המבחן זז'))
     await waitFor(() => expect(last()).toContain(`start=${weekStart(DAY)}`))
     const atDay = shown()

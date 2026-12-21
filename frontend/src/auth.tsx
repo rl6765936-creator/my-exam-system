@@ -39,7 +39,8 @@ type Ctx = {
   firstInYear: boolean
   /** שם השנה העברית של שנת הלימודים (למשל תשפ"ז), מהכניסה. FIX70 (#358) */
   schoolYearName?: string | null
-  login: (u: string, p: string) => Promise<void>
+  /** beforeEnter נקרא עם המשתמשת שנכנסה, רגע לפני שהמעטפת נטענת (מסך הכניסה משתמש בו כדי לא להשאיר כתובת של תפקיד אחר) */
+  login: (u: string, p: string, beforeEnter?: (me: Me) => void) => Promise<void>
   logout: () => void
   refresh: () => Promise<void>
   /** עדכון "מי אני" אחרי פעולה שהחזירה אותו (למשל החלפת סיסמה). */
@@ -92,12 +93,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh()
   }, [refresh, logout])
 
-  const login = async (username: string, password: string) => {
+  const login = async (username: string, password: string, beforeEnter?: (me: Me) => void) => {
     const r = await post<{ token: string; user: Me; first_in_year: boolean; school_year_name?: string }>('/auth/login', { username, password })
     qc.clear()
     setToken(r.token)
     setFirst(r.first_in_year)
     setSchoolYearName(r.school_year_name ?? null)
+    beforeEnter?.(r.user)
     setMe(r.user)
   }
 

@@ -23,6 +23,7 @@ from ..models import Debt, MakeupRequest, MakeupSlot, Role, SlotChangeRequest, U
 from ..security import acting_ids, bad, forbid, in_coordinator_scope, my_subject_ids, require_roles
 from ..services import bulk
 from ..services import makeup_placement as placement
+from ..services import postpone_details
 from ..services import secretary_approval as sa
 from ..services.makeup import subject_coordinator
 from ..services import makeup_requests as svc
@@ -38,7 +39,8 @@ COORD_OR_SECRETARY = require_roles(Role.coordinator, Role.secretary)  # מזכי
 def _cards(db: Session, user: User) -> dict:
     from ..services.makeup_placement import OTHER_REASON, reasons
     return {"cards": [svc.duty_card(db, d) for d in svc.open_duties(db, user.student_id)],
-            "reasons": reasons(db), "other_reason": OTHER_REASON}
+            "reasons": reasons(db), "other_reason": OTHER_REASON,
+            "detail_kinds": dict(postpone_details.DETAIL_KIND_BY_REASON)}
 
 
 @router.get("/me/duties")
@@ -66,13 +68,15 @@ def _duty(db: Session, did: int) -> Debt:
 def duty_slots(did: int, user: User = Depends(SECRETARY), db: Session = Depends(get_db)):
     """מה שהתלמידה רואה בכפתור "השלמה": הימים שכוללים את המבחן (יום מלא מסומן), והסיבות לבחירה."""
     return {"slots": placement.slot_options(db, _duty(db, did)), "reasons": placement.reasons(db),
-            "other_reason": placement.OTHER_REASON}
+            "other_reason": placement.OTHER_REASON, "detail_kinds": dict(postpone_details.DETAIL_KIND_BY_REASON)}
 
 
 class OnBehalfIn(BaseModel):
     slot_id: int
     reason: str | None = None  # מהרשימה (postponement.reasons)
     reason_text: str | None = None  # סיבה חופשית, או פירוט ל"אחר"
+    details: dict | None = None  # כמו בבקשת התלמידה (services/postpone_details)
+    note: str | None = None
 
 
 @router.post("/makeup-requests/duties/{did}/request")
@@ -80,7 +84,7 @@ def request_on_behalf(did: int, body: OnBehalfIn, user: User = Depends(SECRETARY
     """המזכירות פותחת בשם התלמידה בדיוק כמו התלמידה (החלטה 312): "נעדרה" – ממתינה לאישור המרכזת עם היום
     והסיבה; "לא עברה" ו"דחייה מאושרת" – שובצה מיד. ההיסטוריה וההודעה לתלמידה רושמות שהמזכירות פתחה."""
     mr = placement.request_makeup(db, _duty(db, did), db.get(MakeupSlot, body.slot_id), body.reason,
-                                  body.reason_text, user)
+                                  body.reason_text, user, details=body.details, note=body.note)
     db.commit()
     return {"request_id": mr.id, "status": mr.status.value}
 
