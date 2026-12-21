@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, del, post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, dayName, dueLabel, todayIso } from '../dates'
+import { dateTime, dayName, dueLabel, greg, hebDay, todayIso } from '../dates'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -53,7 +53,10 @@ export default function CoordinatorHome() {
   const { data, error, reload } = useApi<Home>('/home/coordinator', { every: 120000 })
   const s = me?.settings || {}
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(s.collapsed || {})
+  const [full, setFull] = useState(false)
   if (!data) return <Loading error={error} />
+  const urgentCount = data.actions.filter(isUrgent).length
+  const upcoming = data.board.days.flatMap((d) => d.events.map((e) => ({ d: d.date, e })))
   const noSpec = me && me.specializations.length === 0 && !me.perms.includes('kodesh') && me.subjects.length === 0
 
   const Z = ({ n, title, extra, id, children }: { n: number; title: string; extra?: React.ReactNode; id: string; children: React.ReactNode }) => (
@@ -77,13 +80,86 @@ export default function CoordinatorHome() {
       {firstInYear && <div className="banner"><Icon name="holiday" /> {T.coordinatorHome.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">{T.coordinatorHome.noSpec}</div>}
 
-      <Z n={1} id="actions" title={T.coordinatorHome.actionsTitle} extra={<span className="tag ink num">{data.actions.length}</span>}>
-        {data.unavailable ? (
-          <Empty>{T.coordinatorHome.unavailable}</Empty>
-        ) : (
-          <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
-        )}
-      </Z>
+      {/* לוח מחוונים: פתיחה, פעולות מהירות ומה שדורש טיפול; בצד אירועים קרובים, תמונת מצב ומצב כללי */}
+      <div className="dash">
+        <div className="dash-main">
+          <div className="welcome">
+            <div className="welcome-date"><HDate d={todayIso()} long /></div>
+            <h1>{T.coordinatorHome.welcome(me?.full_name?.split(' ')[0])}</h1>
+            <p>{data.actions.length
+              ? <>{T.coordinatorHome.waitingPrefix} <b className="num">{data.actions.length}</b> {T.coordinatorHome.waitingItems}{urgentCount ? <>{T.coordinatorHome.waitingOfThem} <b className="num">{urgentCount}</b> {T.coordinatorHome.waitingUrgent}</> : null}.</>
+              : T.coordinatorHome.nothingWaiting}</p>
+          </div>
+
+          <section className="dcard">
+            <h2 className="dcard-h"><Icon name="clock" /> {T.coordinatorHome.quickTitle}</h2>
+            <div className="quick-grid">
+              <Link to="/events/new"><Icon name="plus" /><span>{T.coordinatorHome.quickNewEvent}</span></Link>
+              <Link to="/approvals"><Icon name="approval" /><span>{T.coordinatorHome.quickApprovals}</span></Link>
+              <Link to="/makeup-sessions"><Icon name="makeup" /><span>{T.coordinatorHome.quickMakeup}</span></Link>
+              <Link to="/board"><Icon name="list" /><span>{T.coordinatorHome.quickBoard}</span></Link>
+            </div>
+          </section>
+
+          <section className="dcard">
+            <h2 className="dcard-h"><Icon name="list" /> {T.coordinatorHome.actionsTitle}
+              <span className="grow" />
+              {data.actions.length > 0 && <button className="link-btn" onClick={() => setFull(!full)}>{full ? T.coordinatorHome.hideAllActions : T.coordinatorHome.openAllActions}</button>}
+            </h2>
+            {data.unavailable ? <Empty>{T.coordinatorHome.unavailable}</Empty>
+              : !data.actions.length ? <div className="dempty">{T.coordinatorHome.noTasks}</div>
+              : full ? <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
+              : (
+                <table className="dtable">
+                  <tbody>
+                    {data.actions.slice(0, 6).map((a) => {
+                      const due = dueLabel(a.due_at)
+                      return (
+                        <tr key={a.type + a.id} onClick={() => setFull(true)}>
+                          <td className="dt-title">{a.title}</td>
+                          <td><span className="tag">{TYPE_LABEL[a.type] || a.type}</span></td>
+                          <td className="dt-due">{isUrgent(a) ? <span className="tag bad">{T.coordinatorHome.urgent}</span> : due ? <span className="faint">{due.text}</span> : null}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )}
+          </section>
+        </div>
+
+        <aside className="dash-side">
+          <section className="dcard">
+            <h2 className="dcard-h"><Icon name="exam" /> {T.coordinatorHome.upcomingTitle}</h2>
+            {!upcoming.length && <div className="dempty">{T.coordinatorHome.noUpcoming}</div>}
+            <ul className="upc">
+              {upcoming.slice(0, 5).map(({ d, e }) => (
+                <li key={e.id}>
+                  <Link to={`/events/${e.id}`}>
+                    <span className="upc-date"><b>{hebDay(d)}</b><small>{greg(d)}</small></span>
+                    <span className="upc-body"><b>{e.title}</b><small>{dayName(d)} · {e.time} · {e.group}</small></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link to="/board" className="dcard-more">{T.coordinatorHome.toFullBoard}</Link>
+          </section>
+
+          <section className="dcard">
+            <h2 className="dcard-h"><Icon name="file" /> {T.coordinatorHome.countersTitle}</h2>
+            <ul className="stats">
+              {data.counters.map((c) => (
+                <li key={c.key}><Link to={c.link}><span>{c.label}</span><b className="num">{c.value}</b></Link></li>
+              ))}
+            </ul>
+          </section>
+
+          <section className={'dcard status' + (urgentCount ? ' warn' : '')}>
+            <b>{urgentCount ? T.coordinatorHome.statusUrgent(urgentCount) : T.coordinatorHome.statusOk}</b>
+            <span>{urgentCount ? T.coordinatorHome.statusUrgentHint : T.coordinatorHome.statusOkHint}</span>
+          </section>
+        </aside>
+      </div>
 
       <div className="grid2" style={{ alignItems: 'start' }}>
         <InfoZone data={data} reload={reload} />
@@ -92,22 +168,6 @@ export default function CoordinatorHome() {
           {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
         </Z>
       </div>
-
-      <Z n={4} id="board" title={T.coordinatorHome.boardTitle(data.board.days.filter((d) => d.school_day).length)}
-        extra={<Link to="/board" className="btn sm">{T.coordinatorHome.fullBoard}</Link>}>
-        <MiniBoard days={data.board.days} />
-      </Z>
-
-      <Z n={5} id="counters" title={T.coordinatorHome.countersTitle}>
-        <div className="grid3" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-          {data.counters.map((c) => (
-            <Link key={c.key} to={c.link} className={'counter' + (c.value ? '' : ' zero')}>
-              <b>{c.value}</b>
-              <span>{c.label}</span>
-            </Link>
-          ))}
-        </div>
-      </Z>
     </div>
   )
 }
