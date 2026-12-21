@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api } from '../api'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
+import { StaffEmpty, StaffHead } from '../components/StaffUI'
+import '../design-staff-makeups.css'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
-import { Empty, Field, PageHead, useAct } from '../ui'
+import { useAct } from '../ui'
 
 const M = T.makeups
 type Found = { student: { id: number; name: string; national_id: string; home_class: string | null } | null; requests: EligibilityRow[] }
@@ -28,23 +30,27 @@ export default function MakeupLookup() {
     search(prefill)
   }, [prefill, loc.key]) // eslint-disable-line
   return (
-    <div className="stack">
-      <PageHead title={M.lookupTitle} sub={M.lookupSub} />
-      <form className="row" onSubmit={(e) => { e.preventDefault(); if (nid.trim()) search() }}>
-        <Field label={M.lookupLabel}>
-          <input value={nid} onChange={(e) => setNid(e.target.value)} inputMode="numeric" autoComplete="off" />
-        </Field>
-        <button className="btn primary" type="submit" disabled={!nid.trim()}>{M.lookupBtn}</button>
+    <div>
+      <StaffHead title={M.lookupTitle} sub={M.lookupSub} />
+      <form className="st-card st-form-row" aria-label={T.staffMakeups.lookupCard} onSubmit={(e) => { e.preventDefault(); if (nid.trim()) search() }}>
+        <label className="st-field">
+          <span>{M.lookupLabel}</span>
+          <input className="st-input" value={nid} onChange={(e) => setNid(e.target.value)} inputMode="numeric" autoComplete="off" />
+        </label>
+        <button className="st-btn st-btn-primary" type="submit" disabled={!nid.trim()}>{M.lookupBtn}</button>
       </form>
-      {found && !found.student && <Empty>{M.lookupNotFound}</Empty>}
+      {found && !found.student && <StaffEmpty title={M.lookupNotFound} />}
       {found?.student && (
-        <div className="stack-sm">
-          <h3>{found.student.name} <span className="faint num">{maskNationalId(found.student.national_id)}</span>
-            {found.student.home_class && <span className="faint"> · {found.student.home_class}</span>}</h3>
-          {!found.requests.length ? <Empty>{M.lookupNone}</Empty> : (
-            <div className="t-wrap"><EligibilityTable rows={found.requests} onDone={search} /></div>
+        <section aria-label={T.staffMakeups.lookupResult}>
+          <div className="st-student-head">
+            <h2>{found.student.name}</h2>
+            <span className="faint num">{maskNationalId(found.student.national_id)}</span>
+            {found.student.home_class && <span className="faint">· {found.student.home_class}</span>}
+          </div>
+          {!found.requests.length ? <StaffEmpty title={M.lookupNone} /> : (
+            <div className="st-flush t-wrap"><EligibilityTable rows={found.requests} onDone={search} /></div>
           )}
-        </div>
+        </section>
       )}
     </div>
   )
