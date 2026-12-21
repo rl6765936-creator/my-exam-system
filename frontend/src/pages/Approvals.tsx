@@ -7,7 +7,7 @@ import { useAuth } from '../auth'
 import { dateTime, long, short } from '../dates'
 import { useApi } from '../hooks'
 import { ChainSummary } from '../components/ChainOptions'
-import { type ChainRequestView } from '../chain'
+import { type ChainRequestView, type KodeshMakeup, kodeshNote } from '../chain'
 import { Empty, Loading, PageHead, Phone, ReasonBox, useAct, useOnce } from '../ui'
 import { T } from '../texts'
 
@@ -26,6 +26,7 @@ export type ApprovalRequestView = {
   // מזכירה: בשם אילו מרכזות האישור חל. השאר מאשרות בעצמן (ט890, החלטה 1350)
   secretary_on_behalf?: string[]
   chain?: ChainRequestView | null
+  kodesh_makeups?: KodeshMakeup[]  // FIX69: הזזה רגילה ליום של מבחן קודש
 }
 
 export function statusTag(r: Pick<ApprovalRequestView, 'status' | 'urgent'>): string {
@@ -87,6 +88,7 @@ export function ApprovalPage() {
         ))}
       </div>
       {r.chain && <ChainSummary chain={r.chain} />}
+      {(r.kodesh_makeups || []).map((k) => <div key={k.event_id} className="note plain" data-testid="kodesh-makeup">{kodeshNote(k, short)}</div>)}
       {r.clashes.length > 0 && (
         <div className="card stack-sm">
           <h3>{T.approvals.clashes}</h3>

@@ -12,7 +12,7 @@ import { useApi } from '../hooks'
 import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useOnce, useToast } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import ChainOptions from '../components/ChainOptions'
-import { type ChainOption } from '../chain'
+import { type ChainOption, type KodeshMakeup, kodeshNote } from '../chain'
 import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
 import { cancelNotes, dateChangeNotes, isExternal, listChangeMessage } from '../publishedChanges'
@@ -365,13 +365,15 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
               </div>
               {dateChangeNotes(e, d, pv).map((n, i) => <div key={i} className={n.tone === 'plain' ? 'note plain' : 'note'}>{n.text}</div>)}
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
+              {/* FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת */}
+              {(pv.kodesh_makeups || []).map((k: KodeshMakeup) => <div key={k.event_id} className="note" data-testid="kodesh-makeup">{kodeshNote(k, short)}</div>)}
               <Alternatives a={pv} onPick={setD} />
               {pv.has_clash && !isExternal(e) && (
                 <ChainOptions chains={pv.chains || []} ceiling={pv.chain_ceiling} explanation={pv.chain_explanation}
                   canSend={!!reason.trim()} busy={busy} onSend={sendChain} />
               )}
               <div className="row">
-                {pv.has_clash && !isExternal(e) ? (
+                {(pv.has_clash || pv.needs_request) && !isExternal(e) ? (
                   <>
                     <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(true)}>{T.eventPage.sendRequestTo(pv.needs_approval_from)}</button>
                     <label className="check"><input type="checkbox" checked={urgent} onChange={(x) => setUrgent(x.target.checked)} /> {T.eventPage.urgent}</label>
