@@ -47,6 +47,7 @@ projects:
                   property: connectionString
               - key: JWT_SECRET
                 generateValue: true
+              # חובה: בלעדיה (או עם demo1234) ה-seed נכשל והשרת לא עולה (החלטה 1362)
               - key: SEED_PASSWORD
                 sync: false
               - key: SENTRY_DSN

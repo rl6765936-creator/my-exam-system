@@ -290,6 +290,14 @@ def process(db: Session, import_id: int) -> dict:
     return {"counts": job.counts}
 
 
+def abandon(db: Session, import_id: int | None) -> None:
+    """משימת הפענוח ננטשה (התהליך נעצר באמצע פעמיים, jobs.recover_stale): ביטול כמו בשגיאה לא צפויה (החלטות 990, 1360)."""
+    job = db.get(ImportJob, import_id) if import_id else None
+    if job is None or job.status != ImportStatus.preview or job.counts is not None:
+        return
+    _failed(db, job, "הפענוח של הקובץ נעצר באמצע. אפשר לנסות להעלות אותו שוב")
+
+
 def _failed(db: Session, job: ImportJob, error: str) -> dict:
     job.counts = None
     job.status = ImportStatus.cancelled

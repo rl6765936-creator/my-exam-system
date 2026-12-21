@@ -27,6 +27,7 @@
 5. בכל אחד מהשירותים (שרת ואתר, בשתי הסביבות) ← **Settings** ← **Deploy Hook** ← **Copy**. שומרים בצד (זה סוד).
 6. בשירות **`exam-db-production`** ← **Info** ← מעתיקים **External Database URL** (סוד).
 7. לא להכין `SEED_PASSWORD` ב-production. הוא לא נחוץ שם (ראו סעיף 6).
+8. **חובה לפני ההפעלה הראשונה של staging:** בשירות **`exam-api-staging`** ← **Environment** ← **Add Environment Variable**: שם `SEED_PASSWORD`, וערך סיסמה חדשה באורך 8 תווים לפחות שאינה `demo1234`. בלי זה השרת של staging לא עולה, כי ה-seed מסרב לרוץ (FIX66, #349, החלטה 1362). זו גם הסיסמה של משתמשות הדמו ב-staging.
 
 הערות:
 - `CORS_ORIGINS`, `FRONTEND_URL` ו-`VITE_API_URL` מתמלאים אוטומטית מכתובות Render. **אם מחברים דומיין משלנו** (Settings ← Custom Domains), צריך לעדכן אותם ידנית לכתובות החדשות (חייבות להיות `https://`) ואת `API_URL` ב-GitHub. [לא נבדק]

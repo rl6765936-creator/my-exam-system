@@ -90,6 +90,8 @@ class Settings:
     approvals_tick_minutes: int = 5  # אפיון טכנולוגי §6: approvals.tick כל 5 דקות
     job_queue_poll_seconds: int = 5  # כל כמה שניות ה-Worker בודק את תור המשימות
     job_misfire_grace_minutes: int = 60  # ריצה שהתאחרה (Worker עמוס או עלה באיחור) עדיין רצה בטווח הזה
+    # ריצה שנשארה running יותר מזה, ונעילת השם שלה פנויה, נחשבת ריצה שהתהליך שלה מת (jobs.recover_stale, החלטה 1360)
+    job_stale_minutes: int = 30
     timezone: str = "Asia/Jerusalem"
 
     # ---- סביבות, ניטור וגיבוי (אפיון טכנולוגי §12, §13.1) ----
