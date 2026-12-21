@@ -1,14 +1,14 @@
 // "האירועים שלי" (משימה 017): כל האירועים שהמרכזת מנהלת. הסינון לפי תחום האחריות נעשה בשרת.
 // עיצוב STAFF: אריחי מדדים, סינון בעיגולים וטבלה קומפקטית.
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import '../design-staff-events.css'
 import { HDate } from '../components/HDate'
-import { StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+import { StaffEmpty, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged } from '../components/StaffUI'
 import { todayIso } from '../dates'
-import { eventStatusTag } from '../eventStatus'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Icon, Loading, TypeTag } from '../ui'
+import { Loading } from '../ui'
 
 const t = T.events
 const FILTERS: [string, string][] = [
@@ -21,57 +21,65 @@ type EventRow = {
   students_count: number; status: string; status_label: string; list_status?: string
 }
 
+type TabKey = 'upcoming' | 'past' | 'drafts' | 'cancelled'
+const DRAFT_STATUSES = ['draft', 'pending_approval', 'rejected', 'expired']
+
 export default function MyEvents() {
   const [sp, setSp] = useSearchParams()
   const nav = useNavigate()
   const filter = sp.get('filter') || ''
+  const [tab, setTab] = useState<TabKey>('upcoming')
   const { data, error } = useApi<EventRow[]>(`/events?scope=mine${filter ? `&filter=${filter}` : ''}`)
   const S = T.stEvents
   const today = todayIso()
-  const total = data?.length ?? 0
-  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0)
-  const upcoming = (data || []).filter((e) => e.date >= today && e.status === 'published').length
-  const listPending = (data || []).filter((e) => e.list_status === 'pending').length
-  const listApproved = (data || []).filter((e) => e.list_status === 'approved').length
+  const all = data || []
+  const published = all.filter((e) => e.status === 'published')
+  const groups: Record<TabKey, EventRow[]> = {
+    upcoming: published.filter((e) => e.date >= today),
+    past: published.filter((e) => e.date < today),
+    drafts: all.filter((e) => DRAFT_STATUSES.includes(e.status)),
+    cancelled: all.filter((e) => e.status === 'cancelled'),
+  }
+  const listApproved = all.filter((e) => e.list_status === 'approved').length
+  const { pageItems, pager } = usePaged(groups[tab], undefined, tab + filter)
+  const activeStep = tab === 'drafts' ? 'draft' : tab === 'past' ? 'examined' : 'published'
   return (
     <div>
       <StaffHead title={t.myTitle} sub={t.mySub}>
-        <button type="button" className="st-btn st-btn-primary" onClick={() => nav('/events/new')}><Icon name="plus" /> {T.app.newEvent}</button>
+        <button type="button" className="st-btn st-btn-yellow" onClick={() => nav('/events/new')}>{T.app.newEvent}</button>
       </StaffHead>
-      {data && data.length > 0 && (
-        <StatTiles tiles={[
-          { key: 'total', value: total, label: S.tileTotal, pct: 100, color: 'var(--d-ink)' },
-          { key: 'upcoming', value: upcoming, label: S.tileUpcoming, pct: pct(upcoming), color: 'var(--d-blue)' },
-          { key: 'pending', value: listPending, label: S.tileListPending, pct: pct(listPending), color: 'var(--d-yellow)' },
-          { key: 'approved', value: listApproved, label: S.tileResults, pct: pct(listApproved), color: 'var(--st-dot-green)' },
-        ]} />
-      )}
+      <StaffPipeline label={S.pipelineLabel} active={activeStep} steps={[
+        { key: 'draft', label: S.stepDraft, count: groups.drafts.length },
+        { key: 'published', label: S.stepPublished, count: published.length },
+        { key: 'examined', label: S.stepExamined, count: groups.past.length },
+        { key: 'results', label: S.stepResults, count: listApproved },
+      ]} />
       <div className="se-bar" role="group" aria-label={S.filtersLabel}>
         {FILTERS.map(([v, l]) => (
           <button key={v} type="button" className={'st-filter' + (filter === v ? ' st-filter-on' : '')} aria-pressed={filter === v}
             onClick={() => setSp(v ? { filter: v } : {})}>{l}</button>
         ))}
       </div>
-      {!data ? <Loading error={error} /> : !data.length ? <StaffEmpty title={t.empty} /> : (
-        <table className="st-table">
-          <thead><tr>
-            <th>{t.cols.event}</th><th>{t.cols.type}</th><th>{t.cols.date}</th><th>{t.cols.group}</th>
-            <th>{t.cols.students}</th><th>{t.cols.status}</th><th>{t.cols.list}</th>
-          </tr></thead>
-          <tbody>{data.map((e) => (
-            <tr key={e.id} className={'st-click' + (e.list_status === 'pending' ? ' st-hot' : '')} onClick={() => nav(`/events/${e.id}`)}>
-              {/* הקישור נותן גישה במקלדת (FIX73); הלחיצה על השורה נשארת קיצור לעכבר, ולא מנווטת פעמיים */}
-              <td><Link to={`/events/${e.id}`} onClick={(x) => x.stopPropagation()}><b>{e.title}</b></Link></td>
-              <td><TypeTag type={e.type} /></td>
-              <td><HDate d={e.date} long /> <span className="st-num" style={{ color: 'var(--d-text-3)' }}>{e.time}</span></td>
-              <td>{e.group}</td>
-              <td className="st-num">{e.students_count}</td>
-              <td><span className={eventStatusTag(e.status)}>{e.status_label}</span></td>
-              <td>{e.list_status === 'pending' ? <span className="tag mark">{t.listPending}</span>
-                : e.list_status === 'approved' ? <span className="tag ok">{t.listApproved}</span> : null}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={S.tabsLabel} activeTab={tab} onTab={(k) => setTab(k as TabKey)} pager={pager}
+          tabs={[
+            { key: 'upcoming', label: S.tabUpcoming, count: groups.upcoming.length },
+            { key: 'past', label: S.tabPast, count: groups.past.length },
+            { key: 'drafts', label: S.tabDrafts, count: groups.drafts.length },
+            { key: 'cancelled', label: S.tabCancelled, count: groups.cancelled.length },
+          ]}
+          empty={<StaffEmpty title={t.empty} />}>
+          {pageItems.length ? pageItems.map((e, i) => (
+            <StaffRow key={e.id} name={e.title} avatar={e.title.trim().charAt(0)} avatarIdx={i} onOpen={() => nav(`/events/${e.id}`)}
+              sub={<><HDate d={e.date} /> · <span className="st-num">{e.time}</span> · {e.group}</>}
+              chips={<>
+                {e.status !== 'published' && <span className={e.status === 'draft' ? 'tag dashed' : e.status === 'pending_approval' ? 'tag mark' : 'tag bad'}>{e.status_label}</span>}
+                {e.list_status === 'pending' && <span className="tag mark">{t.listPending}</span>}
+                {e.list_status === 'approved' && <span className="tag ok">{t.listApproved}</span>}
+              </>}
+              action={<button type="button" className="st-btn st-btn-sm" aria-label={`${S.edit}: ${e.title}`} onClick={() => nav(`/events/${e.id}/edit`)}>{S.edit}</button>} />
+          )) : undefined}
+        </StaffPanel>
       )}
     </div>
   )

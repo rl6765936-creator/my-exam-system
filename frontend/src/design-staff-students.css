@@ -37,3 +37,10 @@
 /* ת"ז מוסתרת (*****1234): תמיד משמאל לימין, כדי שהכוכביות לא יקפצו לצד השני בשורה עברית */
 .sx-id { direction: ltr; unicode-bidi: isolate; display: inline-block; font-variant-numeric: tabular-nums; }
 .sx-nowrap { white-space: nowrap; }
+
+/* V6: חיפוש ברוחב מלא מעל המלבן, ותוכן שקט בתוך לשוניות הייבוא */
+.sx-searchbar { display: flex; align-items: center; gap: 12px; height: 52px; box-sizing: border-box; padding: 0 18px; margin-bottom: 22px; border: 1px solid var(--st-sheet-line); border-radius: 14px; background: var(--d-white); color: var(--d-text-3); }
+.sx-searchbar:focus-within { border-color: var(--d-blue); outline: 2px solid var(--d-blue); outline-offset: 1px; }
+.staff-ui .sx-searchbar input[type="search"] { flex: 1; width: auto; height: auto; border: 0; border-radius: 0; padding: 0; box-shadow: none; outline: 0; background: none; font: inherit; font-size: 17px; color: var(--d-ink); min-width: 0; -webkit-appearance: none; }
+.sx-pane { padding: 24px; }
+.sx-result { font-size: 13px; color: var(--d-text-2); }

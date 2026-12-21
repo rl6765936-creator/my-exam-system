@@ -29,19 +29,22 @@ const STUDENTS = [
 ]
 
 describe('תלמידות: רשימה ופירוט', () => {
-  it('הראשונה נבחרת, בחירה אחרת מחליפה את הפירוט, ות"ז מוסתרת', async () => {
+  it('רשימה בלשוניות, כפתור פרטים פותח פירוט, ות"ז מוסתרת', async () => {
     auth.current = { me: { id: 9 }, has: () => true }
     vi.stubGlobal('fetch', vi.fn(async (u: string) => json(String(u).includes('/basedata') ? { home_classes: [], specializations: [] } : STUDENTS)))
     wrap(<Students />)
-    expect(await screen.findByRole('heading', { name: 'רחל לוי' })).toBeTruthy()
-    expect(screen.getByText('050-1111111')).toBeTruthy()
+    expect(await screen.findByText('רחל לוי')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /כל התלמידות/ })).toBeTruthy()
+    fireEvent.click(screen.getByTestId('stu-item-1'))
+    expect(await screen.findByText('050-1111111')).toBeTruthy()
     expect(screen.queryByText('123456782')).toBeNull()
     // לתלמידה פעילה יש איפוס סיסמה; לבוגרת אין
     expect(screen.queryByRole('button', { name: T.auth.resetStudent })).toBeTruthy()
-    fireEvent.click(screen.getByTestId('stu-item-2'))
-    expect(screen.getByRole('heading', { name: 'דינה כהן' })).toBeTruthy()
+    cleanup()
+    wrap(<Students />)
+    fireEvent.click(await screen.findByTestId('stu-item-2'))
+    expect(await screen.findByRole('button', { name: T.students.edit })).toBeTruthy()
     expect(screen.queryByRole('button', { name: T.auth.resetStudent })).toBeNull()
-    expect(screen.getByRole('button', { name: T.students.edit })).toBeTruthy()
   })
 
   it('בלי תוצאות: רשימה ריקה והודעה', async () => {

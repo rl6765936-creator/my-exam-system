@@ -42,9 +42,10 @@ describe('האירועים שלי', () => {
   it('מציג את האירועים מהשרת עם הסטטוס', async () => {
     const fetchMock = renderPage([EVENT, { ...EVENT, id: 8, title: 'הגשת עבודה', status: 'pending_approval', status_label: 'ממתין לאישור' }])
     expect(await screen.findByText('מבחן בלקויות למידה')).toBeTruthy()
-    expect(screen.getByText('מפורסם').className).toBe('tag ok')
+    // אירוע מפורסם עתידי בלשונית "קרובים"; ממתין לאישור בלשונית "טיוטות" עם תגית המצב
+    fireEvent.click(screen.getByRole('tab', { name: /טיוטות/ }))
     expect(screen.getByText('ממתין לאישור').className).toBe('tag mark')
-    expect(screen.getAllByText('חינוך מיוחד', { selector: 'td' })).toHaveLength(2)
+    expect(screen.getByText('הגשת עבודה')).toBeTruthy()
     expect(String(fetchMock.mock.calls[0][0])).toContain('/events?scope=mine')
   })
 
@@ -65,13 +66,28 @@ describe('האירועים שלי', () => {
     expect(screen.getByTestId('where').textContent).toBe('/events/7')
   })
 
-  it('אריחי המדדים נספרים מהרשימה, והסינון הפעיל מסומן', async () => {
+  it('פס התהליך ומונים בלשוניות נספרים מהרשימה, והסינון הפעיל מסומן', async () => {
     renderPage([EVENT, { ...EVENT, id: 8, list_status: 'approved' }, { ...EVENT, id: 9, list_status: 'pending', date: '2020-01-01' }])
-    expect((await screen.findByTestId('tile-total')).textContent).toContain('3')
-    expect(screen.getByTestId('tile-pending').textContent).toContain('1')
-    expect(screen.getByTestId('tile-approved').textContent).toContain('1')
+    expect(await screen.findByRole('tab', { name: /קרובים/ })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /קרובים/ }).textContent).toContain('2')
+    expect(screen.getByRole('tab', { name: /עברו/ }).textContent).toContain('1')
+    expect(screen.getByRole('list', { name: 'שלבי האירוע' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'הכול' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: /ממתינות לרשימת מי שלא עברה/ }))
     expect(screen.getByRole('button', { name: /ממתינות לרשימת מי שלא עברה/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('כפתור עריכה פותח את טופס העריכה, ורק 8 לעמוד', async () => {
+    renderPage([EVENT])
+    fireEvent.click(await screen.findByRole('button', { name: /עריכה: מבחן בלקויות למידה/ }))
+    expect(screen.getByTestId('where').textContent).toBe('/events/7/edit')
+  })
+
+  it('לא מוצגות יותר מ-8 שורות בעמוד', async () => {
+    renderPage(Array.from({ length: 11 }, (_, i) => ({ ...EVENT, id: 20 + i, title: `אירוע ${i}` })))
+    await screen.findByText('אירוע 0')
+    expect(screen.getAllByRole('button', { name: /^עריכה:/ })).toHaveLength(8)
+    fireEvent.click(screen.getByRole('button', { name: 'עמוד 2' }))
+    expect(screen.getAllByRole('button', { name: /^עריכה:/ })).toHaveLength(3)
   })
 })
