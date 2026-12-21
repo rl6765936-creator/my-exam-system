@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { put } from '../api'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
-import { Loading, PageHead, Seg, useAct } from '../ui'
+import { StaffHead } from '../components/StaffUI'
+import { Loading, Seg, useAct } from '../ui'
 import { T } from '../texts'
+import '../design-staff-admin.css'
 
 /** הגדרות מערכת (משימה 106; אפיון טכנולוגי §14). תפקיד-על – גם בשרת. מזכירה עורכת רק את צינתוק סוף השנה,
  * במסך הצינתוקים (FIX36, החלטה 1060). */
@@ -90,18 +92,18 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
     )
 
   return (
-    <tr>
+    <tr className={dirty ? 'sa-dirty' : undefined}>
       <td>
-        <b>{it.label}</b>
-        <div className="faint">{it.source} · {T.systemSettings.default} {show(it, it.default)}</div>
-        {it.kind === 'str_list' && <div className="faint" id={`h-${it.key}`}>{T.systemSettings.strListHint}</div>}
-        {it.kind === 'day_month_list' && <div className="faint">{T.systemSettings.dayMonthHint}</div>}
+        <span className="sa-set-name">{it.label}</span>
+        <span className="sa-set-meta">{it.source} · {T.systemSettings.default} {show(it, it.default)}</span>
+        {it.kind === 'str_list' && <span className="sa-set-meta" id={`h-${it.key}`}>{T.systemSettings.strListHint}</span>}
+        {it.kind === 'day_month_list' && <span className="sa-set-meta">{T.systemSettings.dayMonthHint}</span>}
       </td>
       <td>{input}</td>
       <td className="faint">{it.updated_at ? <>{it.updated_by}<br /><span className="num"><HDate at={it.updated_at} /></span></> : T.systemSettings.notChanged}</td>
-      <td style={{ whiteSpace: 'nowrap' }}>
-        <button className="btn sm primary" disabled={!dirty} onClick={save}>{T.systemSettings.save}</button>{' '}
-        {dirty && <button className="btn sm ghost" onClick={() => { setV(it.value); setText(it.kind === 'str_list' ? it.value.join('\n') : it.kind === 'day_month_list' ? dayMonthText(it.value) : '') }}>{T.systemSettings.cancel}</button>}
+      <td className="st-cell-actions">
+        <button className="st-btn st-btn-sm st-btn-primary" disabled={!dirty} onClick={save}>{T.systemSettings.save}</button>{' '}
+        {dirty && <button className="st-link st-link-muted" onClick={() => { setV(it.value); setText(it.kind === 'str_list' ? it.value.join('\n') : it.kind === 'day_month_list' ? dayMonthText(it.value) : '') }}>{T.systemSettings.cancel}</button>}
       </td>
     </tr>
   )
@@ -111,21 +113,29 @@ export default function SystemSettings() {
   const { data, error, reload } = useApi<Item[]>('/settings')
   if (!data) return <Loading error={error} />
   const groups = [...new Set(data.map((x) => x.group))]
+  const gid = (i: number) => `sa-group-${i}`
+  const jump = (e: React.MouseEvent, i: number) => {
+    e.preventDefault()
+    document.getElementById(gid(i))?.scrollIntoView({ block: 'start' })
+  }
   return (
-    <div className="stack">
-      <PageHead title={T.systemSettings.title}
-        sub={T.systemSettings.sub} />
-      {groups.map((g) => (
-        <div className="card stack-sm" key={g}>
-          <h2>{g}</h2>
-          <div className="t-wrap">
-            <table className="t">
-              <thead><tr><th>{T.systemSettings.colSetting}</th><th style={{ width: 300 }}>{T.systemSettings.colValue}</th><th style={{ width: 170 }}>{T.systemSettings.colChanged}</th><th style={{ width: 150 }} /></tr></thead>
-              <tbody>{data.filter((x) => x.group === g).map((it) => <Editor key={it.key} it={it} onSaved={reload} />)}</tbody>
+    <div className="sa-page">
+      <StaffHead title={T.systemSettings.title} sub={T.systemSettings.sub} />
+      <nav className="sa-filters sa-index" aria-label={T.staffAdmin.groupsLabel}>
+        {groups.map((g, i) => <a key={g} href={`#${gid(i)}`} className="st-filter" onClick={(e) => jump(e, i)}>{g}</a>)}
+      </nav>
+      {groups.map((g, i) => {
+        const rows = data.filter((x) => x.group === g)
+        return (
+          <section className="st-card sa-group" key={g} id={gid(i)} aria-labelledby={`${gid(i)}-h`}>
+            <div className="sa-group-h"><h2 id={`${gid(i)}-h`}>{g}</h2><span>{T.staffAdmin.rowsCount(rows.length)}</span></div>
+            <table className="st-table">
+              <thead><tr><th>{T.systemSettings.colSetting}</th><th style={{ width: 300 }}>{T.systemSettings.colValue}</th><th style={{ width: 170 }}>{T.systemSettings.colChanged}</th><th style={{ width: 150 }}><span className="sr-only">{T.systemSettings.save}</span></th></tr></thead>
+              <tbody>{rows.map((it) => <Editor key={it.key} it={it} onSaved={reload} />)}</tbody>
             </table>
-          </div>
-        </div>
-      ))}
+          </section>
+        )
+      })}
     </div>
   )
 }
