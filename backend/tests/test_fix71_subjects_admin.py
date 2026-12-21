@@ -122,7 +122,7 @@ def test_cannot_retire_subject_with_future_exam(client, as_, db, made):
     s = _subject(db, made)
     _exam(db, made, subject=s, days=10)
     r = client.post(f"/api/admin/subjects/{s.id}/active", headers=as_("rivka"), json={"active": False})
-    assert r.status_code == 400 and "מבחנים עתידיים" in r.text, r.text
+    assert r.status_code == 400 and "מבחן עתידי אחד" in r.text, r.text
     db.expire_all()
     assert db.get(Subject, s.id).active is True
 
@@ -143,7 +143,7 @@ def test_cannot_retire_subject_with_open_debt(client, as_, db, made):
     db.add(Debt(student_id=st.id, event_id=e.id, reason=DebtReason.absent, subject_id=s.id))
     db.commit()
     r = client.post(f"/api/admin/subjects/{s.id}/active", headers=as_("rivka"), json={"active": False})
-    assert r.status_code == 400 and "חובות השלמה פתוחות" in r.text, r.text
+    assert r.status_code == 400 and "חוב השלמה פתוח אחד" in r.text, r.text
 
 
 def test_retired_subject_cannot_be_chosen_for_a_new_exam(db, made):
@@ -177,7 +177,7 @@ def test_retire_specialization_rules(client, as_, db, made):
     spec = _spec(db, made)
     e = _exam(db, made, spec=spec, days=10)
     r = client.post(f"/api/admin/specializations/{spec.id}/active", headers=as_("rivka"), json={"active": False})
-    assert r.status_code == 400 and "מבחנים עתידיים" in r.text, r.text
+    assert r.status_code == 400 and "מבחן עתידי אחד" in r.text, r.text
     e.date = today() - timedelta(days=5)
     db.commit()
     r = client.post(f"/api/admin/specializations/{spec.id}/active", headers=as_("rivka"), json={"active": False})

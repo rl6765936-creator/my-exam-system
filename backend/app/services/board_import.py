@@ -39,7 +39,7 @@ from .history import record
 from .importer import Template, register
 from .notify import notify, users_with
 from .school_calendar import school_year_bounds
-from .util import EVENT_TYPE_LABEL, fmt_date
+from .util import EVENT_TYPE_LABEL, fmt_date, plural_he
 
 COLUMNS = ["סוג", "שם או מקצוע", "קבוצה", "תאריך", "שעה"]  # חובה
 OPTIONAL_COLUMNS = ["מורה", "ימים חסומים לפני", "משך משוער"]  # משך בשעות, כמו בטופס האירוע (R1 #201)
@@ -372,11 +372,11 @@ def _notify_clashes(db: Session, new: list[Clash], import_id: int | None, upload
             other = c.existing_event
             notify(db, to, "import_clash", title,
                    body=f"{c.event.title} מול {other.title if other else ''}, {fmt_date(c.event.date)}, "
-                        f"{len(c.student_ids or [])} תלמידות",
+                        f"{plural_he(len(c.student_ids or []), 'תלמידה אחת', 'תלמידות')}",
                    link="/import-clashes", channels=("digest",), group_key=f"import-clashes-{import_id}",
                    ref_type="import", ref_id=import_id)
     total = db.query(Clash).filter(Clash.import_id == import_id).count() if import_id else len(new)
-    notify(db, uploader, "import_clash_report", f"דוח התנגשויות אחרי ייבוא הלוח: {total} התנגשויות",
+    notify(db, uploader, "import_clash_report", f"דוח התנגשויות אחרי ייבוא הלוח: {plural_he(total, 'התנגשות אחת', 'התנגשויות')}",
            body="ההתנגשויות לא חסמו את הייבוא. המרכזות קיבלו הודעה",
            link=f"/import-clashes?import_id={import_id}" if import_id else "/import-clashes",
            group_key=f"import-clash-report-{import_id}", ref_type="import", ref_id=import_id)

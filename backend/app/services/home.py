@@ -71,7 +71,7 @@ def p_approvals(db: Session, user: User, ids: set[int]) -> list[dict]:
             out.append(_item(
                 "approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {ev.title}",
                 (f"מול {', '.join(c['title'] for c in my_events)} · " if my_events else "")
-                + f"{fmt_date(date.fromisoformat(target))} · {affected} תלמידות מושפעות",
+                + f"{fmt_date(date.fromisoformat(target))} · {plural_he(affected, 'תלמידה אחת מושפעת', 'תלמידות מושפעות')}",
                 urgent=r.urgent, due=r.due_at, link=f"/approvals/{r.id}", actions=["approve", "reject", "details"],
                 data={"kind": r.kind.value, "requester_phone": r.requester.phone},
                 for_name=_for_name(db, user, d.approver_id), created=r.created_at))
@@ -158,7 +158,7 @@ def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> lis
             out.append(_item("eligibility", 0, plural_he(len(rows), "בקשת השלמה אחת", "בקשות השלמה"), None,
                              actions=["approve_all", "approve", "reject", "see_me"],
                              due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest,
-                             link="/coordinator/eligibility", tag=f"תזכורת: {overdue} ממתינות זמן רב" if overdue else None))
+                             link="/coordinator/eligibility", tag=f"תזכורת: {plural_he(overdue, 'אחת ממתינה זמן רב', f'{overdue} ממתינות זמן רב')}" if overdue else None))
     return out
 
 

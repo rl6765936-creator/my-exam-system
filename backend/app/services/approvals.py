@@ -319,7 +319,7 @@ def set_availability(db: Session, user: User, until: date | None, substitute_id:
                 q = q.filter(ApprovalDecision.decided_at >= since)
             decided = q.count()
             if decided:
-                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", link="/approvals")
+                notify(db, user, "back", "בזמן שלא היית המחליפה החליטה " + ("בעניין אחד" if decided == 1 else f"ב-{decided} עניינים"), link="/approvals")
             record(db, "user", user.id, _BACK, actor=user)
             db.delete(av)
             db.flush()
