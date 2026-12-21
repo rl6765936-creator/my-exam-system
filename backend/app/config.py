@@ -78,6 +78,11 @@ class Settings:
     twilio_auth_token: str | None = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
     twilio_from_number: str | None = field(default_factory=lambda: _env("TWILIO_FROM_NUMBER"))
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
+    # עוזרת חכמה לצוות (services/ai.py, החלטה 1710): dummy (ברירת מחדל, לא פונה החוצה) או openai
+    ai_backend: str = field(default_factory=lambda: _env("AI_BACKEND") or "dummy")
+    openai_api_key: str | None = field(default_factory=lambda: _env("OPENAI_API_KEY") or None)
+    openai_model: str = field(default_factory=lambda: _env("OPENAI_MODEL") or "gpt-4o-mini")
+    ai_timeout_seconds: float = 8.0  # זמן קצוב קצר: העוזרת לא מעכבת את העבודה. אחרי זה – "לא זמינה כרגע"
     # משימות רקע (אפיון טכנולוגי §6). הן רצות בתהליך Worker נפרד: python -m app.worker
     # ENABLE_SCHEDULER=1 מריץ את המתזמן גם בתוך תהליך ה-API (רק כשאין Worker, למשל Render חינמי).
     enable_scheduler: bool = field(default_factory=lambda: _env("ENABLE_SCHEDULER", "0") == "1")
@@ -146,6 +151,10 @@ class Settings:
             for name in ("twilio_account_sid", "twilio_auth_token", "twilio_from_number"):
                 if not getattr(self, name):
                     errors.append(f"{name.upper()} חייב להיות מוגדר במשתני הסביבה (CALLER_BACKEND=twilio)")
+        if self.ai_backend not in ("dummy", "openai"):
+            errors.append(f"AI_BACKEND לא מוכר: {self.ai_backend} (dummy או openai)")
+        if self.ai_backend == "openai" and not self.openai_api_key:
+            errors.append("OPENAI_API_KEY חייב להיות מוגדר במשתני הסביבה (AI_BACKEND=openai)")
         if self.email_backend not in ("console", "smtp"):
             errors.append(f"EMAIL_BACKEND לא מוכר: {self.email_backend} (console או smtp)")
         if self.email_backend == "smtp" and not self.smtp_host:

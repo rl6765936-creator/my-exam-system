@@ -10,3 +10,4 @@ frontend/dist/
 .ruff_cache/
 *.log
 frontend/.vite/
+.claude/settings.local.json

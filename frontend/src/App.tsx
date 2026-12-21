@@ -5,6 +5,7 @@ import { Landing, RequireRole } from './access'
 import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
 import QuickSearch from './components/QuickSearch'
+import AssistantBox, { AssistantSummary } from './components/AssistantBox'
 import { useAuth } from './auth'
 import { long } from './dates'
 import { HDate } from './components/HDate'
@@ -230,7 +231,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="staff-ui d-shell">
       <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
       <aside className="d-side no-print">
-        <header className="d-topbar no-print"><Bell /></header>
+        <header className="d-topbar no-print">{has('coordinator', 'secretary', 'super_role') && <AssistantBox />}<Bell /></header>
         <div className="d-brand">
           <b>{T.app.studentBrand}</b>
           <span>{T.app.staffTagline[role]}</span>
@@ -251,6 +252,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="d-main st-sheet" id="main" tabIndex={-1} ref={mainRef}>
         {org && <div className="print-only print-org" data-testid="print-org">{org}</div>}
         <div className="st-notices">
+          <AssistantSummary />
           <Banners />
           {has('coordinator') && <CoordinatorSetup />}
         </div>

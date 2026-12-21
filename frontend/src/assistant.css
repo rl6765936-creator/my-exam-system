@@ -1,0 +1,30 @@
+/* עוזרת חכמה לצוות (components/AssistantBox.tsx). צבעים וגופנים מ-styles.css: פינות חדות, דיו 2px, צל קשה. */
+.staff-ui .d-topbar { display: flex; align-items: center; gap: 6px; }
+.as-trigger {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px;
+  border: 2px solid var(--ink); background: var(--marker); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+.as-trigger:hover { background: var(--marker-soft); }
+.as-trigger:active { transform: translate(2px, 2px); box-shadow: none; }
+.as-trigger:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.as-modal { width: min(600px, 96vw); align-self: start; margin-top: 8vh; }
+.as-form { display: flex; flex-direction: column; gap: 10px; }
+.as-input {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 17px; padding: 10px 12px; resize: vertical;
+  border: 2px solid var(--ink); background: #fff;
+}
+.as-input:focus { outline: 3px solid var(--marker); outline-offset: 0; }
+.as-hint { margin: 0; font-size: 13px; }
+.as-under { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: -4px; }
+.as-privacy { margin: 0; font-size: 14px; color: var(--ink); }
+.as-count { font-family: var(--mono); font-size: 12px; white-space: nowrap; direction: rtl; }
+.as-status:empty { display: none; }
+.as-status .note { margin: 0; }
+.as-summary { align-items: flex-start; margin-bottom: 0; }
+.as-summary-lines { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; font-size: 14px; }
+.as-missing { font-weight: 600; }
+.as-summary .x { border: 0; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; color: var(--ink); padding: 0 4px; }
+@media (max-width: 700px) {
+  .as-trigger-text { display: none; }
+}

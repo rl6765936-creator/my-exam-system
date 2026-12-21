@@ -406,6 +406,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Assistant
+         * @description משפט חופשי ← פעולה מותרת, קישור ושדות ממולאים. ארוך מ-200 תווים – 400. שירות ה-AI לא זמין – 503.
+         */
+        post: operations["ask_assistant_api_assistant_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -3174,6 +3194,53 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** AssistantIn */
+        AssistantIn: {
+            /** Text */
+            text: string;
+        };
+        /** AssistantOut */
+        AssistantOut: {
+            /** Action */
+            action: string;
+            /** Filled */
+            filled: string[];
+            /** Link */
+            link: string | null;
+            /** Message */
+            message: string;
+            /** Missing */
+            missing: string[];
+            prefill: components["schemas"]["AssistantPrefill"] | null;
+        };
+        /**
+         * AssistantPrefill
+         * @description הערכים למסך היעד (עוברים ב-state של הניווט, לא בכתובת). רק מה שמולא מופיע.
+         */
+        AssistantPrefill: {
+            /** Date */
+            date?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Duration Hours */
+            duration_hours?: number | null;
+            /** Group */
+            group?: string | null;
+            /** On Behalf Of */
+            on_behalf_of?: number | null;
+            /** Search */
+            search?: string | null;
+            /** Subject Id */
+            subject_id?: number | null;
+            /** Teacher Name */
+            teacher_name?: string | null;
+            /** Time */
+            time?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Type */
+            type?: string | null;
+        };
         /**
          * AttStatus
          * @description מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results
@@ -5170,6 +5237,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    ask_assistant_api_assistant_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */

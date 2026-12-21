@@ -89,3 +89,6 @@ app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_
 
 from .routers import staff_import as _staff_import_router  # noqa: E402  U14 (#455): ייבוא צוות מאקסל
 app.include_router(_staff_import_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+from .routers import assistant as _assistant_router  # noqa: E402  עוזרת חכמה לצוות (החלטה 1710)
+app.include_router(_assistant_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

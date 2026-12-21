@@ -1,0 +1,437 @@
+"""עוזרת חכמה לצוות (אפיון §8.9, החלטה 1710).
+
+המשתמשת כותבת משפט חופשי. ל-AI (services/ai.py) נשלחים רק: המשפט (ת"ז ומספרים ארוכים מוחלפים בסימן, ראו
+`mask_numbers`), תאריך היום, ורשימת הפעולות והדפים שמותרים לה. שום מידע מהמערכת לא נשלח. ה-AI מחזיר פעולה ושדות
+כמו שנאמרו, וכאן בשרת הם מותאמים לנתונים אמיתיים (מקצוע, קבוצה, מורה, תלמידה) דרך החיפוש של `quick_search`.
+מה שלא נמצא או לא ודאי – נשאר ריק, ונכנס ל-missing.
+
+העוזרת רק ממלאת ומעבירה: היא לא שומרת ולא משנה כלום. כל שמירה נעשית בטופס, בלחיצה של המשתמשת, עם כל הבדיקות הרגילות.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from ..clock import today
+from ..models import Event, EventType, GroupType, Role, Subject, User
+from ..security import STAFF, WORKERS, allowed_groups, has_role, is_secretary, served_coordinator_ids, serves_all
+from . import ai
+from .importer import student_by_nid
+from .quick_search import _groups, _match, _student_link, _students, normalize
+from .util import EVENT_TYPE_LABEL
+
+MAX_TEXT = 200  # אורך מקסימלי למשפט (גם בתיבה בלקוח). ארוך יותר – 400
+MAX_DESCRIPTION = 500
+MAX_DURATION_HOURS = 12
+
+COORD = (Role.coordinator,)
+SEC = (Role.secretary,)
+ADMIN = (Role.super_role,)
+
+# הדפים שהעוזרת יכולה לפתוח: נתיב ← (שם ותיאור קצר, מי רשאית). אותם תפקידים כמו ROUTE_ROLES בלקוח
+# (frontend/src/access.tsx); הבדיקה tests/test_assistant.py::test_pages_match_route_roles משווה ביניהם.
+PAGES: dict[str, tuple[str, tuple[Role, ...]]] = {
+    "/home": ("מסך הבית של המרכזת: בקשות שממתינות לה", COORD),
+    "/board": ("הלוח המרכזי: כל המבחנים והאירועים", STAFF),
+    "/events/new": ("אירוע חדש", WORKERS),
+    "/coordinator/events": ("האירועים שלי: אירועים, נוכחות ורשימות", COORD),
+    "/coordinator/debts": ("חובות השלמה במקצועות שלי", COORD),
+    "/coordinator/eligibility": ("בקשות השלמה: אישור זכאות", COORD),
+    "/coordinator/makeup-lookup": ("בקשות השלמה של תלמידה לפי ת\"ז", COORD),
+    "/coordinator/calls": ("צינתוקים", COORD),
+    "/coordinator/settings": ("ההגדרות שלי", COORD),
+    "/postpone": ("בקשות דחייה: אישור ודחייה", WORKERS),
+    "/approvals": ("בקשות אישור על התנגשות", WORKERS),
+    "/import-clashes": ("התנגשויות מהלוח המיובא", WORKERS),
+    "/makeup-sessions": ("מועדי השלמה", STAFF),
+    "/debts": ("כל החובות", STAFF),
+    "/reports/old-debts": ("חובות ותיקות", STAFF),
+    "/quiz-records": ("בחנים וצפייה", STAFF),
+    "/settings": ("הגדרות", STAFF),
+    "/secretary/today": ("מה מחכה לי היום (מזכירות)", SEC),
+    "/secretary/on-behalf": ("אישורים בשם מרכזת", SEC),
+    "/secretary/calls": ("צינתוקים (מזכירות)", SEC),
+    "/secretary/imports": ("ייבוא קבצים", SEC),
+    "/secretary/queue": ("תור שורות ייבוא", SEC),
+    "/secretary/students": ("תלמידות ושיוכים", SEC),
+    "/secretary/student-passwords": ("סיסמאות זמניות לכיתות", SEC),
+    "/secretary/graduates": ("בוגרות", SEC),
+    "/secretary/calendar": ("לוח שנה מוסדי: חגים וחופשות", SEC),
+    "/super/requests": ("החלטה במקום מרכזת", ADMIN),
+    "/admin": ("משתמשות ומקצועות", ADMIN),
+    "/admin/settings": ("הגדרות מערכת", ADMIN),
+    "/admin/staff-import": ("ייבוא צוות מאקסל", ADMIN),
+}
+
+# הפעולות: שם ← תיאור (בשביל ה-AI). מי רשאית – ב-allowed_actions
+ACTIONS: dict[str, str] = {
+    "create_event": "יצירת אירוע חדש (מבחן, הגשה, פרויקט, טיול, פעילות): פותח טופס אירוע ממולא",
+    "find_student": "חיפוש תלמידה לפי שם: פותח את מסך התלמידות עם החיפוש",
+    "check_debts": "בדיקת חובות או בקשות השלמה של תלמידה (לפי ת\"ז או שם)",
+    "navigate": "מעבר לאחד הדפים ברשימה",
+}
+
+# שמות השדות לשורת הסיכום (filled / missing)
+LABELS = {
+    "type": "סוג", "subject": "מקצוע", "title": "שם", "group": "קבוצה", "date": "תאריך", "time": "שעה",
+    "duration": "משך", "teacher": "מורה", "description": "תיאור", "coordinator": "מרכזת", "student": "תלמידה",
+    "page": "דף",
+}
+
+WEEKDAYS = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]  # date.weekday(): 0 = שני
+SUBJECT_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
+
+_LONG_NUMBER = re.compile(r"\d{5,}")
+_PLACEHOLDER = re.compile(r"\[מספר(\d+)\]")
+_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+class AssistantUnavailable(Exception):
+    """שירות ה-AI לא זמין. הנתב מחזיר 503 עם "העוזרת לא זמינה כרגע"."""
+
+
+# ---------- מה מותר למשתמשת ----------
+
+def allowed_pages(user: User) -> dict[str, str]:
+    return {p: title for p, (title, roles) in PAGES.items() if has_role(user, *roles)}
+
+
+def allowed_actions(user: User) -> list[str]:
+    out = []
+    if has_role(user, *WORKERS):
+        out.append("create_event")
+    if _student_link(user) is not None:  # כמו בחיפוש המהיר: מזכירה – מסך התלמידות; מרכזת – לפי ת"ז
+        out.append("find_student")
+    if has_role(user, Role.coordinator):
+        out.append("check_debts")
+    if allowed_pages(user):
+        out.append("navigate")
+    return out
+
+
+# ---------- מה נשלח ל-AI ----------
+
+def mask_numbers(text: str) -> tuple[str, dict[str, str]]:
+    """ת"ז וכל מספר של 5 ספרות ומעלה מוחלפים ב-[מספר1], [מספר2]... ונשארים בשרת. תאריכים ושעות לא נפגעים."""
+    found: dict[str, str] = {}
+
+    def sub(m: re.Match) -> str:
+        key = f"[מספר{len(found) + 1}]"
+        found[key] = m.group(0)
+        return key
+
+    return _LONG_NUMBER.sub(sub, text), found
+
+
+def schema(actions: list[str], pages: list[str]) -> dict[str, Any]:
+    """תבנית התשובה (JSON Schema, strict): כל השדות חובה, וריק = null."""
+    def s(desc: str) -> dict[str, Any]:
+        return {"type": ["string", "null"], "description": desc}
+
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["action", "event_type", "subject", "title", "group", "date", "time", "duration_hours",
+                     "teacher", "description", "student_name", "national_id", "page"],
+        "properties": {
+            "action": {"type": "string", "enum": [*actions, "none"]},
+            "event_type": {"type": ["string", "null"], "enum": [*(t.value for t in EventType), None]},
+            "subject": s("שם המקצוע כפי שנאמר"),
+            "title": s("שם האירוע, רק אם נאמר במפורש (למשל לטיול או לפעילות)"),
+            "group": s("הכיתה או הקבוצה כפי שנאמרה"),
+            "date": s("תאריך בפורמט YYYY-MM-DD"),
+            "time": s("שעה בפורמט HH:MM (24 שעות)"),
+            "duration_hours": {"type": ["number", "null"], "description": "משך בשעות"},
+            "teacher": s("שם המורה כפי שנאמר"),
+            "description": s("תיאור או הערה לתלמידות, רק אם נאמרו"),
+            "student_name": s("שם התלמידה כפי שנאמר"),
+            "national_id": s("ת\"ז: הסימן [מספרN] בדיוק כפי שהופיע במשפט"),
+            "page": {"type": ["string", "null"], "enum": [*pages, None]},
+        },
+    }
+
+
+def instructions(d: date, actions: list[str], pages: dict[str, str]) -> str:
+    """ההנחיות ל-AI: תאריך היום, הפעולות והדפים המותרים. בלי שום מידע מהמערכת."""
+    lines = [
+        "את עוזרת במערכת לניהול מבחנים בסמינר. המשתמשת כותבת משפט, ואת מחזירה רק JSON לפי התבנית.",
+        "את לא שומרת ולא משנה כלום: רק מזהה איזו פעולה ביקשה ואילו פרטים נאמרו במפורש.",
+        f"היום יום {WEEKDAYS[d.weekday()]}, {d.isoformat()}.",
+        "כללים:",
+        "- כל פרט שלא נאמר במפורש, או שיש בו ספק – null. לא מנחשים.",
+        "- תאריך: מחשבים לפי היום (\"ביום שלישי\" = יום שלישי הקרוב שעוד לא עבר). תאריך שעבר או לא ברור – null.",
+        "- שעה: \"בעשר\" = 10:00, \"בשמונה וחצי\" = 08:30 (שעות לימודים, בבוקר אלא אם נאמר אחרת).",
+        "- מקצוע, קבוצה, מורה ותלמידה: מעתיקים בדיוק כפי שנכתבו, בלי לתקן ובלי להשלים.",
+        "- מספרים ארוכים במשפט הוחלפו בסימן [מספרN]. מחזירים את הסימן כמו שהוא, בלי לשנות.",
+        "- סוגי אירוע: " + ", ".join(f"{k} = {v}" for k, v in EVENT_TYPE_LABEL.items()) + ".",
+        "- אם הבקשה לא מתאימה לאף פעולה – action = none.",
+        "הפעולות המותרות:",
+        *(f"- {a}: {ACTIONS[a]}" for a in actions),
+    ]
+    if "navigate" in actions:
+        lines += ["הדפים (page) המותרים ל-navigate:", *(f"- {p}: {t}" for p, t in pages.items())]
+    return "\n".join(lines)
+
+
+# ---------- התאמה לנתונים אמיתיים ----------
+
+def _pick(cands: list[tuple[Any, str]], said: str) -> Any:
+    """הערך שמתאים לטקסט: שם זהה (אחרי נרמול), ואם אין – מועמד יחיד שמכיל את כל המילים. אחרת None (לא מנחשים)."""
+    n = normalize(said)
+    if not n:
+        return None
+    exact = [v for v, name in cands if normalize(name) == n]
+    if exact:
+        return exact[0] if len(exact) == 1 else None
+    terms = n.split()
+    part = [v for v, name in cands if all(t in normalize(name) for t in terms)]
+    return part[0] if len(part) == 1 else None
+
+
+def _subject(db: Session, user: User, said: str) -> Subject | None:
+    """מקצוע פעיל מהמקצועות שהמשתמשת יכולה לקבוע בהם: שלה (מרכזת), ושל מרכזות שהיא משויכת אליהן (מזכירה)."""
+    terms = normalize(said).split()
+    if not terms:
+        return None
+    q = db.query(Subject).filter(Subject.active.is_(True), _match(Subject.name, terms))
+    owners: set[int] = set()
+    if has_role(user, Role.coordinator):
+        owners.add(user.id)
+    if is_secretary(user) and not serves_all(user):
+        owners |= served_coordinator_ids(db, user)
+    if not (is_secretary(user) and serves_all(user)):
+        q = q.filter(Subject.coordinator_id.in_(owners or {-1}))
+    rows = q.filter(Subject.coordinator_id.isnot(None)).all()
+    return _pick([(s, s.name) for s in rows], said)
+
+
+def _group(db: Session, owner: User, said: str, etype: EventType | None) -> str | None:
+    """הקבוצה בפורמט של הטופס (home_class:3 / specialization:2 / institution:), רק מהקבוצות שבעלת האירוע רשאית."""
+    allowed = allowed_groups(db, owner, etype)
+    n = normalize(said)
+    if not n:
+        return None
+    if n in ("כל המוסד", "המוסד", "כל הסמינר") and (GroupType.institution.value, None) in allowed:
+        return "institution:"
+    items = [it for it in _groups(db, n.split()) if (it["sub"], it["id"]) in allowed]
+    return _pick([(f"{it['sub']}:{it['id']}", it["title"]) for it in items], said)
+
+
+MAX_TEACHER = 200  # כמו Event.teacher_name
+
+
+def _teacher(db: Session, said: str) -> str | None:
+    """מורה: השדה בטופס חופשי (אין טבלת מורות), לכן נכתב כמו שנאמר. אם אותו שם כבר מופיע באירועים (אחרי נרמול:
+    אותיות סופיות, גרשיים, רווחים) – הכתיב הקיים. רק שם זהה, לא השלמה של שם חלקי ("כהן" לא הופך ל"רחל כהן")."""
+    said = " ".join(str(said or "").split())[:MAX_TEACHER]
+    n = normalize(said)
+    if not n:
+        return None
+    rows = (db.query(func.min(Event.teacher_name)).filter(Event.teacher_name.isnot(None), _match(Event.teacher_name, n.split()))
+            .group_by(func.lower(Event.teacher_name)).limit(20).all())
+    same = [r[0] for r in rows if r[0] and normalize(r[0]) == n]
+    return same[0] if same else said
+
+
+def _date(raw: Any) -> str | None:
+    try:
+        d = date.fromisoformat(str(raw))
+    except ValueError:
+        return None
+    return d.isoformat() if d >= today() else None  # תאריך שעבר – ריק
+
+
+def _time(raw: Any) -> str | None:
+    m = _TIME.match(str(raw).strip())
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else None
+
+
+def _duration(raw: Any) -> float | None:
+    try:
+        h = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not 0 < h <= MAX_DURATION_HOURS:
+        return None
+    return round(h * 4) / 4  # רבעי שעה, כמו בטופס
+
+
+def _unmask(raw: Any, numbers: dict[str, str]) -> str:
+    """ת"ז מתשובת ה-AI: הסימן [מספרN] חוזר למספר המקורי. מספר שלא הופיע במשפט – לא מתקבל."""
+    s = str(raw or "").strip()
+    if _PLACEHOLDER.fullmatch(s):
+        return numbers.get(s, "")
+    return s if s in numbers.values() else ""
+
+
+@dataclass
+class Result:
+    action: str
+    link: str | None = None
+    message: str = ""
+
+    def __post_init__(self) -> None:
+        self.prefill: dict[str, Any] = {}
+        self.filled: list[str] = []
+        self.missing: list[str] = []
+
+    def fill(self, key: str, field: str, value: Any) -> None:
+        self.prefill[field] = value
+        if LABELS[key] not in self.filled:
+            self.filled.append(LABELS[key])
+
+    def miss(self, key: str) -> None:
+        if LABELS[key] not in self.missing:
+            self.missing.append(LABELS[key])
+
+    def out(self) -> dict[str, Any]:
+        return {"action": self.action, "link": self.link, "prefill": self.prefill or None,
+                "filled": self.filled, "missing": self.missing, "message": self.message}
+
+
+def _create_event(db: Session, user: User, a: dict[str, Any]) -> Result:
+    r = Result("create_event", "/events/new", "פתחתי טופס אירוע חדש. כדאי לבדוק את הפרטים, והשמירה – בלחיצה שלך.")
+    etype: EventType | None = None
+    if a.get("event_type"):
+        try:
+            etype = EventType(a["event_type"])
+            r.fill("type", "type", etype.value)
+        except ValueError:
+            r.miss("type")
+    # בעלת האירוע: מרכזת – היא עצמה. מזכירה – המרכזת של המקצוע שנמצא (רק אם היא משויכת אליה)
+    owner: User | None = user if has_role(user, Role.coordinator) else None
+    subject = None
+    if a.get("subject") and (etype is None or etype in SUBJECT_TYPES):
+        subject = _subject(db, user, a["subject"])
+        if subject is None:
+            r.miss("subject")
+        else:
+            r.fill("subject", "subject_id", subject.id)
+            if subject.coordinator_id != user.id:
+                owner = subject.coordinator
+                r.fill("coordinator", "on_behalf_of", subject.coordinator_id)
+    title = str(a.get("title") or "").strip()[:200] or (subject.name if subject else "")
+    if title:
+        r.fill("title", "title", title)
+    if a.get("group"):
+        group = _group(db, owner, a["group"], etype) if owner is not None else None
+        if group is None:
+            r.miss("group")
+        else:
+            r.fill("group", "group", group)
+    parsers: list[tuple[str, str, Callable[[Any], Any]]] = [
+        ("date", "date", _date), ("time", "time", _time), ("duration", "duration_hours", _duration)]
+    for key, field, parse in parsers:
+        raw = a.get(field)
+        if raw in (None, ""):
+            continue
+        value = parse(raw)
+        if value is None:
+            r.miss(key)
+        else:
+            r.fill(key, field, value)
+    if a.get("teacher"):
+        teacher = _teacher(db, a["teacher"])
+        if teacher is None:
+            r.miss("teacher")
+        else:
+            r.fill("teacher", "teacher_name", teacher)
+    desc = str(a.get("description") or "").strip()[:MAX_DESCRIPTION]
+    if desc:
+        r.fill("description", "description", desc)
+    return r
+
+
+def _student_items(db: Session, user: User, name: str) -> list[dict]:
+    terms = normalize(name).split()
+    return _students(db, user, terms) if terms else []
+
+
+def _find_student(db: Session, user: User, a: dict[str, Any]) -> Result:
+    link = _student_link(user)
+    name = str(a.get("student_name") or "").strip()[:100]
+    r = Result("find_student", link)
+    items = _student_items(db, user, name)
+    if link == "/secretary/students":
+        # במסך התלמידות החיפוש מציג את כל ההתאמות: מספיק שנמצאה לפחות אחת
+        if items:
+            r.fill("student", "search", items[0]["title"] if len(items) == 1 else name)
+            r.message = "פתחתי את מסך התלמידות עם החיפוש."
+        else:
+            if name:
+                r.miss("student")
+            r.message = "לא מצאתי תלמידה כזו. פתחתי את מסך התלמידות."
+        return r
+    # מרכזת: המסך מחפש לפי ת"ז, לכן רק כשנמצאה תלמידה אחת בדיוק
+    return _by_nid(r, items, name)
+
+
+def _by_nid(r: Result, items: list[dict], name: str) -> Result:
+    if len(items) == 1:
+        r.fill("student", "search", items[0]["prefill"])
+        r.message = f"פתחתי את בקשות ההשלמה של {items[0]['title']}."
+    else:
+        if name:
+            r.miss("student")
+        r.message = ("נמצאה יותר מתלמידה אחת. אפשר להקליד ת\"ז במסך." if items
+                     else "לא מצאתי תלמידה כזו. אפשר להקליד ת\"ז במסך.")
+    return r
+
+
+def _check_debts(db: Session, user: User, a: dict[str, Any], numbers: dict[str, str]) -> Result:
+    r = Result("check_debts", "/coordinator/makeup-lookup")
+    if a.get("national_id"):
+        nid = _unmask(a.get("national_id"), numbers)  # מספר שלא הופיע במשפט – לא מתקבל
+        st = student_by_nid(db, nid) if nid else None
+        if st is not None:
+            r.fill("student", "search", st.national_id)
+            r.message = "פתחתי את בקשות ההשלמה של התלמידה."
+        else:
+            r.miss("student")
+            r.message = "לא מצאתי תלמידה עם ת\"ז הזו. אפשר לבדוק את המספר במסך."
+        return r
+    name = str(a.get("student_name") or "").strip()[:100]
+    return _by_nid(r, _student_items(db, user, name), name)
+
+
+def _navigate(user: User, a: dict[str, Any]) -> Result:
+    pages = allowed_pages(user)
+    page = a.get("page")
+    if page not in pages:
+        r = Result("none", None, "לא מצאתי דף מתאים מבין הדפים שלך.")
+        r.miss("page")
+        return r
+    return Result("navigate", page, f"עברתי לדף: {pages[page]}.")
+
+
+def interpret(db: Session, user: User, text: str) -> dict[str, Any]:
+    """המשפט ← פעולה, קישור ושדות ממולאים. שירות AI לא זמין – AssistantUnavailable."""
+    text = " ".join(str(text or "").split())[:MAX_TEXT]
+    actions = allowed_actions(user)
+    if not text or not actions:
+        return Result("none", None, "לא הבנתי מה לעשות. אפשר לכתוב, למשל: לקבוע מבחן בתנ\"ך ביום שלישי בעשר.").out()
+    masked, numbers = mask_numbers(text)
+    pages = allowed_pages(user)
+    try:
+        answer = ai.provider().complete(instructions(today(), actions, pages), masked, schema(actions, list(pages)))
+    except ai.AIError as exc:
+        raise AssistantUnavailable(str(exc)) from None
+    action = answer.get("action")
+    if action not in actions:
+        # גם אם ה-AI החזיר פעולה שלא נשלחה לו: ההרשאה נבדקת כאן, בשרת
+        msg = ("הפעולה הזו לא זמינה לך." if action in ACTIONS
+               else "לא הבנתי מה לעשות. אפשר לכתוב, למשל: לקבוע מבחן בתנ\"ך ביום שלישי בעשר.")
+        return Result("none", None, msg).out()
+    if action == "create_event":
+        return _create_event(db, user, answer).out()
+    if action == "find_student":
+        return _find_student(db, user, answer).out()
+    if action == "check_debts":
+        return _check_debts(db, user, answer, numbers).out()
+    return _navigate(user, answer).out()

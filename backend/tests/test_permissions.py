@@ -109,6 +109,24 @@ def test_role_matrix(client, as_, url, allowed, who):
         assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
 
 
+# נקודות POST שלא צריכות נתונים מוכנים: (נתיב, גוף, מי מורשית)
+POST_MATRIX = [
+    # עוזרת חכמה לצוות (החלטה 1710): כל הצוות; הפעולות המותרות לכל תפקיד – tests/test_assistant.py.
+    # ספק הדמה (AI_BACKEND=dummy), בלי פנייה החוצה
+    ("/api/assistant", {"text": "שלום"}, {COORD, KODESH, SEC, SUPER, MGMT}),
+]
+
+
+@pytest.mark.parametrize("url,body,allowed", POST_MATRIX, ids=[m[0] for m in POST_MATRIX])
+@pytest.mark.parametrize("who", ALL)
+def test_post_role_matrix(client, as_, monkeypatch, url, body, allowed, who):
+    from app.config import settings
+    monkeypatch.setattr(settings, "ai_backend", "dummy")
+    r = client.post(url, json=body, headers=as_(who))
+    expected = 200 if who in allowed else 403
+    assert r.status_code == expected, f"{who} {url}: {r.status_code} {r.text[:200]}"
+
+
 # ---------- FIX36 (#289): מזכירה קובעת מתי יוצא צינתוק סוף השנה (ט62, החלטה 1060) ----------
 
 YEAR_END = {"voice.year_end_enabled": False, "voice.year_end_school_days_before": 5}

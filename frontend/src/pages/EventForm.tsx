@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorText, post, put } from '../api'
+import { applyAssistantPrefill, type AssistantState } from '../assistant'
 import { useAuth } from '../auth'
 import { DateInput, HDate } from '../components/HDate'
 import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
@@ -45,6 +46,17 @@ export default function EventForm() {
   const [editOwner, setEditOwner] = useState<number | null>(null) // בעריכה: המרכזת האחראית על האירוע
   const [findOpen, setFindOpen] = useState(false) // "מצאי לי יום" (U4 #409)
   const set = (k: keyof EventFormValues, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
+
+  // עוזרת חכמה (החלטה 1710): ערכים ב-state של הניווט ממלאים טופס חדש. רק ממלאים – השמירה והבדיקות כרגיל
+  const loc = useLocation()
+  const fromAssistant = id || copyId ? undefined : (loc.state as AssistantState | null)?.assistantEvent
+  useEffect(() => {
+    if (!fromAssistant) return
+    setF(applyAssistantPrefill({ ...emptyEventForm(), date: sp.get('date') || '' }, fromAssistant))
+    if (fromAssistant.on_behalf_of && has('secretary')) setOnBehalf(fromAssistant.on_behalf_of)
+    setAnalysis(null)
+    setTried(false)
+  }, [loc.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isCoord = has('coordinator')
   const secretaryMode = has('secretary') && (!isCoord || onBehalf !== '')
