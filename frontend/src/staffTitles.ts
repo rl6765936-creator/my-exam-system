@@ -22,6 +22,7 @@ export const STAFF_TITLES: Record<string, string> = {
   '/secretary/imports': T.nav.secretary.imports,
   '/secretary/queue': T.nav.secretary.queue,
   '/secretary/students': T.nav.secretary.students,
+  '/secretary/student-passwords': T.studentPasswords.title, // U13 (#454)
   '/secretary/graduates': T.nav.secretary.graduates,
   '/secretary/calendar': T.nav.secretary.calendar,
   '/makeup-sessions': T.sessions.nav,
