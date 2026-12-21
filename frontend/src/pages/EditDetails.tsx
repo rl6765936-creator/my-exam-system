@@ -5,6 +5,7 @@ import { api } from '../api'
 import { changedDetails, detailsForm, type DetailsForm } from '../eventEdit'
 import { Field, Modal, useAct, useToast } from '../ui'
 import { T } from '../texts'
+import '../design-staff-makeups.css'
 
 export function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
   const act = useAct()
@@ -28,18 +29,18 @@ export function EditDetails({ e, onClose }: { e: any; onClose: () => void }) {
       <div className="stack">
         <div className="faint">{T.eventEdit.hint}</div>
         <div className="form-grid">
-          <Field label={L.title} className="full" required><input type="text" value={f.title} onChange={set('title')} /></Field>
-          <Field label={L.time} required><input type="time" value={f.time} onChange={set('time')} /></Field>
-          <Field label={L.duration_minutes}><input type="number" min={0.25} step={0.25} value={f.duration_minutes} onChange={set('duration_minutes')} /></Field>
-          <Field label={L.teacher_name}><input type="text" value={f.teacher_name} onChange={set('teacher_name')} /></Field>
-          <Field label={L.description} className="full"><textarea value={f.description} onChange={set('description')} /></Field>
-          <Field label={L.internal_notes} className="full"><textarea value={f.internal_notes} onChange={set('internal_notes')} /></Field>
+          <Field label={L.title} className="full" required><input className="st-input" type="text" value={f.title} onChange={set('title')} /></Field>
+          <Field label={L.time} required><input className="st-input" type="time" value={f.time} onChange={set('time')} /></Field>
+          <Field label={L.duration_minutes}><input className="st-input" type="number" min={0.25} step={0.25} value={f.duration_minutes} onChange={set('duration_minutes')} /></Field>
+          <Field label={L.teacher_name}><input className="st-input" type="text" value={f.teacher_name} onChange={set('teacher_name')} /></Field>
+          <Field label={L.description} className="full"><textarea className="st-textarea" value={f.description} onChange={set('description')} /></Field>
+          <Field label={L.internal_notes} className="full"><textarea className="st-textarea" value={f.internal_notes} onChange={set('internal_notes')} /></Field>
         </div>
         <label className="check">
           <input type="checkbox" checked={notifyStudents} onChange={(x) => setNotify(x.target.checked)} /> {T.eventEdit.notifyStudents}
         </label>
         {notifyStudents && <div className="faint">{T.eventEdit.notifyHint}</div>}
-        <button className="btn primary" disabled={busy || !f.title.trim() || !f.time} onClick={save}>{T.eventEdit.save}</button>
+        <div className="st-modal-foot"><button className="st-btn st-btn-primary" disabled={busy || !f.title.trim() || !f.time} onClick={save}>{T.eventEdit.save}</button></div>
       </div>
     </Modal>
   )
