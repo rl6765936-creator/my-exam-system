@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { errorText, post, put } from './api'
 import { Landing, RequireRole } from './access'
@@ -6,7 +6,7 @@ import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
 import QuickSearch from './components/QuickSearch'
 import { useAuth } from './auth'
-import { long, todayIso } from './dates'
+import { long } from './dates'
 import { HDate } from './components/HDate'
 import { useApi } from './hooks'
 import { T } from './texts'
@@ -85,6 +85,13 @@ function LoadFailed({ message }: { message: string }) {
   )
 }
 
+/** מרכיבה מחדש את המסך לפי הנתיב (לא לפי query של לשוניות) ולפי state.reset שלחיצה בסרגל הצד מוסיפה: חזרה נקייה למסך הראשי של הנושא */
+function KeyedRoutes({ children }: { children: React.ReactNode }) {
+  const loc = useLocation()
+  const reset = (loc.state as { reset?: number } | null)?.reset ?? ''
+  return <Routes key={loc.pathname + '|' + reset}>{children}</Routes>
+}
+
 export default function App() {
   const { me, loading, loadError } = useAuth()
   const rest = useRestDay()
@@ -104,7 +111,7 @@ export default function App() {
         <ChangePassword />
       ) : (
         <Shell>
-          <Routes>
+          <KeyedRoutes>
             <Route path="/" element={<Landing />} />
             {/* תלמידה. ההרשאות לכל מסך: ROUTE_ROLES ב-access.tsx */}
             <Route path="/me" element={<RequireRole pattern="/me"><StudentHome /></RequireRole>} />
@@ -148,7 +155,7 @@ export default function App() {
             <Route path="/approvals/:id" element={<RequireRole pattern="/approvals/:id"><ApprovalPage /></RequireRole>} />
             <Route path="/super/requests" element={<RequireRole pattern="/super/requests"><SuperRequests /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          </KeyedRoutes>
         </Shell>
       )}
     </ToastProvider>
@@ -176,19 +183,12 @@ export function Shell({ children }: { children: ReactNode }) {
     else mainRef.current?.focus({ preventScroll: true })
   }, [loc.pathname, org]) // eslint-disable-line
 
-  const L = (to: string, label: string, badge?: number) => (
-    <NavLink to={to} end={to === '/home' || to === '/me'}>
-      <span>{label}</span>
-      {!!badge && <span className="count">{badge}</span>}
-    </NavLink>
-  )
-
   if (isStudent) {
     return (
       <div className="student-ui d-shell">
         <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
         <aside className="d-side no-print">
-          <TopBar student />
+          <TopBar />
           <div className="d-brand">
             <b>{T.app.studentBrand}</b>
             <span>{T.app.studentTagline}</span>
@@ -224,62 +224,57 @@ export function Shell({ children }: { children: ReactNode }) {
     )
   }
 
+  const role = has('coordinator') ? 'coordinator' : has('secretary') ? 'secretary' : 'admin'
+  const specs = me?.specializations.map((x) => x.name).join(' · ')
   return (
-    <div className="shell">
+    <div className="staff-ui d-shell">
       <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
-      <aside className="side no-print">
-        <div className="brand">
-          <b>{T.app.brand}</b>
-          <span>{T.app.tagline}</span>
+      <aside className="d-side no-print">
+        <header className="d-topbar no-print">{has('coordinator', 'secretary', 'super_role') && <QuickSearch />}<Bell /></header>
+        <div className="d-brand">
+          <b>{T.app.studentBrand}</b>
+          <span>{T.app.staffTagline[role]}</span>
           {org && <span className="brand-org" data-testid="brand-org">{org}</span>}
         </div>
-        <nav className="nav" aria-label={T.app.mainNav}>
-          {isStudent ? (
-            <>
-              {STUDENT_NAV.map((n) => <Fragment key={n.to}>{L(n.to, n.label)}</Fragment>)}
-            </>
-          ) : (
-            <StaffNav has={has} homeCount={(count.data as any)?.count} />
-          )}
-          <a href="#" onClick={(e) => { e.preventDefault(); logout() }}><span>{T.app.logout}</span><Icon name="out" /></a>
+        <nav className="d-sidenav" aria-label={T.app.mainNav}>
+          <StaffNav has={has} homeCount={(count.data as any)?.count} />
         </nav>
+        <div className="d-user">
+          <div>
+            <div className="d-user-name">{me?.full_name}</div>
+            <div className="d-user-sub">{[T.app.staffRole[role], specs].filter(Boolean).join(' · ')}</div>
+          </div>
+          <a href="#" className="d-link" onClick={(e) => { e.preventDefault(); logout() }}>{T.app.logout}</a>
+        </div>
       </aside>
-      <main className="main" id="main" tabIndex={-1} ref={mainRef}>
+      <main className="d-main st-sheet" id="main" tabIndex={-1} ref={mainRef}>
         {org && <div className="print-only print-org" data-testid="print-org">{org}</div>}
-        <TopBar />
-        {has('coordinator') && <CoordinatorSetup />}
-        {children}
+        <div className="st-notices">
+          <Banners />
+          {has('coordinator') && <CoordinatorSetup />}
+        </div>
+        <div className="st-content">{children}</div>
       </main>
     </div>
   )
 }
 
-function TopBar({ student = false }: { student?: boolean } = {}) {
-  const { me, has, refresh } = useAuth()
-  const nav = useNavigate()
-  const t = todayIso()
+function TopBar() {
+  const { me } = useAuth()
   if (!me) return null
   return (
     <>
-      {student ? (
-        <header className="d-topbar no-print"><Bell /></header>
-      ) : (
-      <header className="topbar no-print">
-        <div className="who grow">
-          <b>{me.full_name}</b>
-          <div className="dates">
-            {me.specializations.length > 0 && <span>{me.specializations.map((s) => s.name).join(' · ')} · </span>}
-            {me.student && <span>{me.student.home_class} · </span>}
-            <span><HDate d={t} long /></span>
-          </div>
-        </div>
-        {has('coordinator', 'secretary', 'super_role') && <QuickSearch />}
-        {has('coordinator', 'secretary') && (
-          <button className="btn primary" onClick={() => nav('/events/new')}><Icon name="plus" /> {T.app.newEvent}</button>
-        )}
-        <Bell />
-      </header>
-      )}
+      <header className="d-topbar no-print"><Bell /></header>
+      <Banners />
+    </>
+  )
+}
+
+function Banners() {
+  const { me, refresh } = useAuth()
+  if (!me) return null
+  return (
+    <>
       {me.unavailable && (
         <div className="banner">
           <Icon name="clock" />

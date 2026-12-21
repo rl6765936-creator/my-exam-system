@@ -18,7 +18,8 @@ const X = T.postponements
 const ROWS = [
   { id: 1, student: 'רחל לוי', event: 'מבחן א', event_id: 10, event_date: '2027-01-10', reason: 'מחלה', reason_text: null, status: 'pending', status_label: 'ממתינה', decision_note: null, urgent: true, by_secretary: false },
   { id: 2, student: 'שרה כהן', event: 'מבחן ב', event_id: 11, event_date: '2027-01-11', reason: 'אחר', reason_text: 'נסיעה', status: 'expired', status_label: 'לא טופלה', decision_note: null, urgent: false, by_secretary: true },
-  { id: 3, student: 'לאה גולד', event: 'מבחן ג', event_id: 12, event_date: '2027-01-12', reason: 'אירוע משפחתי', reason_text: null, status: 'rejected', status_label: 'נדחתה', decision_note: 'אין צורך', urgent: false, by_secretary: false,
+  { id: 3, student: 'לאה גולד', event: 'מבחן ג', event_id: 12, event_date: '2027-01-12', reason: 'אירוע משפחתי', reason_text: null, status: 'rejected', status_label: 'נדחתה', decision_note: 'אין צורך', urgent: false, by_secretary: false },
+  { id: 4, student: 'דנה בר', event: 'מבחן ד', event_id: 13, event_date: '2027-01-13', reason: 'אירוע משפחתי', reason_text: null, status: 'pending', status_label: 'ממתינה', decision_note: null, urgent: false, by_secretary: false,
     details: { kind: 'family_event', simcha_type: 'wedding', date: '2027-01-12', kinship: 1 }, note: 'צריכה לנסוע מראש' },
 ]
 
@@ -30,42 +31,82 @@ function setup() {
   return fetchMock
 }
 
-describe('בקשות דחייה אצל המרכזת', () => {
-  it('מסמן דחופה ו"לא טופלה", ופעולות רק בממתינה', async () => {
+const open = (name: string) => fireEvent.click(screen.getByTestId(name))
+
+describe('בקשות דחייה אצל המרכזת (תיבה)', () => {
+  it('הרשימה מציגה ממתינות, מסמנת דחופה, והראשונה נבחרת עם פעולות', async () => {
     setup()
-    expect(await screen.findByText('רחל לוי')).toBeTruthy()
-    expect(screen.getByText(X.urgent)).toBeTruthy()
-    expect(screen.getByText('לא טופלה')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: X.approve })).toHaveLength(1)
+    expect((await screen.findAllByText('רחל לוי')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(X.urgent).length).toBeGreaterThan(0)
+    expect(screen.getByTestId('pp-item-1').getAttribute('aria-current')).toBe('true')
+    expect(screen.queryByTestId('pp-item-2')).toBeNull() // "לא טופלה" לא ברשימת הממתינות
+    expect(screen.getAllByRole('button', { name: X.approveRequest })).toHaveLength(1)
   })
 
-  it('אישור שולח approve=true', async () => {
+  it('סינון "טופלו" מציג לא טופלה ונדחתה, בלי כפתורי החלטה', async () => {
+    setup()
+    await screen.findAllByText('רחל לוי')
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(X.filterDone) }))
+    expect(screen.getAllByText('לא טופלה').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: X.approveRequest })).toBeNull()
+    open('pp-item-3')
+    expect(screen.getByRole('heading', { name: 'לאה גולד' })).toBeTruthy()
+    expect(screen.getByText('אין צורך')).toBeTruthy() // נימוק ההחלטה
+  })
+
+  it('אישור שולח approve=true, ועם הערה גם אותה', async () => {
     const fetchMock = setup()
-    fireEvent.click(await screen.findByRole('button', { name: X.approve }))
+    fireEvent.change(await screen.findByLabelText(X.studentNote), { target: { value: 'בהצלחה' } })
+    fireEvent.click(screen.getByRole('button', { name: X.approveRequest }))
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/postpone/1/decide'))).toBe(true))
     const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!
-    expect(JSON.parse(String(call[1]?.body))).toEqual({ approve: true })
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ approve: true, note: 'בהצלחה' })
   })
 
-  it('דחייה דורשת נימוק ושולחת אותו', async () => {
+  it('אישור בלי הערה שולח approve=true בלבד', async () => {
+    const fetchMock = setup()
+    fireEvent.click(await screen.findByRole('button', { name: X.approveRequest }))
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true))
+    expect(JSON.parse(String(fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')![1]?.body))).toEqual({ approve: true })
+  })
+
+  it('דחייה בלי נימוק לא נשלחת ומציגה הסבר, ועם נימוק נשלחת', async () => {
     const fetchMock = setup()
     fireEvent.click(await screen.findByRole('button', { name: X.reject }))
-    const send = screen.getAllByRole('button', { name: X.reject }).at(-1) as HTMLButtonElement
-    expect(send.disabled).toBe(true)
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'אין אישור' } })
-    fireEvent.click(send)
+    expect(screen.getByRole('alert').textContent).toBe(X.rejectNeedsNote)
+    expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(false)
+    fireEvent.change(screen.getByLabelText(X.studentNote), { target: { value: 'אין אישור' } })
+    fireEvent.click(screen.getByRole('button', { name: X.reject }))
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true))
-    const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!
-    expect(JSON.parse(String(call[1]?.body))).toEqual({ approve: false, note: 'אין אישור' })
+    expect(JSON.parse(String(fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')![1]?.body))).toEqual({ approve: false, note: 'אין אישור' })
+  })
+
+  it('"הבקשה הבאה" ובחירה ברשימה מחליפות את הפירוט', async () => {
+    setup()
+    await screen.findAllByText('רחל לוי')
+    expect(screen.getByRole('heading', { name: 'רחל לוי' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: X.nextRequest }))
+    expect(screen.getByRole('heading', { name: 'דנה בר' })).toBeTruthy()
+    expect(screen.getByTestId('pp-item-4').getAttribute('aria-current')).toBe('true')
+    open('pp-item-1')
+    expect(screen.getByRole('heading', { name: 'רחל לוי' })).toBeTruthy()
   })
 
   it('מציג למרכזת את פרטי השמחה, רמת הקרבה עם הדוגמאות וההערה', async () => {
     setup()
-    expect(await screen.findByText('לאה גולד')).toBeTruthy()
+    await screen.findAllByText('רחל לוי')
+    open('pp-item-4')
     const txt = screen.getByTestId('pp-view').textContent ?? ''
     expect(txt).toContain(T.postponements.simchaTypes.wedding)
     expect(txt).toContain(T.postponements.kinship[1].name)
     expect(txt).toContain(T.postponements.kinship[1].examples)
-    expect(txt).toContain('צריכה לנסוע מראש')
+    expect(screen.getByTestId('pp-note').textContent).toContain('צריכה לנסוע מראש')
+  })
+
+  it('בלי בקשות: מצב ריק', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json([])))
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><MemoryRouter><ToastProvider><Postpones /></ToastProvider></MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByText(X.emptyAllTitle)).toBeTruthy()
   })
 })
