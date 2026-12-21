@@ -148,7 +148,7 @@ describe('ה. הפעמון', () => {
   it('E1 התראה שלא נקראה מסומנת גם בטקסט/aria ולא רק ברקע צהוב', async () => {
     routes = (u) => (u.includes('/notifications') ? { items: [NOTE, { ...NOTE, id: 2, title: 'נקראה', read: true }], unread: 1 } : {})
     mount(<Shell><div /></Shell>, '/me/results')
-    fireEvent.click(await screen.findByRole('button', { name: 'התראות' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'עדכונים' }))
     const unread = (await screen.findByText('המבחן הוזז')).closest('.pi') as HTMLElement
     const read = screen.getByText('נקראה').closest('.pi') as HTMLElement
     const sr = (el: HTMLElement) => (el.textContent ?? '') + [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join(' ')
@@ -159,7 +159,7 @@ describe('ה. הפעמון', () => {
   it('E2 Escape סוגר את רשימת ההתראות ומחזיר פוקוס לפעמון', async () => {
     routes = (u) => (u.includes('/notifications') ? { items: [NOTE], unread: 1 } : {})
     mount(<Shell><div /></Shell>, '/me/results')
-    const bell = await screen.findByRole('button', { name: 'התראות' })
+    const bell = await screen.findByRole('button', { name: 'עדכונים' })
     bell.focus()
     fireEvent.click(bell)
     await screen.findByText('המבחן הוזז')

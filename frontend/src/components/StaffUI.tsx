@@ -84,7 +84,7 @@ export function StaffEmpty({ title, children }: { title: string; children?: Reac
 /** גודל עמוד ברירת מחדל ברשימות הצוות. אף רשימה לא מוצגת כולה. */
 export const STAFF_PAGE_SIZE = 8
 
-export type PipelineStep = { key: string; label: string; count?: number }
+export type PipelineStep = { key: string; label: string; count?: number; /** הסבר קצר למה שהמספר סופר (tooltip וכיתוב קטן) */ hint?: string }
 
 /** פס תהליך בראש מסך תהליך: שלבים עם מספר, השלב הפעיל מודגש (צהוב). onStep אופציונלי: בלעדיו השלבים לא לחיצים. */
 export function StaffPipeline({ steps, active, onStep, label = 'שלבי התהליך' }: { steps: PipelineStep[]; active?: string; onStep?: (key: string) => void; label?: string }) {
@@ -96,13 +96,14 @@ export function StaffPipeline({ steps, active, onStep, label = 'שלבי התה�
           <>
             <span className="st-pipe-n st-num">{s.count ?? ''}</span>
             <span className="st-pipe-l">{s.label}</span>
+            {s.hint && <small className="st-pipe-h">{s.hint}</small>}
           </>
         )
         return (
           <li key={s.key} className={'st-pipe-step' + (on ? ' st-pipe-on' : '')} aria-current={on ? 'step' : undefined}>
             {onStep
-              ? <button type="button" className="st-pipe-btn" onClick={() => onStep(s.key)}>{body}</button>
-              : <span className="st-pipe-btn">{body}</span>}
+              ? <button type="button" className="st-pipe-btn" title={s.hint} onClick={() => onStep(s.key)}>{body}</button>
+              : <span className="st-pipe-btn" title={s.hint}>{body}</span>}
           </li>
         )
       })}
@@ -145,6 +146,17 @@ export function usePaged<T>(items: T[], pageSize = STAFF_PAGE_SIZE, resetKey?: s
   const page = Math.min(state.key === resetKey ? state.page : 1, pages)
   const onPage = (p: number) => setState({ key: resetKey, page: p })
   return { page, pageItems: items.slice((page - 1) * pageSize, page * pageSize), pager: { page, total: items.length, pageSize, onPage } as PagerProps }
+}
+
+/** רשימת פריטים של מסך "רשימה ופירוט" (st-items) עם עימוד של 8 בעמוד. resetKey (למשל הסינון) מחזיר לעמוד 1. */
+export function PagedItems<T>({ items, resetKey, render }: { items: T[]; resetKey?: string | number; render: (item: T) => ReactNode }) {
+  const { pageItems, pager } = usePaged(items, undefined, resetKey)
+  return (
+    <>
+      <ul className="st-items">{pageItems.map(render)}</ul>
+      <StaffPager {...pager} />
+    </>
+  )
 }
 
 export type PanelTab = { key: string; label: ReactNode; count?: number; sub?: ReactNode; /** מספר אדום (דחוף) */ hot?: boolean; /** מאפיינים נוספים ללשונית (למשל יעד שחרור בגרירה) */ props?: Record<string, unknown> }
@@ -262,6 +274,8 @@ export type MonthDay = {
   /** שם לקורא מסך, למשל "י״ג טבת" */
   name: string
   dots: DotKind[]
+  /** נקודות לחיצות: כל נקודה פותחת את הפריט שלה (אירוע או מועד השלמה). בלי זה הנקודות הן קישוט, ולחיצה על התא פותחת את פרטי היום */
+  items?: { kind: DotKind; label: string; onOpen: () => void }[]
   today?: boolean
   off?: boolean
   /** מחוץ לחודש המוצג */
@@ -278,17 +292,30 @@ export function MonthDots({ days, weekdays, selected, onSelect, label }: { days:
       <div className="st-month-wd" aria-hidden="true">{weekdays.map((w) => <span key={w}>{w}</span>)}</div>
       <div className="st-month-grid">
         {days.map((d) => (
-          <button key={d.date} type="button" data-date={d.date} aria-pressed={selected === d.date}
-            aria-label={`${d.name}${d.note ? `, ${d.note}` : ''}${d.dots.length ? `, ${d.dots.length} אירועים` : ''}`}
-            className={'st-md' + (d.out ? ' st-md-out' : '') + (d.off ? ' st-md-off' : '') + (d.today ? ' st-md-today' : '') + (selected === d.date ? ' st-md-sel' : '')}
-            onClick={() => onSelect(d.date)} {...d.props}>
-            <b>{d.num}</b>
-            {d.dots.length > 0 && (
-              <span className="st-md-dots" aria-hidden="true">
-                {d.dots.slice(0, 6).map((k, i) => <i key={i} className="st-ldot" style={{ background: DOT_COLORS[k] }} />)}
+          <div key={d.date} {...d.props}
+            className={'st-md' + (d.out ? ' st-md-out' : '') + (d.off ? ' st-md-off' : '') + (d.today ? ' st-md-today' : '') + (selected === d.date ? ' st-md-sel' : '')}>
+            {/* כפתור היום מכסה את כל התא (::after), והנקודות הלחיצות יושבות מעליו */}
+            <button type="button" data-date={d.date} aria-pressed={selected === d.date} className="st-md-day"
+              aria-label={`${d.name}${d.note ? `, ${d.note}` : ''}${d.dots.length ? `, ${d.dots.length} אירועים` : ''}`}
+              onClick={() => onSelect(d.date)}>
+              <b>{d.num}</b>
+              {!d.items && d.dots.length > 0 && (
+                <span className="st-md-dots" aria-hidden="true">
+                  {d.dots.slice(0, 6).map((k, i) => <i key={i} className="st-ldot" style={{ background: DOT_COLORS[k] }} />)}
+                </span>
+              )}
+            </button>
+            {d.items && d.items.length > 0 && (
+              <span className="st-md-dots">
+                {d.items.slice(0, 6).map((it, i) => (
+                  <button key={i} type="button" className="st-dotbtn" title={it.label} aria-label={it.label} onClick={it.onOpen}>
+                    <i className="st-ldot" style={{ background: DOT_COLORS[it.kind] }} />
+                  </button>
+                ))}
+                {d.items.length > 6 && <button type="button" className="st-dotbtn st-dotbtn-more" aria-label={`עוד ${d.items.length - 6}: פתיחת פרטי היום`} onClick={() => onSelect(d.date)}>+{d.items.length - 6}</button>}
               </span>
             )}
-          </button>
+          </div>
         ))}
       </div>
     </div>

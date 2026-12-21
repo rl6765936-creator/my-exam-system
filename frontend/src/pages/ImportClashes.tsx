@@ -6,7 +6,7 @@ import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Loading, useAct } from '../ui'
-import { Chip, StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+import { Chip, StaffEmpty, StaffHead, StaffPager, StatTiles, usePaged } from '../components/StaffUI'
 import '../design-staff-students.css'
 
 export type ImportClash = {
@@ -30,11 +30,13 @@ export type ImportClash = {
 /** טבלת התנגשויות מהלוח המיובא: דוח אחרי ייבוא (Imports) והמסך המרכז (F12). */
 export function ClashTable({ items, onKeep }: { items: ImportClash[]; onKeep?: (c: ImportClash) => void }) {
   const C = T.importClashes.cols
+  const { pageItems, pager } = usePaged(items)
   return (
+    <>
     <div className="sx-table-wrap">
       <table className="st-table">
         <thead><tr><th>{C.event}</th><th>{C.other}</th><th>{C.date}</th><th>{C.kind}</th><th>{C.students}</th><th>{C.owners}</th><th>{C.state}</th>{onKeep && <th />}</tr></thead>
-        <tbody>{items.map((c) => (
+        <tbody>{pageItems.map((c) => (
           <tr key={c.id} data-clash={c.id} className={c.resolved ? undefined : 'st-hot'}>
             <td><Link to={`/events/${c.event_id}`}>{c.event}</Link><span className="sx-sub">{c.group}</span></td>
             <td>{c.other_id ? <Link to={`/events/${c.other_id}`}>{c.other}</Link> : c.other}<span className="sx-sub">{c.other_group}</span></td>
@@ -48,6 +50,8 @@ export function ClashTable({ items, onKeep }: { items: ImportClash[]; onKeep?: (
         ))}</tbody>
       </table>
     </div>
+    <StaffPager {...pager} />
+    </>
   )
 }
 

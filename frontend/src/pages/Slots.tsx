@@ -8,7 +8,7 @@ import { dateTime, long } from '../dates'
 import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Chip, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged, type Tone } from '../components/StaffUI'
+import { Chip, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffPager, StaffPanel, StaffPipeline, StaffRow, usePaged, type Tone } from '../components/StaffUI'
 import '../design-staff-makeups.css'
 import { Field, Icon, Loading, Modal, ReasonBox, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
@@ -54,18 +54,20 @@ export function Slots() {
   const statuses: [Status, string][] = [['upcoming', S.filters.upcoming], ['past', S.filters.past], ['cancelled', S.filters.cancelled], ['all', S.filters.all]]
   const placed = data?.reduce((n, s) => n + (s.count || 0), 0) ?? 0
   const waiting = data?.reduce((n, s) => n + (s.pending || 0), 0) ?? 0
-  const paged = usePaged(data ?? [], STAFF_PAGE_SIZE, f.status)
+  const [view, setView] = useState<'all' | 'placed' | 'waiting'>('all')
+  const list = (data ?? []).filter((s) => (view === 'placed' ? (s.count || 0) > 0 : view === 'waiting' ? (s.pending || 0) > 0 : true))
+  const paged = usePaged(list, STAFF_PAGE_SIZE, f.status + view)
   return (
     <div>
       <StaffHead title={S.title} sub={S.sub}>
         {has('secretary') && <button className="st-btn st-btn-primary" onClick={() => setCreating(true)}><Icon name="plus" /> {S.create}</button>}
       </StaffHead>
       {data && data.length > 0 && (
-        <StaffPipeline label={X.slotsPipeline} active="waiting" steps={[
-          { key: 'count', label: X.slotsTiles.count, count: data.length },
-          { key: 'placed', label: X.slotsTiles.placed, count: placed },
-          { key: 'waiting', label: X.slotsTiles.waiting, count: waiting },
-        ]} />
+        <StaffPipeline label={X.slotsPipeline} active={view === 'all' ? 'count' : view} steps={[
+          { key: 'count', label: X.slotsTiles.count, count: data.length, hint: T.pipeHints.slots.count },
+          { key: 'placed', label: X.slotsTiles.placed, count: placed, hint: T.pipeHints.slots.placed },
+          { key: 'waiting', label: X.slotsTiles.waiting, count: waiting, hint: T.pipeHints.slots.waiting },
+        ]} onStep={(k) => setView(k === 'count' ? 'all' : (k as 'placed' | 'waiting'))} />
       )}
       <div className="st-toolbar" role="group" aria-label={X.slotsFilters}>
         <select className="st-input" aria-label={S.filters.subject} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>
@@ -77,7 +79,7 @@ export function Slots() {
       </div>
       {!data ? <Loading error={error} /> : (
         <StaffPanel label={X.slotsList} activeTab={f.status} onTab={(k) => setF({ ...f, status: k as Status })} pager={paged.pager}
-          tabs={statuses.map(([v, l]) => ({ key: v, label: l, count: f.status === v ? data.length : undefined }))}
+          tabs={statuses.map(([v, l]) => ({ key: v, label: l, count: f.status === v ? list.length : undefined }))}
           empty={<div className="st-panel-empty"><b>{X.slotsEmptyTitle}</b><div>{X.slotsEmptyBody}</div></div>}>
           {paged.pageItems.length ? paged.pageItems.map((s, i) => (
             <div key={s.id} data-testid={`slot-row-${s.id}`} className={s.status === 'cancelled' ? 'dimmed' : undefined}>
@@ -220,6 +222,7 @@ export function SlotPage() {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<any>(null)
   const [commenting, once] = useOnce()
+  const exPaged = usePaged<any>(s?.examinees ?? [])
   if (!s) return <Loading error={error} />
   const importResults = async () => {
     if (!file) return
@@ -251,7 +254,7 @@ export function SlotPage() {
               <table className="st-table" aria-label={X.slotExaminees}>
                 <thead><tr><th>{S.cols.student}</th><th>{S.cols.subject}</th><th>{S.cols.exam}</th><th>{S.cols.teacher}</th><th>{S.cols.form}</th><th>{S.cols.status}</th>{(sec || canFix) && <th>{S.cols.result}</th>}</tr></thead>
                 <tbody>
-                  {s.examinees.map((x: any) => (
+                  {exPaged.pageItems.map((x: any) => (
                     <tr key={x.request_id}>
                       <td>{x.student}<div className="faint num">{maskNationalId(x.national_id)}</div></td>
                       <td>{x.subject || <span className="faint">—</span>}</td>
@@ -265,6 +268,7 @@ export function SlotPage() {
                   ))}
                 </tbody>
               </table>
+              <StaffPager {...exPaged.pager} />
             </div>
           )}
           {sec && <ResultsByIdCard sessionId={s.id} open={s.results_open} onDone={reload} events={s.events} />}

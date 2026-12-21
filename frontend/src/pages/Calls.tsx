@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import { long, short } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Chip, StaffEmpty, StaffHead, StatTiles, type Tone } from '../components/StaffUI'
+import { Chip, StaffEmpty, StaffHead, StaffPager, StatTiles, usePaged, type Tone } from '../components/StaffUI'
 import { Loading, useAct } from '../ui'
 import { Editor, type Item } from './SystemSettings'
 import '../design-staff-secretary.css'
@@ -25,14 +25,16 @@ export type VoiceCallOut = {
 const statusTone = (s: VoiceCallOut['status']): Tone => (s === 'sent' ? 'green' : s === 'failed' ? 'red' : s === 'planned' ? 'yellow' : 'gray')
 
 export function CallsList({ calls, onCancel }: { calls: VoiceCallOut[]; onCancel: (c: VoiceCallOut) => void }) {
+  const { pageItems, pager } = usePaged(calls)
   if (!calls.length) return <div className="st-card sx-empty-card"><StaffEmpty title={V.empty} /></div>
   return (
+    <>
     <table className="st-table sx-calls" aria-label={S.listLabel}>
       <thead>
         <tr><th>{S.colStudent}</th><th>{S.colWhen}</th><th>{S.colExams}</th><th>{S.colStatus}</th><th /></tr>
       </thead>
       <tbody>
-        {calls.map((c) => (
+        {pageItems.map((c) => (
           <tr key={c.id} className={c.status === 'cancelled' ? 'dimmed sx-dim' : c.status === 'failed' ? 'st-hot' : undefined}>
             <td><strong>{c.student}</strong></td>
             <td>
@@ -60,6 +62,8 @@ export function CallsList({ calls, onCancel }: { calls: VoiceCallOut[]; onCancel
         ))}
       </tbody>
     </table>
+    <StaffPager {...pager} />
+    </>
   )
 }
 

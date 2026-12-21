@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { post } from '../api'
 import { HDate } from '../components/HDate'
-import { Chip, DefList, Dot, StaffEmpty, type Tone } from '../components/StaffUI'
+import { Chip, DefList, Dot, PagedItems, StaffEmpty, type Tone } from '../components/StaffUI'
 import { greg } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -65,8 +65,7 @@ export default function Postpones() {
           <button type="button" className={'st-filter' + (filter === 'done' ? ' st-filter-on' : '')} aria-pressed={filter === 'done'} onClick={() => setFilter('done')}>{X.filterDone} ({data.length - pending.length})</button>
         </div>
         {!shown.length && <div className="st-list-empty">{filter === 'pending' ? X.emptyPendingTitle : X.emptyDoneTitle}</div>}
-        <ul className="st-items">
-          {shown.map((r) => (
+        <PagedItems items={shown} resetKey={filter} render={(r) => (
             <li key={r.id}>
               <button type="button" className={'st-item' + (sel?.id === r.id ? ' st-item-on' : '')} aria-current={sel?.id === r.id ? 'true' : undefined} data-testid={`pp-item-${r.id}`} onClick={() => setSelId(r.id)}>
                 <span>
@@ -81,8 +80,7 @@ export default function Postpones() {
                 <Dot tone={dotTone(r)} />
               </button>
             </li>
-          ))}
-        </ul>
+          )} />
         <p className="st-list-foot">{X.staffSub}</p>
       </section>
       <section className="st-detail" aria-live="polite">

@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { post } from '../api'
 import { useApi } from '../hooks'
+import { StaffPager, usePaged } from './StaffUI'
 import { T } from '../texts'
 import { Empty, Loading, Modal, useAct } from '../ui'
 import { HDate } from './HDate'
@@ -21,6 +22,7 @@ export function UnpaidMakeupsView({ rows, onPaid, onUndo }: {
 }) {
   const [confirm, setConfirm] = useState<PaymentRow | null>(null)
   const [undoOf, setUndoOf] = useState<PaymentRow | null>(null)
+  const paged = usePaged(rows)
   return (
     <section className="card stack" data-section="unpaid_makeups">
       <div>
@@ -34,7 +36,7 @@ export function UnpaidMakeupsView({ rows, onPaid, onUndo }: {
               <tr><th>{P.colStudent}</th><th>{P.colExam}</th><th>{P.colDay}</th><th>{P.colDue}</th><th>{P.colLeft}</th><th /></tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {paged.pageItems.map((r) => (
                 <tr key={r.request_id} data-row={r.request_id}>
                   <td><b>{r.student}</b></td>
                   <td>{r.subject === r.exam ? r.exam : <>{r.subject} <span className="faint">· {r.exam}</span></>}</td>
@@ -50,6 +52,7 @@ export function UnpaidMakeupsView({ rows, onPaid, onUndo }: {
               ))}
             </tbody>
           </table>
+          <StaffPager {...paged.pager} />
         </div>
       )}
       {confirm && (
@@ -104,6 +107,7 @@ export function UnpaidMakeups() {
 }
 
 export function MakeupPaymentStatusView({ rows }: { rows: PaymentRow[] }) {
+  const paged = usePaged(rows)
   if (!rows.length) return null
   return (
     <section className="card stack" data-section="payment_status">
@@ -115,7 +119,7 @@ export function MakeupPaymentStatusView({ rows }: { rows: PaymentRow[] }) {
         <table className="t">
           <thead><tr><th>{P.colStudent}</th><th>{P.colExam}</th><th>{P.colDay}</th><th>{P.colDue}</th><th /></tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {paged.pageItems.map((r) => (
               <tr key={r.request_id}>
                 <td><b>{r.student}</b></td>
                 <td>{r.exam}</td>
@@ -126,6 +130,7 @@ export function MakeupPaymentStatusView({ rows }: { rows: PaymentRow[] }) {
             ))}
           </tbody>
         </table>
+        <StaffPager {...paged.pager} />
       </div>
     </section>
   )

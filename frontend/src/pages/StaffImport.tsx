@@ -4,6 +4,7 @@ import { api, download, post } from '../api'
 import FileUpload from '../components/FileUpload'
 import { POLL_MS } from '../components/ImportPreview'
 import { T } from '../texts'
+import { StaffPager, usePaged } from '../components/StaffUI'
 import { Icon, PageHead, useAct } from '../ui'
 
 // ייבוא צוות מאקסל (U14, #455): רק תפקיד-על. השרת: routers/staff_import.py, services/staff_import.py
@@ -41,6 +42,7 @@ const X = T.staffImport
 const rolesText = (roles: string[]) => roles.map((r) => X.roles[r] ?? r).join(', ')
 
 function Group({ title, rows, tone, open, errors }: { title: string; rows: Row[]; tone: string; open?: boolean; errors?: boolean }) {
+  const paged = usePaged(rows)
   return (
     <details className="stack-sm" open={open && rows.length > 0} data-group={tone}>
       <summary><span className={`tag ${tone}`}>{title}: <b className="num">{rows.length}</b></span></summary>
@@ -48,7 +50,7 @@ function Group({ title, rows, tone, open, errors }: { title: string; rows: Row[]
         <div className="t-wrap" style={{ maxHeight: 320 }}>
           <table className="t">
             <thead><tr><th>{X.colLine}</th><th>{X.colName}</th><th>{X.colUser}</th><th>{X.colRoles}</th><th>{errors ? X.colReason : X.colDetails}</th></tr></thead>
-            <tbody>{rows.map((x) => (
+            <tbody>{paged.pageItems.map((x) => (
               <tr key={x.line}>
                 <td className="num">{x.line}</td>
                 <td>{x.data?.full_name ?? x.row['שם מלא']}</td>
@@ -61,6 +63,7 @@ function Group({ title, rows, tone, open, errors }: { title: string; rows: Row[]
               </tr>
             ))}</tbody>
           </table>
+          <StaffPager {...paged.pager} />
         </div>
       )}
     </details>

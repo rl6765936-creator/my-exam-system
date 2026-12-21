@@ -33,14 +33,16 @@ export default function SuperRequests() {
   const toast = useToast()
   const { data, error, reload } = useApi<SuperRequest[]>('/super/requests')
   const [filter, setFilter] = useState<'all' | 'decide'>('all')
+  const [only, setOnly] = useState<'' | 'urgent' | 'late'>('')
   const [selKey, setSelKey] = useState<string | null>(null)
   const [busy, once] = useOnce()
   // מה שאפשר להחליט עליו קודם
   const sorted = [...(data ?? [])].sort((a, b) => Number(b.can_decide) - Number(a.can_decide))
   const decidable = sorted.filter((r) => r.can_decide)
-  const shown = filter === 'decide' ? decidable : sorted
+  const base = filter === 'decide' ? decidable : sorted
+  const shown = only === 'urgent' ? base.filter((r) => r.urgent) : only === 'late' ? base.filter((r) => r.late) : base
   const sel = shown.find((r) => keyOf(r) === selKey) ?? null
-  const paged = usePaged(shown, STAFF_PAGE_SIZE, filter)
+  const paged = usePaged(shown, STAFF_PAGE_SIZE, filter + only)
 
   const decide = (r: SuperRequest, approve: boolean, reason: string) => once(async () => {
     const next = shown[shown.findIndex((x) => keyOf(x) === keyOf(r)) + 1] ?? null
@@ -77,13 +79,13 @@ export default function SuperRequests() {
   return (
     <div className="sx-page">
       {head}
-      <StaffPipeline label={S.pipelineLabel} active={filter === 'decide' ? 'decide' : 'all'} steps={[
-        { key: 'all', label: S.filterAll, count: data.length },
-        { key: 'decide', label: S.stepDecide, count: decidable.length },
-        { key: 'urgent', label: S.stepUrgent, count: urgent },
-        { key: 'late', label: S.stepLate, count: late },
-      ]} />
-      <StaffPanel label={S.listLabel} activeTab={filter} onTab={(k) => setFilter(k as typeof filter)} pager={paged.pager}
+      <StaffPipeline label={S.pipelineLabel} active={only || filter} steps={[
+        { key: 'all', label: S.filterAll, count: data.length, hint: T.pipeHints.super.all },
+        { key: 'decide', label: S.stepDecide, count: decidable.length, hint: T.pipeHints.super.decide },
+        { key: 'urgent', label: S.stepUrgent, count: urgent, hint: T.pipeHints.super.urgent },
+        { key: 'late', label: S.stepLate, count: late, hint: T.pipeHints.super.late },
+      ]} onStep={(k) => { if (k === 'urgent' || k === 'late') { setFilter('all'); setOnly(k) } else { setFilter(k as 'all' | 'decide'); setOnly('') } }} />
+      <StaffPanel label={S.listLabel} activeTab={filter} onTab={(k) => { setFilter(k as typeof filter); setOnly('') }} pager={paged.pager}
         tabs={[{ key: 'all', label: S.filterAll, count: data.length }, { key: 'decide', label: S.filterDecide, count: decidable.length, hot: urgent > 0 }]}
         empty={<div className="st-panel-empty">{S.emptyDecide}</div>}>
         {paged.pageItems.length > 0 ? paged.pageItems.map((r, i) => (

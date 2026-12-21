@@ -25,3 +25,7 @@
 .dl-demo-users button { text-align: right; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); color: var(--d-ink); font: inherit; font-size: 13px; padding: 5px 10px; min-height: 32px; cursor: pointer; }
 .dl-demo-users button:hover { background: var(--d-hover-2); }
 .dl-demo summary:focus-visible, .dl-demo-users button:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+
+/* רשימת משתמשי הדמו פתוחה: לא מעוגנת לתחתית (חפפה את הכותרת והשדות), אלא זורמת מתחת לטופס */
+.dl-extra:has(details[open]) { position: static; margin-top: 20px; }
+.dl-demo-users { max-height: 260px; overflow-y: auto; }

@@ -150,6 +150,7 @@ const itemName = (r: ApprovalRequestView) => `${r.kind_label}: ${r.event.title}`
 
 /** מסך הבקשות (02): פס שלבים, ומלבן עם לשונית "ממתינות לאישור שלי" (או "שלא נענו בזמן") ו"ששלחתי". פתיחה מובילה לדף הבקשה */
 export function ApprovalsList() {
+  const H = T.pipeHints.approvals
   const { has } = useAuth()
   const nav = useNavigate()
   const canPending = has('coordinator') || has('secretary')
@@ -170,9 +171,9 @@ export function ApprovalsList() {
   const waiting = has('coordinator') ? S.waitingMine(pendingRows.length) : S.waitingOverdue(pendingRows.length)
   const urgent = pendingRows.filter((r) => r.urgent).length
   const steps = [
-    ...(canPending ? [{ key: 'pending', label: pendingLabel, count: pendingRows.length }, { key: 'urgent', label: S.stepUrgent, count: urgent }] : []),
-    { key: 'sent', label: T.approvals.sent, count: sentRows.length },
-    { key: 'done', label: S.stepApproved, count: sentRows.filter((r) => r.status === 'approved').length },
+    ...(canPending ? [{ key: 'pending', label: pendingLabel, count: pendingRows.length, hint: H.pending }, { key: 'urgent', label: S.stepUrgent, count: urgent, hint: H.urgent }] : []),
+    { key: 'sent', label: T.approvals.sent, count: sentRows.length, hint: H.sent },
+    { key: 'done', label: S.stepApproved, count: sentRows.filter((r) => r.status === 'approved').length, hint: H.done },
   ]
   const tabs: PanelTab[] = [
     ...(canPending ? [{ key: 'pending', label: pendingLabel, count: pendingRows.length, hot: urgent > 0 }] : []),
@@ -183,8 +184,9 @@ export function ApprovalsList() {
       <StaffHead title={T.approvals.title} sub={canPending ? waiting : T.approvals.sent}>
         {has('coordinator') && <Link className="st-btn st-btn-yellow" to="/events/new">{T.app.newEvent}</Link>}
       </StaffHead>
-      <StaffPipeline steps={steps} active={mode} label={S.pipelineLabel} />
+      <StaffPipeline steps={steps} active={mode} label={S.pipelineLabel} onStep={(k) => setFilter(k === 'sent' || k === 'done' ? 'sent' : 'pending')} />
       {mode === 'pending' && !has('coordinator') && <p className="sx-list-note">{T.approvals.overdueSub}</p>}
+      {(mode === 'sent' || has('coordinator')) && <p className="sx-list-note">{mode === 'pending' ? T.approvals.captionPending : T.approvals.captionSent}</p>}
       <StaffPanel label={S.listLabel} tabs={tabs} activeTab={mode} onTab={(k) => setFilter(k as 'pending' | 'sent')} pager={paged.pager}
         empty={<div className="st-panel-empty">{emptyText}</div>}>
         {paged.pageItems.length > 0 ? paged.pageItems.map((r, i) => (

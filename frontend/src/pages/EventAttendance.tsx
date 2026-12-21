@@ -8,6 +8,7 @@ import { matchFailed, parseNationalIds } from '../failedList'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 import { Empty, Loading, Modal, useAct } from '../ui'
+import { StaffPager, usePaged } from '../components/StaffUI'
 
 export type ResultRow = {
   id: number
@@ -50,6 +51,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
   const [onlyMissing, setOnlyMissing] = useState(false)
   const [failedText, setFailedText] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const paged = usePaged((onlyMissing ? data?.rows.filter((r) => r.status === 'not_entered') : data?.rows) ?? [], 15, String(onlyMissing))
   if (!data) return <Loading error={error} />
 
   const correct = async (r: ResultRow, status: string) => {
@@ -141,7 +143,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
               <th>{X.cols.source}</th><th>{X.cols.edit}</th>
             </tr></thead>
             <tbody>
-              {rows.map((r) => (
+              {paged.pageItems.map((r) => (
                 <tr key={r.student_id}>
                   <td>{r.name}</td>
                   <td className="st-num">{maskNationalId(r.national_id)}</td>
@@ -160,6 +162,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
               ))}
             </tbody>
           </table>
+          <StaffPager {...paged.pager} />
         </div>
       )}
 

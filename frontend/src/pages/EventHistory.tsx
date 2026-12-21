@@ -4,6 +4,7 @@ import { Fragment } from 'react'
 import '../design-staff-events.css'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
+import { StaffPager, usePaged } from '../components/StaffUI'
 import { Empty, Loading } from '../ui'
 import { T } from '../texts'
 
@@ -19,6 +20,7 @@ export function auditPath(entity: string, id: number) {
 
 export function History({ id, path, entity = 'event' }: { id: number; path?: string; entity?: string }) {
   const { data, error } = useApi<HistoryEntry[]>(path || auditPath(entity, id))
+  const { pageItems, pager } = usePaged(data ?? [])
   if (!data) return <Loading error={error} />
   if (!data.length) return <Empty>{T.history.empty}</Empty>
   const C = T.history.cols
@@ -27,7 +29,7 @@ export function History({ id, path, entity = 'event' }: { id: number; path?: str
       <table className="st-table">
         <thead><tr><th>{C.at}</th><th>{C.action}</th><th>{C.who}</th><th>{C.field}</th><th>{C.before}</th><th>{C.after}</th><th>{C.reason}</th></tr></thead>
         <tbody>
-          {data.map((h) => {
+          {pageItems.map((h) => {
             const changes = h.changes?.length ? h.changes : [null]
             return (
               <Fragment key={h.id}>
@@ -55,6 +57,7 @@ export function History({ id, path, entity = 'event' }: { id: number; path?: str
           })}
         </tbody>
       </table>
+      <StaffPager {...pager} />
     </div>
   )
 }

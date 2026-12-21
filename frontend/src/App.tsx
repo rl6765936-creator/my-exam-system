@@ -323,7 +323,7 @@ function Bell() {
   return (
     // Escape סוגר את הרשימה ומחזיר את הפוקוס לפעמון (FIX72)
     <div className="bell" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); bellRef.current?.focus() } }}>
-      <button ref={bellRef} className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" aria-label={T.app.notifications}><Icon name="bell" /> <span className="bell-label">{T.app.notifications}</span></button>
+      <button ref={bellRef} className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" aria-label={T.app.notifications} title={T.app.bellHint}><Icon name="bell" /> <span className="bell-label">{T.app.notifications}</span></button>
       {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
         <div className="pop" role="dialog" aria-label={T.app.notifications}>

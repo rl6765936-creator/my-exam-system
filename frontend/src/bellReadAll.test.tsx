@@ -41,7 +41,7 @@ describe('סימון הכול כנקרא בפעמון', () => {
   it('שולח POST, והמונה והרשימה מתאפסים אחרי הטעינה מחדש (כל סוגי ההתראות)', async () => {
     const f = setup(false)
     expect((await screen.findByRole('img', { name: /3/ })).textContent).toBe('3')
-    fireEvent.click(screen.getByRole('button', { name: 'התראות' }))
+    fireEvent.click(screen.getByRole('button', { name: 'עדכונים' }))
     expect(document.querySelectorAll('.pi.unread').length).toBe(3)
     fireEvent.click(screen.getByRole('button', { name: 'סימון הכול כנקרא' }))
     await waitFor(() => expect(document.querySelectorAll('.pi.unread').length).toBe(0))
@@ -52,7 +52,7 @@ describe('סימון הכול כנקרא בפעמון', () => {
   it('כשהשרת נכשל מוצגת הודעת שגיאה, ההתראות נשארות לא נקראות', async () => {
     setup(true)
     await screen.findByRole('img', { name: /3/ })
-    fireEvent.click(screen.getByRole('button', { name: 'התראות' }))
+    fireEvent.click(screen.getByRole('button', { name: 'עדכונים' }))
     fireEvent.click(screen.getByRole('button', { name: 'סימון הכול כנקרא' }))
     expect(await screen.findByText('תקלה בשרת')).toBeTruthy()
     expect(document.querySelectorAll('.pi.unread').length).toBe(3)

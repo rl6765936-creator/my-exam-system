@@ -8,7 +8,7 @@ import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 import { Field, Loading, useAct } from '../ui'
 import '../design-staff-events.css'
-import { StaffEmpty, StaffHead } from '../components/StaffUI'
+import { StaffEmpty, StaffHead, StaffPager, usePaged } from '../components/StaffUI'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
 import { ImportPreview, type ImportView } from '../components/ImportPreview'
 
@@ -71,6 +71,7 @@ export function QuizRecords() {
   if (end) q.set('end', end)
   const records = useApi<{ total: number; items: QuizRecordRow[] }>(`/quiz-records?${q}`)
   const canImport = has('coordinator', 'secretary')
+  const paged = usePaged(records.data?.items ?? [], undefined, `${kind}|${subject}|${presence}|${text}|${start}|${end}`)
 
   return (
     <div>
@@ -134,7 +135,7 @@ export function QuizRecords() {
                 <th>{Q.cols.student}</th><th>{Q.cols.nid}</th><th>{Q.cols.item}</th><th>{Q.cols.subject}</th>
                 <th>{Q.cols.date}</th><th>{kind === 'quiz' ? Q.cols.result : Q.cols.presence}</th><th>{Q.cols.file}</th>
               </tr></thead>
-              <tbody>{records.data.items.map((r) => (
+              <tbody>{paged.pageItems.map((r) => (
                 <tr key={r.id}>
                   <td>{r.student}</td>
                   <td className="st-num" style={{ color: 'var(--d-text-3)' }}>{maskNationalId(r.national_id)}</td>
@@ -146,6 +147,7 @@ export function QuizRecords() {
                 </tr>
               ))}</tbody>
             </table>
+            <StaffPager {...paged.pager} />
           </div>
         </>
       )}

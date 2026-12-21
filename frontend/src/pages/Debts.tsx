@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Field, Loading, Modal, ReasonBox, Seg, useAct, useOnce } from '../ui'
-import { Chip, StaffEmpty, StaffHead, StatTiles, type Tone } from '../components/StaffUI'
+import { Chip, StaffEmpty, StaffHead, StaffPanel, StaffRow, StatTiles, usePaged, type Tone } from '../components/StaffUI'
 import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { DayDialog, onBehalfApi } from './student/StudentMakeups'
@@ -16,6 +16,7 @@ export default function Debts({ mine }: { mine?: boolean }) {
   const [status, setStatus] = useState('open')
   const [subject, setSubject] = useState('')
   const [q, setQ] = useState('')
+  const [tab, setTab] = useState('all')
   const base = useApi<any>('/basedata')
   const { data, error, reload } = useApi<any[]>(`/debts?status=${status}${subject ? `&subject_id=${subject}` : ''}`)
   const [closing, setClosing] = useState<any>(null)
@@ -29,6 +30,9 @@ export default function Debts({ mine }: { mine?: boolean }) {
   const noReq = rows.filter((d) => !d.active_request).length
   const inProg = rows.length - noReq
   const pct = (n: number) => (rows.length ? Math.round((n / rows.length) * 100) : 0)
+  const gradCount = rows.filter((d) => d.student_status === 'graduate').length
+  const shown = tab === 'norequest' ? rows.filter((d) => !d.active_request) : tab === 'progress' ? rows.filter((d) => d.active_request) : tab === 'grads' ? rows.filter((d) => d.student_status === 'graduate') : rows
+  const { pageItems, pager } = usePaged(shown, undefined, `${tab}|${status}|${subject}|${q}`)
   const stateTone = (d: any) => (d.status.startsWith('closed') ? 'green' : d.status === 'cancelled' ? 'gray' : 'yellow') as Tone
 
   return (
@@ -55,39 +59,44 @@ export default function Debts({ mine }: { mine?: boolean }) {
         <input type="search" className="st-input" aria-label={T.debts.search} placeholder={T.debts.search} value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="sx-count">{T.debts.count(rows.length)}</span>
       </div>
-      {!data ? <Loading error={error} /> : !rows.length ? <StaffEmpty title={T.debts.empty} /> : (
-        <div className="sx-table-wrap">
-          <table className="st-table">
-            <thead><tr><th>{T.debts.colStudent}</th><th>{T.debts.colClass}</th><th>{T.debts.colExam}</th><th>{T.debts.colReason}</th><th>{T.debts.colState}</th><th>{T.debts.colRequest}</th><th /></tr></thead>
-            <tbody>
-              {rows.map((d) => (
-                <tr key={d.id} className={d.active_request?.status === 'awaiting_session_choice' ? 'st-hot' : undefined}>
-                  <td><b className="sx-nowrap">{d.student}</b>{d.student_status === 'graduate' && <> <Chip tone="yellow">{T.debts.graduate}</Chip></>}<span className="sx-sub"><span className="sx-id">{maskNationalId(d.national_id)}</span></span></td>
-                  <td>{d.home_class}</td>
-                  <td>{d.event}<span className="sx-sub">{d.subject} · <HDate d={d.event_date} /></span></td>
-                  <td>{d.reason_label}</td>
-                  <td><Chip tone={stateTone(d)}>{d.status_label}</Chip>{d.close_reason && <span className="sx-sub">{d.close_reason}</span>}</td>
-                  <td>
-                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <span className="sx-sub">{T.debts.slot} <HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</span>}<span className="sx-sub">{T.debts.attempt} {d.active_request.attempt}</span></> : <span className="sx-sub">{T.debts.noRequest}</span>}
-                  </td>
-                  <td className="st-cell-actions">
-                    {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
-                      <button type="button" className="st-btn st-btn-sm" onClick={() => setOnBehalf(d)}>{T.debts.openOnBehalf}</button>
-                    )}
-                    {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
-                      <button type="button" className="st-btn st-btn-sm st-btn-yellow" onClick={() => setAssign(d)}>{T.debts.assignGraduate}</button>
-                    )}
-                    {/* לפי השרת (can_close, FIX67): גם מבחן בלי מקצוע, לפי בעלת האירוע ומי שמחליפה אותה */}
-                    {d.can_close && ['open', 'in_progress'].includes(d.status) && (
-                      <button type="button" className="st-link" onClick={() => setClosing(d)}>{T.debts.manualClose}</button>
-                    )}
-                    {has('super_role') && <button type="button" className="st-link st-link-muted" onClick={() => setNoteFor(d)}>{T.debts.note}</button>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={X.debtsListLabel} activeTab={tab} onTab={setTab} pager={pager}
+          tabs={[
+            { key: 'all', label: X.debtsTabAll, count: rows.length },
+            { key: 'norequest', label: X.debtsTabNoRequest, count: noReq },
+            { key: 'progress', label: X.debtsTabProgress, count: inProg },
+            { key: 'grads', label: X.debtsTabGrads, count: gradCount },
+          ]}
+          empty={<StaffEmpty title={T.debts.empty} />}>
+          {pageItems.length ? pageItems.map((d, i) => (
+            <StaffRow key={d.id} name={d.student} avatar={d.student.trim().charAt(0)} avatarIdx={i} hot={d.active_request?.status === 'awaiting_session_choice'}
+              sub={<>
+                {[d.home_class, d.event, d.subject].filter(Boolean).join(' · ')} · <HDate d={d.event_date} />{' · '}{d.reason_label}
+                <span className="sx-id"> · {maskNationalId(d.national_id)}</span>
+                {d.close_reason && <> · {d.close_reason}</>}
+                {' · '}{d.active_request
+                  ? <>{d.active_request.status_label}{d.active_request.slot && <> {T.debts.slot} <HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</>} · {T.debts.attempt} {d.active_request.attempt}</>
+                  : T.debts.noRequest}
+              </>}
+              chips={<>
+                {d.student_status === 'graduate' && <Chip tone="yellow">{T.debts.graduate}</Chip>}
+                <Chip tone={stateTone(d)}>{d.status_label}</Chip>
+              </>}
+              action={<span className="st-cell-actions">
+                {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
+                  <button type="button" className="st-btn st-btn-sm" onClick={() => setOnBehalf(d)}>{T.debts.openOnBehalf}</button>
+                )}
+                {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
+                  <button type="button" className="st-btn st-btn-sm st-btn-yellow" onClick={() => setAssign(d)}>{T.debts.assignGraduate}</button>
+                )}
+                {/* לפי השרת (can_close, FIX67): גם מבחן בלי מקצוע, לפי בעלת האירוע ומי שמחליפה אותה */}
+                {d.can_close && ['open', 'in_progress'].includes(d.status) && (
+                  <button type="button" className="st-link" onClick={() => setClosing(d)}>{T.debts.manualClose}</button>
+                )}
+                {has('super_role') && <button type="button" className="st-link st-link-muted" onClick={() => setNoteFor(d)}>{T.debts.note}</button>}
+              </span>} />
+          )) : undefined}
+        </StaffPanel>
       )}
       {onBehalf && (
         <DayDialog card={{ id: onBehalf.id, subject: onBehalf.subject || onBehalf.event, next_action: 'request' }} mode="request"

@@ -4,7 +4,7 @@ import { addDays } from '../dates'
 import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Chip, StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+import { Chip, StaffEmpty, StaffHead, StaffPager, StatTiles, usePaged } from '../components/StaffUI'
 import { Field, Loading, Seg, useAct } from '../ui'
 import '../design-staff-reports.css'
 
@@ -64,6 +64,7 @@ export default function InstitutionCalendar() {
   }
 
   const periods = data ? toPeriods(data) : []
+  const paged = usePaged(periods)
   const R = T.staffReports
   const daysOf = (type: string) => periods.filter((p) => p.type === type).reduce((n, p) => n + p.days, 0)
   return (
@@ -81,7 +82,7 @@ export default function InstitutionCalendar() {
           {!data ? <Loading error={error} /> : !periods.length ? <StaffEmpty title={R.calEmptyTitle}>{C.empty}</StaffEmpty> : (
             <table className="st-table">
               <thead><tr><th>{C.colDates}</th><th>{C.colName}</th><th>{C.colType}</th><th>{C.colDays}</th><th /></tr></thead>
-              <tbody>{periods.map((p) => (
+              <tbody>{paged.pageItems.map((p) => (
                 <tr key={p.start} className={editing?.start === p.start && editing?.end === p.end ? 'st-hot' : undefined}>
                   <td className="st-num">{range(p)}</td>
                   <td><b>{p.name}</b></td>
@@ -95,6 +96,7 @@ export default function InstitutionCalendar() {
               ))}</tbody>
             </table>
           )}
+          {periods.length > 0 && <StaffPager {...paged.pager} />}
         </div>
         <div className="st-card sr-cal-form">
           <h2 className="st-section-h">{editing ? C.editTitle : C.addTitle}</h2>

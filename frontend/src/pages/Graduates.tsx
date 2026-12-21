@@ -4,7 +4,7 @@ import { HDate } from '../components/HDate'
 import { long } from '../dates'
 import { useApi } from '../hooks'
 import { Field, Loading, Modal, useAct, useToast } from '../ui'
-import { Chip, StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+import { Chip, StaffEmpty, StaffHead, StaffPager, StatTiles, usePaged } from '../components/StaffUI'
 import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
@@ -23,12 +23,14 @@ export type GraduateRow = {
 export function GraduatesTable({ rows, onEdit, onDebts, onCert }: {
   rows: GraduateRow[]; onEdit: (g: GraduateRow) => void; onDebts: (g: GraduateRow) => void; onCert: (g: GraduateRow) => void
 }) {
+  const { pageItems, pager } = usePaged(rows)
   if (!rows.length) return <StaffEmpty title={G.empty} />
   return (
+    <>
     <div className="sx-table-wrap">
       <table className="st-table">
         <thead><tr><th>{G.colName}</th><th>{G.colId}</th><th>{G.colClass}</th><th>{G.colContact}</th><th>{G.colState}</th><th>{G.colOpen}</th><th>{G.colSince}</th><th /></tr></thead>
-        <tbody>{rows.map((g) => (
+        <tbody>{pageItems.map((g) => (
           <tr key={g.id} className={g.grad_status === 'waiting_cert' && g.remaining === 0 ? 'st-hot' : undefined}>
             <td><b className="sx-nowrap">{g.full_name}</b>{g.stop_reminders && <span className="sx-sub">{G.noReminders}</span>}</td>
             <td><span className="sx-id">{maskNationalId(g.national_id)}</span></td><td>{g.home_class}</td>
@@ -44,6 +46,8 @@ export function GraduatesTable({ rows, onEdit, onDebts, onCert }: {
         ))}</tbody>
       </table>
     </div>
+    <StaffPager {...pager} />
+    </>
   )
 }
 
@@ -71,6 +75,7 @@ function GraduateDebts({ g, onClose }: { g: GraduateRow; onClose: () => void }) 
   const { data, error, reload } = useApi<any[]>(`/graduates/${g.id}/debts`)
   const [onBehalf, setOnBehalf] = useState<any>(null)
   const [assign, setAssign] = useState<any>(null)
+  const dp = usePaged(data ?? [])
   return (
     <Modal title={G.debtsTitle(g.full_name)} onClose={onClose} wide>
       <div className="stack-sm">
@@ -79,7 +84,7 @@ function GraduateDebts({ g, onClose }: { g: GraduateRow; onClose: () => void }) 
           <div className="sx-table-wrap">
             <table className="st-table">
               <thead><tr><th>{G.colExam}</th><th>{G.colDebtState}</th><th>{G.colRequest}</th><th /></tr></thead>
-              <tbody>{data.map((d) => (
+              <tbody>{dp.pageItems.map((d) => (
                 <tr key={d.id}>
                   <td>{d.event}<span className="sx-sub">{d.subject} · <HDate d={d.event_date} /></span></td>
                   <td>{d.status_label}</td>
@@ -91,6 +96,7 @@ function GraduateDebts({ g, onClose }: { g: GraduateRow; onClose: () => void }) 
                 </tr>
               ))}</tbody>
             </table>
+            <StaffPager {...dp.pager} />
           </div>
         )}
       </div>
@@ -114,6 +120,8 @@ export default function Graduates() {
   const [sel, setSel] = useState<number[]>([])
   const [editing, setEditing] = useState<GraduateRow | null>(null)
   const [debtsOf, setDebtsOf] = useState<GraduateRow | null>(null)
+  const sp = usePaged(sugg.data ?? [])
+  const rp = usePaged(rem.data ?? [])
   const rows = list.data ?? []
   const pct = (n: number) => (rows.length ? Math.round((n / rows.length) * 100) : 0)
   const waiting = rows.filter((g) => g.grad_status === 'waiting_cert').length
@@ -152,18 +160,19 @@ export default function Graduates() {
             <div className="sx-table-wrap">
               <table className="st-table">
                 <thead><tr><th><input type="checkbox" aria-label={G.selectAll} onChange={(e) => setSel(e.target.checked ? sugg.data!.map((s) => s.id) : [])} /></th><th>{G.colName}</th><th>{G.colClass}</th><th>{G.colYear}</th><th>{G.colOpen}</th></tr></thead>
-                <tbody>{sugg.data.map((s) => (
+                <tbody>{sp.pageItems.map((s) => (
                   <tr key={s.id}>
                     <td><input type="checkbox" aria-label={G.select(s.full_name)} checked={sel.includes(s.id)} onChange={(e) => setSel(e.target.checked ? [...sel, s.id] : sel.filter((x) => x !== s.id))} /></td>
                     <td><b>{s.full_name}</b></td><td>{s.home_class}</td><td className="st-num">{s.graduation_year}</td><td className="st-num">{s.remaining}</td>
                   </tr>
                 ))}</tbody>
               </table>
+              <StaffPager {...sp.pager} />
             </div>
           )}
         </>
       ))}
-      {tab === 'reminders' && (!rem.data ? <Loading error={rem.error} /> : !rem.data.length ? <div className="sx-empty-box" role="status">{G.noPrepared}</div> : rem.data.map((r) => (
+      {tab === 'reminders' && (!rem.data ? <Loading error={rem.error} /> : !rem.data.length ? <div className="sx-empty-box" role="status">{G.noPrepared}</div> : <>{rp.pageItems.map((r) => (
         <div key={r.id} className="st-card sx-reminder">
           <div className="sx-card-row">
             <h3 className="sx-grow">{G.reminderFor(long(r.date))}</h3>
@@ -177,7 +186,7 @@ export default function Graduates() {
             </label>
           ))}
         </div>
-      )))}
+      ))}<StaffPager {...rp.pager} /></>)}
       {editing && <EditGraduate g={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload() }} />}
       {debtsOf && <GraduateDebts g={debtsOf} onClose={() => { setDebtsOf(null); list.reload() }} />}
     </div>

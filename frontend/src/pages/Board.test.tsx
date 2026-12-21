@@ -125,7 +125,16 @@ describe('הלוח המרכזי: חודש בנקודות', () => {
     renderBoard({ ...SEC, me: { id: 9, full_name: 'שרה', settings: { board_view: 'month' } } })
     expect(await screen.findByText('מקרא הנקודות')).toBeTruthy()
     const cell = document.querySelector(`button[data-date="${DAY}"]`) as HTMLElement
-    expect(cell.querySelectorAll('.st-ldot')).toHaveLength(2) // אירוע + מועד השלמה
+    expect(cell.closest('.st-md')!.querySelectorAll('.st-ldot')).toHaveLength(2) // אירוע + מועד השלמה
+    // כל נקודה היא כפתור בפני עצמו: לחיצה על נקודת האירוע פותחת אותו ישירות
+    fireEvent.click(cell.closest('.st-md')!.querySelector('button.st-dotbtn[aria-label^="מבחן בלקויות למידה"]') as HTMLElement)
+    expect(screen.getByTestId('where').textContent).toBe('/events/7')
+  })
+
+  it('לחיצה על היום (לא על נקודה) פותחת את פרטי היום', async () => {
+    renderBoard({ ...SEC, me: { id: 9, full_name: 'שרה', settings: { board_view: 'month' } } })
+    await screen.findByText('מקרא הנקודות')
+    const cell = document.querySelector(`button[data-date="${DAY}"]`) as HTMLElement
     fireEvent.click(cell)
     fireEvent.click(await screen.findByText('מבחן בלקויות למידה'))
     expect(screen.getByTestId('where').textContent).toBe('/events/7')

@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react'
 import { post } from '../api'
 import { HDate } from '../components/HDate'
-import { Chip, DefList, Dot, StaffEmpty } from '../components/StaffUI'
+import { Chip, DefList, Dot, PagedItems, StaffEmpty } from '../components/StaffUI'
 import { PostponeDetailsView } from './student/PostponeFields'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -71,8 +71,7 @@ export default function OnBehalf() {
           {tab('change', S.filterChanges, data.changes.length)}
         </div>
         {!shown.length && <div className="st-list-empty">{S.emptyList}</div>}
-        <ul className="st-items">
-          {shown.map((i) => (
+        <PagedItems items={shown} resetKey={filter} render={(i) => (
             <li key={i.key}>
               <button type="button" className={'st-item' + (sel?.key === i.key ? ' st-item-on' : '')} aria-current={sel?.key === i.key ? 'true' : undefined}
                 data-testid={`ob-item-${i.key}`} onClick={() => setSelKey(i.key)}>
@@ -84,8 +83,7 @@ export default function OnBehalf() {
                 <Dot tone="yellow" />
               </button>
             </li>
-          ))}
-        </ul>
+          )} />
         <p className="st-list-foot">{X.sub}</p>
       </section>
       <section className="st-detail" aria-live="polite">

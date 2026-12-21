@@ -54,11 +54,11 @@ export function Imports() {
     <div>
       <StaffHead title={T.imports.pageTitle} sub={T.imports.pageSub} />
       <StaffPipeline label={X.pipelineLabel} active={step} steps={[
-        { key: 'uploaded', label: X.stepUploaded, count: jobList.length },
-        { key: 'checked', label: X.stepChecked, count: checkCount },
-        { key: 'clashes', label: X.stepClashes, count: clashes.length },
-        { key: 'saved', label: X.stepSaved, count: committed.length },
-      ]} />
+        { key: 'uploaded', label: X.stepUploaded, count: jobList.length, hint: T.pipeHints.imports.uploaded },
+        { key: 'checked', label: X.stepChecked, count: checkCount, hint: T.pipeHints.imports.checked },
+        { key: 'clashes', label: X.stepClashes, count: clashes.length, hint: T.pipeHints.imports.clashes },
+        { key: 'saved', label: X.stepSaved, count: committed.length, hint: T.pipeHints.imports.saved },
+      ]} onStep={(k) => setTab((k === 'uploaded' || k === 'saved' ? (has('secretary') ? 'history' : 'new') : k === 'checked' ? 'check' : 'clashes') as ImportTab)} />
       <StaffPanel label={X.importTabsLabel} activeTab={tab} onTab={(k) => setTab(k as ImportTab)} tabs={tabs}
         pager={tab === 'history' ? hist.pager : undefined}>
         {tab === 'new' && (

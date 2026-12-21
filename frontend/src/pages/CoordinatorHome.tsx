@@ -101,10 +101,10 @@ function RequestsSection({ data, sort, reload }: { data: Home; sort: string; rel
         {data.unavailable ? <Empty>{CH.unavailable}</Empty> : <ActionList groups={data.groups} sort={sort} reload={reload} />}
       </section>
       <div className="st-more-list st-more-bars">
-        <More title={CH.infoTitle} count={data.info.length}>
+        <More title={CH.infoTitle} count={data.info.length} caption={CH.infoCaption}>
           <InfoZone data={data} reload={reload} />
         </More>
-        <More title={CH.sentTitle} count={data.sent.length}>
+        <More title={CH.sentTitle} count={data.sent.length} caption={CH.sentCaption}>
           {!data.sent.length && <Empty>{CH.noSent}</Empty>}
           {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
         </More>
@@ -114,11 +114,14 @@ function RequestsSection({ data, sort, reload }: { data: Home; sort: string; rel
 }
 
 /** אזור משני סגור כברירת מחדל: שורה אחת שקטה עם מונה, נפתחת ל"עוד" */
-function More({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+function More({ title, count, caption, children }: { title: string; count?: number; caption?: string; children: React.ReactNode }) {
   return (
     <details className="st-more">
       <summary><span>{title}</span>{count !== undefined && <span className="st-more-n num">{count}</span>}</summary>
-      <div className="st-more-body">{children}</div>
+      <div className="st-more-body">
+        {caption && <p className="st-more-cap">{caption}</p>}
+        {children}
+      </div>
     </details>
   )
 }

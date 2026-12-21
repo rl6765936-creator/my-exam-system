@@ -29,11 +29,11 @@ export default function Eligibility() {
       </StaffHead>
       {!data ? <Loading error={error} /> : !rows.length ? <StaffEmpty title={T.makeups.eligEmpty} /> : (
         <>
-          <StaffPipeline label={X.eligPipeline} active="waiting" steps={[
-            { key: 'chose', label: X.eligStepChose, count: rows.filter((r) => r.slot).length },
-            { key: 'waiting', label: X.eligTiles.waiting, count: rows.length },
-            { key: 'overdue', label: X.eligTiles.overdue, count: overdue.length },
-          ]} />
+          <StaffPipeline label={X.eligPipeline} active={tab === 'overdue' ? 'overdue' : 'waiting'} steps={[
+            { key: 'chose', label: X.eligStepChose, count: rows.filter((r) => r.slot).length, hint: T.pipeHints.elig.chose },
+            { key: 'waiting', label: X.eligTiles.waiting, count: rows.length, hint: T.pipeHints.elig.waiting },
+            { key: 'overdue', label: X.eligTiles.overdue, count: overdue.length, hint: T.pipeHints.elig.overdue },
+          ]} onStep={(k) => { setTab(k === 'overdue' ? 'overdue' : 'all'); setOpenId(null) }} />
           <StaffPanel label={X.eligListLabel} activeTab={tab} onTab={(k) => { setTab(k as 'all' | 'overdue'); setOpenId(null) }} pager={paged.pager}
             tabs={[{ key: 'all', label: X.eligTiles.waiting, count: rows.length }, { key: 'overdue', label: X.eligTiles.overdue, count: overdue.length, hot: overdue.length > 0 }]}
             empty={<div className="st-panel-empty">{T.makeups.eligEmpty}</div>}>

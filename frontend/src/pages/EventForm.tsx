@@ -192,6 +192,7 @@ export default function EventForm() {
         <div className="se-form-main">
           <section className="st-card" aria-labelledby="ef-basics">
           <h2 className="st-section-h" id="ef-basics">{T.stEvents.formBasics}</h2>
+          <p className="st-sub st-help">{T.stEvents.formBasicsHelp}</p>
           {has('secretary') && !id && (
             <Field label={T.eventForm.onBehalf} hint={isCoord ? T.eventForm.onBehalfHintCoord : T.eventForm.onBehalfHint}>
               <select value={onBehalf} onChange={(e) => { setOnBehalf(e.target.value ? Number(e.target.value) : ''); set('group', '') }}>
@@ -234,6 +235,7 @@ export default function EventForm() {
           </section>
           <section className="st-card" aria-labelledby="ef-when">
             <h2 className="st-section-h" id="ef-when">{T.stEvents.formWhen}</h2>
+            <p className="st-sub st-help">{T.stEvents.formWhenHelp}</p>
             <div className="form-grid">
             <Field label={T.eventForm.group} required error={errors.group}>
               <select value={f.group} onChange={(e) => { set('group', e.target.value); setExclude([]); setAdd([]) }}>
@@ -262,6 +264,7 @@ export default function EventForm() {
           </section>
           <section className="st-card" aria-labelledby="ef-rules">
             <h2 className="st-section-h" id="ef-rules">{T.stEvents.formRules}</h2>
+            <p className="st-sub st-help">{T.stEvents.formRulesHelp}</p>
           <div className="stack-sm">
             <div className="field"><span>{T.eventForm.fixedOrFlexible}<b className="req" title={T.eventForm.required}> *</b></span></div>
             {fl.fixedLocked ? (
@@ -290,12 +293,14 @@ export default function EventForm() {
           {students && (
             <section className="st-card" aria-labelledby="ef-people">
               <h2 className="st-section-h" id="ef-people">{T.stEvents.formParticipants}</h2>
+              <p className="st-sub st-help">{T.stEvents.formParticipantsHelp}</p>
               <ParticipantsPicker groupStudents={students} candidates={candidates} exclude={exclude} add={add}
                 onExclude={setExclude} onAdd={setAdd} />
             </section>
           )}
           <section className="st-card" aria-labelledby="ef-check">
           <h2 className="st-section-h" id="ef-check">{T.stEvents.formCheck}</h2>
+          <p className="st-sub st-help">{T.stEvents.formCheckHelp}</p>
           {!analysis && (
             <div className="se-submit">
               <CheckStatus a={live} checking={checking} />

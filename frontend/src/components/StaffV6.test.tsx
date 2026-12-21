@@ -71,7 +71,7 @@ describe('StaffUI V6', () => {
     expect(DOT_COLORS.activity).toBe('#4F7A28')
     expect(container.querySelectorAll('.st-legend li')).toHaveLength(Object.keys(DOT_COLORS).length)
     const cell = screen.getByRole('button', { name: /ג׳ טבת/ })
-    expect(cell.querySelectorAll('.st-ldot')).toHaveLength(2)
+    expect(cell.closest('.st-md')!.querySelectorAll('.st-ldot')).toHaveLength(2)
     fireEvent.click(cell)
     expect(onSelect).toHaveBeenCalledWith('2027-01-02')
   })

@@ -3,6 +3,7 @@ import { api, post } from '../api'
 import { dateTime } from '../dates'
 import { maskRawCell } from '../nationalId'
 import { T } from '../texts'
+import { StaffPager, usePaged } from './StaffUI'
 import { useAct } from '../ui'
 
 type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string; name?: string } }
@@ -31,6 +32,7 @@ export const POLL_MS = 2000
 
 function PreviewGroup({ title, rows, tone, note }: { title: string; rows: PreviewRow[]; tone: string; note?: string }) {
   const X = T.imports
+  const paged = usePaged(rows)
   return (
     <details className="stack-sm" open={rows.length > 0 && tone !== 'ok'}>
       <summary><span className={`tag ${tone}`}>{title}: <b className="num">{rows.length}</b></span>{note && <span className="faint"> {note}</span>}</summary>
@@ -38,11 +40,12 @@ function PreviewGroup({ title, rows, tone, note }: { title: string; rows: Previe
         <div className="t-wrap" style={{ maxHeight: 260 }}>
           <table className="t">
             <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? X.student : X.reason}</th></tr></thead>
-            <tbody>{rows.map((x) => (
+            <tbody>{paged.pageItems.map((x) => (
               <tr key={x.line}><td className="num">{x.line}</td><td>{Object.entries(x.row).map(([k, v]) => maskRawCell(k, v)).join(' | ')}</td>
                 <td>{tone === 'ok' ? (x.data?.student ?? x.data?.name ?? '') : x.reason}</td></tr>
             ))}</tbody>
           </table>
+          <StaffPager {...paged.pager} />
         </div>
       )}
     </details>

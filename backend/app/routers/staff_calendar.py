@@ -81,7 +81,7 @@ def central_calendar(start: date, end: date, group_type: str | None = None, grou
                      user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
     """הלוח המרכזי: אירועים, מועדי השלמה, חגים, ועומס לכל יום אם `with_load=true`.
 
-    `scope` (למרכזת): `all` כל המוסד · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
+    `scope` (למרכזת): `all` כל מה שנוגע אליה (STAFF-v6-all: לא כל המוסד) · `mine` המבחנים בתחום שלה · `my_students` אירועים של התלמידות שלה ·
     `my_spec` ההתמחויות שלה. מזכירות ותפקיד-על רואות תמיד את כל המוסד.
     """
     f = svc.Filters(group_type=group_type, group_id=group_id, type=type.value if type else None,

@@ -49,11 +49,11 @@ export default function MyEvents() {
         <button type="button" className="st-btn st-btn-yellow" onClick={() => nav('/events/new')}>{T.app.newEvent}</button>
       </StaffHead>
       <StaffPipeline label={S.pipelineLabel} active={activeStep} steps={[
-        { key: 'draft', label: S.stepDraft, count: groups.drafts.length },
-        { key: 'published', label: S.stepPublished, count: published.length },
-        { key: 'examined', label: S.stepExamined, count: groups.past.length },
-        { key: 'results', label: S.stepResults, count: listApproved },
-      ]} />
+        { key: 'draft', label: S.stepDraft, count: groups.drafts.length, hint: T.pipeHints.events.draft },
+        { key: 'published', label: S.stepPublished, count: published.length, hint: T.pipeHints.events.published },
+        { key: 'examined', label: S.stepExamined, count: groups.past.length, hint: T.pipeHints.events.examined },
+        { key: 'results', label: S.stepResults, count: listApproved, hint: T.pipeHints.events.results },
+      ]} onStep={(k) => setTab(k === 'draft' ? 'drafts' : k === 'published' ? 'upcoming' : 'past')} />
       <div className="se-bar" role="group" aria-label={S.filtersLabel}>
         {FILTERS.map(([v, l]) => (
           <button key={v} type="button" className={'st-filter' + (filter === v ? ' st-filter-on' : '')} aria-pressed={filter === v}

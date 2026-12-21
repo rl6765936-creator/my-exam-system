@@ -110,6 +110,10 @@ export default function Board() {
     const dots: DotKind[] = [...x.events.map((e) => dotKindOf(e.type)), ...x.slots.map((): DotKind => 'makeup')]
     return {
       date: d, num: hebDay(d) === 'א׳' ? hebDate(d) : hebDay(d), name: hebDate(d), dots,
+      items: [
+        ...x.events.map((e) => ({ kind: dotKindOf(e.type), label: `${e.title}, ${e.time}`, onOpen: () => nav(`/events/${e.id}`) })),
+        ...x.slots.map((s) => ({ kind: 'makeup' as DotKind, label: slotName(s), onOpen: () => nav(`/slots/${s.id}`) })),
+      ],
       props: drag.dropProps(d), today: d === todayIso(), off: x.sat || !!x.holiday, out: parse(d).getMonth() !== parse(anchor).getMonth(), note: x.holiday?.name,
     }
   }) : []
@@ -131,7 +135,7 @@ export default function Board() {
         <button type="button" className="st-btn st-btn-sm" onClick={goToday}>{B.today}</button>
         <Seg value={view} onChange={switchView} options={[['week', B.viewWeek], ['month', B.viewMonth]]} />
         {has('coordinator') && (
-          <Seg value={scope} onChange={setScope} options={[['mine', B.scopeMine], ['my_students', B.scopeStudents], ['my_spec', B.scopeSpec], ['all', B.scopeAll]]} />
+          <Seg value={scope} onChange={setScope} options={[['mine', B.scopeMine], ['my_students', B.scopeStudents], ['my_spec', B.scopeSpec], ['all', B.scopeAllMine]]} />
         )}
       </div>
 

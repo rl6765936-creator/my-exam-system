@@ -379,6 +379,13 @@ button.st-row-name:focus-visible { outline: 2px solid var(--d-blue); outline-off
 .st-md { min-height: 92px; box-sizing: border-box; padding: 10px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; text-align: right; background: var(--d-white); border: 0; border-bottom: 1px solid var(--st-row-line); border-inline-end: 1px solid var(--st-row-line); font: inherit; color: var(--d-ink); cursor: pointer; }
 .st-md b { font-family: var(--d-serif); font-size: 20px; line-height: 1.1; }
 .st-md-dots { display: flex; gap: 6px; flex-wrap: wrap; }
+.st-md { position: relative; }
+.st-md-day { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: right; cursor: pointer; }
+.st-md-day::after { content: ''; position: absolute; inset: 0; }
+.st-md:has(.st-md-day:focus-visible) { outline: 2px solid var(--d-blue); outline-offset: -2px; }
+.st-md-dots { position: relative; z-index: 1; }
+.st-dotbtn { display: inline-grid; place-items: center; min-width: 24px; min-height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; font-size: 12px; color: var(--d-text-2); }
+.st-dotbtn:hover, .st-dotbtn:focus-visible { background: #E6ECF8; outline: 2px solid var(--d-blue); outline-offset: 0; }
 .st-md:hover { background: #F9FBFE; }
 .st-md-out { color: #9AA5BD; background: #FBFCFE; }
 .st-md-out b { font-weight: 400; }
@@ -403,3 +410,8 @@ button.st-row-name:focus-visible { outline: 2px solid var(--d-blue); outline-off
 .st-filters-more { margin-bottom: 14px; font-size: 14px; }
 .st-filters-more > summary { cursor: pointer; color: var(--d-blue); }
 .st-filters-more > div { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+
+/* כיתוב קצר מתחת לכל שלב בפס התהליך: מה המספר סופר */
+.st-pipe-h { max-width: 150px; text-align: center; font-size: 12px; line-height: 1.3; color: var(--d-text-3, #5b6472); }
+button.st-pipe-btn:hover .st-pipe-n { border-color: var(--d-blue); }
+.st-more-cap { margin: 0 0 12px; font-size: 14px; color: var(--d-text-3, #5b6472); }

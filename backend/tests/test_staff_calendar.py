@@ -50,7 +50,7 @@ def test_published_and_pending_shown_cancelled_rejected_expired_not(tx, sun):
     shown = [_event(tx, sun, students=sts, status=s) for s in (EventStatus.published, EventStatus.pending_approval)]
     hidden = [_event(tx, sun, students=sts, status=s)
               for s in (EventStatus.cancelled, EventStatus.rejected, EventStatus.expired)]
-    for who in (COORD, "chana", SEC, MGMT):
+    for who in (COORD, SEC, MGMT):  # מרכזת אחרת (chana) לא רואה אירוע שלא נוגע אליה: test_coordinator_board_*
         ids = _ids(_board(tx, who, sun))
         assert {e.id for e in shown} <= ids, who
         assert not ({e.id for e in hidden} & ids), who
@@ -79,7 +79,7 @@ def test_planning_fields_and_students_count(tx, sun):
     extra = _students(tx, 1)[0]
     e.participants.append(EventParticipant(student_id=extra.id, origin=ParticipantOrigin.manual, pending_add=True))
     tx.flush()
-    [item] = [x for x in _board(tx, "chana", sun)["events"] if x["id"] == e.id]
+    [item] = [x for x in _board(tx, SEC, sun)["events"] if x["id"] == e.id]
     assert item["students_count"] == len(sts) - 1
     assert item["group"] == sp.name and item["group_type"] == "specialization"
     assert item["title"] == "E5 מבחן" and item["owner"]["name"] == _user(tx, COORD).full_name
@@ -88,8 +88,8 @@ def test_planning_fields_and_students_count(tx, sun):
 
 
 def _can_move(db, who, d, eid) -> bool:
-    [item] = [x for x in _board(db, who, d)["events"] if x["id"] == eid]
-    return item["can_move"]
+    items = [x for x in _board(db, who, d)["events"] if x["id"] == eid]
+    return bool(items) and items[0]["can_move"]  # מי שהאירוע לא נוגע אליה לא רואה אותו, ולכן גם לא גוררת
 
 
 def test_can_move_only_what_she_may_change(tx, sun):
@@ -154,7 +154,9 @@ def test_scope_mine_uses_scope_filter(tx, sun):
     tx.flush()
     ids = _ids(_board(tx, COORD, sun, scope="mine"))
     assert own.id in ids and by_subject.id in ids and other.id not in ids
-    assert {own.id, by_subject.id, other.id} <= _ids(_board(tx, COORD, sun, scope="all"))
+    # "הכול" למרכזת = כל מה שנוגע אליה, לא כל המוסד: האירוע של מרכזת אחרת לתלמידות זרות לא מופיע
+    all_ids = _ids(_board(tx, COORD, sun, scope="all"))
+    assert {own.id, by_subject.id} <= all_ids and other.id not in all_ids
     for who in (SEC, MGMT):
         assert {own.id, by_subject.id, other.id} <= _ids(_board(tx, who, sun, scope="mine")), who
 
@@ -207,12 +209,77 @@ def test_makeup_sessions_separate_with_students_count(tx, sun):
     tx.query(MakeupRequest).filter(MakeupRequest.slot_id == c_slot.id).one().slot_id = slot.id
     cancelled = _placed_makeup(tx, a, sun + timedelta(days=1), slot_status=SlotStatus.cancelled)
     tx.flush()
-    board = _board(tx, COORD, sun)
+    board = _board(tx, SEC, sun)
     sessions = {s["id"]: s for s in board["makeup_sessions"]}
     assert sessions[slot.id]["students"] == 2
     assert sessions[slot.id]["date"] == sun.isoformat() and sessions[slot.id]["time"] == "14:00"
     assert cancelled.id not in sessions
     assert slot.id not in _ids(board), "מועד השלמה לא מופיע כאירוע"
+
+
+# ---------------- הלוח של מרכזת: רק מה שנוגע אליה (STAFF-v6-all, החלטה 1690) ----------------
+
+def test_coordinator_board_is_not_the_whole_institution(tx, sun):
+    """מרכזת (מרים) לא רואה אירוע של מרכזת אחרת לתלמידות שלא שלה, גם ב-scope=all. מזכירה והנהלה רואות הכול."""
+    foreign = _event(tx, sun, students=_students(tx, 2), owner="chana")
+    assert foreign.id not in _ids(_board(tx, COORD, sun))
+    assert foreign.id not in _ids(_board(tx, COORD, sun, scope="all"))
+    for who in (SEC, MGMT, SUPER):
+        assert foreign.id in _ids(_board(tx, who, sun)), who
+
+
+def test_coordinator_board_includes_other_track_exam_of_her_students(tx, sun):
+    """מבחן של מסלול אחר (מרכזת אחרת, התמחות אחרת) שתלמידות שלה משתתפות בו – מופיע אצלה, כדי לראות התנגשויות."""
+    miriam = _user(tx, COORD)
+    sp = sorted(miriam.specializations, key=lambda s: s.id)[0]
+    hers = group_students(tx, GroupType.specialization, sp.id)[:1]
+    other_track = _event(tx, sun, students=hers, owner="chana")
+    assert other_track.id in _ids(_board(tx, COORD, sun))
+    # והיא לא רואה אותו לגבי תלמידות זרות לה
+    unrelated = _event(tx, sun, students=_students(tx, 1), owner="chana")
+    assert unrelated.id not in _ids(_board(tx, COORD, sun))
+
+
+def test_coordinator_board_includes_her_specialization_and_own_events(tx, sun):
+    miriam = _user(tx, COORD)
+    sp = sorted(miriam.specializations, key=lambda s: s.id)[0]
+    spec_event = _event(tx, sun, group=sp, owner="chana")
+    own = _event(tx, sun, students=_students(tx, 1), owner=COORD)
+    typed = _event(tx, sun, students=_students(tx, 1), owner="chana")
+    typed.typed_by_id = miriam.id
+    tx.flush()
+    assert {spec_event.id, own.id, typed.id} <= _ids(_board(tx, COORD, sun))
+
+
+def test_coordinator_filters_only_narrow_never_widen(tx, sun):
+    """סינון לפי מרכזת או קבוצה לא מרחיב את מה שמותר לה לראות."""
+    foreign = _event(tx, sun, students=_students(tx, 2), owner="chana")
+    chana = _user(tx, "chana").id
+    assert foreign.id not in _ids(_board(tx, COORD, sun, owner_id=chana))
+    assert foreign.id not in _ids(_board(tx, COORD, sun, group_type="institution"))
+    assert foreign.id in _ids(_board(tx, SEC, sun, owner_id=chana))
+
+
+def test_coordinator_board_makeup_sessions_only_hers(tx, sun):
+    miriam = _user(tx, COORD)
+    sp = sorted(miriam.specializations, key=lambda s: s.id)[0]
+    mine_st = group_students(tx, GroupType.specialization, sp.id)[:1]
+    mine_slot = _placed_makeup(tx, mine_st[0], sun)
+    foreign_slot = _placed_makeup(tx, _students(tx, 1)[0], sun)
+    tx.flush()
+    ids = {s["id"] for s in _board(tx, COORD, sun)["makeup_sessions"]}
+    assert mine_slot.id in ids and foreign_slot.id not in ids
+    all_ids = {s["id"] for s in _board(tx, SEC, sun)["makeup_sessions"]}
+    assert {mine_slot.id, foreign_slot.id} <= all_ids
+
+
+def test_coordinator_board_api_not_whole_institution(client, as_):
+    """דרך ה-API (לא רק השירות): הלוח של מרכזת קטן מזה של מזכירה על אותו טווח, והוא תת-קבוצה שלו."""
+    q = "/api/calendar/central?start=2026-12-01&end=2027-02-28"
+    sec = {e["id"] for e in client.get(q, headers=as_(SEC)).json()["events"]}
+    # טיוטות פרטיות הן רק של בעלת האירוע, ולכן לא בהשוואה
+    mir = {e["id"] for e in client.get(q + "&scope=all", headers=as_(COORD)).json()["events"] if e["status"] != "draft"}
+    assert mir <= sec and len(mir) < len(sec)
 
 
 # ---------------- עומס ----------------
