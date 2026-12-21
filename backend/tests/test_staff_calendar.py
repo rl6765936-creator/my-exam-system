@@ -10,13 +10,14 @@ import pytest
 from fastapi import HTTPException
 
 from app.models import (
-    DayType, EventParticipant, EventStatus, EventType, GroupType, InstitutionDay, MakeupRequest, MRStatus, ParticipantOrigin,
-    SlotStatus, Subject,
+    ApprovalRequest, DayType, EventParticipant, EventStatus, EventType, GroupType, InstitutionDay, MakeupRequest, MRStatus, ParticipantOrigin,
+    RequestKind, RequestStatus, SlotStatus, Subject,
 )
 from app.services import app_settings, clash
 from app.services import staff_calendar as svc
 from app.services.groups import group_students
 from app.services.school_calendar import SchoolDays
+from app.clock import now
 from tests.test_clash_engine import _event, _home_class, _placed_makeup, _quiet_sunday, _spec, _students, _user
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
@@ -84,6 +85,36 @@ def test_planning_fields_and_students_count(tx, sun):
     assert item["title"] == "E5 מבחן" and item["owner"]["name"] == _user(tx, COORD).full_name
     assert item["duration_minutes"] == 90 and item["partial_class"] is True and item["type_label"] and item["status_label"]
     assert "internal_notes" not in item and "participants" not in item and "files" not in item
+
+
+def _can_move(db, who, d, eid) -> bool:
+    [item] = [x for x in _board(db, who, d)["events"] if x["id"] == eid]
+    return item["can_move"]
+
+
+def test_can_move_only_what_she_may_change(tx, sun):
+    """U7 (#446): גרירה בלוח – רק אירוע שפורסם, שהיא רשאית לשנות (can_manage_event), ובלי בקשה פתוחה."""
+    e = _event(tx, sun, students=_students(tx, 1), owner=COORD)
+    assert _can_move(tx, COORD, sun, e.id) is True
+    for who in ("chana", MGMT, SUPER, SEC):  # מרכזת אחרת, הנהלה, תפקיד-על, ומזכירה שלא הקלידה אותו
+        assert _can_move(tx, who, sun, e.id) is False, who
+    draft = _event(tx, sun, students=_students(tx, 1), status=EventStatus.draft, owner=COORD)
+    pending = _event(tx, sun, students=_students(tx, 1), status=EventStatus.pending_approval, owner=COORD)
+    assert _can_move(tx, COORD, sun, draft.id) is False  # טיוטה עורכים בטופס, לא מזיזים
+    assert _can_move(tx, COORD, sun, pending.id) is False
+
+
+def test_can_move_false_while_request_open(tx, sun):
+    """בקשת אישור פתוחה נועלת את האירוע (approvals.assert_unlocked), ולכן אי אפשר לגרור אותו."""
+    e = _event(tx, sun, students=_students(tx, 1), owner=COORD)
+    req = ApprovalRequest(event_id=e.id, kind=RequestKind.date, requester_id=_user(tx, COORD).id,
+                          due_at=now() + timedelta(days=2))
+    tx.add(req)
+    tx.flush()
+    assert _can_move(tx, COORD, sun, e.id) is False
+    req.status = RequestStatus.cancelled
+    tx.flush()
+    assert _can_move(tx, COORD, sun, e.id) is True
 
 
 def test_holidays_marked(tx, sun):
@@ -231,6 +262,8 @@ def test_api_shape_and_no_private_fields(client, as_):
     for e in body["events"]:
         assert not ({"internal_notes", "participants", "files", "description"} & set(e))
         assert e["status"] in ("published", "pending_approval", "draft")
+        assert isinstance(e["can_move"], bool)
+        assert not e["can_move"] or e["status"] == "published"
     assert all(set(v) == {"score", "level"} for v in body["load"].values())
 
 

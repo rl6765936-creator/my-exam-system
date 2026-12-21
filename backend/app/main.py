@@ -80,3 +80,7 @@ app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_R
 from .routers import class_messages as _class_messages_router  # noqa: E402
 
 app.include_router(_class_messages_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+from .routers import search as _search_router  # noqa: E402  U6 (#445): חיפוש מהיר בכל המערכת
+
+app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
