@@ -53,9 +53,9 @@ def clean_reason(db: Session, reason: str | None, text: str | None) -> tuple[str
     reason = (reason or "").strip()
     text = (text or "").strip() or None
     if reason and reason != OTHER_REASON and reason not in reasons(db):
-        bad("יש לבחור עילה מהרשימה, או לכתוב סיבה")
+        bad("יש לבחור סיבה מהרשימה, או לכתוב סיבה")
     if (not reason or reason == OTHER_REASON) and text is None:
-        bad("יש לבחור עילה מהרשימה, או לכתוב סיבה")
+        bad("יש לבחור סיבה מהרשימה, או לכתוב סיבה")
     return (reason or OTHER_REASON), text
 
 
