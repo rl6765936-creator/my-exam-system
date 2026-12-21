@@ -68,7 +68,7 @@ describe('הלוח המרכזי', () => {
     const url = centralCalls(f)[0]
     expect(url).toContain('start=2027-03-07')
     expect(url).toContain('with_load=true')
-    expect(screen.getByText('12')).toBeTruthy()
+    expect(screen.getByLabelText(/12 תלמידות/)).toBeTruthy()
     expect(screen.getByText(/חינוך מיוחד \(לחלק מהכיתה\)/)).toBeTruthy()
     expect(screen.getByText(/מועד השלמה 14:00/)).toBeTruthy()
     expect(screen.getByText('פורים')).toBeTruthy()

@@ -818,6 +818,12 @@ export const T = {
   // E5 (#151): הלוח המרכזי לצוות
   staffBoard: {
     title: 'לוח מרכזי',
+    display: 'הצגה',
+    filtered: 'מסונן',
+    todayShort: 'היום',
+    moreWord: 'עוד',
+    fewer: 'פחות',
+    legendTitle: 'מקרא וצבעים',
     scopeAll: 'כל המוסד',
     scopeMine: 'המבחנים שלי',
     scopeStudents: 'התלמידות שלי',
