@@ -2,11 +2,9 @@
 
 עסקי §5.1.1, §9.1, §9.2, §10 · טכנולוגי §4.3 · UML §10.1 (מכונת המצבים של אירוע).
 """
-from datetime import timedelta
 
-from app.clock import today
 from app.models import EventSource, EventStatus
-from app.services.school_calendar import SchoolDays
+from tests.conftest import free_school_day
 
 
 def test_event_statuses_are_the_six_of_chapter_10():
@@ -19,7 +17,7 @@ def test_event_source_is_manual_or_import():
 
 
 def _future_day(db, days: int):
-    return SchoolDays(db).next_school_day(today() + timedelta(days=days))
+    return free_school_day(db, days)  # יום פנוי, כדי ששני היסטים סמוכים לא ייפלו על אותו יום ראשון
 
 
 # ---------------- יצירה ורשימה ----------------

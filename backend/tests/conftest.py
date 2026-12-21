@@ -128,3 +128,23 @@ def as_():
     def _h(username):
         return login(c, username)
     return _h
+
+
+def free_school_day(db, days: int):
+    """יום הלימודים הראשון מ-today()+days שאין בו עדיין אף אירוע.
+
+    לא מספיק next_school_day לבד: כשהיסט נופל בשבת, הוא והיסט של היום שאחריו מגיעים לאותו יום ראשון,
+    ושתי בדיקות שהיו אמורות להיות בימים נפרדים מתנגשות (כך קרה ב-22.12.2026, למשל 144 ו-145 נפלו שניהם
+    על 16.5.2027). כאן מדלגים על כל יום תפוס, ולכן הבדיקות עוברות בכל תאריך.
+    """
+    from datetime import timedelta
+
+    from app.clock import today
+    from app.models import Event
+    from app.services.school_calendar import SchoolDays
+
+    sd = SchoolDays(db)
+    d = sd.next_school_day(today() + timedelta(days=days))
+    while db.query(Event.id).filter(Event.date == d).first() is not None:
+        d = sd.next_school_day(d + timedelta(days=1))
+    return d
