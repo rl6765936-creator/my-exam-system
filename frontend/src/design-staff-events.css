@@ -1,0 +1,57 @@
+/* STAFF-events: תוספות למסכי האירועים של המרכזת. כל הכללים תחת .staff-ui; לא משנים שמות קיימים ב-design-staff.css */
+
+/* סינון וחלוקה לחלקים: עיגולים שקטים במקום לשוניות */
+.staff-ui .se-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 18px; }
+.staff-ui .se-bar-line { padding-bottom: 14px; border-bottom: 1px solid var(--st-row-line); margin-bottom: 22px; }
+.staff-ui .se-bar .st-filter { padding: 0 16px; }
+
+/* שורת תיאור קצרה מתחת לכותרת: סוג, מצב וסימונים */
+.staff-ui .se-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.staff-ui .se-meta .tag { white-space: nowrap; }
+.staff-ui .st-head h1 + .se-meta { margin-top: 10px; }
+
+/* פרטי האירוע: שני טורים */
+.staff-ui .se-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; align-items: start; }
+.staff-ui .se-cols > * { min-width: 0; }
+.staff-ui .se-dl { display: grid; grid-template-columns: 150px 1fr; gap: 14px 12px; margin: 0; font-size: 16px; }
+.staff-ui .se-dl dt { color: var(--d-text-3); font-size: 14px; padding-top: 2px; }
+.staff-ui .se-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.staff-ui .se-side h3 { margin: 0 0 12px; font-family: var(--d-serif); font-size: 22px; }
+.staff-ui .se-req { padding: 14px 16px; border: 1px solid var(--st-list-line); border-radius: 8px; background: var(--d-white); }
+.staff-ui .se-req + .se-req { margin-top: 12px; }
+.staff-ui .se-req-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+.staff-ui .se-approver { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 15px; margin-top: 6px; }
+
+/* טופס: כרטיסים נקיים עם כותרת סריף, ולוח עומס בצד */
+.staff-ui .se-form { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.staff-ui .se-form-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.staff-ui .se-form-main .st-card { background: var(--d-white); padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+.staff-ui .se-form-main .st-section-h { font-family: var(--d-serif); font-size: 22px; margin: 0; }
+.staff-ui .se-form .form-grid { gap: 16px 18px; }
+.staff-ui .se-form-side { position: sticky; top: 24px; min-width: 0; }
+.staff-ui .se-types { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.staff-ui .se-types .st-filter { min-height: 36px; }
+.staff-ui .se-type-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-inline-end: 8px; }
+.staff-ui .se-submit { display: flex; flex-direction: column; gap: 12px; }
+.staff-ui .se-submit .btn.big { min-height: 44px; font-size: 16px; padding: 0 26px; }
+
+/* בחנים ומסכים משותפים */
+.staff-ui .se-filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin: 0 0 18px; }
+.staff-ui .se-filters .field { min-width: 170px; }
+.staff-ui .se-result { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.staff-ui .se-foot { margin: 0 0 10px; font-size: 13px; color: var(--d-text-3); }
+.staff-ui .se-stack { display: flex; flex-direction: column; gap: 16px; }
+.staff-ui .se-box { border: 1px solid var(--st-list-line); border-radius: 8px; padding: 16px 18px; background: var(--d-white); }
+.staff-ui .se-box h3 { margin: 0 0 8px; font-size: 17px; }
+.staff-ui .se-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+/* ליטוש: שורות טבלה דקות, מצבים ריקים קטנים בעמודת הצד, שדות טופס מיושרים למעלה */
+.staff-ui .se-form .form-grid { align-items: start; }
+.staff-ui .se-side .empty { min-height: 0; padding: 22px 16px; text-align: center; }
+.staff-ui .st-table select { min-height: 32px; padding: 0 8px; font-size: 14px; }
+.staff-ui .st-table td { vertical-align: middle; }
+.staff-ui .st-table .tag { white-space: nowrap; }
+.staff-ui .se-box > .se-row > b { font-family: var(--d-serif); font-size: 18px; }
+.staff-ui .se-box.stack-sm > b:first-child { font-family: var(--d-serif); font-size: 18px; }
+.staff-ui a.st-btn, .staff-ui a.st-btn:hover { color: var(--d-ink); text-decoration: none; }
+.staff-ui .se-meta .tag + .tag { margin-inline-start: 0; }
