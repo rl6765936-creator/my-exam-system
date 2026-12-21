@@ -130,3 +130,19 @@ describe('ReasonBox', () => {
     expect(onSend).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('צרי עוד אחד כזה', () => {
+  it('מרכזת האירוע רואה את הכפתור, והוא פותח טופס אירוע חדש מתוך האירוע הזה', async () => {
+    stubFetch((url) => (url.includes('/makeup-form') ? json(null) : json(EVENT)))
+    renderAt('/events/7')
+    const link = await screen.findByRole('link', { name: T.eventPage.duplicate })
+    expect(link.getAttribute('href')).toBe('/events/new?copy=7')
+  })
+
+  it('מי שלא מנהלת את האירוע לא רואה את הכפתור', async () => {
+    stubFetch(() => json({ ...EVENT, full: false, can_manage: false }))
+    renderAt('/events/7')
+    await screen.findByText('מבחן בדיקה')
+    expect(screen.queryByRole('link', { name: T.eventPage.duplicate })).toBeNull()
+  })
+})

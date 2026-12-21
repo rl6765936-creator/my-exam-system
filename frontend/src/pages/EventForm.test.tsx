@@ -181,3 +181,32 @@ describe('עריכת אירוע קיים', () => {
     await waitFor(() => expect(screen.queryByText('אין הרשאה לאירוע הזה')).not.toBeNull())
   })
 })
+
+describe('שכפול אירוע (?copy=)', () => {
+  it('טופס אירוע חדש ממולא בפרטי האירוע, והתאריך ריק', async () => {
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+    const source = { ...EDIT_EVENT, time: '11:30', duration_minutes: 90, teacher_name: 'רחל', description: 'פרקים 1–3' }
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => {
+      const u = String(url)
+      if (u.includes('/basedata')) return ok(BASE)
+      if (/\/events\/7$/.test(u)) return ok(source)
+      if (u.includes('load-map')) return ok({ month: '2099-03', students: 0, days: [] })
+      return ok([])
+    }))
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/events/new?copy=7']}><EventForm /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await screen.findByText('אירוע חדש')
+    expect(screen.getByDisplayValue('מבחן בדיקה')).toBeTruthy()
+    expect(screen.getByDisplayValue('11:30')).toBeTruthy()
+    expect(screen.getByDisplayValue('1.5')).toBeTruthy()
+    expect(screen.getByDisplayValue('רחל')).toBeTruthy()
+    expect(screen.getByDisplayValue('פרקים 1–3')).toBeTruthy()
+    expect((screen.getByRole('option', { name: 'חינוך מיוחד' }) as HTMLOptionElement).selected).toBe(true)
+    expect((screen.getByRole('option', { name: 'לקויות למידה' }) as HTMLOptionElement).selected).toBe(true)
+    expect(screen.queryByDisplayValue('2099-03-03')).toBeNull()
+  })
+})

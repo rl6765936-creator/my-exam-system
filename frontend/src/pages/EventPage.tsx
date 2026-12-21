@@ -66,6 +66,7 @@ export default function EventPage() {
           {e.typed_by && <span className="tag">{T.eventPage.typedBy} {e.typed_by}</span>}
         </span>}
       >
+        {e.can_manage && <Link className="st-btn" to={`/events/new?copy=${e.id}`}>{T.eventPage.duplicate}</Link>}
         {e.can_manage && before && (
           <>
             <Link className="st-btn" to={`/events/${e.id}/edit`}>{T.eventPage.edit}</Link>
