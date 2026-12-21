@@ -275,7 +275,8 @@ def _auto_move(db: Session, e: Event, new_date: date, name: str, actor: User) ->
     from .events import apply_date_change
 
     old = e.date
-    apply_date_change(db, e, new_date, f"{name} – {fmt_date(old)} אינו יום לימודים (הזזה אוטומטית)", actor)
+    apply_date_change(db, e, new_date, f"{name} – {fmt_date(old)} אינו יום לימודים (הזזה אוטומטית)", actor,
+                      tell_owner=False)
     if e.needs_attention and e.needs_attention.startswith(HOLIDAY_MARK):
         e.needs_attention = None
     notify(db, e.owner, "calendar_auto_moved", f"{e.title} הוזז אוטומטית בגלל {name}",

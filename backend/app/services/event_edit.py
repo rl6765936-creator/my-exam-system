@@ -12,7 +12,8 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..models import ChangeType, Event, EventChange, EventStatus, User
-from ..security import bad, is_kodesh, is_kodesh_domain
+from ..security import acting_for, bad, is_kodesh, is_kodesh_domain
+from . import coordinator_prefs
 from .groups import participant_ids
 from .history import _jsonable, record
 from .notify import notify
@@ -28,6 +29,7 @@ EDITABLE: dict[str, str] = {
     "time": "שעה",
 }
 REQUIRED = {"title", "time"}
+_EVENT_LINK = object()  # ברירת מחדל בהודעות למרכזות: קישור לדף האירוע
 STAFF_ONLY = {"internal_notes"}  # התלמידות לא רואות הערות פנימיות (עסקי §5.2.2), ולכן לא מקבלות עליהן עדכון
 
 # FIX57 (#325, החלטה 1270): גבולות טכניים של עמודות המסד. ערך מעבר להם נכשל במסד ומחזיר 500, ולכן נבדק כאן
@@ -142,24 +144,32 @@ def fix_details(db: Session, event: Event, sent: dict, *, actor: User, typed_by:
                    body=f"מה עודכן: {what}. {fmt_date(event.date)} בשעה {fmt_time(event.time)}",
                    link=student_event_link(event), group_key=f"event-change-{event.id}",
                    ref_type="event", ref_id=event.id, merge=merge_details)
-    _notify_coordinators(db, event, actor, typed_by, ", ".join(EDITABLE[f] for f in new))
+    notify_change(db, event, actor, typed_by, "תיקנה פרטים", ", ".join(EDITABLE[f] for f in new))
     return {"old": old, "new": new}
 
 
-def _notify_coordinators(db: Session, event: Event, actor: User, typed_by: User | None, what: str) -> None:
-    """הודעה אחת לכל מרכזת שלא תיקנה בעצמה (החלטות 528, 536): מי שפעלו בשמה – "בשמך"; בעלת האירוע, כשתיקנה
-    מרכזת אחרת בזכות עצמה – הודעת השותפה לקודש, ואם הבעלים או המתקנת אינן אחראיות קודש – הודעה רגילה."""
+def notify_change(db: Session, event: Event, actor: User, typed_by: User | None, did: str, body: str, *,
+                  optional: bool = False, group_key: str | None = None, link=_EVENT_LINK) -> None:
+    """למרכזות על שינוי באירוע שפורסם (פרטים, תאריך, ביטול, רשימה, קבצים). did – הפעולה: "ביטלה", "שינתה תאריך".
+    הודעה אחת לכל מרכזת שלא תיקנה בעצמה (החלטות 528, 536, 1581): מי שפעלו בשמה – "בשמך"; בעלת האירוע, כשתיקנה
+    מרכזת אחרת בזכות עצמה – הודעת השותפה לקודש, ואם הבעלים או המתקנת אינן אחראיות קודש – הודעה רגילה.
+    optional – שינוי רשימה או קבצים: רק למי שלא כיבתה את ההודעה ב"ההגדרות שלי". link=None – בלי קישור (האירוע נמחק)."""
     from .events import event_link, notify_kodesh_partner
-    if typed_by is not None and typed_by.id != actor.id:
-        notify(db, actor, "on_behalf", f"פרטים תוקנו בשמך על ידי {typed_by.full_name}: {event.title}",
-               body=what, link=event_link(event), channels=("digest",))
-    if actor.id == event.owner_id:
+    href = event_link(event) if link is _EVENT_LINK else link
+
+    def wants(u: User) -> bool:
+        return not optional or coordinator_prefs.notify_list_and_files(db, u)
+
+    if typed_by is not None and typed_by.id != actor.id and wants(actor):
+        notify(db, actor, "on_behalf", f"{typed_by.full_name} {did} בשמך: {event.title}",
+               body=body, link=href, channels=("digest",), group_key=group_key)
+    if actor.id == event.owner_id or not wants(event.owner):
         return
     if is_kodesh_domain(event) and is_kodesh(actor) and event.owner.has_perm("kodesh"):
-        notify_kodesh_partner(db, event, actor, "תיקנה פרטים")
+        notify_kodesh_partner(db, event, actor, did, body, group_key=group_key, link=link)
     else:
-        notify(db, event.owner, "event_fixed", f"{(typed_by or actor).full_name} תיקנה פרטים: {event.title}",
-               body=what, link=event_link(event), channels=("digest",))
+        notify(db, event.owner, "event_fixed", f"{(typed_by or actor).full_name} {did}: {event.title}",
+               body=body, link=href, channels=("digest",), group_key=group_key)
 
 
 def require_files_editable(event: Event) -> None:
@@ -171,11 +181,16 @@ def require_files_editable(event: Event) -> None:
 
 def record_file(db: Session, event: Event, user: User, *, old=None, new=None) -> None:
     """צירוף או הסרה של קובץ (קבצים הם חלק מתיקון הפרטים, עסקי §5.1.5). התלמידות לא רואות קבצים, ולכן אין להן
-    עדכון. באירוע שפורסם – גם שורה ב-event_changes; לפני הפרסום – רק היסטוריה."""
+    עדכון. באירוע שפורסם – גם שורה ב-event_changes והודעה לבעלת האירוע; לפני הפרסום – רק היסטוריה."""
     action = "צירוף קובץ" if new else "הסרת קובץ"
-    typed_by = user if user.id != event.owner_id else None
+    actor = acting_for(db, user, event)  # כמו בתיקון פרטים (החלטות 535, 1580)
+    typed_by = user if user.id != actor.id else None
     if event.status == EventStatus.published:
-        record_change(db, event, ChangeType.details, action, actor=event.owner, typed_by=typed_by, old=old, new=new,
+        record_change(db, event, ChangeType.details, action, actor=actor, typed_by=typed_by, old=old, new=new,
                       notify_students=False)
+        did = "צירפה קובץ" if new else "הסירה קובץ"
+        # כמה קבצים באותו יום – הודעה אחת, עם כל השמות
+        notify_change(db, event, actor, typed_by, did, (new or old)["file"], optional=True,
+                      group_key=f"event-file-{'add' if new else 'remove'}-{event.id}-{user.id}")
     else:
-        record(db, "event", event.id, action, actor=event.owner, typed_by=typed_by, old=old, new=new)
+        record(db, "event", event.id, action, actor=actor, typed_by=typed_by, old=old, new=new)
