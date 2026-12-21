@@ -16,6 +16,7 @@ from ..clock import today
 from ..models import EXAM_TYPES, Debt, DebtStatus, Event, EventStatus, GroupType, Specialization, Subject, User
 from ..security import bad
 from .history import record
+from .util import plural_he
 
 OPEN_DEBT = (DebtStatus.open, DebtStatus.in_progress)
 
@@ -30,9 +31,9 @@ def _block_reason(future: int, debts: int, what: str) -> str | None:
         return None
     parts = []
     if future:
-        parts.append(f"{future} מבחנים עתידיים")
+        parts.append(plural_he(future, "מבחן עתידי אחד", "מבחנים עתידיים"))
     if debts:
-        parts.append(f"{debts} חובות השלמה פתוחות")
+        parts.append(plural_he(debts, "חוב השלמה פתוח אחד", "חובות השלמה פתוחים"))
     return f"אי אפשר להוריד את {what} מהבחירה: יש {' ו-'.join(parts)}. אפשר להוריד אחרי שיסתיימו."
 
 

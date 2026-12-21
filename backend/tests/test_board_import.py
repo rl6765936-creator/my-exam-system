@@ -322,7 +322,7 @@ def test_clash_report_after_import_and_each_coordinator_notified(client, as_, db
         assert n.kind == "import_clash" and n.delivery.value == "digest" and n.link == "/import-clashes"
     # המזכירה שייבאה מקבלת קישור לדוח
     sec_note = db.query(Notification).filter_by(user_id=_user(db, SEC).id, kind="import_clash_report", ref_id=iid).one()
-    assert str(len(clashes)) in sec_note.title
+    assert (str(len(clashes)) in sec_note.title) or (len(clashes) == 1 and "התנגשות אחת" in sec_note.title)
 
     # המסך המרכז (F12): מזכירות רואות הכול; מרכזת רואה רק את שלה
     allc = client.get("/api/import-clashes", headers=as_(SEC)).json()

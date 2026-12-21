@@ -28,7 +28,7 @@ from .groups import participant_ids
 from .history import record
 from .notify import notify
 from .school_calendar import SATURDAY, SchoolDays
-from .util import fmt_date
+from .util import fmt_date, plural_he
 
 # אירועים שהרשימה שלהם מתעדכנת לבד: כל מה שעוד יכול להתקיים (טיוטה כוללת – היא של המרכזת עצמה)
 SYNCED = (EventStatus.published, EventStatus.pending_approval, EventStatus.draft)
@@ -140,7 +140,8 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
     for e in added:
         by_owner.setdefault(e.owner_id, []).append(e)
     for owner_id, evs in by_owner.items():
-        notify(db, db.get(User, owner_id), "student_joined", f"{student.full_name} נוספה ל-{len(evs)} אירועים שלך",
+        notify(db, db.get(User, owner_id), "student_joined", f"{student.full_name} נוספה "
+               + ("לאירוע אחד שלך" if len(evs) == 1 else f"ל-{len(evs)} אירועים שלך"),
                body=", ".join(e.title for e in evs[:5]) + (" ועוד" if len(evs) > 5 else ""),
                link=f"/events/{evs[0].id}", channels=("digest",))
     # עסקי §11: "תלמידה צורפה להתמחות באמצע השנה" – לתלמידה, התראה אחת (החלטה 543)
@@ -153,7 +154,7 @@ def on_membership_changed(db: Session, ev: bus.GroupMembershipChanged) -> None:
            and (e.group_type.value, e.group_id) in joined_specs]
     if names and pub:
         notify(db, student, "joined_group", f"צורפת להתמחות {', '.join(names)}",
-               body=f"{len(pub)} אירועים נוספו ללוח שלך", link="/me")
+               body=("אירוע אחד נוסף ללוח שלך" if len(pub) == 1 else f"{len(pub)} אירועים נוספו ללוח שלך"), link="/me")
 
 
 def _after_leaving(db: Session, student: Student, event_ids: set[int], actor: User | None,
@@ -381,7 +382,7 @@ def recompute(db: Session, dates: list[str], was_off: list[str]) -> dict:
         for mine, theirs in ((e, other), (other, e)) if e.owner_id != other.owner_id else ((e, other),):
             notify(db, mine.owner, "calendar_clash", f"שינוי בלוח המוסד יצר התנגשות: {mine.title}",
                    body=f"{mine.title} ({fmt_date(mine.date)}) מול {theirs.title} ({fmt_date(theirs.date)}) · "
-                        f"{len(f.student_ids)} תלמידות",
+                        f"{plural_he(len(f.student_ids), 'תלמידה אחת', 'תלמידות')}",
                    link=f"/events/{mine.id}", channels=("in_app", "digest"), group_key=f"calendar-clash-{lo}-{hi}")
             notified += 1
     resolved = 0

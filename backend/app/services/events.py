@@ -25,7 +25,7 @@ from .event_edit import _EVENT_LINK, check_limits, notify_change, record_change
 from .published_changes import drop_student_requests
 from .school_calendar import SchoolDays
 from .student_updates import NEW_DATE_PREFIX, merge_date_change
-from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time
+from .util import EVENT_TYPE_LABEL, WEEKDAYS, fmt_date, fmt_time, plural_he
 
 NOTIFY_ON_PUBLISH = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
 POSTPONE_TYPES = {EventType.internal_exam, EventType.external_exam, EventType.submission, EventType.project}
@@ -410,7 +410,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
                ref_type="event", ref_id=event.id, merge=merge_date_change, any_day=True)
     for u, e, c in adj:
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
-               body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
+               body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {plural_he(c, 'תלמידה אחת משותפת', 'תלמידות משותפות')} עם \"{e.title}\"",
                link=f"/board?date={new_date.isoformat()}", channels=("digest",), ref_type="event", ref_id=event.id)
     if tell_owner:
         notify_change(db, event, actor, typed_by, "שינתה תאריך", f"{fmt_date(old)} ← {fmt_date(new_date)}")

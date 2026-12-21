@@ -29,7 +29,7 @@ from .groups import participant_ids
 from .history import record
 from .notify import mark_handled, notify
 from .school_calendar import SchoolDays
-from .util import fmt_date, fmt_time
+from .util import fmt_date, fmt_time, plural_he
 
 
 # ---------------- בקשות של תלמידות על מבחן שזז או בוטל ----------------
@@ -212,7 +212,9 @@ def alert_clashing_owners(db: Session, event: Event, *, kind: str, title: str, b
         seen[other.id] = (other, len(f.student_ids))
     for other, n in seen.values():
         notify(db, other.owner, kind, title.format(other=other.title, event=event.title),
-               body=body.format(other=other.title, event=event.title, date=fmt_date(event.date), n=n),
+               body=body.format(other=other.title, event=event.title, date=fmt_date(event.date), n=n,
+                                  students=plural_he(n, "תלמידה אחת משותפת", "תלמידות משותפות"),
+                                  and_students=("ו" if n == 1 else "ו-") + plural_he(n, "תלמידה אחת משותפת", "תלמידות משותפות")),
                link=f"{event_link(other)}?change=1", channels=("in_app", "email") if email else ("in_app",),
                needs_action=True, action_label="לשינוי תאריך", ref_type="event", ref_id=other.id,
                group_key=f"{kind}-{other.id}-{event.id}")
@@ -223,7 +225,7 @@ def _alert_external_move(db: Session, event: Event) -> None:
     alert_clashing_owners(
         db, event, kind="external_moved_clash", email=True, subkinds={"same_day"},
         title="מבחן חיצוני הוזז ליום של {other}",
-        body="{event} הוזז על ידי הגוף החיצוני ל-{date}, ו-{n} תלמידות משותפות עם {other}. צריך להעביר את {other}")
+        body="{event} הוזז על ידי הגוף החיצוני ל-{date}, {and_students} עם {other}. צריך להעביר את {other}")
 
 
 def _alert_late_trip(db: Session, event: Event) -> None:
@@ -234,7 +236,7 @@ def _alert_late_trip(db: Session, event: Event) -> None:
     alert_clashing_owners(
         db, event, kind="trip_late_set", subkinds={"load_event"},
         title="נקבע טיול או מחנה ביום של {other}",
-        body="{event} נקבע ל-{date}, ו-{n} תלמידות משותפות עם {other}. לא זז כלום אוטומטית: להחליט אם להעביר")
+        body="{event} נקבע ל-{date}, {and_students} עם {other}. לא זז כלום אוטומטית: להחליט אם להעביר")
     # גם מבחנים בימי הלימודים שאחרי הטיול (תשובות המרכזות 20.12, ט74; changes.late_trip_alert_days_after)
     sd = SchoolDays(db)
     for k in range(1, app_settings.get("changes.late_trip_alert_days_after", db) + 1):
@@ -242,7 +244,7 @@ def _alert_late_trip(db: Session, event: Event) -> None:
         alert_clashing_owners(
             db, event, kind="trip_late_set", subkinds={"load_event"}, on_date=sd.add(event.date, k),
             title="נקבע טיול או מחנה לפני {other}",
-            body="{event} נקבע ל-{date}, ו-{other} " + when + ", עם {n} תלמידות משותפות. "
+            body="{event} נקבע ל-{date}, ו-{other} " + when + ", עם {students}. "
                  "לא זז כלום אוטומטית: להחליט אם להעביר")
 
 
