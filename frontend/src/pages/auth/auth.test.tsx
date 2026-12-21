@@ -37,7 +37,7 @@ function withProviders(ui: React.ReactNode, path = '/') {
 describe('כניסה: נעילה אחרי ניסיונות כושלים', () => {
   it('מציגה את הודעת הנעילה מהשרת עם כותרת "החשבון נעול זמנית"', async () => {
     const msg = 'בגלל כמה ניסיונות כניסה כושלים, הכניסה נחסמה ל-15 דקות. אפשר לנסות שוב אחר כך, או לפנות למזכירות'
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(423, { code: 'account_locked', message_he: msg, details: { minutes: 15 } })))
+    vi.stubGlobal('fetch', vi.fn(async () => json(423, { code: 'account_locked', message_he: msg, details: { minutes: 15 } })))  // תשובה חדשה לכל קריאה: גם /institution (U16) קוראת לשרת
     withProviders(<AuthProvider><App /></AuthProvider>)
     fireEvent.change(screen.getByLabelText('תעודת זהות או מייל', { exact: false }), { target: { value: '123456782' } })
     type('סיסמה', 'whatever')

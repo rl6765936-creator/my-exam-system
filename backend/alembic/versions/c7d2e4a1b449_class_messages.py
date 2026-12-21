@@ -7,7 +7,7 @@
 אחורה: הטבלאות וההגדרה יורדות.
 
 Revision ID: c7d2e4a1b449
-Revises: b5e7c1a9d302
+Revises: d4c16a7e5b57
 Create Date: 2026-12-21 15:46:21
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'c7d2e4a1b449'
-down_revision: Union[str, Sequence[str], None] = 'b5e7c1a9d302'
+down_revision: Union[str, Sequence[str], None] = 'd4c16a7e5b57'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

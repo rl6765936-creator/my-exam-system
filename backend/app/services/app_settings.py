@@ -36,6 +36,8 @@ CACHE_SECONDS = 60
 log = logging.getLogger(__name__)
 
 EXAM_EXCEPTIONAL_WEEKDAYS_KEY = "events.exam_exceptional_weekdays"
+INSTITUTION_NAME_KEY = "institution.name"  # U16 (#457)
+SECRETARY_PHONE_KEY = "institution.secretary_phone"  # U16 (#457)
 # ימי הלימודים בשבוע, בסדר הישראלי (לבחירה בהגדרה); date.weekday(): שני = 0 ... ראשון = 6
 SCHOOL_WEEKDAYS: tuple[tuple[str, str], ...] = (
     ("sun", "ראשון"), ("mon", "שני"), ("tue", "שלישי"), ("wed", "רביעי"), ("thu", "חמישי"), ("fri", "שישי"),
@@ -58,7 +60,7 @@ def can_edit(user: User, key: str) -> bool:
 class SettingDef:
     key: str
     default: Any
-    kind: str  # int / bool / time / choice / choice_list / str_list / day_month_list
+    kind: str  # int / bool / time / choice / choice_list / str_list / day_month_list / text
     label: str  # תיאור בעברית, למסך הניהול
     source: str  # מקור באפיון
     group: str  # כותרת במסך
@@ -66,6 +68,9 @@ class SettingDef:
     maximum: int | None = None
     nullable: bool = False  # int בלבד: null = "ללא"
     choices: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    # text בלבד (U16, החלטה 1670): maximum = אורך מרבי; pattern = ביטוי שהערך (כשאינו ריק) חייב להתאים לו
+    pattern: str = ""
+    pattern_error: str = ""
 
 
 _DEFS: list[SettingDef] = [
@@ -218,6 +223,14 @@ _DEFS: list[SettingDef] = [
                "אבטחה", minimum=10, maximum=1440),
     SettingDef("auth.password_min_length", 8, "int", "אורך מינימלי לסיסמה (תווים)", "⏳ (לא באפיון)", "אבטחה",
                minimum=6, maximum=64),
+    # ---- פרטי המוסד (U16, #457, החלטה 1670). הקריאה רק דרך services/institution ----
+    SettingDef(INSTITUTION_NAME_KEY, "", "text",
+               "שם הסמינר: בראש המערכת, במסך הכניסה, בהודעות ובהדפסות (ריק = בלי שם)", "U16 (#457); החלטה 1670",
+               "פרטי המוסד", maximum=80),
+    SettingDef(SECRETARY_PHONE_KEY, "", "text",
+               "טלפון המזכירות: בהודעות לבוגרות ובאזור האישי (ריק = הטלפון מהגדרות השרת)", "U16 (#457); החלטה 1670",
+               "פרטי המוסד", maximum=30, pattern=r"[0-9+()\- ]+",
+               pattern_error="טלפון: ספרות בלבד, ואפשר גם מקף, רווח, סוגריים ו-+"),
 ]
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
@@ -382,6 +395,17 @@ def validate(key: str, value: Any) -> Any:
         if len({tuple(x) for x in out}) != len(out):
             raise SettingError("יש תאריך שמופיע פעמיים")
         return out
+    if d.kind == "text":  # טקסט חופשי בשורה אחת; ריק מותר (U16, החלטה 1670)
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise SettingError("צריך להיות טקסט")
+        value = " ".join(value.split())  # בלי ירידות שורה ורווחים כפולים: מוצג בכותרות ובהודעות
+        if d.maximum is not None and len(value) > d.maximum:
+            raise SettingError(f"עד {d.maximum} תווים")
+        if value and d.pattern and not re.fullmatch(d.pattern, value):
+            raise SettingError(d.pattern_error or "ערך לא תקין")
+        return value
     raise SettingError("סוג הגדרה לא מוכר")  # pragma: no cover
 
 

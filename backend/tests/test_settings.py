@@ -82,6 +82,7 @@ SETTINGS_MIGRATIONS = {
     "c4d9e1f2a540_find_day_times.py": "NEW_SETTINGS",  # U4: שעות "בוקר" ו"אחר הצהריים" בחיפוש יום (1543)
     "a5d9e2c7b140_postpone_details_note.py": "NEW_SETTINGS",  # V5: "שמחה משפחתית" ו"שני מבחנים באותו יום" ברשימת העילות (1592)
     "c7d2e4a1b449_class_messages.py": "NEW_SETTINGS",  # U10: אורך מרבי לטקסט צינתוק של הודעה לכיתה (1690)
+    "d4c16a7e5b57_institution_settings.py": "NEW_SETTINGS",  # U16: שם הסמינר וטלפון המזכירות (1670)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {

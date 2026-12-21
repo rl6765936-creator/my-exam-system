@@ -77,10 +77,12 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/secretary/calls": ("/api/voice-calls", False),
     "/secretary/calendar": ("/api/calendar", False),
     "/secretary/students": ("/api/students", False),
+    "/secretary/student-passwords": ("/api/student-passwords/classes", True),  # U13 (#454)
     "/secretary/on-behalf": ("/api/makeup-requests/on-behalf", True),  # R2 (#241)
     "/quiz-records": ("/api/quiz-records", True),
     "/admin": ("/api/admin/users", True),
     "/admin/settings": ("/api/settings", False),  # FIX36: מזכירה מקבלת רשימה מסוננת (צינתוק סוף השנה)
+    "/admin/staff-import": ("/api/admin/staff-import/template.xlsx", True),  # U14 (#455): ייבוא צוות
     "/import-clashes": ("/api/import-clashes", True),  # E8 (#157): התנגשויות מהלוח המיובא (F12)
     "/super/requests": ("/api/super/requests", True),  # R1 (#201)
     "/approvals": ("/api/approvals/mine", True),  # E4

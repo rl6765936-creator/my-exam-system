@@ -16,6 +16,7 @@ ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 # נקודת קצה -> מי מורשית (כל השאר מקבלות 403)
 MATRIX = [
     ("/api/me/events", {STUDENT}),
+    ("/api/institution", set(ALL)),  # U16 (#457): שם הסמינר, גם בלי התחברות (tests/test_institution_settings.py)
     ("/api/me/events?start=2026-09-01&end=2026-09-07", {STUDENT}),  # הלוח שלי בטווח (S1)
     # GET /api/me/events/{id} (S1, חלונית פרטים) צריכה אירוע של התלמידה; נבדקת לכל תפקיד ב-test_student_calendar.py
     ("/api/me/makeups", {STUDENT}),  # השם הישן של /me/duties (החלטה 261)
@@ -57,6 +58,7 @@ MATRIX = [
     # E6 (#155): PATCH /api/events/{id}/details, DELETE /api/events/{id}/files/{fid} ו-GET /api/audit?entity=&entity_id=
     # נבדקות לכל תפקיד ב-test_event_edit.py (צריכות אירוע שפורסם)
     # איפוס סיסמה לתלמידה והחלפת סיסמה (107) נבדקים לכל תפקיד ב-test_auth_security.py (POST)
+    ("/api/student-passwords/classes", {SEC, SUPER}),  # U13 (#454). שתי נקודות ה-POST – test_student_passwords.py
     # POST /api/me/notifications/{id}/handled (015): רק בעלת ההתראה; נבדק לכל תפקיד ב-test_digest.py
     ("/api/admin/users", {SUPER, MGMT}),  # תפקיד-על (R1 #201)
     ("/api/super/requests", {SUPER, MGMT}),
@@ -83,6 +85,7 @@ MATRIX = [
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
     # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
     ("/api/imports/templates/board.xlsx", {SEC, SUPER}),
+    ("/api/imports/templates/calendar.xlsx", {SEC, SUPER}),  # U15 (#456): כמו עריכת לוח המוסד
     ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
     # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
     ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),
