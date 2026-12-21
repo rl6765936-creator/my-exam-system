@@ -263,3 +263,21 @@ def test_class_picked_by_graduation_year_when_names_repeat(client, as_, db):
         db.delete(a)
         db.delete(b)
         db.commit()
+
+
+def test_phone_saved_as_number_in_excel_keeps_leading_zero(client, as_, db):
+    """טלפון שנשמר באקסל כמספר מאבד את ה-0 שבהתחלה (0501234567 ← 501234567). בייבוא ה-0 חוזר."""
+    h = as_(SEC)
+    a, b, c = _nid(500), _nid(501), _nid(502)
+    rows = [HEAD,
+            [a, "אסתר", "לוי", CLASS1, "", 501234567, ""],  # נייד: 9 ספרות
+            [b, "חיה", "כהן", CLASS1, "", 21234567.0, ""],  # נייח: 8 ספרות, נקרא כ-float
+            [c, "רחל", "גולד", CLASS1, "", "52-7654321", ""]]  # טקסט בלי 0
+    r = _preview(client, h, rows)
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["can_commit"] is True and not p["errors"], p["errors"]
+    assert _commit(client, h, p["import_id"]).status_code == 200
+    assert _student(db, a).phone == "0501234567"
+    assert _student(db, b).phone == "021234567"
+    assert _student(db, c).phone == "052-7654321"
