@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { short } from '../../dates'
+import { short, todayIso } from '../../dates'
 import { T } from '../../texts'
 import '../../design-postpone.css'
 
@@ -17,7 +17,7 @@ export const kindOf = (reason: string, kinds?: Record<string, string> | null) =>
 export function formValid(kind: string, f: PostponeForm): boolean {
   if (f.note.trim().length > NOTE_MAX) return false
   if (kind === 'family_event') return !!f.simchaType && (f.simchaType !== 'other' || !!f.simchaOther.trim()) && !!f.date && f.kinship >= 1 && f.kinship <= 4
-  if (kind === 'illness') return !!f.from && (!f.to || f.to >= f.from)
+  if (kind === 'illness') return !!f.from && f.from <= todayIso() && (!f.to || (f.to >= f.from && f.to <= todayIso()))
   return true
 }
 
@@ -69,9 +69,9 @@ export function PostponeFields({ kind, form, onChange }: { kind: string; form: P
           <div className="pp-label">{X.illHint}</div>
           <div className="pp-dates">
             <label className="pp-free"><span>{X.illFrom}</span>
-              <input type="date" className="d-field pp-date" value={form.from} onChange={(x) => set({ from: x.target.value })} /></label>
+              <input type="date" className="d-field pp-date" max={todayIso()} value={form.from} onChange={(x) => set({ from: x.target.value })} /></label>
             <label className="pp-free"><span>{X.illTo}</span>
-              <input type="date" className="d-field pp-date" min={form.from || undefined} value={form.to} onChange={(x) => set({ to: x.target.value })} /></label>
+              <input type="date" className="d-field pp-date" min={form.from || undefined} max={todayIso()} value={form.to} onChange={(x) => set({ to: x.target.value })} /></label>
           </div>
         </div>
       )}

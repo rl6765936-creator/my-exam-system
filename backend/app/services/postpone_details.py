@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from ..clock import today
 from ..security import bad
 
 NOTE_MAX = 500
@@ -18,7 +19,7 @@ ILLNESS = "illness"
 # תווית עילה -> סוג פרטים. עילה שאינה כאן: בלי פרטים חובה, רק הערה
 DETAIL_KIND_BY_REASON: dict[str, str] = {
     "שמחה משפחתית": FAMILY_EVENT,
-    "אירוע משפחתי": FAMILY_EVENT,  # התווית בנתוני הדמו
+    "אירוע משפחתי": FAMILY_EVENT,  # התווית הישנה: בהגדרות ששמורות מלפני ההחלפה
     "מחלה": ILLNESS,
 }
 
@@ -74,9 +75,13 @@ def clean_details(reason: str, details: dict | None) -> dict | None:
     if not d.get("from"):
         bad("יש לבחור באילו ימים לא הרגשת טוב (מתאריך)")
     start = _date(d["from"], "מתאריך")
+    if start > today():
+        bad("'מתאריך' לא יכול להיות בעתיד")
     out: dict = {"kind": kind, "from": start.isoformat()}
     if d.get("to"):
         end = _date(d["to"], "עד תאריך")
+        if end > today():
+            bad("'עד תאריך' לא יכול להיות בעתיד")
         if end < start:
             bad("'עד תאריך' לא יכול להיות לפני 'מתאריך'")
         out["to"] = end.isoformat()

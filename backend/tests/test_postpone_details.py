@@ -25,7 +25,7 @@ def test_mapping_is_in_one_place_and_covers_both_family_labels():
 def test_family_event_valid_is_stored_with_history_and_unknown_keys_dropped(client, as_, db):
     e = _exam(db)
     _, u = _who(db, e)
-    r = _submit(client, as_, u, e, reason="אירוע משפחתי", details={**FAMILY, "extra": "x"}, note="  יש עוד מבחן ביום אחרי ")
+    r = _submit(client, as_, u, e, reason="שמחה משפחתית", details={**FAMILY, "extra": "x"}, note="  יש עוד מבחן ביום אחרי ")
     assert r.status_code == 200, r.text
     req = _req(db, r)
     assert req.details == {"kind": "family_event", "simcha_type": "wedding", "date": "2026-12-30", "kinship": 2}
@@ -61,7 +61,7 @@ def test_family_event_missing_or_bad_is_400(client, as_, db, bad_details):
     e = _exam(db)
     _, u = _who(db, e)
     r = client.post("/api/me/postpone", headers=as_(u.username),
-                    json={"event_id": e.id, "reason": "אירוע משפחתי", "details": bad_details})
+                    json={"event_id": e.id, "reason": "שמחה משפחתית", "details": bad_details})
     assert r.status_code == 400 and r.json()["message_he"], r.text
     assert db.query(PostponeRequest).filter_by(event_id=e.id).count() == 0
 
@@ -79,7 +79,8 @@ def test_illness_valid_with_and_without_to_date(client, as_, db):
 
 
 @pytest.mark.parametrize("bad_details", [None, {}, {"to": "2026-12-03"}, {"from": "אתמול"},
-                                         {"from": "2026-12-05", "to": "2026-12-03"}, {"from": "2026-12-01", "to": "x"}])
+                                         {"from": "2026-12-05", "to": "2026-12-03"}, {"from": "2026-12-01", "to": "x"},
+                                         {"from": "2999-01-01"}, {"from": "2026-12-01", "to": "2999-01-01"}])
 def test_illness_missing_or_bad_is_400(client, as_, db, bad_details):
     e = _exam(db)
     _, u = _who(db, e)
@@ -127,7 +128,7 @@ def test_old_request_without_details_still_works_everywhere(client, as_, db):
 def test_details_reach_student_and_coordinator_views_but_not_others(client, as_, db):
     e = _exam(db)
     st, u = _who(db, e)
-    r = _submit(client, as_, u, e, reason="אירוע משפחתי", details=FAMILY, note="הנסיעה ארוכה")
+    r = _submit(client, as_, u, e, reason="שמחה משפחתית", details=FAMILY, note="הנסיעה ארוכה")
     rid = r.json()["id"]
     mine = next(x for x in client.get("/api/me/requests", headers=as_(u.username)).json() if x["id"] == rid)
     assert mine["details"]["kinship"] == 2 and mine["note"] == "הנסיעה ארוכה"
@@ -144,7 +145,7 @@ def test_details_reach_student_and_coordinator_views_but_not_others(client, as_,
 
 def test_home_item_shows_details_and_note(db):
     e = _exam(db)
-    r = _pending(db, e, reason="אירוע משפחתי", details=FAMILY, note="הערה למרכזת")
+    r = _pending(db, e, reason="שמחה משפחתית", details=FAMILY, note="הערה למרכזת")
     coord = _user(db, COORD)
     item = next(i for i in home.p_postpone(db, coord, {coord.id}) if i["id"] == r.id)
     assert "חתונה" in item["subtitle"] and "הערה למרכזת" in item["subtitle"]
@@ -159,3 +160,21 @@ def test_approval_message_is_friendly_links_to_makeups_and_not_duplicated(client
     assert len(ns) == 1
     assert ns[0].title.startswith("הבקשה אושרה") and ns[0].body == "הבקשה אושרה. אפשר לבחור יום השלמה"
     assert ns[0].link == "/me/makeups" and ns[0].action_label == "ההשלמות שלי"
+
+
+def test_default_reasons_have_the_new_labels_and_same_day_needs_only_a_note(client, as_, db):
+    from app.services import app_settings
+    default = app_settings.REGISTRY["postponement.reasons"].default
+    assert "שמחה משפחתית" in default and "אירוע משפחתי" not in default
+    assert default.index("שני מבחנים באותו יום") < default.index("אחר")
+    assert pd.kind_for("שמחה משפחתית") == pd.FAMILY_EVENT and pd.kind_for("שני מבחנים באותו יום") is None
+    e = _exam(db)
+    _, u = _who(db, e)
+    r = client.post("/api/me/postpone", headers=as_(u.username), json={"event_id": e.id, "reason": "שני מבחנים באותו יום"})
+    assert r.status_code == 200, r.text  # בלי פרטי חובה
+    assert _req(db, r).details is None
+    e2 = _exam(db)
+    _, u2 = _who(db, e2)
+    r2 = client.post("/api/me/postpone", headers=as_(u2.username),
+                     json={"event_id": e2.id, "reason": "שני מבחנים באותו יום", "note": "המבחן השני בשעה 9"})
+    assert r2.status_code == 200 and _req(db, r2).note == "המבחן השני בשעה 9"
