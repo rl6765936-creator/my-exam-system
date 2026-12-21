@@ -53,6 +53,10 @@ LEGACY_TABLES = (
 )
 
 
+# שיוך מזכירות בדמו (U5, #412): המרכזות של שרה. פסי בלי מזכירה
+SARA_COORDINATORS = ("miriam", "chana", "esther", "dvora", "bracha")
+
+
 def rebuild_tables(eng=engine):
     """מוחקת את כל הטבלאות (גם בשמות ישנים) ובונה אותן מחדש לפי המודלים. רק במסד דמו או בדיקות."""
     with eng.begin() as c:
@@ -138,8 +142,8 @@ def run():
     pessi = user("pessi", "פסי קינסטלכר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200002")
     # שיוך מזכירות למרכזות (U5, #412): שרה פועלת בשם כל המרכזות חוץ מפסי, ופסי בלי מזכירה – עובדת לבד.
     # רבקה (תפקיד-על) פועלת בשם כולן גם בלי שיוך (החלטה 1563)
-    db.add_all([SecretaryCoordinator(secretary_id=sara.id, coordinator_id=c.id)
-                for c in (miriam, chana, esther, dvora, bracha)])
+    by_name = {u.username: u for u in (miriam, chana, esther, dvora, bracha, pessi)}
+    db.add_all([SecretaryCoordinator(secretary_id=sara.id, coordinator_id=by_name[c].id) for c in SARA_COORDINATORS])
     db.flush()
 
     subjects = {}

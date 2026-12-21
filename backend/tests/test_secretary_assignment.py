@@ -11,6 +11,7 @@ from itertools import count
 import pytest
 from fastapi import HTTPException
 
+from app import seed
 from app.clock import today
 from app.models import (
     Event, EventStatus, EventType, GroupType, History, ListStatus, Notification, SecretaryCoordinator, Subject, User,
@@ -21,22 +22,28 @@ from app.services.groups import build_participants
 from app.services.school_calendar import SchoolDays
 
 _n = count(1)
-SEEDED = {"miriam", "chana", "esther", "dvora", "bracha"}  # המרכזות של שרה בנתוני הדמו
+SEEDED = set(seed.SARA_COORDINATORS)  # המרכזות של שרה בנתוני הדמו
 
 
 def _user(db, username) -> User:
     return db.query(User).filter_by(username=username).one()
 
 
-@pytest.fixture(autouse=True)
-def restore_assignments(db):
-    """כל בדיקה מתחילה ומסתיימת עם השיוכים של נתוני הדמו."""
-    yield
+def _reset_assignments(db):
     db.rollback()
     sara = _user(db, "sara")
     db.query(SecretaryCoordinator).delete()
     db.add_all([SecretaryCoordinator(secretary_id=sara.id, coordinator_id=_user(db, u).id) for u in sorted(SEEDED)])
     db.commit()
+
+
+@pytest.fixture(autouse=True)
+def restore_assignments(db):
+    """כל בדיקה מתחילה ומסתיימת עם השיוכים של נתוני הדמו. גם בהתחלה: בדיקות ההמרה מריצות את המיגרציה
+    מחדש על מסד הדמו, והיא משייכת כל מזכירה לכל מרכזת (החלטה 1561)."""
+    _reset_assignments(db)
+    yield
+    _reset_assignments(db)
 
 
 def _exam(db, owner: str, *, past: bool = False, typed_by: str | None = None) -> Event:
@@ -64,6 +71,7 @@ def _exam(db, owner: str, *, past: bool = False, typed_by: str | None = None) ->
 # ---------------- נתוני הדמו והכלל המרכזי ----------------
 
 def test_seed_sara_serves_some_coordinators_and_pessi_has_none(db):
+    assert "pessi" not in SEEDED and len(SEEDED) >= 1  # נתוני הדמו: שרה לחלק מהמרכזות, ופסי בלי מזכירה
     sara = _user(db, "sara")
     served = {u.username for u in db.query(User).join(
         SecretaryCoordinator, SecretaryCoordinator.coordinator_id == User.id).filter(
