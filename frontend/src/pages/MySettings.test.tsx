@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { T } from '../texts'
 import { ToastProvider } from '../ui'
-import MySettings, { type PrefItem } from './MySettings'
+import MySettings, { MySecretaries, type PrefItem } from './MySettings'
 
 afterEach(() => {
   cleanup()
@@ -23,8 +23,10 @@ const ITEMS: PrefItem[] = [
   { ...base, key: 'subject.student_message', label: 'מסר קבוע לתלמידות המקצוע', group: 'המקצוע', kind: 'text', value: '', default: '', max_length: 1000 },
 ]
 
+const NO_SEC = { secretary_ids: [], options: [] }
+
 function renderPage() {
-  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json(ITEMS))
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => json(String(url).includes('/me/secretaries') ? NO_SEC : ITEMS))
   vi.stubGlobal('fetch', fetchMock)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><ToastProvider><MySettings /></ToastProvider></QueryClientProvider>)
@@ -62,7 +64,7 @@ describe('ההגדרה "אילו בקשות המזכירות רשאיות לאש
     choices: [{ value: 'conflict', label: 'התנגשות' }, { value: 'postpone', label: 'בקשת דחייה' }, { value: 'eligibility', label: 'זכאות' }] }
 
   it('מציג תיבת סימון לכל סוג, ושולח את הרשימה המעודכנת', async () => {
-    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json([MULTI]))
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => json(String(url).includes('/me/secretaries') ? NO_SEC : [MULTI]))
     vi.stubGlobal('fetch', fetchMock)
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={qc}><ToastProvider><MySettings /></ToastProvider></QueryClientProvider>)
@@ -73,5 +75,25 @@ describe('ההגדרה "אילו בקשות המזכירות רשאיות לאש
     await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'PUT')).toBe(true))
     const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'PUT')!
     expect(JSON.parse(String(init!.body))).toEqual({ values: { 'secretary.approve_on_behalf': ['postpone', 'conflict'] } })
+  })
+})
+
+describe('המזכירות שלי (U5, #412)', () => {
+  it('מסמנת מזכירות ושולחת את הרשימה; בלי סימון – בלי מזכירה', async () => {
+    const data = { secretary_ids: [3], options: [{ id: 3, full_name: 'שרה גבאי' }, { id: 6, full_name: 'אסתר זך' }] }
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json(data))
+    vi.stubGlobal('fetch', fetchMock)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ToastProvider><MySecretaries /></ToastProvider></QueryClientProvider>)
+    expect(((await screen.findByLabelText('שרה גבאי')) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByText(T.mySettings.secretariesHelp)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: T.mySettings.secretariesSave })).toBeNull()  // אין שינוי – אין כפתור
+    fireEvent.click(screen.getByLabelText('שרה גבאי'))
+    fireEvent.click(screen.getByLabelText('אסתר זך'))
+    fireEvent.click(screen.getByRole('button', { name: T.mySettings.secretariesSave }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'PUT')).toBe(true))
+    const [url, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'PUT')!
+    expect(String(url)).toContain('/me/secretaries')
+    expect(JSON.parse(String(init!.body))).toEqual({ secretary_ids: [6] })
   })
 })

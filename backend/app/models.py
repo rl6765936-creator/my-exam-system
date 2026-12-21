@@ -180,6 +180,15 @@ class Availability(Base):
     substitute: Mapped[User] = relationship(foreign_keys=[substitute_id])
 
 
+class SecretaryCoordinator(Base):
+    """שיוך מזכירה למרכזת (U5, #412): רבים-לרבים. מזכירה רואה את כל המוסד, אבל פועלת בשם מרכזת
+    (אירועים, רשימות, אישור בשמה) רק על המרכזות ששויכו אליה. מרכזת בלי שורה כאן – עובדת לבד."""
+    __tablename__ = "secretary_coordinators"
+    secretary_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    coordinator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True,
+                                                index=True)
+
+
 # ---------------- משותף: היסטוריה, התראות, קבצים, ייבוא ----------------
 
 class History(Base):

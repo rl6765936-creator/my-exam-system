@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AttendanceResult, AttStatus, Event, Role, User
-from ..security import bad, can_view_results, forbid, require_roles, require_visible_event
+from ..security import NOT_ASSIGNED, bad, can_enter_results, can_view_results, forbid, require_roles, require_visible_event
 from ..services import attendance as att
 from ..services import files, importer
 
@@ -21,15 +21,18 @@ RESULTS_ROLES = require_roles(Role.coordinator, Role.secretary)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def event_for_results(db: Session, user: User, eid: int) -> Event:
+def event_for_results(db: Session, user: User, eid: int, *, enter: bool = False) -> Event:
     """המבחן, אם המשתמשת רשאית לראות את התוצאות שלו: מזכירה – כל מבחן; מרכזת – רק מבחנים שלה
-    (שלה או של מי שהיא מחליפה, או במקצוע שלה). אחרת 403."""
+    (שלה או של מי שהיא מחליפה, או במקצוע שלה). אחרת 403.
+    enter=True – הזנה או תיקון: מזכירה רק במבחן של מרכזת ששויכה אליה (U5, #412)."""
     e = db.get(Event, eid)
     if e is None:
         raise HTTPException(404, "לא נמצא")
     require_visible_event(user, e)  # טיוטה פרטית של אחרת: 404 (החלטה 985)
     if not can_view_results(db, user, e):
         forbid("מרכזת רואה רק מבחנים שלה")
+    if enter and not can_enter_results(db, user, e):
+        forbid(NOT_ASSIGNED)
     return e
 
 
@@ -39,6 +42,8 @@ def results(eid: int, status: AttStatus | None = None, user: User = Depends(RESU
     """טבלת המשתתפות (020): נוכחות ותוצאה לכל אחת, מונים וסטטוס הרשימה. status=not_entered – רק "טרם הוזן"."""
     e = event_for_results(db, user, eid)
     out = att.results_view(db, e, user, status)
+    # מזכירה שאינה משויכת למרכזת המבחן רואה, אבל לא מזינה (U5, #412). הלקוח מסתיר את כפתורי ההזנה
+    out["can_enter"] = can_enter_results(db, user, e)
     db.commit()  # שורות "טרם הוזן" שנוצרו למשתתפות חדשות
     return out
 
@@ -56,7 +61,7 @@ async def results_import(eid: int, file: UploadFile = File(...), user: User = De
                          db: Session = Depends(get_db)):
     """העלאת הקובץ של המורה: תצוגה מקדימה דרך רכיב הייבוא המשותף (kind=attendance). שמירה:
     POST /api/imports/{id}/commit, כמו בכל ייבוא."""
-    e = event_for_results(db, user, eid)
+    e = event_for_results(db, user, eid, enter=True)
     att.check_results_event(e)
     att.check_attendance_stage(e)
     _, content = await files.read_checked_upload(file, (".xlsx",), "קובץ Excel (xlsx)")
@@ -79,7 +84,7 @@ def patch_result(rid: int, body: ResultPatch, user: User = Depends(RESULTS_ROLES
     r = db.get(AttendanceResult, rid)
     if r is None:
         raise HTTPException(404, "לא נמצא")
-    e = event_for_results(db, user, r.event_id)
+    e = event_for_results(db, user, r.event_id, enter=True)
     att.check_results_event(e)
     if r.student_id not in att.participant_ids(e):
         bad("התלמידה אינה משתתפת במבחן")
@@ -99,7 +104,7 @@ class FailedIn(BaseModel):
 def enter_failed(eid: int, body: FailedIn, user: User = Depends(RESULTS_ROLES), db: Session = Depends(get_db)):
     """שלב 2 (U1): רשימת מי שלא עברה, לפי ת"ז. כל שאר מי שנכחו – "עברה", והתוצאות סופיות.
     מי שמזינה: מזכירה, או מרכזת שהמבחן שלה (אותן הרשאות כמו בהזנת הנוכחות)."""
-    e = event_for_results(db, user, eid)
+    e = event_for_results(db, user, eid, enter=True)
     att.check_results_event(e)
     found, unknown = att.students_by_national_ids(db, e, body.national_ids)
     if unknown:

@@ -10,7 +10,7 @@ from ..db import get_db
 from ..models import Event, PostponeRequest, PostponeStatus, Role, Student, Subject, User
 from ..services import secretary_approval as sa
 from ..services.coordinator_prefs import SECRETARY_POSTPONE, secretary_allowed
-from ..security import acting_ids, bad, forbid, is_secretary, require_roles
+from ..security import acting_ids, bad, forbid, is_secretary, require_roles, secretary_serves, served_coordinator_ids
 from ..services import postponements as pp
 from ..services.attendance import approver_for_list
 
@@ -111,11 +111,14 @@ def postpone_list(user: User = Depends(require_roles(Role.coordinator, Role.secr
     rows = q.order_by(PostponeRequest.id.desc()).limit(LIST_LIMIT).all()
     approvers = {u.id: u for u in db.query(User).filter(User.id.in_(list({a for _r, a in rows if a is not None})))}
     allowed: dict[int, bool] = {}
+    served = served_coordinator_ids(db, user)
     for r, aid in rows:
         appr = approvers.get(aid) if aid is not None else None
         in_scope = appr is not None and appr.id in mine
         if appr is not None and appr.id not in allowed and sa.acts_as_secretary(user):
-            allowed[appr.id] = secretary_allowed(db, appr, SECRETARY_POSTPONE)
+            # U5 (#412): רק מרכזת ששויכה למזכירה, ושהתירה בקשות דחייה
+            allowed[appr.id] = (secretary_serves(db, user, appr.id, served)
+                                and secretary_allowed(db, appr, SECRETARY_POSTPONE))
         out.append({"id": r.id, "student": r.student.full_name, "event": r.event.title, "event_id": r.event_id,
                     "event_date": r.event.date.isoformat(), "reason": r.reason, "reason_text": r.reason_text,
                     "status": r.status.value, "status_label": pp.POSTPONE_STATUS_LABEL[r.status.value],
