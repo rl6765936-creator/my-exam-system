@@ -72,7 +72,8 @@ def duty_card(db: Session, d: Debt) -> dict:
             "request_opened_at": a.created_at.isoformat() if a else None, "request_id": a.id if a else None,
             "needs_approval": needs_approval(d),
             "in_person": needs_approval(d) and approval_mode(db, d) == APPROVAL_IN_PERSON,
-            "request_reason": a.request_reason if a else None}
+            "request_reason": a.request_reason if a else None,
+            "request_details": a.details if a else None, "request_note": a.note if a else None}
     if d.reason == DebtReason.postponement_approved:
         # C2 (#166): מבחן קודש שעבר להשלמה בגלל שרשרת החלפות, והשעות מאפשרות לעשות את שני המבחנים – אפשר לחזור
         from . import chain
@@ -186,7 +187,7 @@ def queue_row(db: Session, mr: MakeupRequest, sd: SchoolDays | None = None) -> d
             "overdue": waiting >= app_settings.get("makeups.eligibility_reminder_days", db),
             # M4: היום והסיבה שהתלמידה בחרה, ו"תגשי אליי"
             "slot": {"id": mr.slot.id, "date": mr.slot.date.isoformat(), "time": fmt_time(mr.slot.time)} if mr.slot else None,
-            "request_reason": mr.request_reason, "see_me": mr.see_me_at is not None}
+            "request_reason": mr.request_reason, "details": mr.details, "note": mr.note, "see_me": mr.see_me_at is not None}
 
 
 def _queue_loads(debt_path):

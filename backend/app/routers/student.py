@@ -153,6 +153,8 @@ class MakeupRequestIn(BaseModel):
     slot_id: int
     reason: str | None = None  # מהרשימה (postponement.reasons)
     reason_text: str | None = None  # סיבה חופשית, או פירוט ל"אחר"
+    details: dict | None = None  # לפי העילה (services/postpone_details): שמחה משפחתית, מחלה
+    note: str | None = None  # "להוסיף למרכזת עוד משהו", עד 500 תווים
 
 
 @router.post("/makeups/{did}/request")
@@ -160,7 +162,8 @@ def request_makeup(did: int, body: MakeupRequestIn, user: User = Depends(require
                    db: Session = Depends(get_db)):
     """כפתור "השלמה": יום וסיבה בשלב אחד (M4, הצעה §4). "נעדרה" – ממתינה לאישור המרכזת; אחרת – שובצה."""
     d = _my_debt(db, user, did)
-    mr = placement.request_makeup(db, d, db.get(MakeupSlot, body.slot_id), body.reason, body.reason_text, user)
+    mr = placement.request_makeup(db, d, db.get(MakeupSlot, body.slot_id), body.reason, body.reason_text, user,
+                                  details=body.details, note=body.note)
     db.commit()
     return {"request_id": mr.id, "status": mr.status.value}
 

@@ -2,13 +2,14 @@
 // בקשות אישור על התנגשות: /approvals. בקשות דחייה: /postpone. כאן: זכאות להשלמה ושינוי או ביטול של יום השלמה.
 import { post } from '../api'
 import { HDate } from '../components/HDate'
+import { PostponeDetailsView } from './student/PostponeFields'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead, useAct } from '../ui'
 
 const X = T.onBehalf
 
-type Elig = { id: number; student: string; event: string; event_date: string; subject?: string | null; request_reason?: string | null; slot?: { date: string; time: string } | null }
+type Elig = { id: number; student: string; event: string; event_date: string; subject?: string | null; request_reason?: string | null; details?: Record<string, any> | null; note?: string | null; slot?: { date: string; time: string } | null }
 type Change = { id: number; request_id: number; kind: 'change' | 'cancel'; reason: string; student: string; event: string; coordinator: string; slot: string | null; new_slot: string | null }
 type Queue = { eligibility: Elig[]; changes: Change[] }
 
@@ -37,7 +38,7 @@ export default function OnBehalf() {
                 <tr key={r.id}>
                   <td>{r.student}</td>
                   <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}<HDate d={r.event_date} /></div></td>
-                  <td>{r.slot ? <HDate d={r.slot.date} /> : ''}{r.request_reason && <div className="faint">{X.reason(r.request_reason)}</div>}</td>
+                  <td>{r.slot ? <HDate d={r.slot.date} /> : ''}{r.request_reason && <div className="faint">{X.reason(r.request_reason)}</div>}<PostponeDetailsView details={r.details} note={r.note} /></td>
                   <td><button className="btn sm primary" onClick={() => approveEligibility(r.id)}>{X.approve}</button></td>
                 </tr>
               ))}</tbody>
