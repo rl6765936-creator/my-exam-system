@@ -23,6 +23,8 @@ export type ApprovalRequestView = {
   requester: { id: number; name: string; phone?: string | null }; approvers: ApprovalVote[]
   clashes: { event_id: number; title: string; date: string; owner_name: string; count: number; subkind_label: string }[]
   can_vote: boolean; can_cancel: boolean; approve_only?: boolean
+  // מזכירה: בשם אילו מרכזות האישור חל. השאר מאשרות בעצמן (ט890, החלטה 1350)
+  secretary_on_behalf?: string[]
   chain?: ChainRequestView | null
   kodesh_makeups?: KodeshMakeup[]  // FIX69: הזזה רגילה ליום של מבחן קודש
 }
@@ -95,7 +97,7 @@ export function ApprovalPage() {
           ))}
         </div>
       )}
-      {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}</div>}
+      {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}{!!r.secretary_on_behalf?.length && <div>{T.approvals.onBehalfOf(r.secretary_on_behalf)}</div>}</div>}
       {r.can_vote && (
         <div className="row wrap">
           <button className="btn primary" disabled={busy} onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>

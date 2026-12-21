@@ -145,7 +145,7 @@ def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> lis
     if group:
         rows = [queue_row(db, mr, sd) for mr in group]
         oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
-        days = [approval_deadline(db, mr.slot, sd) for mr in group if mr.slot is not None]
+        days = [approval_deadline(db, mr, sd) for mr in group if mr.slot is not None]
         due = (min(days) - timedelta(days=1)) if days else sd.add(oldest.date(),
                                                                   app_settings.get("makeups.eligibility_reminder_days", db))
         overdue = sum(1 for r in rows if r["overdue"])
@@ -556,18 +556,21 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 def _s_overdue_requests(db: Session) -> list[dict]:
     """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
-    from .approvals import open_requests_loaded, secretary_allowed_for, secretary_may_approve
+    from .approvals import open_requests_loaded, secretary_allowed_for, secretary_votes
     out = []
     reqs = open_requests_loaded(db)  # FIX75 (החלטה 1470): הקולות, המאשרות וההגדרות שלהן נטענים יחד
     allowed = secretary_allowed_for(db, reqs)
     for r in reqs:
-        if not secretary_may_approve(db, r, allowed):
+        votes = secretary_votes(db, r, allowed)  # רק מרכזות שהתירו. בקשה של כמה מרכזות – גם כשרק חלקן התירו (ט890)
+        if not votes:
             continue
         waiting = [d.acting or d.approver for d in r.decisions if d.decision is None]
         names = [u.full_name for u in waiting if u is not None]
+        on_behalf = [v.approver.full_name for v in votes]
         out.append(_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
                          "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,
-                         link=f"/approvals/{r.id}", actions=["approve"], created=r.created_at))
+                         link=f"/approvals/{r.id}", actions=["approve"], created=r.created_at,
+                         data={"on_behalf_of": on_behalf}))
     return out
 
 

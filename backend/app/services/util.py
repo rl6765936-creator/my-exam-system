@@ -30,7 +30,7 @@ DEBT_STATUS_LABEL = {
 MR_STATUS_LABEL = {
     "awaiting_eligibility": "ממתינה לאישור המרכזת", "eligibility_rejected": "נדחתה", "awaiting_session_choice": "אושרה – לבחור יום",
     "awaiting_exception": "ממתינה לאישור חריגה", "awaiting_placement": "ממתינה לאישור שיבוץ", "placed": "שובצה", "passed": "עברה", "failed": "לא עברה",
-    "no_show": "לא הגיעה", "cancelled": "בוטלה", "expired": "פגה – לא אושרה עד יום לפני ההשלמה",
+    "no_show": "לא הגיעה", "cancelled": "בוטלה", "expired": "פגה – לא אושרה בזמן",
 }
 SLOT_STATUS_LABEL = {
     "published": "פורסם", "changed": "שונה", "cancelled": "בוטל", "held": "התקיים – ממתין לתוצאות",
