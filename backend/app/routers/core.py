@@ -549,7 +549,7 @@ def settings_update(key: str, body: SettingIn, user: User = Depends(SETTINGS_EDI
         app_settings.set_value(db, key, body.value, actor=user)
     except app_settings.SettingError as exc:
         db.rollback()
-        bad(str(exc))
+        raise HTTPException(422, str(exc))
     db.commit()
     return next(x for x in app_settings.listing(db) if x["key"] == key)
 

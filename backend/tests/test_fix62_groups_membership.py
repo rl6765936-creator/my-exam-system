@@ -251,7 +251,7 @@ def test_joined_group_note_still_sent_for_an_event_of_the_new_specialization(cli
     assert _assign(client, as_, s, [x], home_id=b.id).status_code == 200
     w.db.expire_all()
     notes = w.db.query(Notification).filter_by(student_id=s.id, kind="joined_group").all()
-    assert len(notes) == 1 and notes[0].body.startswith("1 "), [(n.title, n.body) for n in notes]
+    assert len(notes) == 1 and notes[0].body.startswith("אירוע אחד נוסף"), [(n.title, n.body) for n in notes]
 
 
 def test_leaving_today_without_attendance_still_drops_her(client, as_, w):
