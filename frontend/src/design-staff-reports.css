@@ -57,3 +57,46 @@
 .sr-board .month .md:nth-child(7n) { border-left: 0; }
 .sr-board .month .md .dn { gap: 4px; }
 .sr-board .month .md .faint { font-size: 12px; color: var(--d-text-3); }
+
+/* ---------- לוח מרכזי רגוע: סרגל אחד, עמודות יום רכות, אירועי פסטל ---------- */
+.sr-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
+.sr-period { font-family: var(--d-serif); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.sr-period small, .sr-period .hdate small { font-size: 14px; font-weight: 400; color: var(--d-text-3); }
+.sr-bar { margin-top: -6px; }
+.sr-round { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--d-line-strong); background: var(--d-white); font-size: 20px; line-height: 1; cursor: pointer; color: var(--d-ink); }
+.sr-round:hover { border-color: var(--d-blue); }
+.sr-round:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.sr-menu { position: relative; margin-inline-start: auto; }
+.sr-bar .st-btn-sm { min-height: 38px; }
+.sr-menu > summary { list-style: none; cursor: pointer; min-height: 38px; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border: 1px solid var(--d-line-strong); border-radius: 6px; font-size: 15px; background: var(--d-white); }
+.sr-menu > summary::-webkit-details-marker { display: none; }
+.sr-menu > summary::after { content: '▾'; font-size: 12px; color: var(--d-blue); }
+.sr-menu > summary:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.sr-menu-pop { position: absolute; z-index: 20; inset-inline-end: 0; top: calc(100% + 6px); width: 320px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; background: var(--d-white); border: 1px solid var(--st-sheet-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(30, 42, 68, .14); }
+.sr-menu-pop .st-input, .sr-menu-pop select { width: 100%; }
+.sr-menu-pop .seg { flex-wrap: wrap; }
+.sr-board .week { border: 0; background: none; gap: 12px; overflow: visible; }
+.sr-board .dcol { display: flex; flex-direction: column; border: 1px solid var(--st-row-line); border-radius: 14px; background: #FAFBFE; min-height: 380px; overflow: hidden; min-width: 0; }
+.sr-board .dcol.today { background: #FFFBEA; border-color: #F0D96A; }
+.sr-board .dcol.off { background: #F3F5F9; }
+.sr-board .dcol .dh { display: flex; flex-direction: column; align-items: center; gap: 0; background: none; border: 0; padding: 12px 8px 4px; text-align: center; }
+.sr-board .dcol .dh b { font-size: 14px; font-weight: 500; color: var(--d-text-3); }
+.sr-board .dcol .dh .num { font-family: var(--d-serif); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.sr-board .dcol.today .dh .num { color: #B8860B; }
+.sr-board .dcol .dh .hdate small { display: none; }
+.sr-board .dcol .day { flex: 1; background: none !important; box-shadow: none !important; border: 0 !important; padding: 8px 10px 12px; gap: 8px; min-height: 0 !important; }
+.sr-board .dcol .day.clickable:hover { background: rgba(255, 255, 255, .6) !important; }
+.sr-board .ev { border: 0; border-radius: 10px; background: color-mix(in oklab, var(--c, var(--d-blue)) 13%, #fff); padding: 8px 10px; text-align: right; }
+.sr-board .ev:hover { background: color-mix(in oklab, var(--c, var(--d-blue)) 22%, #fff); border: 0; }
+.sr-board .ev.draft { background: transparent; outline: 1px dashed var(--c, var(--d-blue)); }
+.sr-board .ev.pending_approval, .sr-board .ev.pending { background: var(--st-hot-bg); outline: 1px solid #F0D96A; }
+.sr-board .ev .ev-t { font-size: 14px; font-weight: 500; line-height: 1.35; }
+.sr-board .ev .ev-s { margin-top: 2px; color: #3A4560; font-size: 12px; }
+.sr-board .sr-more { margin: 0; text-align: start; font-size: 13px; }
+.sr-board .slot-chip { border-radius: 10px; border-style: solid; border-width: 0; background: var(--st-chip-green-bg); text-align: right; }
+.sr-legend { margin-top: 16px; }
+.sr-legend > summary { cursor: pointer; font-size: 14px; color: var(--d-blue); list-style: none; }
+.sr-legend > summary::-webkit-details-marker { display: none; }
+.sr-legend > summary::before { content: '▾ '; }
+.sr-legend[open] > summary::before { content: '▴ '; }
+.sr-legend .legend { margin-top: 10px; }

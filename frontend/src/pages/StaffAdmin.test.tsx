@@ -22,22 +22,30 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const USER = (id: number, roles: string[], active = true) => ({ id, full_name: `משתמשת ${id}`, username: `u${id}`, phone: '', roles, perms: [], subjects: [], active, secretary_ids: [], coordinator_ids: [] })
 
-describe('ניהול: מדדים וחלוקת מסך', () => {
-  it('המדדים סופרים פעילות, מרכזות ומקצועות בלי מרכזת, והחלוקה היא כפתורי לחיצה', async () => {
+describe('ניהול: לשוניות צדיות ומספרים', () => {
+  it('כל לשונית מציגה את מספר הפריטים שלה, והמעבר בין לשוניות מחליף את הרשימה', async () => {
     stub((u) => (u.includes('/basedata')
-      ? { specializations: [], coordinators: [], home_classes: [], subjects: [{ id: 1, name: 'תנ"ך', coordinator_id: null, coordinator: null, active: true }, { id: 2, name: 'הלכה', coordinator_id: 3, coordinator: 'דנה', active: true }] }
+      ? { specializations: [{ id: 1, name: 'חינוך מיוחד', color: '#112233', active: true }], coordinators: [], home_classes: [], subjects: [{ id: 1, name: 'תנ"ך', coordinator_id: null, coordinator: null, active: true }, { id: 2, name: 'הלכה', coordinator_id: 3, coordinator: 'דנה', active: true }] }
       : [USER(1, ['coordinator']), USER(2, ['secretary']), USER(3, ['coordinator'], false)]))
     wrap(<Admin />)
-    const tile = async (k: string) => within(await screen.findByTestId(`tile-${k}`)).getByText(/^\d+$/).textContent
-    expect(await tile('users')).toBe('2')
-    expect(await tile('coordinators')).toBe('1')
-    expect(await tile('subjects')).toBe('2')
-    expect(await tile('no-coordinator')).toBe('1')
-    const users = screen.getByRole('button', { name: T.admin.tabUsers })
-    expect(users.getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: T.admin.tabSpecs }))
-    expect(users.getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByRole('button', { name: T.admin.tabSpecs }).getAttribute('aria-pressed')).toBe('true')
+    const users = await screen.findByRole('tab', { name: new RegExp(T.admin.tabUsers) })
+    expect(users.textContent).toContain('3')
+    expect(screen.getByRole('tab', { name: new RegExp(T.admin.tabSubjects) }).textContent).toContain('2')
+    expect(users.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('משתמשת 1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(T.admin.tabSpecs) }))
+    expect(users.getAttribute('aria-selected')).toBe('false')
+    expect(screen.getByText('חינוך מיוחד')).toBeTruthy()
+    expect(screen.queryByText('משתמשת 1')).toBeNull()
+  })
+
+  it('רשימה ארוכה מוצגת ב-8 בעמוד, ויש עימוד', async () => {
+    stub((u) => (u.includes('/basedata') ? { specializations: [], coordinators: [], home_classes: [], subjects: [] } : Array.from({ length: 11 }, (_, i) => USER(i + 1, ['coordinator']))))
+    wrap(<Admin />)
+    await screen.findByText('משתמשת 1')
+    expect(screen.getAllByRole('button', { name: new RegExp(T.admin.edit) })).toHaveLength(8)
+    fireEvent.click(screen.getByRole('button', { name: 'עמוד 2' }))
+    expect(screen.getAllByRole('button', { name: new RegExp(T.admin.edit) })).toHaveLength(3)
   })
 })
 
@@ -54,13 +62,15 @@ describe('הגדרות אישיות: סרגל שמירה', () => {
 })
 
 describe('הגדרות מערכת: קבוצות', () => {
-  it('אינדקס הקבוצות מציג קישור לכל קבוצה, וכל קבוצה היא קטע עם כותרת', async () => {
+  it('כל קבוצה היא לשונית צדית עם מספר, ובלשונית רק הגדרות הקבוצה', async () => {
     const item = (key: string, group: string) => ({ key, label: `הגדרה ${key}`, group, source: 'אפיון', kind: 'int', value: 5, default: 5, min: 1, max: 9, nullable: false, choices: [], updated_at: null, updated_by: null })
     stub(() => [item('a', 'אישורים'), item('b', 'אישורים'), item('c', 'שבת וחג')])
     wrap(<SystemSettings />)
-    const nav = await screen.findByRole('navigation', { name: T.staffAdmin.groupsLabel })
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['אישורים', 'שבת וחג'])
-    expect(screen.getByRole('region', { name: 'אישורים' })).toBeTruthy()
-    expect(screen.getByText(T.staffAdmin.rowsCount(2))).toBeTruthy()
+    const tabs = await screen.findAllByRole('tab')
+    expect(tabs.map((t) => t.textContent)).toEqual(['אישורים2', 'שבת וחג1'])
+    expect(screen.getByText('הגדרה a')).toBeTruthy()
+    expect(screen.queryByText('הגדרה c')).toBeNull()
+    fireEvent.click(tabs[1])
+    expect(screen.getByText('הגדרה c')).toBeTruthy()
   })
 })

@@ -779,6 +779,7 @@ export const T = {
     save: 'שמירה',
     saved: 'ההגדרות נשמרו',
     reset: 'ביטול השינויים',
+    saveHint: 'השינויים נשמרים בלחיצה על שמירה',
     defaultTime: (t: string) => `ברירת מחדל: ${t}`,
     useDefault: 'כמו ברירת המחדל',
     on: 'דלוק',
@@ -867,6 +868,12 @@ export const T = {
   // E5 (#151): הלוח המרכזי לצוות
   staffBoard: {
     title: 'לוח מרכזי',
+    display: 'הצגה',
+    filtered: 'מסונן',
+    todayShort: 'היום',
+    moreWord: 'עוד',
+    fewer: 'פחות',
+    legendTitle: 'מקרא וצבעים',
     scopeAll: 'כל המוסד',
     scopeMine: 'המבחנים שלי',
     scopeStudents: 'התלמידות שלי',

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { download } from '../api'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
-import { Chip, StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+import { Chip, StaffEmpty, StaffHead, StaffPanel, StaffRow, StatTiles, usePaged } from '../components/StaffUI'
 import { Loading, useAct } from '../ui'
 import '../design-staff-reports.css'
 import { T } from '../texts'
@@ -18,6 +18,7 @@ export function OldDebts() {
   const { data, error } = useApi<any>(`/reports/old-debts?${q}`)
   const rows: any[] = data?.rows ?? []
   const R = T.staffReports
+  const { pageItems, pager } = usePaged(rows, 8, `${subject}|${hc}`)
   const oldest = rows.reduce<string | null>((m, r) => (m === null || r.date < m ? r.date : m), null)
   const students = new Set(rows.map((r) => r.student)).size
   const subjects = new Set(rows.map((r) => r.subject)).size
@@ -39,11 +40,15 @@ export function OldDebts() {
         <select className="st-input" aria-label={T.reports.colClass} value={hc} onChange={(e) => setHc(e.target.value)}><option value="">{T.reports.allClasses}</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         {data && <span className="st-sub">{R.shown(rows.length)}</span>}
       </div>
-      {!data ? <Loading error={error} /> : !rows.length ? <StaffEmpty title={R.emptyTitle}>{T.reports.empty}</StaffEmpty> : (
-        <table className="st-table">
-          <thead><tr><th>{T.reports.colStudent}</th><th>{T.reports.colClass}</th><th>{T.reports.colSubject}</th><th>{T.reports.colExam}</th><th>{T.reports.colExamDate}</th><th>{T.reports.colReason}</th><th>{T.reports.colCreated}</th><th>{T.reports.colState}</th></tr></thead>
-          <tbody>{rows.map((r: any) => <tr key={r.id}><td><b>{r.student}</b></td><td>{r.home_class}</td><td>{r.subject}</td><td>{r.event}</td><td className="st-num"><HDate d={r.event_date} /></td><td>{r.reason}</td><td className="st-num"><HDate d={r.date} /></td><td><Chip tone="yellow">{r.status}</Chip></td></tr>)}</tbody>
-        </table>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={T.reports.title} tabs={[{ key: 'debts', label: T.reports.title, count: rows.length }]} activeTab="debts" onTab={() => {}} pager={pager}
+          empty={<StaffEmpty title={R.emptyTitle}>{T.reports.empty}</StaffEmpty>}>
+          {pageItems.length ? pageItems.map((r: any, i: number) => (
+            <StaffRow key={r.id} name={r.student} avatar={r.student?.[0]} avatarIdx={i}
+              sub={<>{r.home_class} · {r.subject} · {r.event} (<HDate d={r.event_date} />) · {r.reason} · <HDate d={r.date} /></>}
+              chips={<Chip tone="yellow">{r.status}</Chip>} action={<span />} />
+          )) : undefined}
+        </StaffPanel>
       )}
     </div>
   )
