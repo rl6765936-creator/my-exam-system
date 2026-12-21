@@ -1,7 +1,10 @@
 // עוזרת חכמה לצוות (POST /api/assistant, החלטה 1710): מה חוזר מהשרת, ואיך הוא עובר לדף שנפתח.
 // הערכים עוברים ב-state של הניווט (לא בכתובת), כמו prefill בחיפוש המהיר. העוזרת לא שומרת כלום: הטופס שומר בלחיצה.
+import { canAccess } from './access'
+import type { Me } from './auth'
 import type { EventFormValues } from './eventForm'
 import type { components } from './generated/api-schema'
+import { T } from './texts'
 
 export type AssistantPrefill = components['schemas']['AssistantPrefill']
 export type AssistantReply = components['schemas']['AssistantOut']
@@ -20,7 +23,23 @@ export function navState(r: AssistantReply): AssistantState {
   return st
 }
 
-const FORM_KEYS = ['type', 'title', 'subject_id', 'group', 'date', 'time', 'duration_hours', 'teacher_name', 'description'] as const
+/** הדוגמאות בחלונית: רק מפעולות שמותרות למשתמשת. אותם תנאים כמו allowed_actions בשרת (services/assistant.py):
+ *  create_event – מי שרשאית ל-/events/new; find_student – מזכירה (מסך התלמידות) או מרכזת (לפי ת"ז);
+ *  הדוגמה של navigate פותחת את /postpone, לכן רק למי שרשאית לדף הזה. */
+const EXAMPLE_PAGES: Record<keyof typeof T.assistant.examples, string[]> = {
+  create_event: ['/events/new'],
+  navigate: ['/postpone'],
+  find_student: ['/secretary/students', '/coordinator/makeup-lookup'],
+}
+
+export function assistantExamples(me: Pick<Me, 'roles'> | null): string[] {
+  return (Object.keys(EXAMPLE_PAGES) as (keyof typeof EXAMPLE_PAGES)[])
+    .filter((k) => EXAMPLE_PAGES[k].some((p) => canAccess(me, p)))
+    .map((k) => T.assistant.examples[k])
+    .slice(0, 3)
+}
+
+const FORM_KEYS =['type', 'title', 'subject_id', 'group', 'date', 'time', 'duration_hours', 'teacher_name', 'description'] as const
 
 /** ממלא בטופס רק את מה שהעוזרת מילאה. שאר השדות (ברירות המחדל) לא משתנים. */
 export function applyAssistantPrefill(f: EventFormValues, p: AssistantPrefill | null | undefined): EventFormValues {

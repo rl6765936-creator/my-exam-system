@@ -19,6 +19,13 @@
 .as-under { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: -4px; }
 .as-privacy { margin: 0; font-size: 14px; color: var(--ink); }
 .as-count { font-family: var(--mono); font-size: 12px; white-space: nowrap; direction: rtl; }
+.as-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.as-example {
+  font: inherit; font-size: 14px; padding: 4px 10px; cursor: pointer; text-align: start;
+  border: 2px solid var(--ink); background: #fff; color: var(--ink);
+}
+.as-example:hover { background: var(--marker-soft); }
+.as-example:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .as-status:empty { display: none; }
 .as-status .note { margin: 0; }
 .as-summary { align-items: flex-start; margin-bottom: 0; }

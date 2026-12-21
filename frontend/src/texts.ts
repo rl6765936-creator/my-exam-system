@@ -841,6 +841,12 @@ export const T = {
     missing: (items: string[]) => `לא נמצאו (נשארו ריקים): ${items.join(', ')}`,
     nothingFilled: 'לא מולאו פרטים',
     dismiss: 'סגירת ההודעה',
+    examplesLabel: 'דוגמאות (לחיצה ממלאת את התיבה)',
+    examples: {
+      create_event: 'לקבוע מבחן במתמטיקה לי"א 2 ביום שלישי בעשר',
+      navigate: 'איפה מאשרים בקשות דחייה',
+      find_student: 'איפה הפרטים של שרה כהן',
+    },
   },
   mySettings: {
     title: 'ההגדרות שלי',

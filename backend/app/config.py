@@ -81,7 +81,7 @@ class Settings:
     # עוזרת חכמה לצוות (services/ai.py, החלטה 1710): dummy (ברירת מחדל, לא פונה החוצה) או openai
     ai_backend: str = field(default_factory=lambda: _env("AI_BACKEND") or "dummy")
     openai_api_key: str | None = field(default_factory=lambda: _env("OPENAI_API_KEY") or None)
-    openai_model: str = field(default_factory=lambda: _env("OPENAI_MODEL") or "gpt-4o-mini")
+    openai_model: str = field(default_factory=lambda: _env("OPENAI_MODEL") or "gpt-6.1-terra")
     ai_timeout_seconds: float = 8.0  # זמן קצוב קצר: העוזרת לא מעכבת את העבודה. אחרי זה – "לא זמינה כרגע"
     # משימות רקע (אפיון טכנולוגי §6). הן רצות בתהליך Worker נפרד: python -m app.worker
     # ENABLE_SCHEDULER=1 מריץ את המתזמן גם בתוך תהליך ה-API (רק כשאין Worker, למשל Render חינמי).

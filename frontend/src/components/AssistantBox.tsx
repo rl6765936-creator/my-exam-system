@@ -1,10 +1,11 @@
 // עוזרת חכמה לצוות (אפיון §8.9, החלטה 1710): כפתור בסרגל העליון שפותח תיבה למשפט חופשי.
 // השרת (POST /api/assistant) מחזיר לאן לעבור ומה למלא, רק מה שמותר למשתמשת. כאן רק מעבירים לדף, עם הערכים
 // ב-state של הניווט. השמירה עצמה – בדף שנפתח, בלחיצה של המשתמשת ועם כל הבדיקות הרגילות.
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { API, ApiError, post } from '../api'
-import { navState, type AssistantReply, type AssistantState } from '../assistant'
+import { assistantExamples, navState, type AssistantReply, type AssistantState } from '../assistant'
+import { useAuth } from '../auth'
 import { T } from '../texts'
 import { Modal } from '../ui'
 import '../assistant.css'
@@ -61,6 +62,14 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const examples = assistantExamples(useAuth()?.me ?? null)
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  // דוגמה: ממלאת את התיבה בלבד. השליחה – בלחיצה של המשתמשת
+  const pickExample = (ex: string) => {
+    setText(ex)
+    input.current?.focus()
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -89,13 +98,20 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={A.title} onClose={onClose} className="as-modal">
       <form onSubmit={submit} className="as-form">
-        <textarea className="as-input" autoFocus value={text} maxLength={MAX} rows={2} aria-label={A.label}
+        <textarea ref={input} className="as-input" autoFocus value={text} maxLength={MAX} rows={2} aria-label={A.label}
           aria-describedby={`${hintId}-privacy ${hintId}-count ${hintId}`} placeholder={A.placeholder} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
         <div className="as-under">
           <p id={`${hintId}-privacy`} className="as-privacy">{A.privacy}</p>
           <span id={`${hintId}-count`} className="as-count faint" data-testid="assistant-count">{A.chars(text.length, MAX)}</span>
         </div>
+        {examples.length > 0 && (
+          <div className="as-examples" role="group" aria-label={A.examplesLabel} data-testid="assistant-examples">
+            {examples.map((ex) => (
+              <button key={ex} type="button" className="as-example" onClick={() => pickExample(ex)}>{ex}</button>
+            ))}
+          </div>
+        )}
         <p id={hintId} className="as-hint faint">{A.hint}</p>
         <div className="row">
           <button type="submit" className="st-btn st-btn-primary" disabled={busy || !text.trim()}>{busy ? A.sending : A.send}</button>

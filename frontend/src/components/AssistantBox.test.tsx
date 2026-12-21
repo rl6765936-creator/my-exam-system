@@ -4,8 +4,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import AssistantBox, { AssistantSummary } from './AssistantBox'
-import { applyAssistantPrefill, navState } from '../assistant'
+import AssistantBox, { AssistantDialog, AssistantSummary } from './AssistantBox'
+import { applyAssistantPrefill, assistantExamples, navState } from '../assistant'
+import { AuthCtx } from '../auth'
 import { emptyEventForm } from '../eventForm'
 import { T } from '../texts'
 
@@ -132,6 +133,39 @@ describe('עוזרת חכמה', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(screen.queryByRole('button', { name: new RegExp(A.open) })).toBeNull()
     expect(calls).toEqual([])
+  })
+})
+
+describe('דוגמאות בחלונית', () => {
+  const EX = A.examples
+  const renderAs = (roles: string[]) => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({})))
+    render(
+      <AuthCtx.Provider value={{ me: { roles } } as any}>
+        <MemoryRouter><AssistantDialog onClose={() => {}} /></MemoryRouter>
+      </AuthCtx.Provider>,
+    )
+  }
+  const shown = () => Array.from(screen.getByTestId('assistant-examples').querySelectorAll('button')).map((b) => b.textContent)
+
+  it('רק מפעולות שמותרות לה', () => {
+    expect(assistantExamples({ roles: ['coordinator'] })).toEqual([EX.create_event, EX.navigate, EX.find_student])
+    expect(assistantExamples({ roles: ['secretary'] })).toEqual([EX.create_event, EX.navigate, EX.find_student])
+    expect(assistantExamples({ roles: ['super_role'] })).toEqual([])
+    expect(assistantExamples(null)).toEqual([])
+  })
+
+  it('לחיצה ממלאת את התיבה ולא שולחת', () => {
+    renderAs(['coordinator'])
+    expect(shown()).toEqual([EX.create_event, EX.navigate, EX.find_student])
+    fireEvent.click(screen.getByRole('button', { name: EX.navigate }))
+    expect((screen.getByRole('textbox', { name: A.label }) as HTMLTextAreaElement).value).toBe(EX.navigate)
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled()
+  })
+
+  it('בלי פעולות מתאימות – בלי שורת דוגמאות', () => {
+    renderAs(['super_role'])
+    expect(screen.queryByTestId('assistant-examples')).toBeNull()
   })
 })
 

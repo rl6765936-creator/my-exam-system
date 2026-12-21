@@ -78,6 +78,15 @@ ACTIONS: dict[str, str] = {
     "navigate": "מעבר לאחד הדפים ברשימה",
 }
 
+# מה אפשר לבקש – להודעה כשהבקשה לא מתאימה לאף פעולה (או כשהמשפט ריק)
+CAN_DO: dict[str, str] = {
+    "create_event": "לפתוח טופס מבחן ממולא",
+    "find_student": "לחפש תלמידה",
+    "check_debts": "לבדוק חובות השלמה",
+    "navigate": "לעבור לדפים במערכת",
+}
+NOT_UNDERSTOOD = "לא הבנתי מה לעשות. אפשר לכתוב, למשל: לקבוע מבחן בתנ\"ך ביום שלישי בעשר."
+
 # שמות השדות לשורת הסיכום (filled / missing)
 LABELS = {
     "type": "סוג", "subject": "מקצוע", "title": "שם", "group": "קבוצה", "date": "תאריך", "time": "שעה",
@@ -128,6 +137,15 @@ def allowed_actions(user: User) -> list[str]:
     if allowed_pages(user):
         out.append("navigate")
     return out
+
+
+def cannot_help(actions: list[str]) -> str:
+    """"על זה אני לא יכולה לעזור. אני יכולה X, Y, וZ." – רק הפעולות שמותרות למשתמשת."""
+    items = [CAN_DO[a] for a in actions]
+    if not items:
+        return NOT_UNDERSTOOD
+    can = items[0] if len(items) == 1 else ", ".join(items[:-1]) + ", ו" + items[-1]
+    return f"על זה אני לא יכולה לעזור. אני יכולה {can}."
 
 
 # ---------- מה נשלח ל-AI ----------
@@ -446,7 +464,7 @@ def interpret(db: Session, user: User, text: str) -> dict[str, Any]:
     text = " ".join(str(text or "").split())[:MAX_TEXT]
     actions = allowed_actions(user)
     if not text or not actions:
-        return Result("none", None, "לא הבנתי מה לעשות. אפשר לכתוב, למשל: לקבוע מבחן בתנ\"ך ביום שלישי בעשר.").out()
+        return Result("none", None, cannot_help(actions)).out()
     masked, numbers = mask_numbers(text)
     pages = allowed_pages(user)
     try:
@@ -456,8 +474,8 @@ def interpret(db: Session, user: User, text: str) -> dict[str, Any]:
     action = answer.get("action")
     if action not in actions:
         # גם אם ה-AI החזיר פעולה שלא נשלחה לו: ההרשאה נבדקת כאן, בשרת
-        msg = ("הפעולה הזו לא זמינה לך." if action in ACTIONS
-               else "לא הבנתי מה לעשות. אפשר לכתוב, למשל: לקבוע מבחן בתנ\"ך ביום שלישי בעשר.")
+        # none (או ערך לא מוכר) – מה כן אפשר לבקש
+        msg = "הפעולה הזו לא זמינה לך." if action in ACTIONS else cannot_help(actions)
         return Result("none", None, msg).out()
     if action == "create_event":
         return _create_event(db, user, answer, numbers).out()

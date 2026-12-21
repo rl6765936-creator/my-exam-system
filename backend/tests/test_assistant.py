@@ -108,6 +108,27 @@ def test_forbidden_action_from_ai_is_refused(client, as_, fake):
     assert res["action"] == "none" and res["link"] is None and res["prefill"] is None
 
 
+CAN_COORD = ("על זה אני לא יכולה לעזור. אני יכולה לפתוח טופס מבחן ממולא, לחפש תלמידה, לבדוק חובות השלמה, "
+             "ולעבור לדפים במערכת.")
+CAN_SEC = "על זה אני לא יכולה לעזור. אני יכולה לפתוח טופס מבחן ממולא, לחפש תלמידה, ולעבור לדפים במערכת."
+
+
+@pytest.mark.parametrize(("who", "expected"), [(COORD, CAN_COORD), (SEC, CAN_SEC)])
+def test_none_lists_only_allowed_actions(client, as_, fake, who, expected):
+    """בקשה שלא מתאימה לאף פעולה, וגם משפט ריק: מה כן אפשר – רק הפעולות שמותרות לה (מזכירה – בלי חובות)."""
+    fake(action="none")
+    res = _ask(client, as_, who, "מה מזג האוויר")
+    assert res["action"] == "none" and res["link"] is None and res["message"] == expected
+    sent = len(Fake.sent)
+    assert _ask(client, as_, who, "   ")["message"] == expected
+    assert len(Fake.sent) == sent  # משפט ריק לא נשלח ל-AI
+
+
+def test_forbidden_action_message_unchanged(client, as_, fake):
+    fake(action="check_debts", national_id="[מספר1]")
+    assert _ask(client, as_, SEC, "חובות של 123456789")["message"] == "הפעולה הזו לא זמינה לך."
+
+
 def test_page_not_allowed(client, as_, fake):
     fake(action="navigate", page="/admin/settings")
     res = _ask(client, as_, COORD, "הגדרות מערכת")
