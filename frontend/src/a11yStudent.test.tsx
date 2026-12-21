@@ -61,7 +61,7 @@ describe('א. בקשת דחייה בחלונית: פוקוס והודעה', () =
     mount(<Modal title="פרטי מבחן" onClose={() => {}}><PostponeBox eventId={1} reasons={['מחלה', 'אחר']} reload={() => {}}
       state={{ show_button: true, can_submit: true, deadline_passed: false, request: null }} /></Modal>)
     fireEvent.click(screen.getByRole('button', { name: 'בקשת דחייה' }))
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'מחלה' } })
+    fireEvent.click(screen.getByRole('button', { name: 'מחלה' }))
     const send = screen.getByRole('button', { name: 'שליחה' })
     send.focus()
     fireEvent.click(send)

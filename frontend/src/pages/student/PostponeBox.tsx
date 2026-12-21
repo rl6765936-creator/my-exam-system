@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { post } from '../../api'
 import { short } from '../../dates'
 import { T } from '../../texts'
-import { Field, useAct } from '../../ui'
+import { useAct } from '../../ui'
+import '../../design-postpone.css'
 
 const X = T.postponements
 
@@ -26,6 +27,7 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
   reload: () => void
 }) {
   const act = useAct()
+  const labelId = useId()
   const [asking, setAsking] = useState(false)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
@@ -41,54 +43,63 @@ export function PostponeBox({ eventId, state, reasons, reload }: {
   }, [focusTo, msg, asking, state.request?.status])
   const r = state.request
   const tone = r?.status === 'approved' ? 'ok' : r?.status === 'rejected' ? 'bad' : ''
-  const valid = (!!reason && reason !== X.other) || !!text.trim()
+  const isOther = reason === X.other
+  // טקסט חופשי נשלח רק כשנבחרה "אחר" (בלבד הוא מספיק, כמו קודם)
+  const freeText = isOther ? text.trim() : ''
+  const valid = (!!reason && !isOther) || !!freeText
   return (
-    <div style={{ borderTop: '2px solid var(--ink)', paddingTop: 12 }}>
+    <div className="pp-box">
       {r && r.status !== 'cancelled' ? (
-        <div className={'note ' + tone}>
+        <div className={'d-note pp-note ' + tone}>
           <b>{X.status[r.status] ?? r.status}</b> ({X.reasonLabel}: {r.reason}{r.reason_text ? `, ${r.reason_text}` : ''})
           {r.decision_note && <div>{r.decision_note}</div>}
           {r.status === 'pending' && (
-            <div style={{ marginTop: 6 }}>
+            <div>
               <div>{X.waiting}</div>
-              <button className="btn sm" style={{ marginTop: 6 }} onClick={async () => { if (await act(() => post(`/me/postpone/${r.id}/cancel`), X.cancelled)) { setFocusTo('button'); reload() } }}>{X.cancelRequest}</button>
+              <button className="d-link" onClick={async () => { if (await act(() => post(`/me/postpone/${r.id}/cancel`), X.cancelled)) { setFocusTo('button'); reload() } }}>{X.cancelRequest}</button>
             </div>
           )}
-          {r.status === 'approved' && <div style={{ marginTop: 6 }}><Link to="/me/makeups">{X.toMakeup}</Link></div>}
+          {r.status === 'approved' && <div><Link className="d-link" to="/me/makeups">{X.toMakeup}</Link></div>}
         </div>
       ) : state.moved_to_makeup ? (
-        <div className="note">
+        <div className="d-note pp-note">
           <b>{X.movedToMakeup}</b>
-          <div style={{ marginTop: 6 }}><Link to="/me/makeups">{X.toMakeup}</Link></div>
+          <div><Link className="d-link" to="/me/makeups">{X.toMakeup}</Link></div>
         </div>
       ) : state.show_button && (
         !asking ? (
           <>
-            <button ref={btnRef} className="btn mark" disabled={!state.can_submit} onClick={() => setAsking(true)}>{X.button}</button>
-            {state.deadline_passed && state.deadline && <div className="faint">{X.deadline(short(state.deadline))}</div>}
+            <button ref={btnRef} className="d-btn d-btn-yellow pp-open" disabled={!state.can_submit} onClick={() => setAsking(true)}>{X.button}</button>
+            {state.deadline_passed && state.deadline && <div className="pp-hint">{X.deadline(short(state.deadline))}</div>}
           </>
         ) : (
-          <div className="stack-sm">
-            <Field label={X.reasonLabel}>
-              <select autoFocus value={reason} onChange={(x) => setReason(x.target.value)}>
-                <option value="">{X.pick}</option>
-                {reasons.map((o) => <option key={o}>{o}</option>)}
-              </select>
-            </Field>
-            <Field label={X.freeText}><textarea value={text} onChange={(x) => setText(x.target.value)} /></Field>
-            <div className="row">
-              <button className="btn primary" disabled={!valid} onClick={async () => {
-                const res = await act(() => post('/me/postpone', { event_id: eventId, reason: reason || null, reason_text: text.trim() || null }))
+          <div className="pp-form">
+            <div id={labelId} className="pp-label">{X.reasonLabel}</div>
+            <div className="pp-chips" role="group" aria-labelledby={labelId}>
+              {reasons.map((o, i) => (
+                <button key={o} type="button" autoFocus={i === 0} aria-pressed={reason === o}
+                  className={'d-chip' + (reason === o ? ' d-chip-on' : '')} onClick={() => setReason(o)}>{o}</button>
+              ))}
+            </div>
+            {isOther && (
+              <label className="pp-free">
+                <span>{X.freeText}</span>
+                <textarea className="d-field" value={text} onChange={(x) => setText(x.target.value)} />
+              </label>
+            )}
+            <div className="pp-actions">
+              <button className="d-btn" disabled={!valid} onClick={async () => {
+                const res = await act(() => post('/me/postpone', { event_id: eventId, reason: reason || null, reason_text: freeText || null }))
                 if (res) { setAsking(false); setMsg(res.message); setFocusTo('msg'); reload() }
               }}>{X.send}</button>
-              <button className="btn ghost" onClick={() => { setAsking(false); setFocusTo('button') }}>{X.cancel}</button>
+              <button className="d-link" onClick={() => { setAsking(false); setFocusTo('button') }}>{X.cancel}</button>
             </div>
           </div>
         )
       )}
       {/* אזור חי קבוע, כדי שקורא המסך יכריז על ההודעה מהשרת (FIX72) */}
       <div role="status">
-        {msg && <div ref={msgRef} tabIndex={-1} className="note" style={{ marginTop: 8 }}>{msg}</div>}
+        {msg && <div ref={msgRef} tabIndex={-1} className="d-note pp-note">{msg}</div>}
       </div>
     </div>
   )

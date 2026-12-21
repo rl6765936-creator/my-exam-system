@@ -30,7 +30,7 @@ describe('בקשת דחייה בחלונית המבחן', () => {
     fireEvent.click(screen.getByRole('button', { name: X.button }))
     const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'מחלה' } })
+    fireEvent.click(screen.getByRole('button', { name: 'מחלה' }))
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
     await waitFor(() => expect(reload).toHaveBeenCalled())
@@ -43,7 +43,7 @@ describe('בקשת דחייה בחלונית המבחן', () => {
     setup(free)
     fireEvent.click(screen.getByRole('button', { name: X.button }))
     const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'אחר' } })
+    fireEvent.click(screen.getByRole('button', { name: 'אחר' }))
     expect(send.disabled).toBe(true)
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'נסיעה משפחתית' } })
     expect(send.disabled).toBe(false)
