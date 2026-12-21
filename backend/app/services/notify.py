@@ -110,10 +110,14 @@ class SmtpEmail(EmailProvider):
 
     def send(self, to, subject, html, text):
         msg = self.build_message(to, subject, html, text)
+        # שם ה-EHLO נקבע מדומיין השולח ולא משם המחשב: שם מחשב בעברית שובר את smtplib (idna) ב-Windows
+        helo = (settings.smtp_from.rpartition("@")[2].strip(" >") or "localhost")
+        if not helo.isascii():
+            helo = "localhost"
         if settings.smtp_ssl:
-            conn = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout)
+            conn = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout, local_hostname=helo)
         else:
-            conn = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout)
+            conn = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout, local_hostname=helo)
         with conn as s:
             if not settings.smtp_ssl and settings.smtp_starttls:
                 s.starttls()

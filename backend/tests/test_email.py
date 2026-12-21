@@ -149,8 +149,8 @@ def test_deployment_requires_real_smtp_from():
 class FakeSMTP:
     instances: list = []
 
-    def __init__(self, host, port, timeout=None):
-        self.host, self.port, self.timeout = host, port, timeout
+    def __init__(self, host, port, timeout=None, local_hostname=None):
+        self.host, self.port, self.timeout, self.local_hostname = host, port, timeout, local_hostname
         self.calls, self.messages = [], []
         FakeSMTP.instances.append(self)
 
@@ -327,3 +327,10 @@ def test_smtp_env_vars_are_read(monkeypatch):
     assert (s.email_backend, s.smtp_host, s.smtp_port, s.smtp_user, s.smtp_password, s.smtp_from) == \
         ("smtp", "smtp-relay.brevo.com", 587, "u", "k", "a@b.org")
     assert s.smtp_starttls and not s.smtp_ssl
+
+
+def test_helo_name_comes_from_sender_domain_not_machine_name(fake_smtp, monkeypatch):
+    """שם מחשב בעברית שבר את smtplib (idna) ב-Windows: שם ה-EHLO נקבע מדומיין השולח."""
+    _brevo(monkeypatch)
+    SmtpEmail().send("a@example.org", "x", "<p>x</p>", "x")
+    assert fake_smtp.instances[-1].local_hostname == "school.org.il"
