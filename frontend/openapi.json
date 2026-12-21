@@ -1114,6 +1114,30 @@
         "title": "DateIn",
         "type": "object"
       },
+      "DayPrintIn": {
+        "description": "אילו חלקים להדפיס. ברירת מחדל: כולם.",
+        "properties": {
+          "parts": {
+            "default": [
+              "attendance",
+              "signs",
+              "labels"
+            ],
+            "items": {
+              "enum": [
+                "attendance",
+                "signs",
+                "labels"
+              ],
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "title": "DayPrintIn",
+        "type": "object"
+      },
       "DayType": {
         "enum": [
           "holiday",
@@ -8923,6 +8947,99 @@
           }
         ],
         "summary": "Comment Session"
+      }
+    },
+    "/api/makeup-sessions/{sid}/day-print": {
+      "get": {
+        "operationId": "day_print_status_api_makeup_sessions__sid__day_print_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Day Print Status"
+      },
+      "post": {
+        "description": "הפקת קובץ PDF אחד ליום ההשלמה, כמשימת רקע `pdf.day_print`: רשימת נוכחות לכל כיתה, שלט לדלת לכל כיתה\nודף מדבקות שמות (3×8). החזרה מיידית; `GET .../day-print` מראה מתי מוכן, וההורדה דרך `/files/{id}/url`.\nבקשה חוזרת כשהפקה עם אותם חלקים עוד רצה לא נכנסת שוב לתור. אין חלקים שנבחרו: 400.",
+        "operationId": "request_day_print_api_makeup_sessions__sid__day_print_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayPrintIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Day Print"
       }
     },
     "/api/makeup-sessions/{sid}/examinees.xlsx": {
