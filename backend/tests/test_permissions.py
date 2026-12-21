@@ -24,6 +24,8 @@ MATRIX = [
     ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
     # R2 (#241): מה שהמזכירה רשאית לאשר בשם מרכזת. תפקיד-על לבדו (leah) אינו מזכירה
     ("/api/makeup-requests/on-behalf", {SEC, SUPER}),
+    # U9 (#448): POST /api/postpone/bulk-decide, POST /api/duties/bulk-assign ו-partial ב-POST /api/makeup-requests/eligibility
+    # נבדקות לכל תפקיד ב-test_bulk_actions.py
     # R2 (#241): POST /api/postpone/{id}/decide, POST /api/makeup-requests/eligibility, POST .../changes/{id}/decide
     # ו-POST /api/me/coordinator-settings/onboarding נבדקות לכל תפקיד ב-test_secretary_on_behalf.py
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
@@ -73,7 +75,10 @@ MATRIX = [
     # המזכירות שלי (U5, #412): רק המרכזת עצמה. PUT /api/me/secretaries ו-PUT /api/admin/users/{id}/secretaries
     # (תפקיד-על) נבדקות לכל תפקיד ב-test_secretary_assignment.py
     ("/api/me/secretaries", {COORD, KODESH}),
-    ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
+    ("/api/me/subject-messages", {STUDENT}),
+    # הודעה לכל הכיתה (U10, #449): כל הצוות. POST, /preview ו-/{id} נבדקים לכל תפקיד ב-test_class_messages.py
+    ("/api/class-messages", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/class-messages/options", {COORD, KODESH, SEC, SUPER, MGMT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
     # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
     ("/api/home/coordinator", {COORD, KODESH}),
     ("/api/home/secretary", {SEC, SUPER}),

@@ -411,6 +411,81 @@
         "title": "Body_upload_form_api_events__eid__makeup_form_post",
         "type": "object"
       },
+      "BulkAssignIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ids",
+          "slot_id"
+        ],
+        "title": "BulkAssignIn",
+        "type": "object"
+      },
+      "BulkDecideIn": {
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "approve",
+          "ids"
+        ],
+        "title": "BulkDecideIn",
+        "type": "object"
+      },
       "CentralEventOut": {
         "properties": {
           "blocked_after": {
@@ -971,6 +1046,65 @@
         "title": "CheckIn",
         "type": "object"
       },
+      "ClassMessageIn": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "call": {
+            "default": false,
+            "title": "Call",
+            "type": "boolean"
+          },
+          "call_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Text"
+          },
+          "email": {
+            "default": false,
+            "title": "Email",
+            "type": "boolean"
+          },
+          "student_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Student Ids",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetIn"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ClassMessageIn",
+        "type": "object"
+      },
       "CloseIn": {
         "description": "סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב\"אחר\", לא חובה בפטור ובעבודה חלופית). החלטה 304.",
         "properties": {
@@ -1282,6 +1416,11 @@
               }
             ],
             "title": "Note"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
           },
           "show_note_to_student": {
             "default": false,
@@ -2411,6 +2550,26 @@
         "title": "ReasonIn",
         "type": "object"
       },
+      "RecipientsIn": {
+        "properties": {
+          "student_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Student Ids",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetIn"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "title": "RecipientsIn",
+        "type": "object"
+      },
       "RegisterIn": {
         "properties": {
           "request_id": {
@@ -3190,6 +3349,30 @@
           "name"
         ],
         "title": "SubjectIn",
+        "type": "object"
+      },
+      "TargetIn": {
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "group_type": {
+            "title": "Group Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_type"
+        ],
+        "title": "TargetIn",
         "type": "object"
       },
       "TransferIn": {
@@ -5117,6 +5300,209 @@
         "summary": "Keep Clash"
       }
     },
+    "/api/class-messages": {
+      "get": {
+        "description": "ההודעות ששלחתי, מהחדשה לישנה, עם כמה ראו.",
+        "operationId": "my_class_messages_api_class_messages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Class Messages",
+        "tags": [
+          "class-messages"
+        ]
+      },
+      "post": {
+        "operationId": "send_class_message_api_class_messages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassMessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send Class Message",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
+    "/api/class-messages/options": {
+      "get": {
+        "description": "הקבוצות שאפשר לשלוח אליהן, עם מספר התלמידות, ואורך הצינתוק המרבי.",
+        "operationId": "class_message_options_api_class_messages_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Class Message Options",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
+    "/api/class-messages/preview": {
+      "post": {
+        "description": "\"ההודעה תישלח ל-47 תלמידות\": כמה תלמידות יקבלו, בלי כפילויות. בודקת הרשאה כמו השליחה, ולא שומרת כלום.",
+        "operationId": "class_message_preview_api_class_messages_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Class Message Preview",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
+    "/api/class-messages/{mid}": {
+      "get": {
+        "description": "הודעה אחת: מי ראתה ומי עוד לא. השולחת, או מזכירה ותפקיד-על.",
+        "operationId": "class_message_detail_api_class_messages__mid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Class Message Detail",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
     "/api/conflicts/check": {
       "post": {
         "description": "בדיקת התנגשויות ועומס לאירוע מוצע, בלי לשמור דבר.",
@@ -5651,6 +6037,48 @@
           }
         ],
         "summary": "Demo Run Daily"
+      }
+    },
+    "/api/duties/bulk-assign": {
+      "post": {
+        "description": "שיבוץ של כל החובות הנבחרות ליום השלמה אחד. התשובה: done, failed, ולכל חובה ok, result והסיבה.",
+        "operationId": "duties_bulk_assign_api_duties_bulk_assign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkAssignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Duties Bulk Assign"
       }
     },
     "/api/duties/{did}/close": {
@@ -8660,7 +9088,7 @@
         "summary": "Eligibility Queue"
       },
       "post": {
-        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.",
+        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.\npartial (U9, #448): כל בקשה בעסקה משלה, עד bulk.LIMIT בקשות, והתשובה – סיכום (done, failed, results).",
         "operationId": "eligibility_decide_api_makeup_requests_eligibility_post",
         "requestBody": {
           "content": {
@@ -10898,6 +11326,48 @@
           }
         ],
         "summary": "Postpone List"
+      }
+    },
+    "/api/postpone/bulk-decide": {
+      "post": {
+        "description": "U9 (#448): אישור או דחייה של כל הנבחרות (בדחייה – נימוק אחד לכולן). כל בקשה עוברת את ההחלטה הבודדת,\nבעסקה משלה: כשל באחת לא מבטל את האחרות. התשובה: done, failed, ולכל בקשה ok והסיבה.",
+        "operationId": "bulk_decide_api_postpone_bulk_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDecideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bulk Decide"
       }
     },
     "/api/postpone/{rid}/decide": {

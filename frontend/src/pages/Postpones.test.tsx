@@ -109,4 +109,24 @@ describe('בקשות דחייה אצל המרכזת (תיבה)', () => {
     render(<QueryClientProvider client={qc}><MemoryRouter><ToastProvider><Postpones /></ToastProvider></MemoryRouter></QueryClientProvider>)
     expect(await screen.findByText(X.emptyAllTitle)).toBeTruthy()
   })
+
+  it('פעולה על הנבחרות: רק ממתינות נבחרות, דחייה עם נימוק אחד, וסיכום (U9)', async () => {
+    const fetchMock = setup()
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => (init?.method === 'POST'
+      ? json({ done: 0, failed: 1, results: [{ id: 1, ok: false, reason: 'כבר טופלה' }] }) : json(ROWS)))
+    await screen.findAllByText('רחל לוי')
+    // רק לבקשה הממתינה יש תיבת בחירה
+    expect(screen.getByLabelText(T.bulk.select('רחל לוי'))).toBeTruthy()
+    expect(screen.queryByLabelText(T.bulk.select('שרה כהן'))).toBeNull()
+    fireEvent.click(screen.getByLabelText(T.bulk.selectAll))
+    fireEvent.click(screen.getByRole('button', { name: T.bulk.reject }))
+    fireEvent.change(screen.getByLabelText(T.bulk.rejectReason), { target: { value: 'לא מוצדק' } })
+    fireEvent.click(screen.getAllByRole('button', { name: T.bulk.rejectSend }).at(-1)!)
+    expect(await screen.findByText(T.bulk.rejected(0, 1))).toBeTruthy()
+    const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!
+    expect(String(call[0])).toContain('/postpone/bulk-decide')
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ approve: false, note: 'לא מוצדק', ids: [1, 4] })
+    expect(screen.getByText(/כבר טופלה/)).toBeTruthy()
+  })
 })
+

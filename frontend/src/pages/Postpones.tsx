@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { post } from '../api'
+import { errorText, post } from '../api'
+import { BulkBar, BulkSummary, SelectAllBox, SelectBox, runBulk, useSelection, type BulkSummaryData } from '../components/BulkActions'
 import { HDate } from '../components/HDate'
 import { Chip, DefList, Dot, PagedItems, StaffEmpty, type Tone } from '../components/StaffUI'
 import { greg } from '../dates'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { PostponeDetailsView } from './student/PostponeFields'
-import { Loading, useAct, useOnce } from '../ui'
+import { Loading, ReasonBox, useAct, useOnce, useToast } from '../ui'
 
 const X = T.postponements
+const B = T.bulk
 
 type Row = {
   id: number; student: string; event: string; event_id: number; event_date: string; reason: string; reason_text?: string | null
@@ -34,6 +36,25 @@ export default function Postpones() {
     if (ok) reload()
     return ok
   }))
+  // U9 (#448): אישור או דחייה של כל הנבחרות. רק בקשות ממתינות נבחרות; כל אחת עוברת את ההחלטה הבודדת בשרת
+  const toast = useToast()
+  const bulkRows = (data || []).filter((r) => r.status === 'pending' && (r.can_decide !== false || r.secretary_can_approve))
+  const pendingIds = bulkRows.map((r) => r.id)
+  const bsel = useSelection(pendingIds)
+  const canReject = bulkRows.some((r) => bsel.has(r.id) && r.can_decide !== false)
+  const [bulkRej, setBulkRej] = useState(false)
+  const [summary, setSummary] = useState<{ data: BulkSummaryData; approve: boolean } | null>(null)
+  const decideSelected = (approve: boolean, note?: string) => once(async () => {
+    try {
+      const res = await runBulk('/postpone/bulk-decide', bsel.ids, { approve, note })
+      setBulkRej(false)
+      setSummary({ data: res, approve })
+      bsel.clear()
+      reload()
+    } catch (e) {
+      toast(errorText(e), true)
+    }
+  })
   if (!data) return <Loading error={error} />
 
   const pending = data.filter((r) => r.status === 'pending')
@@ -64,9 +85,11 @@ export default function Postpones() {
           <button type="button" className={'st-filter' + (filter === 'pending' ? ' st-filter-on' : '')} aria-pressed={filter === 'pending'} onClick={() => setFilter('pending')}>{X.filterPending} ({pending.length})</button>
           <button type="button" className={'st-filter' + (filter === 'done' ? ' st-filter-on' : '')} aria-pressed={filter === 'done'} onClick={() => setFilter('done')}>{X.filterDone} ({data.length - pending.length})</button>
         </div>
+        {filter === 'pending' && pendingIds.length > 0 && <label className="st-item-all"><SelectAllBox sel={bsel} ids={pendingIds} /> {B.selectAll}</label>}
         {!shown.length && <div className="st-list-empty">{filter === 'pending' ? X.emptyPendingTitle : X.emptyDoneTitle}</div>}
         <PagedItems items={shown} resetKey={filter} render={(r) => (
-            <li key={r.id}>
+            <li key={r.id} className={pendingIds.includes(r.id) ? 'st-item-sel' : undefined}>
+              {pendingIds.includes(r.id) && <SelectBox sel={bsel} id={r.id} name={r.student} />}
               <button type="button" className={'st-item' + (sel?.id === r.id ? ' st-item-on' : '')} aria-current={sel?.id === r.id ? 'true' : undefined} data-testid={`pp-item-${r.id}`} onClick={() => setSelId(r.id)}>
                 <span>
                   <span className="st-item-name">{r.student}</span>
@@ -95,6 +118,20 @@ export default function Postpones() {
               }} />
           : <StaffEmpty title={filter === 'pending' ? X.emptyPendingTitle : X.emptyDoneTitle}>{filter === 'pending' ? X.emptyPendingBody : null}</StaffEmpty>}
       </section>
+      <BulkBar sel={bsel} matching={pendingIds} busy={busy}>
+        {bulkRej ? (
+          <ReasonBox label={B.rejectReason} danger sendText={B.rejectSend} onCancel={() => setBulkRej(false)} onSend={(t) => decideSelected(false, t)} />
+        ) : (
+          <>
+            <button className="btn sm primary" onClick={() => decideSelected(true)}>{B.approve}</button>
+            {canReject && <button className="btn sm" onClick={() => setBulkRej(true)}>{B.reject}</button>}
+          </>
+        )}
+      </BulkBar>
+      {summary && (
+        <BulkSummary summary={summary.data} line={summary.approve ? B.approved : B.rejected}
+          names={Object.fromEntries((data || []).map((r) => [r.id, r.student]))} onClose={() => setSummary(null)} />
+      )}
     </div>
   )
 }
