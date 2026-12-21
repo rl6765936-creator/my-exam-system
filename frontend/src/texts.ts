@@ -1076,6 +1076,7 @@ export const T = {
   // מסך הבית של המרכזת (CoordinatorHome)
   coordinatorHome: {
     tiles: { pending: 'ממתינות לטיפול', urgent: 'דחופות', upcoming: 'מבחנים קרובים', updates: 'עדכונים חדשים' },
+    open: 'פתיחה',
     cols: { request: 'בקשה', type: 'סוג', due: 'מועד' },
     typeLabels: {
       approval: 'אישור התנגשות', postpone: 'בקשת דחייה', eligibility: 'בקשות השלמה',
@@ -1100,7 +1101,7 @@ export const T = {
     countersTitle: 'תמונת מצב',
     noTasks: 'אין כרגע משימות שמחכות לך',
     // לוח המחוונים במסך הבית
-    welcome: (name?: string) => (name ? `ברוכה הבאה, ${name}` : 'ברוכה הבאה'),
+    welcome: (name?: string) => (name ? `שלום המורה ${name}` : 'שלום המורה'),
     waitingPrefix: 'מחכים לטיפולך',
     waitingItems: 'פריטים',
     waitingOfThem: ', מתוכם',
@@ -1113,7 +1114,7 @@ export const T = {
     quickBoard: 'לוח מרכזי',
     openAllActions: 'לטיפול בכל הבקשות',
     hideAllActions: 'הסתרה',
-    upcomingTitle: 'האירועים הקרובים',
+    upcomingTitle: 'השבוע שלי',
     noUpcoming: 'אין אירועים בימים הקרובים',
     toFullBoard: 'ללוח המלא ←',
     statusUrgent: (n: number) => `${n} פריטים דחופים`,
