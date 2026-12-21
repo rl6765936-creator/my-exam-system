@@ -1583,4 +1583,20 @@ export const T = {
     openDebts: (n: number) => (n === 1 ? 'חובה אחת' : `${n} חובות`),
     removedBy: (n: string) => `הוסרה על ידי ${n}`,
   },
+  // STAFF-makeups: מועדי השלמה, חיפוש לפי ת"ז, זכאות, ההגדרות שלי (עיצוב "תיבה")
+  staffMakeups: {
+    slotsTiles: { count: 'מועדים ברשימה', placed: 'משובצות', waiting: 'ממתינות לאישור' },
+    slotsCols: { date: 'תאריך', time: 'שעה', content: 'מקצועות ומבחנים', status: 'מצב', placed: 'משובצות', waiting: 'ממתינות' },
+    slotsList: 'רשימת מועדי השלמה',
+    slotsFilters: 'סינון המועדים',
+    slotsEmptyTitle: 'אין מועדים בסינון הזה',
+    slotsEmptyBody: 'אפשר לשנות את הסינון או לבחור "הכול".',
+    slotBack: 'חזרה לרשימת המועדים',
+    slotExaminees: 'הנבחנות במועד',
+    eligTiles: { waiting: 'ממתינות לאישורך', overdue: 'עם תזכורת' },
+    eligListLabel: 'בקשות ממתינות לזכאות',
+    lookupCard: 'חיפוש לפי תעודת זהות',
+    lookupResult: 'תוצאות החיפוש',
+    settingsGroups: 'קבוצות ההגדרות',
+  },
 } as const
