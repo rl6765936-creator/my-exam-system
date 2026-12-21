@@ -411,6 +411,81 @@
         "title": "Body_upload_form_api_events__eid__makeup_form_post",
         "type": "object"
       },
+      "BulkAssignIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ids",
+          "slot_id"
+        ],
+        "title": "BulkAssignIn",
+        "type": "object"
+      },
+      "BulkDecideIn": {
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "approve",
+          "ids"
+        ],
+        "title": "BulkDecideIn",
+        "type": "object"
+      },
       "CentralEventOut": {
         "properties": {
           "blocked_after": {
@@ -1282,6 +1357,11 @@
               }
             ],
             "title": "Note"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
           },
           "show_note_to_student": {
             "default": false,
@@ -5653,6 +5733,48 @@
         "summary": "Demo Run Daily"
       }
     },
+    "/api/duties/bulk-assign": {
+      "post": {
+        "description": "שיבוץ של כל החובות הנבחרות ליום השלמה אחד. התשובה: done, failed, ולכל חובה ok, result והסיבה.",
+        "operationId": "duties_bulk_assign_api_duties_bulk_assign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkAssignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Duties Bulk Assign"
+      }
+    },
     "/api/duties/{did}/close": {
       "post": {
         "description": "רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2).",
@@ -8660,7 +8782,7 @@
         "summary": "Eligibility Queue"
       },
       "post": {
-        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.",
+        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.\npartial (U9, #448): כל בקשה בעסקה משלה, עד bulk.LIMIT בקשות, והתשובה – סיכום (done, failed, results).",
         "operationId": "eligibility_decide_api_makeup_requests_eligibility_post",
         "requestBody": {
           "content": {
@@ -10898,6 +11020,48 @@
           }
         ],
         "summary": "Postpone List"
+      }
+    },
+    "/api/postpone/bulk-decide": {
+      "post": {
+        "description": "U9 (#448): אישור או דחייה של כל הנבחרות (בדחייה – נימוק אחד לכולן). כל בקשה עוברת את ההחלטה הבודדת,\nבעסקה משלה: כשל באחת לא מבטל את האחרות. התשובה: done, failed, ולכל בקשה ok והסיבה.",
+        "operationId": "bulk_decide_api_postpone_bulk_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDecideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bulk Decide"
       }
     },
     "/api/postpone/{rid}/decide": {

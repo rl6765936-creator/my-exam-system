@@ -426,3 +426,9 @@ button.st-pipe-btn:hover .st-pipe-n { border-color: var(--d-blue); }
 /* חיפוש מהיר (Ctrl+K) בסרגל הצד, מתחת לשם המערכת */
 .staff-ui .d-search { padding: 0 4px 12px; }
 .staff-ui .d-search .qs-trigger { width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); color: var(--d-text-2); font: inherit; font-size: 14px; }
+
+/* U9: תיבות בחירה ברשימת בקשות הדחייה */
+.st-item-sel { display: flex; align-items: flex-start; border-top: 1px solid #EEF1F7; padding-inline-start: 28px; }
+.st-item-sel > .st-item { border-top: 0; padding-inline-start: 12px; }
+.st-item-sel > .bulk-check { margin-top: 18px; }
+.st-item-all { display: flex; align-items: center; gap: 8px; padding: 8px 28px; font-size: 13px; color: var(--d-text-3); }

@@ -786,6 +786,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/duties/bulk-assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duties Bulk Assign
+         * @description שיבוץ של כל החובות הנבחרות ליום השלמה אחד. התשובה: done, failed, ולכל חובה ok, result והסיבה.
+         */
+        post: operations["duties_bulk_assign_api_duties_bulk_assign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/duties/{did}/close": {
         parameters: {
             query?: never;
@@ -1934,6 +1954,7 @@ export interface paths {
          * Eligibility Decide
          * @description אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).
          *     מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.
+         *     partial (U9, #448): כל בקשה בעסקה משלה, עד bulk.LIMIT בקשות, והתשובה – סיכום (done, failed, results).
          */
         post: operations["eligibility_decide_api_makeup_requests_eligibility_post"];
         delete?: never;
@@ -2791,6 +2812,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/postpone/bulk-decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Decide
+         * @description U9 (#448): אישור או דחייה של כל הנבחרות (בדחייה – נימוק אחד לכולן). כל בקשה עוברת את ההחלטה הבודדת,
+         *     בעסקה משלה: כשל באחת לא מבטל את האחרות. התשובה: done, failed, ולכל בקשה ok והסיבה.
+         */
+        post: operations["bulk_decide_api_postpone_bulk_decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/postpone/{rid}/decide": {
         parameters: {
             query?: never;
@@ -3378,6 +3420,26 @@ export interface components {
              */
             file: string;
         };
+        /** BulkAssignIn */
+        BulkAssignIn: {
+            /** Ids */
+            ids: number[];
+            /** Reason */
+            reason?: string | null;
+            /** Reason Text */
+            reason_text?: string | null;
+            /** Slot Id */
+            slot_id: number;
+        };
+        /** BulkDecideIn */
+        BulkDecideIn: {
+            /** Approve */
+            approve: boolean;
+            /** Ids */
+            ids: number[];
+            /** Note */
+            note?: string | null;
+        };
         /** CentralEventOut */
         CentralEventOut: {
             /** Blocked After */
@@ -3724,6 +3786,11 @@ export interface components {
             ids: number[];
             /** Note */
             note?: string | null;
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
             /**
              * Show Note To Student
              * @default false
@@ -5947,6 +6014,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    duties_bulk_assign_api_duties_bulk_assign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkAssignIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -9721,6 +9821,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    bulk_decide_api_postpone_bulk_decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDecideIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

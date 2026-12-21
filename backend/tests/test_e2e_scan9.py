@@ -879,7 +879,7 @@ def test_s9_makeup_session_moved_then_cancelled(client, as_, db):
 # ================= תרחיש 10: תיקון נוכחות אחרי שיבוץ להשלמה =================
 
 def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
-    from app.models import VoiceCall
+    from app.models import VoiceCallItem, VoiceCallStatus
     sd = SchoolDays(db)
     D = quiet_day(db, 140)
     hm, hs = as_("miriam"), as_("sara")
@@ -900,7 +900,12 @@ def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
         (card,) = [c for c in ok(client.get("/api/me/duties", headers=ha))["cards"] if c["id"] == card["id"]]
         assert card["status"] == "placed", card
         db.expire_all()
-        vc_before = [(v.id, v.status) for v in db.query(VoiceCall).all() if getattr(v, "student_id", None) == a.id]
+        # רק הצינתוקים של הבקשה הזאת: לתלמידה יכול להיות צינתוק מתוכנן אחר (מנתוני הדמו או מבדיקה קודמת) שלא
+        # קשור לתיקון, ובגללו הבדיקה נכשלה לפעמים עם [(7, planned), (20, cancelled)]
+        def my_calls():
+            return [(i.call.id, i.call.status, i.cancelled) for i in
+                    db.query(VoiceCallItem).filter_by(request_id=out["request_id"]).order_by(VoiceCallItem.id).all()]
+        vc_before = my_calls()
         print("VOICE BEFORE", vc_before)
         # המזכירה מתקנת: היא דווקא נכחה
         view = ok(client.get(f"/api/events/{X}/results", headers=hs))
@@ -913,9 +918,10 @@ def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
         assert a.full_name not in {e["student"] for e in full["examinees"]}, full["examinees"]
         assert full["count"] == 0, full["count"]
         db.expire_all()
-        vc_after = [(v.id, v.status) for v in db.query(VoiceCall).all() if getattr(v, "student_id", None) == a.id]
+        vc_after = my_calls()
         print("VOICE AFTER", vc_after)
-        assert all(str(st) in ("cancelled", "VoiceCallStatus.cancelled", "canceled") for _, st in vc_after) or not vc_after, vc_after
+        # הפריט של הבקשה בוטל (או שכל השיחה בוטלה)
+        assert all(cancelled or st == VoiceCallStatus.cancelled for _, st, cancelled in vc_after), vc_after
         tn = [n["title"] for n in notes(client, ha)][:5]
         mn = [n["title"] for n in notes(client, hm)][:5]
         print("STUDENT NOTES", tn, "| COORD NOTES", mn)
