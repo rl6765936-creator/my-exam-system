@@ -29,7 +29,7 @@ MAX_RANGE_DAYS = 100
 SHOWN = (EventStatus.published, EventStatus.pending_approval, EventStatus.draft)
 # מועד השלמה שלא בוטל (פורסם, שונה, התקיים, הושלם) – כמו בלוח של התלמידה (החלטה 242)
 # מי נספרת במועד השלמה: מי ששובצה, ומי שבחרה בו ומחכה לאישור (החלטה 343, שאלה ט22). מאז M4 (החלטה 310) "מחכה לאישור" = awaiting_eligibility
-SLOT_STUDENTS = (MRStatus.placed, MRStatus.awaiting_eligibility)
+SLOT_STUDENTS = (MRStatus.placed, MRStatus.awaiting_eligibility, MRStatus.approved_unpaid)
 # טווחי התצוגה של מרכזת (החלטה 342). "all" – כל המוסד
 SCOPES = ("all", "mine", "my_students", "my_spec")
 

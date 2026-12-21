@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead, Seg } from '../ui'
+import { UnpaidMakeups } from '../components/MakeupPayments'
 
 export type TodayItem = {
   type: string; id: number; title: string; subtitle: string | null; link: string | null; tag: string | null; due_at: string | null
@@ -15,8 +16,8 @@ export type TodayData = { sections: TodaySection[]; total: number; empty: boolea
 
 // החלטות 850–859: שלושה חלקים – רשימות שמחכות להזנה, ימי השלמה קרובים, בקשות שלא נענו בזמן.
 // U5 (#412): בכל חלק הפריטים של המרכזות שלי ראשונים, ואפשר לסנן "רק שלי"
-export function SecretaryTodayView({ data, onlyMine, onFilter }: {
-  data: TodayData; onlyMine?: boolean; onFilter?: (v: boolean) => void
+export function SecretaryTodayView({ data, onlyMine, onFilter, extra }: {
+  data: TodayData; onlyMine?: boolean; onFilter?: (v: boolean) => void; extra?: ReactNode
 }) {
   const t = T.secretaryToday
   return (
@@ -29,6 +30,7 @@ export function SecretaryTodayView({ data, onlyMine, onFilter }: {
         )}
       </PageHead>
       {data.mine_total !== undefined && !data.empty && <span className="faint">{t.mineCount(data.mine_total)}</span>}
+      {extra}
       {data.empty && <Empty>{t.empty}</Empty>}
       {data.sections.map((s) => (
         <section key={s.key} data-section={s.key} className={`card stack${s.count ? '' : ' quiet dimmed'}`}>
@@ -64,5 +66,5 @@ export default function SecretaryToday() {
   const [onlyMine, setOnlyMine] = useState(false)
   const { data, error } = useApi<TodayData>(`/home/secretary${onlyMine ? '?only_mine=true' : ''}`, { every: 120000 })
   if (!data) return <Loading error={error} />
-  return <SecretaryTodayView data={data} onlyMine={onlyMine} onFilter={setOnlyMine} />
+  return <SecretaryTodayView data={data} onlyMine={onlyMine} onFilter={setOnlyMine} extra={<UnpaidMakeups />} />
 }

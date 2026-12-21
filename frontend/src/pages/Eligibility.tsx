@@ -2,6 +2,7 @@
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead } from '../ui'
+import { MakeupPaymentStatus } from '../components/MakeupPayments'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 export default function Eligibility() {
@@ -12,6 +13,7 @@ export default function Eligibility() {
       {!data ? <Loading error={error} /> : !data.length ? <Empty>{T.makeups.eligEmpty}</Empty> : (
         <div className="t-wrap"><EligibilityTable rows={data} onDone={reload} /></div>
       )}
+      <MakeupPaymentStatus />
     </div>
   )
 }

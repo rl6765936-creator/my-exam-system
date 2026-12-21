@@ -38,6 +38,10 @@ MATRIX = [
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
     # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
     # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
+    # החלטה 1690: תשלום על השלמה. רשימת המזכירה (מזכירה, ותפקיד-על שהוא גם מזכירה); מצב התשלום לקריאה בלבד – מרכזות
+    # ותפקיד-על. POST .../paid ו-.../undo צריכות בקשה שממתינה לתשלום; נבדקות לכל תפקיד ב-test_makeup_payment.py
+    ("/api/makeup-payments/unpaid", {SEC, SUPER}),
+    ("/api/makeup-payments/status", {COORD, KODESH, SUPER, MGMT}),
     ("/api/graduates", {SEC, SUPER}),
     ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
     ("/api/graduates/reminders", {SEC, SUPER}),

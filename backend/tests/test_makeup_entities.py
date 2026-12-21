@@ -30,13 +30,15 @@ DUTY_ALLOWED = {  # UML §10.4
     D.closed_passed: {D.in_progress},  # M5 (החלטה 710): תיקון תוצאה שגויה פותח את החובה מחדש
     D.closed_manual: set(), D.cancelled: set(),
 }
-ACTIVE = {R.awaiting_eligibility, R.awaiting_session_choice, R.placed}
+ACTIVE = {R.awaiting_eligibility, R.awaiting_session_choice, R.approved_unpaid, R.placed}
 REQUEST_ALLOWED = {  # UML §10.5 אחרי M4 (החלטה 311): בקשה בשלב אחד, אישור המרכזת משבץ, בלי אישור מזכירה וחריגה
-    None: {R.awaiting_eligibility, R.awaiting_session_choice, R.placed},
-    R.awaiting_eligibility: {R.eligibility_rejected, R.awaiting_session_choice, R.placed, R.expired, R.cancelled},
-    R.awaiting_session_choice: {R.placed, R.cancelled},
+    None: {R.awaiting_eligibility, R.awaiting_session_choice, R.placed, R.approved_unpaid},
+    R.awaiting_eligibility: {R.eligibility_rejected, R.awaiting_session_choice, R.placed, R.approved_unpaid, R.expired,
+                             R.cancelled},
+    R.awaiting_session_choice: {R.placed, R.approved_unpaid, R.cancelled},
+    R.approved_unpaid: {R.placed, R.awaiting_session_choice, R.cancelled},  # החלטה 1690: שולם / שוחרר / בוטל
     R.awaiting_exception: set(), R.awaiting_placement: set(),  # לא בשימוש מאז M4
-    R.placed: {R.passed, R.failed, R.no_show, R.awaiting_session_choice, R.cancelled},
+    R.placed: {R.passed, R.failed, R.no_show, R.awaiting_session_choice, R.approved_unpaid, R.cancelled},
     R.no_show: {R.awaiting_session_choice},
     R.eligibility_rejected: set(), R.cancelled: set(), R.expired: set(),
     R.passed: {R.placed}, R.failed: {R.placed},  # M5 (החלטה 710): חזרה לשובצה רק בתיקון תוצאה
@@ -119,7 +121,8 @@ def test_status_values_are_those_of_the_spec():
     # §4.6 + "ממתינה לאישור חריגה" מתרשים UML §10.5
     assert {m.value for m in MRStatus} == {
         "awaiting_eligibility", "eligibility_rejected", "awaiting_session_choice", "awaiting_exception",
-        "awaiting_placement", "placed", "passed", "failed", "no_show", "cancelled", "expired"}  # expired: M4
+        "awaiting_placement", "placed", "passed", "failed", "no_show", "cancelled", "expired",
+        "approved_unpaid"}  # expired: M4; approved_unpaid: תשלום במזכירות (החלטה 1690)
     assert {m.value for m in SlotStatus} == {"published", "changed", "cancelled", "held", "completed"}
     from app.models import CallPref
     assert {m.value for m in CallPref} == {"2_days", "1_day", "morning", "none"}
