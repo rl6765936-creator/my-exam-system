@@ -1,0 +1,23 @@
+/* מסך "ההשלמות שלי" (מסך 5 בעיצוב מחדש של אזור התלמידה). ערכים מהדמות Shot5Makeups. */
+.mk-head h1 { margin: 0; }
+.mk-sub { margin: 2px 0 22px; font-size: 15px; color: var(--d-text-2); }
+.mk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.mk-card { background: var(--d-white); border: 1px solid var(--d-line); border-radius: var(--d-r); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
+.mk-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.mk-card h2 { margin: 0; font-size: 22px; font-weight: 700; }
+.mk-meta { font-size: 14px; color: var(--d-text-2); margin-top: 2px; }
+.mk-meta-2 { font-size: 13px; color: var(--d-text-3); }
+.mk-stamp { flex: none; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: var(--d-r-tag); transform: rotate(-2deg); background: var(--d-ink); color: var(--d-white); }
+.mk-stamp-red { background: var(--d-red); color: var(--d-white); }
+.mk-stamp-yellow { background: var(--d-yellow); color: var(--d-ink); }
+.mk-slot { font-size: 18px; }
+.mk-slot.mk-slot-pending { color: var(--d-muted); }
+.mk-slot .d-tag { background: var(--d-hover-2); color: var(--d-text-2); margin-right: 6px; font-size: 12px; vertical-align: middle; }
+.mk-line { font-size: 14px; color: var(--d-text-2); }
+.mk-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.mk-card .d-btn:not(.d-btn-yellow):not(.d-btn-ghost) { align-self: flex-start; }
+.mk-card > .d-btn { align-self: flex-start; }
+.mk-note { font-size: 14px; }
+.mk-card .num, .mk-card .hdate .num { font-family: inherit; font-feature-settings: normal; }
+.mk-card small.greg { font-size: .8em; }
+.mk-card .hdate .greg, .mk-card .hdate .num { font-family: inherit; }
