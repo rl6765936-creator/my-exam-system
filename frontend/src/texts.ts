@@ -1630,4 +1630,23 @@ export const T = {
     quizFilters: 'סינון הרשומות',
     quizResultTitle: 'תוצאת הייבוא',
   },
+  // ===== STAFF-reports: דוחות, לוח מרכזי, לוח מוסד, כלי דמו (עיצוב תיבה נקייה) =====
+  staffReports: {
+    tileTotal: 'חובות פתוחות',
+    tileStudents: 'תלמידות',
+    tileSubjects: 'מקצועות',
+    tileOldest: 'החוב הוותיק ביותר',
+    shown: (n: number) => (n === 1 ? 'מוצגת שורה אחת' : `מוצגות ${n} שורות`),
+    emptyTitle: 'הכול מטופל',
+    filtersAria: 'סינון הדוח',
+    calTilePeriods: 'תקופות בלוח',
+    calTileHolidays: 'ימי חג',
+    calTileVacation: 'ימי חופשה',
+    calListTitle: 'תקופות בלוח',
+    calEmptyTitle: 'הלוח עדיין ריק',
+    calCount: (n: number) => (n === 1 ? 'תקופה אחת' : `${n} תקופות`),
+    demoEmptyTitle: 'עדיין אין כאן כלום',
+    boardFiltersAria: 'סינון הלוח',
+    boardNavAria: 'ניווט בלוח',
+  },
 } as const
