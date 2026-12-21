@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { approvalEmailValue, statusTag, voteText } from './Approvals'
+import { approvalEmailValue, statusTone, voteText } from './Approvals'
 
 describe('בקשות אישור (E4)', () => {
-  it('צבע הסטטוס: דחופה בולטת, אושרה ירוקה', () => {
-    expect(statusTag({ status: 'pending', urgent: true })).toBe('tag bad')
-    expect(statusTag({ status: 'pending', urgent: false })).toBe('tag mark')
-    expect(statusTag({ status: 'approved', urgent: false })).toBe('tag ok')
-    expect(statusTag({ status: 'expired', urgent: true })).toBe('tag')
+  it('גוון הסטטוס: דחופה אדומה, אושרה ירוקה, ממתינה צהובה', () => {
+    expect(statusTone({ status: 'pending', urgent: true })).toBe('red')
+    expect(statusTone({ status: 'pending', urgent: false })).toBe('yellow')
+    expect(statusTone({ status: 'approved', urgent: false })).toBe('green')
+    expect(statusTone({ status: 'expired', urgent: true })).toBe('gray')
   })
 
   it('הקול של כל מאשרת בעברית', () => {
