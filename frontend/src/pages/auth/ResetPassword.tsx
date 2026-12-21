@@ -38,23 +38,25 @@ export default function ResetPassword() {
   return (
     <AuthLayout title={T.auth.resetTitle}>
       {done ? (
-        <div className="note" role="status">{T.auth.resetDone}</div>
+        <div className="sa-auth-note sa-auth-note-ok" role="status">{T.auth.resetDone}</div>
       ) : !token ? (
-        <div className="note bad" role="alert">{T.auth.resetNoToken}</div>
+        <div className="sa-auth-note sa-auth-note-red" role="alert">{T.auth.resetNoToken}</div>
       ) : (
-        <form className="stack" onSubmit={submit}>
+        <form onSubmit={submit}>
           <Field label={T.auth.newPassword}>
             <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" autoFocus />
           </Field>
           <Field label={T.auth.repeatPassword}>
             <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
           </Field>
-          {err && <div className="note bad row top" role="alert"><Icon name="lock" /> <span>{err}</span></div>}
-          <button className="btn primary big" disabled={busy || !next || !again}>{T.auth.save}</button>
+          {err && <div className="sa-auth-note sa-auth-note-red" role="alert"><Icon name="lock" /> <span>{err}</span></div>}
+          <button className="d-btn" disabled={busy || !next || !again}>{T.auth.save}</button>
         </form>
       )}
-      <Link to="/">{T.auth.backToLogin}</Link>
-      {!done && <Link to="/forgot-password">{T.auth.forgot}</Link>}
+      <div className="sa-auth-links">
+        <Link to="/">{T.auth.backToLogin}</Link>
+        {!done && <Link to="/forgot-password">{T.auth.forgot}</Link>}
+      </div>
     </AuthLayout>
   )
 }

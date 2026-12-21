@@ -1,0 +1,117 @@
+/* ==========================================================================
+   design-staff-admin.css - מסכי הניהול וההגדרות של הצוות (STAFF-admin) ומסכי ההתחברות הצדדיים.
+   קידומת sa- (staff admin). הכללים תחת .sa-page / .sa-modal / .sa-auth בלבד, כדי לא להשפיע על מסכים אחרים.
+   משתמש בכיתות st-* מ-design-staff.css ולא משנה אותן.
+   ========================================================================== */
+
+/* סרגל דביק (שמירה למטה, ניווט קבוצות למעלה): ה-d-main חותך עם overflow:hidden, ו-clip לא יוצר אזור גלילה */
+.staff-ui .d-main:has(.sa-sticky-bottom) { overflow: clip; }
+
+/* ---------- פילים לחלוקת מסך (במקום לשוניות) ---------- */
+.sa-filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; }
+
+/* ---------- טבלאות ---------- */
+.sa-page .st-table-wrap { border: 1px solid #DCE3EF; border-radius: 8px; overflow: hidden; background: var(--d-white); }
+.sa-page .st-table th { background: #F6F8FC; }
+.sa-page .st-table td small, .sa-page .st-table .faint { color: var(--d-text-3); font-size: 13px; }
+.sa-page .st-table tr.dimmed td { color: var(--d-text-3); background: #FAFBFD; }
+.sa-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.sa-name { font-weight: 700; }
+.sa-name-sub { display: block; font-size: 13px; color: var(--d-text-3); font-weight: 400; }
+
+/* ---------- טופס הוספה בכרטיס ---------- */
+.sa-add { margin-top: 24px; }
+.sa-add-title { margin: 0 0 4px; font-family: var(--d-serif); font-size: 22px; font-weight: 700; }
+.sa-add-hint { margin: 0 0 14px; font-size: 14px; color: var(--d-text-3); }
+.sa-add-row { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.sa-add-row .st-field { min-width: 200px; }
+.sa-add-row input[type=text], .sa-add-row select { height: 40px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 15px; }
+.sa-add-row input[type=color] { width: 56px; height: 40px; padding: 2px; border: 1px solid var(--d-line-strong); border-radius: 6px; background: var(--d-white); cursor: pointer; }
+.sa-add-row .check { height: 40px; }
+
+/* ---------- כרטיסי התמחות ---------- */
+.sa-spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.sa-spec { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-right-width: 6px; border-right-style: solid; padding: 14px 16px; }
+.sa-spec b { flex: 1 0 100%; min-width: 0; font-size: 17px; }
+.sa-spec .sa-hex { flex: 1; font-size: 13px; color: var(--d-text-3); direction: ltr; text-align: right; }
+.sa-spec.dimmed { background: #FAFBFD; color: var(--d-text-3); }
+
+/* ---------- טפסים בחלונית ---------- */
+.sa-modal .field { display: flex; flex-direction: column; gap: 4px; }
+.sa-modal .field > span { font-size: 14px; font-weight: 500; color: var(--d-text-3); }
+.sa-modal .field small { font-size: 13px; color: var(--d-text-3); }
+.sa-modal input[type=text], .sa-modal input[type=password], .sa-modal input[type=email], .sa-modal select { height: 40px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 15px; width: 100%; }
+.sa-modal input[type=color] { width: 56px; height: 40px; padding: 2px; border: 1px solid var(--d-line-strong); border-radius: 6px; background: var(--d-white); cursor: pointer; }
+.sa-modal .check { gap: 8px; min-height: 32px; font-size: 15px; }
+.sa-modal-section { margin: 0; padding-top: 14px; border-top: 1px solid var(--st-row-line); display: flex; flex-direction: column; gap: 12px; }
+.sa-modal-section > h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--d-text-3); }
+.sa-modal-actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+
+/* ---------- בורר Seg (שקט, ללא מסגרת דיו) ---------- */
+.sa-page .seg { display: inline-flex; border: 1px solid var(--d-line-strong); border-radius: 6px; overflow: hidden; background: var(--d-white); }
+.sa-page .seg button { border: 0; border-left: 1px solid var(--d-line-strong); background: var(--d-white); min-height: 36px; padding: 0 16px; font: inherit; font-size: 14px; color: var(--d-text-2); cursor: pointer; }
+.sa-page .seg button:last-child { border-left: 0; }
+.sa-page .seg button:hover { background: var(--d-hover-2); }
+.sa-page .seg button.on, .sa-page .seg button.on:hover { background: var(--d-ink); color: #fff; }
+.sa-page .seg button:focus-visible { outline: 2px solid var(--d-blue); outline-offset: -3px; }
+
+/* ---------- הגדרות אישיות: קטעים עם שורות תווית ובקרה ---------- */
+.sa-settings .sa-block { max-width: 900px; }
+.sa-block { margin-bottom: 22px; padding: 6px 24px; }
+.sa-block-head { padding: 14px 0 6px; }
+.sa-block-head h2 { margin: 0; font-family: var(--d-serif); font-size: 24px; font-weight: 700; }
+.sa-block-head p { margin: 2px 0 0; font-size: 14px; color: var(--d-text-3); }
+.sa-row { padding: 14px 0; border-top: 1px solid var(--st-row-line); }
+.sa-block-head + .sa-row { border-top: 0; }
+.sa-row .field { display: grid; grid-template-columns: 240px 1fr; gap: 4px 24px; align-items: center; }
+.sa-row .field > span { grid-column: 1; grid-row: 1; font-size: 15px; font-weight: 500; color: var(--d-ink); }
+.sa-row .field > :not(span):not(small) { grid-column: 2; grid-row: 1; justify-self: start; }
+.sa-row .field > small { grid-column: 2; grid-row: 2; font-size: 13px; color: var(--d-text-3); }
+.sa-row .field > select, .sa-row .field > input { height: 40px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 15px; min-width: 260px; }
+.sa-absence-actions { margin-top: 10px; }
+
+.sa-sticky-bottom { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 16px; margin: 24px -44px -28px; padding: 14px 44px; background: rgba(255, 255, 255, .96); border-top: 1px solid var(--st-sheet-line); box-shadow: 0 -4px 14px rgba(30, 42, 68, .06); }
+.sa-sticky-state { font-size: 14px; color: var(--d-text-3); }
+.sa-sticky-state.is-dirty { color: #6B4E00; font-weight: 500; }
+.sa-sticky-state.is-dirty::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-inline-end: 8px; border-radius: 50%; background: var(--d-yellow); }
+
+/* ---------- הגדרות מערכת ---------- */
+.sa-index { margin: 0 0 24px; }
+.sa-index a.st-filter { display: inline-flex; align-items: center; text-decoration: none; }
+.sa-group { margin-bottom: 26px; padding: 6px 4px 4px; scroll-margin-top: 80px; }
+.sa-group-h { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px 8px; }
+.sa-group-h h2 { margin: 0; font-family: var(--d-serif); font-size: 24px; font-weight: 700; }
+.sa-group-h span { font-size: 13px; color: var(--d-text-3); }
+.sa-group .st-table th { background: transparent; }
+.sa-group .st-table td { vertical-align: top; padding: 14px 12px; }
+.sa-group .st-table tr.sa-dirty td { background: var(--st-hot-bg); }
+.sa-set-name { display: block; font-weight: 700; font-size: 16px; }
+.sa-set-meta { display: block; font-size: 13px; color: var(--d-text-3); margin-top: 2px; }
+.sa-set-meta + .sa-set-meta { margin-top: 0; }
+.sa-group .st-table textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit; font-size: 15px; }
+.sa-group .st-table input[type=number], .sa-group .st-table input[type=time], .sa-group .st-table input[type=text] { height: 38px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 15px; }
+
+/* ---------- מסכי התחברות צדדיים (שכחתי סיסמה, איפוס, החלפה ראשונה): אותה שפה כמו הכניסה ---------- */
+.sa-auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; direction: rtl; box-sizing: border-box; padding: 40px 20px; background: var(--d-bg); font-family: var(--d-font); color: var(--d-ink); }
+.sa-auth-sheet { width: 460px; max-width: 100%; box-sizing: border-box; padding: 44px 52px 40px; background: var(--d-white); border: 1px solid var(--d-line); border-radius: 10px; box-shadow: 0 2px 14px rgba(30, 42, 68, .07); display: flex; flex-direction: column; gap: 16px; }
+.sa-auth-eyebrow { font-size: 14px; letter-spacing: 2px; color: var(--d-text-3); }
+.sa-auth-sheet h1 { margin: 0 0 6px; font-family: var(--d-serif); font-size: 34px; font-weight: 700; line-height: 1.15; color: var(--d-ink); }
+.sa-auth-sheet form { display: flex; flex-direction: column; gap: 16px; }
+.sa-auth-sheet .field { display: flex; flex-direction: column; gap: 6px; }
+.sa-auth-sheet .field > span { font-size: 15px; font-weight: 500; color: var(--d-ink); }
+.sa-auth-sheet input[type=password], .sa-auth-sheet input[type=email], .sa-auth-sheet input[type=text] { width: 100%; height: var(--d-field-h); box-sizing: border-box; padding: 0 14px; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); font: inherit; font-size: 16px; color: var(--d-ink); box-shadow: none; }
+.sa-auth-sheet input:focus { outline: 2px solid var(--d-blue); outline-offset: 2px; box-shadow: none; }
+.sa-auth-note { margin: 0; padding: 10px 14px; border-radius: 6px; background: #EEF2FA; font-size: 14px; line-height: 1.6; color: var(--d-text-2); }
+.sa-auth-note-red { background: #FCE7E3; color: #B8321F; }
+.sa-auth-note-ok { background: #E4F4EA; color: #23703F; }
+.sa-auth-hint { margin: 0; font-size: 14px; line-height: 1.6; color: var(--d-text-3); }
+.sa-auth-sheet .d-btn { width: 100%; min-height: 48px; font-size: 16px; }
+.sa-auth-links { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.sa-auth-links a, .sa-auth-links button { color: var(--d-blue); font-size: 14px; }
+.sa-auth-links a { display: inline-flex; align-items: center; min-height: 36px; }
+.sa-auth-sheet .d-btn:focus-visible, .sa-auth-sheet .d-link:focus-visible, .sa-auth-links a:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+
+/* הגדרות אישיות: הסרגל הדביק נשאר בתחתית המסך גם כשהתוכן קצר */
+.st-content:has(> .sa-settings) { display: flex; flex-direction: column; min-height: calc(100vh - 38px); box-sizing: border-box; }
+.st-content > .sa-settings { flex: 1; display: flex; flex-direction: column; }
+.sa-settings .sa-sticky-bottom { margin-top: auto; }
