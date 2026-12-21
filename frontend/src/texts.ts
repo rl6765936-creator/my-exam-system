@@ -896,6 +896,14 @@ export const T = {
     typeAria: 'סוג',
     groupAria: 'קבוצה',
     ownerAria: 'מרכזת',
+    newEvent: 'קביעת מבחן חדש',
+    moreFilters: 'סינון נוסף',
+    daysAria: 'ימי השבוע',
+    emptyDay: 'אין אירועים ביום הזה',
+    createHere: 'קביעת אירוע ליום הזה',
+    monthAria: 'לוח חודשי',
+    dayDetails: 'פרטי היום',
+    openDay: 'פתיחת היום',
   },
   // בקשות דחייה (P1, #161)
   postponements: {
@@ -1122,6 +1130,7 @@ export const T = {
   // מסך הבית של המרכזת (CoordinatorHome)
   coordinatorHome: {
     tiles: { pending: 'ממתינות לטיפול', urgent: 'דחופות', upcoming: 'מבחנים קרובים', updates: 'עדכונים חדשים' },
+    open: 'פתיחה',
     cols: { request: 'בקשה', type: 'סוג', due: 'מועד' },
     typeLabels: {
       approval: 'אישור התנגשות', postpone: 'בקשת דחייה', eligibility: 'בקשות השלמה',
@@ -1154,12 +1163,15 @@ export const T = {
     nothingWaiting: 'אין כרגע פריטים שמחכים לטיפולך.',
     quickTitle: 'פעולות מהירות',
     quickNewEvent: 'קביעת מבחן חדש',
+    whatToday: 'מה תרצי לעשות היום?',
+    updatesLine: (n: number) => `עדכונים חדשים (${n}) נמצאים בפעמון בראש הדף`,
+    cards: { requests: 'בקשות', requestsCap: 'מחכות להחלטה שלך', requestsGo: 'לטפל בהן', exams: 'מבחנים', examsCap: 'השבוע', examsGo: 'ללוח', makeups: 'השלמות', makeupsCap: 'חובות פתוחים', makeupsGo: 'להשלמות' },
     quickApprovals: 'בקשות אישור',
     quickMakeup: 'מועדי השלמה',
     quickBoard: 'לוח מרכזי',
     openAllActions: 'לטיפול בכל הבקשות',
     hideAllActions: 'הסתרה',
-    upcomingTitle: 'האירועים הקרובים',
+    upcomingTitle: 'השבוע שלי',
     noUpcoming: 'אין אירועים בימים הקרובים',
     toFullBoard: 'ללוח המלא ←',
     statusUrgent: (n: number) => `${n} פריטים דחופים`,

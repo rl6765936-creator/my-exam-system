@@ -144,7 +144,7 @@ describe('קישור ללוח עם תאריך', () => {
       </AuthCtx.Provider>, '/board',
     )
     const last = () => f.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/calendar/central')).at(-1)
-    const shown = () => screen.getByRole('heading', { level: 1 }).parentElement!.textContent
+    const shown = () => document.querySelector('.st-period')!.textContent
     fireEvent.click(screen.getByText('המבחן זז'))
     await waitFor(() => expect(last()).toContain(`start=${weekStart(DAY)}`))
     const atDay = shown()

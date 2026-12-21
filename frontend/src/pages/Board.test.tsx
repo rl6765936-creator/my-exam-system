@@ -119,3 +119,15 @@ describe('הלוח המרכזי', () => {
     expect(screen.getByTestId('where').textContent).toBe('/slots/4')
   })
 })
+
+describe('הלוח המרכזי: חודש בנקודות', () => {
+  it('חודש מציג נקודות לפי סוג, ולחיצה על יום פותחת פרטים עם קישור לאירוע', async () => {
+    renderBoard({ ...SEC, me: { id: 9, full_name: 'שרה', settings: { board_view: 'month' } } })
+    expect(await screen.findByText('מקרא הנקודות')).toBeTruthy()
+    const cell = document.querySelector(`button[data-date="${DAY}"]`) as HTMLElement
+    expect(cell.querySelectorAll('.st-ldot')).toHaveLength(2) // אירוע + מועד השלמה
+    fireEvent.click(cell)
+    fireEvent.click(await screen.findByText('מבחן בלקויות למידה'))
+    expect(screen.getByTestId('where').textContent).toBe('/events/7')
+  })
+})
