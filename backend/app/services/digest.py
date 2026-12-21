@@ -68,7 +68,9 @@ def collect(db: Session, user: User) -> list[DigestItem]:
         return []
     from . import home
     items: list[DigestItem] = [
-        DigestItem(a["title"], a.get("subtitle"), home.is_urgent(a), True) for a in home.action_items(db, user)
+        # פריט יכול לתת פירוט מלא יותר לסיכום (data.digest_detail, למשל שמות וסיבות של בקשות השלמה – החלטה 1425)
+        DigestItem(a["title"], (a.get("data") or {}).get("digest_detail") or a.get("subtitle"), home.is_urgent(a), True)
+        for a in home.action_items(db, user)
     ]
     items += [DigestItem(n.title, " · ".join((n.body or "").splitlines()) or None, bool(n.urgent),
                          bool(n.needs_action), n.id) for n in _digest_notifications(db, user)]
