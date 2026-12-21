@@ -18,6 +18,7 @@ export const T = {
   app: {
     brand: 'לוח מבחנים',
     tagline: 'מערכת ניהול מבחנים והשלמות',
+    studentTagline: 'אזור התלמידה',
     loading: 'טוען…',
     restTitle: 'המערכת סגורה',
     restRetry: 'לבדוק שוב',
