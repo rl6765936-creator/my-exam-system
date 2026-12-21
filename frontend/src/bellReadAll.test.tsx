@@ -57,4 +57,17 @@ describe('סימון הכול כנקרא בפעמון', () => {
     expect(await screen.findByText('תקלה בשרת')).toBeTruthy()
     expect(document.querySelectorAll('.pi.unread').length).toBe(3)
   })
+
+  it('הרשימה נסגרת ב-Escape וגם בלחיצה מחוץ לה', async () => {
+    setup(false)
+    await screen.findByRole('img', { name: /3/ })
+    const bell = screen.getByRole('button', { name: 'התראות' })
+    fireEvent.click(bell)
+    expect(document.querySelector('.pop')).not.toBeNull()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(document.querySelector('.pop')).toBeNull()
+    fireEvent.click(bell)
+    fireEvent.mouseDown(document.body)
+    expect(document.querySelector('.pop')).toBeNull()
+  })
 })

@@ -75,7 +75,7 @@ body:has(.staff-ui) { background: var(--d-paper); }
 .staff-ui .d-brand b { font-family: var(--d-serif); }
 
 /* ---------- סרגל צד: אותו מבנה כמו אצל התלמידה, עם כותרות קטעים שקטות ---------- */
-.staff-ui .d-side { overflow: hidden; height: 100vh; position: sticky; top: 0; }
+.staff-ui .d-side { height: 100vh; position: sticky; top: 0; z-index: 30; }
 .staff-ui .d-brand { padding-bottom: 18px; }
 .staff-ui .d-nav { min-height: 38px; font-size: 15px; flex: none; }
 .staff-ui .d-sidenav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
@@ -90,6 +90,13 @@ body:has(.staff-ui) { background: var(--d-paper); }
 .staff-ui .d-nav-more-list[hidden] { display: none; }
 .staff-ui .d-nav-more-list { display: flex; flex-direction: column; gap: 4px; }
 .staff-ui .d-topbar { top: 22px; }
+/* רשימת ההתראות: חלון צף מעל כל הדף (לא נחתך בסרגל הצד), צמוד לפעמון ונפתח לכיוון הדף */
+.staff-ui .d-topbar .bell .pop { right: 0; left: auto; top: 48px; width: 420px; max-width: calc(100vw - 32px); max-height: min(520px, calc(100vh - 90px)); box-sizing: border-box; background: var(--d-white); border: 1px solid var(--st-sheet-line); border-radius: 14px; box-shadow: 0 16px 40px rgba(30, 42, 68, .22); z-index: 60; }
+.staff-ui .pop .pop-head { padding: 12px 16px; border-bottom: 1px solid var(--st-sheet-line); position: sticky; top: 0; background: var(--d-white); }
+.staff-ui .pop .pi { padding: 12px 16px; border-bottom: 1px solid var(--st-sheet-line); }
+.staff-ui .pop .pi:last-child { border-bottom: 0; }
+.staff-ui .pop .pi:hover { background: var(--d-hover); }
+.staff-ui .pop .pi.unread { background: #f3f7fd; border-right: 3px solid var(--d-blue); }
 
 /* ---------- הדף הלבן (st-sheet): כמו הלוח של התלמידה ---------- */
 .staff-ui .d-main { margin: 18px 0 18px 18px; padding: 0; background: var(--d-white); border: 1px solid var(--st-sheet-line); border-radius: var(--st-r); box-shadow: 0 2px 14px rgba(30, 42, 68, .07); overflow: hidden; min-height: calc(100vh - 36px); }

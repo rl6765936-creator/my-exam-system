@@ -309,6 +309,13 @@ function Bell() {
     document.addEventListener('mousedown', h)
     return () => document.removeEventListener('mousedown', h)
   }, [])
+  // Escape סוגר גם כשהפוקוס מחוץ לרשימה (למשל אחרי לחיצה על המסך)
+  useEffect(() => {
+    if (!open) return
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('keydown', h)
+    return () => document.removeEventListener('keydown', h)
+  }, [open])
   const click = async (n: Notif) => {
     if (!n.read) await post(`/notifications/${n.id}/read`)
     setOpen(false)
@@ -327,7 +334,7 @@ function Bell() {
       {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
         <div className="pop" role="dialog" aria-label={T.app.notifications}>
-          <div className="row spread" style={{ padding: '8px 14px', borderBottom: '2px solid var(--ink)' }}>
+          <div className="row spread pop-head">
             <b>{T.app.notifications}</b>
             <button className="btn sm ghost" onClick={async () => { await markAll() }}>{T.app.markAllRead}</button>
           </div>
