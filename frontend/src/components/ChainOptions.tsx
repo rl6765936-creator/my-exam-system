@@ -1,6 +1,7 @@
 // שרשרת החלפות (C2, #166): התחזית שמוצגת בשינוי תאריך שנתקל בהתנגשות. כל שרשרת: המבחנים לפי הסדר עם התאריכים
 // החדשים, תחזית (מבחנים, תלמידות, מאשרות), והשלמות של מבחן קודש. השליחה יוצרת בקשת אישור אחת לכל המרכזות.
 import { short } from '../dates'
+import { HDate } from './HDate'
 import { CHAIN_WAIT_NOTE, chainForecast, kodeshNote, type ChainOption, type ChainRequestView } from '../chain'
 import { T } from '../texts'
 
@@ -25,7 +26,7 @@ export default function ChainOptions({ chains, ceiling, explanation, canSend, bu
         <div key={i} className="card flat stack-sm">
           <ol style={{ margin: 0, paddingInlineStart: 20 }}>
             {c.steps.map((s) => (
-              <li key={s.event_id}>{s.title} ({s.coordinator}): {short(s.from)} ← <b>{short(s.to)}</b></li>
+              <li key={s.event_id}>{s.title} ({s.coordinator}): <HDate d={s.from} /> ← <b><HDate d={s.to} /></b></li>
             ))}
           </ol>
           {c.kodesh_makeups.map((k) => <div key={k.event_id} className="note plain">{kodeshNote(k, short)}</div>)}
@@ -47,7 +48,7 @@ export function ChainSummary({ chain }: { chain: ChainRequestView }) {
       <h3>{T.chainOptions.summaryTitle}</h3>
       <ol style={{ margin: 0, paddingInlineStart: 20 }}>
         {chain.steps.map((s) => (
-          <li key={s.event_id}>{s.title} ({s.coordinator}): {short(s.from)} ← <b>{short(s.to)}</b> · {s.students} {T.chainOptions.students}</li>
+          <li key={s.event_id}>{s.title} ({s.coordinator}): <HDate d={s.from} /> ← <b><HDate d={s.to} /></b> · {s.students} {T.chainOptions.students}</li>
         ))}
       </ol>
       {chain.kodesh_makeups.map((k) => <div key={k.event_id} className="note plain">{kodeshNote(k, short)}</div>)}

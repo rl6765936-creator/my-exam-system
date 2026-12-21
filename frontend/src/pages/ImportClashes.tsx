@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { post } from '../api'
 import { useAuth } from '../auth'
-import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead, useAct } from '../ui'
@@ -36,7 +36,7 @@ export function ClashTable({ items, onKeep }: { items: ImportClash[]; onKeep?: (
           <tr key={c.id} data-clash={c.id}>
             <td><Link to={`/events/${c.event_id}`}>{c.event}</Link><div className="faint">{c.group}</div></td>
             <td>{c.other_id ? <Link to={`/events/${c.other_id}`}>{c.other}</Link> : c.other}<div className="faint">{c.other_group}</div></td>
-            <td className="num">{short(c.event_date)}{c.other_date && c.other_date !== c.event_date && <div className="faint num">{short(c.other_date)}</div>}</td>
+            <td className="num"><HDate d={c.event_date} />{c.other_date && c.other_date !== c.event_date && <div className="faint num"><HDate d={c.other_date} /></div>}</td>
             <td>{c.subkind_label}</td>
             <td className="num">{c.students}</td>
             <td>{c.owner}{c.other_owner && c.other_owner !== c.owner && <div className="faint">{c.other_owner}</div>}</td>

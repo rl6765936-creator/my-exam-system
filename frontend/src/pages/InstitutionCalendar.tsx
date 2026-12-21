@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { del, post, put } from '../api'
-import { addDays, parse } from '../dates'
+import { addDays } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Field, Loading, PageHead, Seg, useAct } from '../ui'
@@ -23,11 +24,7 @@ export function toPeriods(days: Day[]): Period[] {
   return out
 }
 
-const fullDate = (s: string) => {
-  const d = parse(s)
-  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`
-}
-const range = (p: Period) => (p.start === p.end ? fullDate(p.start) : `${fullDate(p.start)} – ${fullDate(p.end)}`)
+const range = (p: Period) => (p.start === p.end ? <HDate d={p.start} year /> : <><HDate d={p.start} year /> – <HDate d={p.end} year /></>)
 
 const EMPTY = { start: '', end: '', type: 'vacation', name: '' }
 
@@ -94,8 +91,8 @@ export default function InstitutionCalendar() {
         <Seg value={f.type} onChange={(v) => setF({ ...f, type: v })} options={[['vacation', C.vacation], ['holiday', C.holiday]]} />
         <Field label={C.name}><input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <div className="form-grid">
-          <Field label={C.start}><input type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-          <Field label={C.end}><input type="date" value={f.end} min={f.start || undefined} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+          <Field label={C.start}><DateInput value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
+          <Field label={C.end}><DateInput value={f.end} min={f.start || undefined} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
         </div>
         <button className="btn primary" disabled={!f.start || !f.name.trim()} onClick={submit}>{editing ? C.save : C.add}</button>
         {editing && <button className="btn ghost" onClick={reset}>{C.cancel}</button>}

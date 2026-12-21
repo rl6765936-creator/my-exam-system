@@ -5,7 +5,8 @@ import { Landing, RequireRole } from './access'
 import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
 import { useAuth } from './auth'
-import { hebDate, long, todayIso } from './dates'
+import { long, todayIso } from './dates'
+import { HDate } from './components/HDate'
 import { useApi } from './hooks'
 import { T } from './texts'
 import { Icon, ToastProvider } from './ui'
@@ -214,7 +215,7 @@ function TopBar() {
           <div className="dates">
             {me.specializations.length > 0 && <span>{me.specializations.map((s) => s.name).join(' · ')} · </span>}
             {me.student && <span>{me.student.home_class} · </span>}
-            <span>{hebDate(t, true)}</span> · <span>{long(t)}</span>
+            <span><HDate d={t} long /></span>
           </div>
         </div>
         {has('coordinator', 'secretary') && (
@@ -225,7 +226,7 @@ function TopBar() {
       {me.unavailable && (
         <div className="banner">
           <Icon name="clock" />
-          <span className="grow">{T.app.unavailableUntil} {long(me.unavailable.until)}. {T.app.substitute} <b>{me.unavailable.substitute}</b>. {T.app.routedToSubstitute}</span>
+          <span className="grow">{T.app.unavailableUntil} <HDate d={me.unavailable.until} long />. {T.app.substitute} <b>{me.unavailable.substitute}</b>. {T.app.routedToSubstitute}</span>
           <button className="btn sm" onClick={async () => { await fetchBack(); refresh() }}>{T.app.backEarly}</button>
         </div>
       )}
@@ -280,7 +281,7 @@ function Bell() {
                 <HandledButton id={n.id} needsAction={n.needs_action} handledAt={n.handled_at} onDone={reload} />
               </div>
               {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
-              <div className="faint">{new Date(n.created_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</div>
+              <div className="faint"><HDate at={n.created_at} /></div>
             </div>
           ))}
         </div>

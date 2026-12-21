@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { post } from '../api'
 import { useAuth } from '../auth'
-import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
 import { maskNationalId } from '../nationalId'
@@ -46,11 +46,11 @@ export default function Debts({ mine }: { mine?: boolean }) {
                 <tr key={d.id}>
                   <td>{d.student}{d.student_status === 'graduate' && <span className="tag mark" style={{ marginRight: 6 }}>{T.debts.graduate}</span>}<div className="faint num">{maskNationalId(d.national_id)}</div></td>
                   <td>{d.home_class}</td>
-                  <td>{d.event}<div className="faint">{d.subject} · {short(d.event_date)}</div></td>
+                  <td>{d.event}<div className="faint">{d.subject} · <HDate d={d.event_date} /></div></td>
                   <td>{d.reason_label}</td>
                   <td><span className={'tag ' + (d.status.startsWith('closed') ? 'ok' : d.status === 'cancelled' ? '' : 'mark')}>{d.status_label}</span>{d.close_reason && <div className="faint">{d.close_reason}</div>}</td>
                   <td>
-                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">{T.debts.slot} {short(d.active_request.slot.date)} {d.active_request.slot.time}</div>}<div className="faint">{T.debts.attempt} {d.active_request.attempt}</div></> : <span className="faint">{T.debts.noRequest}</span>}
+                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">{T.debts.slot} <HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</div>}<div className="faint">{T.debts.attempt} {d.active_request.attempt}</div></> : <span className="faint">{T.debts.noRequest}</span>}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
@@ -127,7 +127,7 @@ export function GradAssign({ d, onClose }: { d: any; onClose: () => void }) {
         <Field label={T.debts.makeupSlot}>
           <select value={slot ?? ''} onChange={(e) => setSlot(Number(e.target.value))}>
             <option value="">{T.debts.chooseSlot}</option>
-            {data?.map((s) => <option key={s.id} value={s.id}>{short(s.date)} {s.time}{s.needs_approval ? T.debts.needsApproval : ''}</option>)}
+            {data?.map((s) => <option key={s.id} value={s.id}><HDate d={s.date} /> {s.time}{s.needs_approval ? T.debts.needsApproval : ''}</option>)}
           </select>
         </Field>
         <button className="btn primary" disabled={!slot} onClick={async () => {

@@ -159,27 +159,33 @@ def kodesh_partners(db: Session, user: User) -> list[User]:
     return [u for u in users_with(db, "coordinator") if u.has_perm("kodesh") and u.id != user.id]
 
 
-def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str) -> None:
-    """ברכה ופסי: כשאחת משנה אירוע שהשנייה יצרה, השנייה מקבלת הודעה."""
+_EVENT_LINK = object()  # ברירת מחדל: קישור לדף האירוע
+
+
+def notify_kodesh_partner(db: Session, event: Event, actor: User, what: str, link=_EVENT_LINK) -> None:
+    """ברכה ופסי: כשאחת משנה אירוע שהשנייה יצרה, השנייה מקבלת הודעה. link=None – בלי קישור (האירוע נמחק)."""
     if is_kodesh_domain(event) and event.owner_id != actor.id and event.owner and event.owner.has_perm("kodesh"):
         notify(db, event.owner, "kodesh_partner", f"{actor.full_name} {what}: {event.title}",
-               body=fmt_date(event.date), link=event_link(event), channels=("in_app",))
+               body=fmt_date(event.date), link=event_link(event) if link is _EVENT_LINK else link,
+               channels=("in_app",))
 
 
-def _notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: User | None, what: str,
-                            body: str | None) -> None:
-    """FIX57 (#325, החלטה 1270): הודעה לבעלת האירוע כשמישהי אחרת ביטלה או שינתה תאריך. actor הוא בשם מי (בעלת
+def notify_owner_of_change(db: Session, event: Event, actor: User, typed_by: User | None, what: str,
+                           body: str | None, link=_EVENT_LINK) -> None:
+    """FIX57 (#325, החלטה 1270): הודעה לבעלת האירוע כשמישהי אחרת פעלה באירוע שלה. actor הוא בשם מי (בעלת
     האירוע), ו-typed_by היא מי שפעלה בפועל. השותפה לקודש (ברכה / פסי) – הודעת kodesh_partner בשמה, בלי "בשמך",
-    כמו בתיקון פרטים. מזכירה – "מזכירה ... בשמך". מרכזת אחרת (מחליפה, או שקיבלה את המקצוע) – "בשמך" עם שמה."""
+    כמו בתיקון פרטים. מזכירה – "מזכירה ... בשמך". מרכזת אחרת (מחליפה, או שקיבלה את המקצוע) – "בשמך" עם שמה.
+    FIX70 (#358, החלטה 1426): גם בשינוי רשימה, במחיקה לפני פרסום, ובשליחת בקשת שינוי תאריך או שרשרת.
+    link=None – בלי קישור (האירוע נמחק)."""
     if typed_by is None or typed_by.id == event.owner_id:
-        notify_kodesh_partner(db, event, actor, what)
+        notify_kodesh_partner(db, event, actor, what, link)
         return
     if is_kodesh(typed_by) and is_kodesh_domain(event):
-        notify_kodesh_partner(db, event, typed_by, what)
+        notify_kodesh_partner(db, event, typed_by, what, link)
         return
     who = "מזכירה" if is_secretary(typed_by) else typed_by.full_name
-    notify(db, event.owner, "on_behalf", f"{who} {what} בשמך: {event.title}", body=body, link=event_link(event),
-           channels=("digest",))
+    notify(db, event.owner, "on_behalf", f"{who} {what} בשמך: {event.title}", body=body,
+           link=event_link(event) if link is _EVENT_LINK else link, channels=("digest",))
 
 
 def check_event(db: Session, event: Event, *, on_date: date | None = None, student_ids=None,
@@ -412,7 +418,7 @@ def apply_date_change(db: Session, event: Event, new_date: date, reason: str | N
         notify(db, u, "adjacent_change", f"מבחן לתלמידות שלך זז: {event.title}",
                body=f"מ-{fmt_date(old)} ל-{fmt_date(new_date)}. {c} תלמידות משותפות עם \"{e.title}\"",
                link=f"/board?date={new_date.isoformat()}", channels=("digest",), ref_type="event", ref_id=event.id)
-    _notify_owner_of_change(db, event, actor, typed_by, "שינתה תאריך",
+    notify_owner_of_change(db, event, actor, typed_by, "שינתה תאריך",
                             f"{typed_by.full_name if typed_by else actor.full_name}: {fmt_date(old)} ← {fmt_date(new_date)}")
     # הימים החסומים זזים עם המבחן (מחושבים מהתאריך). בדיקה חוזרת לטיוטות:
     notify_draft_owners(db, event)
@@ -442,7 +448,7 @@ def cancel_event(db: Session, event: Event, reason: str, actor: User, typed_by: 
     event.list_status = ListStatus.none
     event.list_pending_since = None
     event.needs_attention = None
-    _notify_owner_of_change(db, event, actor, typed_by, "ביטלה", reason)
+    notify_owner_of_change(db, event, actor, typed_by, "ביטלה", reason)
     bus.publish(db, bus.EventCancelled(event=event, reason=reason, actor=actor))
 
 
@@ -492,6 +498,11 @@ def change_list(db: Session, event: Event, add_ids: set[int], remove_ids: set[in
                group_key=f"event-change-{event.id}", ref_type="event", ref_id=event.id)
     record_change(db, event, "participants", "שינוי רשימת נבחנות", actor=actor, typed_by=typed_by,
                             new={"added": added, "removed": removed, "pending": pending}, reason=reason)
+    if added or removed or pending:
+        # FIX70 (#358): בעלת האירוע יודעת כשמזכירה, השותפה לקודש או מרכזת אחרת שינתה את הרשימה בשמה
+        notify_owner_of_change(db, event, actor, typed_by, "שינתה את רשימת הנבחנות",
+                               f"נוספו {len(added)}, הוצאו {len(removed)}, ממתינות לאישור {len(pending)}. "
+                               f"סיבה: {reason}")
     req = None
     if pending:
         rel = [f for f in findings if set(f.student_ids) & set(pending)]

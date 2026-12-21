@@ -74,9 +74,21 @@ def has_results(db: Session, s: MakeupSlot) -> bool:
     return any(mr.result is not None for mr in slot_examinees(db, s, WITH_RESULT))
 
 
-def is_editable(db: Session, s: MakeupSlot) -> bool:
-    """אפשר לשנות או לבטל: מועד פתוח שיומו לא עבר, ושעוד לא הוזנה בו תוצאה (החלטה 1190)."""
-    return s.status in OPEN_SESSION and s.date >= today() and not has_results(db, s)
+def sessions_with_results(db: Session, slot_ids: list[int]) -> set[int]:
+    """המועדים מתוך slot_ids שכבר הוזנה בהם תוצאה (כמו has_results), בשאילתה אחת לרשימה (FIX77)."""
+    if not slot_ids:
+        return set()
+    return {sid for (sid,) in db.query(MakeupRequest.slot_id).filter(
+        MakeupRequest.slot_id.in_(slot_ids), MakeupRequest.status.in_(list(WITH_RESULT)),
+        MakeupRequest.result.is_not(None)).distinct() if sid is not None}
+
+
+def is_editable(db: Session, s: MakeupSlot, with_results: set[int] | None = None) -> bool:
+    """אפשר לשנות או לבטל: מועד פתוח שיומו לא עבר, ושעוד לא הוזנה בו תוצאה (החלטה 1190).
+    with_results – תוצאת sessions_with_results שכבר חושבה לרשימה."""
+    if not (s.status in OPEN_SESSION and s.date >= today()):
+        return False
+    return s.id not in with_results if with_results is not None else not has_results(db, s)
 
 
 def ensure_not_started(db: Session, s: MakeupSlot) -> None:

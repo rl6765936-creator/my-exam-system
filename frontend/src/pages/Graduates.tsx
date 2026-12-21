@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { patch, post } from '../api'
-import { long, short } from '../dates'
+import { HDate } from '../components/HDate'
+import { long } from '../dates'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct, useToast } from '../ui'
 import { maskNationalId } from '../nationalId'
@@ -31,7 +32,7 @@ export function GraduatesTable({ rows, onEdit, onDebts, onCert }: {
             <td className="num">{maskNationalId(g.national_id)}</td><td>{g.home_class}</td>
             <td><div className="num">{g.phone}</div><div className="faint">{g.email}</div></td>
             <td><span className={'tag ' + (g.grad_status === 'got_cert' ? 'ok' : g.grad_status === 'waiting_cert' ? 'mark' : '')}>{g.grad_status_label}</span></td>
-            <td className="num">{g.remaining}</td><td>{g.grad_since && long(g.grad_since)}</td>
+            <td className="num">{g.remaining}</td><td>{g.grad_since && <HDate d={g.grad_since} long />}</td>
             <td style={{ whiteSpace: 'nowrap' }}>
               <button className="btn sm" onClick={() => onDebts(g)}>{G.debts}</button>
               <button className="btn sm ghost" onClick={() => onEdit(g)}>{G.edit}</button>
@@ -78,9 +79,9 @@ function GraduateDebts({ g, onClose }: { g: GraduateRow; onClose: () => void }) 
               <thead><tr><th>{G.colExam}</th><th>{G.colDebtState}</th><th>{G.colRequest}</th><th /></tr></thead>
               <tbody>{data.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.event}<div className="faint">{d.subject} · {short(d.event_date)}</div></td>
+                  <td>{d.event}<div className="faint">{d.subject} · <HDate d={d.event_date} /></div></td>
                   <td>{d.status_label}</td>
-                  <td>{d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">{short(d.active_request.slot.date)} {d.active_request.slot.time}</div>}</> : '—'}</td>
+                  <td>{d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint"><HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</div>}</> : '—'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {!d.active_request && ['open', 'in_progress'].includes(d.status) && <button className="btn sm" onClick={() => setOnBehalf(d)}>{G.openRequest}</button>}
                     {d.active_request?.status === 'awaiting_session_choice' && <button className="btn sm mark" onClick={() => setAssign(d)}>{G.assign}</button>}

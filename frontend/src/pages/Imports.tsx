@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, download, patch } from '../api'
 import { useAuth } from '../auth'
-import { dateTime } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, Tabs, useAct } from '../ui'
 import FileUpload, { MAX_UPLOAD_MB } from '../components/FileUpload'
@@ -68,7 +68,7 @@ export function Imports() {
             <table className="t">
               <thead><tr><th>{T.imports.colWhen}</th><th>{T.imports.colKind}</th><th>{T.imports.colFile}</th><th>{T.imports.colWho}</th><th>{T.imports.colResult}</th></tr></thead>
               <tbody>{jobs.data.map((j) => (
-                <tr key={j.id}><td className="num">{dateTime(j.at)}</td><td>{j.title}</td><td>{j.filename}</td><td>{j.user}</td>
+                <tr key={j.id}><td className="num"><HDate at={j.at} /></td><td>{j.title}</td><td>{j.filename}</td><td>{j.user}</td>
                   <td className="faint">{j.status === 'committed' && j.counts ? T.imports.counts(j.counts) : (j.error || T.imports.status[j.status] || j.status)}
                     {j.status === 'preview' && j.user_id === me?.id && <>{' '}
                       <button className="btn sm" onClick={async () => { const v = await act(() => api(`/imports/${j.id}`)); if (v) { setReport(null); setPreview(v) } }}>{T.imports.open}</button></>}
@@ -113,7 +113,7 @@ export function ImportQueue() {
             <tbody>{data.map((r) => (
               <tr key={r.id} data-row={r.id}>
                 <td>{r.title}<div className="faint">{r.filename} · {Q.line(r.row_no)}</div>
-                  <div className="faint">{Q.by(r.uploaded_by)} · {dateTime(r.at)}</div></td>
+                  <div className="faint">{Q.by(r.uploaded_by)} · <HDate at={r.at} /></div></td>
                 <td>{Object.entries(r.raw).map(([k, v]) => <div key={k}><span className="faint">{k}:</span> {maskRawCell(k, v)}</div>)}</td>
                 <td>{r.error}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>

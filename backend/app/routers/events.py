@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
-    HomeClass, Note, Role, Specialization, Subject, User,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventParticipant, EventStatus, EventType,
+    GroupType, History, HomeClass, Note, Role, Specialization, Student, Subject, User,
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
@@ -202,8 +202,12 @@ def create_event(body: EventIn, user: User = Depends(require_roles(*WORKERS)), d
     return _create_or_check(db, user, body)
 
 
-def _get_event(db: Session, eid: int) -> Event:
-    e = db.query(Event).options(selectinload(Event.participants)).get(eid)
+def _get_event(db: Session, eid: int, with_students: bool = False) -> Event:
+    """with_students – גם התלמידות וכיתות האם של המשתתפות בשאילתה אחת (המסך המלא, FIX77, החלטה 1490)."""
+    part = selectinload(Event.participants)
+    if with_students:
+        part = part.selectinload(EventParticipant.student).selectinload(Student.home_class)
+    e = db.query(Event).options(part).get(eid)
     if e is None:
         raise HTTPException(404, "האירוע לא נמצא")
     return e
@@ -225,7 +229,7 @@ def _manage(db: Session, user: User, e: Event) -> User | None:
 
 @router.get("/events/{eid}")
 def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    e = _get_event(db, eid)
+    e = _get_event(db, eid, with_students=True)
     _visible(db, user, e)
     d = event_out(db, user, e)
     if d["full"]:
@@ -270,6 +274,8 @@ def delete_before_publish(eid: int, user: User = Depends(require_roles(*WORKERS)
                                   "message_he": "אי אפשר למחוק: כבר נפתחו לתלמידות חובות השלמה על המבחן הזה"})
     record(db, "event", e.id, "מחיקה", actor=e.owner, typed_by=typed_by,
            old={**svc.creation_snapshot(e), "status": e.status})
+    # FIX70 (#358): מזכירה (או השותפה לקודש) מחקה בשם המרכזת – המרכזת יודעת. בלי קישור: האירוע נמחק
+    svc.notify_owner_of_change(db, e, e.owner, typed_by, "מחקה", fmt_date(e.date), link=None)
     db.delete(e)
     db.commit()
     return {"ok": True}
@@ -423,6 +429,9 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
                                  approver_ids=others)
         if kodesh:
             chain.attach_single_move(db, req, e, body.date, kodesh)
+        # FIX70 (#358): בקשה שנשלחה בשם המרכזת – המרכזת יודעת
+        svc.notify_owner_of_change(db, e, requester, typed_by, "שלחה בקשת שינוי תאריך",
+                                   f"{fmt_date(e.date)} ← {fmt_date(body.date)}. סיבה: {body.reason}")
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)

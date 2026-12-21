@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { download } from '../api'
-import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Empty, Loading, PageHead, useAct } from '../ui'
 import { T } from '../texts'
@@ -27,7 +27,7 @@ export function OldDebts() {
         <div className="t-wrap">
           <table className="t">
             <thead><tr><th>{T.reports.colStudent}</th><th>{T.reports.colClass}</th><th>{T.reports.colSubject}</th><th>{T.reports.colExam}</th><th>{T.reports.colExamDate}</th><th>{T.reports.colReason}</th><th>{T.reports.colCreated}</th><th>{T.reports.colState}</th></tr></thead>
-            <tbody>{data.rows.map((r: any) => <tr key={r.id}><td>{r.student}</td><td>{r.home_class}</td><td>{r.subject}</td><td>{r.event}</td><td className="num">{short(r.event_date)}</td><td>{r.reason}</td><td className="num">{short(r.date)}</td><td>{r.status}</td></tr>)}</tbody>
+            <tbody>{data.rows.map((r: any) => <tr key={r.id}><td>{r.student}</td><td>{r.home_class}</td><td>{r.subject}</td><td>{r.event}</td><td className="num"><HDate d={r.event_date} /></td><td>{r.reason}</td><td className="num"><HDate d={r.date} /></td><td>{r.status}</td></tr>)}</tbody>
           </table>
         </div>
       )}

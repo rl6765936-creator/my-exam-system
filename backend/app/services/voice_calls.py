@@ -36,7 +36,7 @@ from .history import record
 from .notify import mark_handled, notify, secretaries
 from .rest_days import MAX_RUN, closes_at, is_rest_time, last_open_day_before, reopens_at
 from .school_calendar import SchoolDays, school_year_bounds
-from .util import fmt_date, fmt_time
+from .util import fmt_date, fmt_date_heb, fmt_time
 
 log_ = logging.getLogger("voice_calls")
 PLANNED, CANCELLED, SENT, FAILED = (VoiceCallStatus.planned, VoiceCallStatus.cancelled, VoiceCallStatus.sent,
@@ -336,7 +336,8 @@ def call_text(call: VoiceCall) -> str:
     if call.kind == VoiceCallKind.year_end:
         titles = "; ".join(i.debt_of.event.title for i in live)
         return f"שלום, מזכירות הסמינר. עוד נשארו לך מבחנים להשלים לפני סוף השנה: {titles}."
-    parts = [f"{i.request.debt.event.title} ב-{fmt_date(i.request.slot.date)} בשעה {fmt_time(i.request.slot.time)}"
+    # בשיחה מוקרא רק התאריך העברי, בלי לועזי (FIX80)
+    parts = [f"{i.request.debt.event.title} ב-{fmt_date_heb(i.request.slot.date)} בשעה {fmt_time(i.request.slot.time)}"
              for i in live]
     return "שלום, מזכירות הסמינר. תזכורת למבחן השלמה: " + "; ".join(parts) + "."
 
