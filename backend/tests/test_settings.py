@@ -79,6 +79,7 @@ SETTINGS_MIGRATIONS = {
     "f36c0a1d2e60_exam_exceptional_weekdays.py": "NEW_SETTINGS",  # FIX36: מבחן בשישי – מקרה חריג (ח3)
     "a3f8c54e1240_coordinator_answers_2.py": "NEW_SETTINGS",  # FIX54: תשובות המרכזות לטופס השני
     "e1107a5c0d42_voice_after_rest_delay.py": "NEW_SETTINGS",  # FIX37: צינתוק שעה אחרי צאת שבת (1107)
+    "c4d9e1f2a540_find_day_times.py": "NEW_SETTINGS",  # U4: שעות "בוקר" ו"אחר הצהריים" בחיפוש יום (1543)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {

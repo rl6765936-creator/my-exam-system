@@ -71,7 +71,7 @@ def test_range_and_skipped_weekdays_are_respected(tx, sun):
     got = _dates(days)
     assert len(got) == 3
     assert all(sun <= d <= end and d.weekday() not in (MON, TUE) for d in got)
-    # אין עומס בכלל: הקרובים לתחילת הטווח (שישי הוא "מקרה חריג" ולא מוצע במבחן)
+    # אין עומס בכלל: הקרובים לתחילת הטווח
     assert got == [sun, sun + timedelta(days=3), sun + timedelta(days=4)]
 
 
@@ -106,7 +106,7 @@ def test_order_is_load_then_closeness_and_reasons(tx, sun):
     st = _students(tx, 2, specs=(sp,))
     _event(tx, sun, typ=EventType.trip, group=sp)  # עומס, לא התנגשות
     _event(tx, sun + timedelta(days=1), typ=EventType.trip, group=sp)
-    _event(tx, sun + timedelta(days=8), typ=EventType.external_exam, group=sp)  # מבחן בשבוע הבא
+    _event(tx, sun + timedelta(days=8), group=sp)  # מבחן בשבוע הבא
     days = create_flow.find_days(tx, sun, sun + timedelta(days=10), _ids(st), event_type=EXAM)
     got = _dates(days)
     # הפנויים קודמים לעמוסים, ובתוכם הקרוב לתחילת הטווח
@@ -127,14 +127,26 @@ def test_order_is_load_then_closeness_and_reasons(tx, sun):
 def test_no_free_day_offers_next_period(tx, sun):
     sp = _spec(tx)
     st = _students(tx, 2, specs=(sp,))
-    for k in range(5):  # ראשון עד חמישי: מבחנים. שישי – מקרה חריג, שבת – לא יום לימודים
+    for k in range(6):  # ראשון עד שישי: מבחנים. שבת – לא יום לימודים
         _event(tx, sun + timedelta(days=k), group=sp)
     out = create_flow.find_day(tx, sun, sun + timedelta(days=6), _ids(st), event_type=EXAM)
-    assert out["no_day"] is True and out["days"] == []
+    assert out["no_day"] is True and out["days"] == [], out
     nxt = out["next_period"]
     assert nxt["start"] == (sun + timedelta(days=7)).isoformat()
     assert nxt["end"] == (sun + timedelta(days=13)).isoformat()
     assert nxt["date"] == (sun + timedelta(days=7)).isoformat()  # ראשון של השבוע הבא פנוי
+
+
+@pytest.mark.exceptional_day
+def test_exam_not_offered_on_exceptional_day(tx, sun):
+    """שישי הוא "מקרה חריג" למבחן (FIX69): כמו במועדים החלופיים, החיפוש לא מציע אותו."""
+    sp = _spec(tx)
+    st = _students(tx, 2, specs=(sp,))
+    for k in range(5):  # ראשון עד חמישי: מבחנים
+        _event(tx, sun + timedelta(days=k), group=sp)
+    assert create_flow.find_days(tx, sun, sun + timedelta(days=6), _ids(st), event_type=EXAM) == []
+    trip = create_flow.find_days(tx, sun, sun + timedelta(days=6), _ids(st), event_type=EventType.trip)
+    assert _dates(trip)[0] == sun + timedelta(days=5)  # טיול אינו מבחן: שישי מוצע, והימים עם מבחן הם רק עומס
 
 
 def test_edited_event_is_not_counted(tx, sun):
@@ -158,7 +170,8 @@ def _find(db, d: date, **kw) -> dict:
     return out
 
 
-def test_api_returns_days_and_part_of_day_time(client, as_, db, fresh):
+@pytest.mark.usefixtures("fresh")
+def test_api_returns_days_and_part_of_day_time(client, as_, db):
     d = _day(db, "2027-03-07")
     r = client.post("/api/conflicts/find-day", headers=as_(COORD),
                     json=_find(db, d, part_of_day="morning", duration_minutes=90, skip_weekdays=["mon"]))
@@ -175,12 +188,13 @@ def test_api_returns_days_and_part_of_day_time(client, as_, db, fresh):
     assert client.post("/api/conflicts/find-day", headers=as_(COORD), json=_find(db, d)).json()["time"] is None
 
 
-def test_api_existing_event_clashes_unless_edited(client, as_, db, fresh):
+@pytest.mark.usefixtures("fresh")
+def test_api_existing_event_clashes_unless_edited(client, as_, db):
     d = _day(db, "2027-03-15")
     eid = client.post("/api/events", headers=as_(COORD), json=_miriam(db, d)).json()["event"]["id"]
     one_day = _find(db, d, end=d.isoformat())
     out = client.post("/api/conflicts/find-day", headers=as_(COORD), json=one_day).json()
-    assert out["no_day"] is True and out["days"] == []
+    assert out["no_day"] is True and out["days"] == [], out
     out = client.post("/api/conflicts/find-day", headers=as_(COORD), json={**one_day, "exclude_event_id": eid}).json()
     assert [x["date"] for x in out["days"]] == [d.isoformat()]
     # אירוע של מרכזת אחרת – אין גישה

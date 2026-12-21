@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from datetime import time as Time
 
-from sqlalchemy import distinct, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import EXAM_TYPES, Event, EventParticipant, EventType, GroupType, Student, User
@@ -176,7 +176,7 @@ def _exams_by_week(db: Session, first: date, last: date, student_ids: set[int],
     """כמה מבחנים פעילים יש למשתתפות בכל שבוע (המפתח: יום ראשון של השבוע). להסבר בכרטיס בלבד."""
     if not student_ids:
         return {}
-    stmt = (select(distinct(Event.id), Event.date)
+    stmt = (select(Event.id, Event.date).distinct()
             .join(EventParticipant, EventParticipant.event_id == Event.id)
             .where(Event.status.in_(engine.ACTIVE), Event.type.in_(EXAM_TYPES), Event.date.between(first, last),
                    engine._among(EventParticipant.student_id, student_ids),
