@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, errorText, post } from '../../api'
 import { apiKey } from '../../hooks'
 import { T } from '../../texts'
-import { Modal } from '../../ui'
+import '../../design-updates.css'
 import { kindLabel, shouldShowUpdates, UPDATES_SEEN_KEY, unreadUpdates, type UpdateNotice } from './updates'
 
 const U = T.student.updates
@@ -37,23 +37,54 @@ export default function UpdatesPopup() {
   }
   const open = (n: UpdateNotice) => { close(); if (n.link) nav(n.link) }
   return (
-    <Modal title={U.title(items.length)} onClose={close}>
-      <div className="stack-sm">
-        <ul className="stack-sm" style={{ listStyle: 'none', padding: 0, margin: 0, maxHeight: '60vh', overflowY: 'auto' }} aria-label={U.listLabel}>
-          {items.map((n) => (
-            <li key={n.id} className="note plain" data-kind={n.kind}>
-              <span className="tag small-tag">{kindLabel(n.kind)}</span> <b>{n.title}</b>
-              {n.body && <div className="faint" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
-              {n.link && n.link !== '/me' && <button className="btn sm ghost" onClick={() => open(n)}>{U.open}</button>}
-            </li>
-          ))}
-        </ul>
-        {err && <div className="note bad" role="alert">{err}</div>}
-        <div className="row">
-          <button className="btn primary" onClick={accept}>{U.accept}</button>
-          <span className="faint">{U.closeHint}</span>
-        </div>
+    <Overlay title={U.title(items.length)} onClose={close}>
+      <ul className="dupd-list" aria-label={U.listLabel}>
+        {items.map((n) => (
+          <li key={n.id} className="dupd-item" data-kind={n.kind}>
+            <div className="dupd-row">
+              <span className="d-tag">{kindLabel(n.kind)}</span> <b>{n.title}</b>
+              {n.link && n.link !== '/me' && <button className="d-link dupd-open" onClick={() => open(n)}>{U.open}</button>}
+            </div>
+            {n.body && <div className="dupd-body">{n.body}</div>}
+          </li>
+        ))}
+      </ul>
+      {err && <div className="dupd-err" role="alert">{err}</div>}
+      <div className="dupd-foot">
+        <button className="d-btn" onClick={accept}>{U.accept}</button>
+        <span className="dupd-hint">{U.closeHint}</span>
       </div>
-    </Modal>
+    </Overlay>
+  )
+}
+
+/** חלון קופץ בסגנון העיצוב החדש: אותה התנהגות כמו Modal (פוקוס, Tab לולאה, Escape, לחיצה על הרקע). */
+function Overlay({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const titleId = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  useEffect(() => {
+    if (box.current && !box.current.contains(document.activeElement)) box.current.focus()
+    return () => { if (opener && opener.isConnected) opener.focus() }
+  }, [opener])
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+    if (e.key !== 'Tab' || !box.current) return
+    const els = [...box.current.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    if (!els.length) return
+    const [a, z] = [els[0], els[els.length - 1]]
+    if (e.shiftKey && (document.activeElement === a || document.activeElement === box.current)) { e.preventDefault(); z.focus() }
+    else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus() }
+  }
+  return (
+    <div className="dupd-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dupd" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={box} onKeyDown={onKey}>
+        <div className="dupd-head">
+          <h2 id={titleId}>{title}</h2>
+          <button className="dupd-x" onClick={onClose} aria-label="סגירה">×</button>
+        </div>
+        {children}
+      </div>
+    </div>
   )
 }
