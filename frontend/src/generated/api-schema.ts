@@ -536,6 +536,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conflicts/find-day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Day
+         * @description עד שלושה ימים פנויים בטווח, עם עומס והסבר מהנתונים (החלטות 1542–1546). לא שומר כלום.
+         *
+         *     הרשאות כמו /conflicts/check: מרכזת – לקבוצה ולמקצוע שבתחום שלה; מזכירה – בשם מרכזת (on_behalf_of);
+         *     אירוע שנערך (exclude_event_id) – רק מי שמנהלת אותו, והיא בעלת האירוע. קבוצה מחוץ לתחום: 403.
+         */
+        post: operations["find_day_api_conflicts_find_day_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conflicts/load-map": {
         parameters: {
             query?: never;
@@ -3403,6 +3426,59 @@ export interface components {
              */
             national_ids: string[];
         };
+        /**
+         * FindDayIn
+         * @description השדות מהטופס (קבוצה, מקצוע, סוג, ימים חסומים, משך, בשם מי) ומה שנבחר בחלונית.
+         */
+        FindDayIn: {
+            /**
+             * Add Ids
+             * @default []
+             */
+            add_ids: number[];
+            /** Blocked After */
+            blocked_after?: number | null;
+            /** Blocked Before */
+            blocked_before?: number | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** End */
+            end?: string | null;
+            /** Exclude Event Id */
+            exclude_event_id?: number | null;
+            /**
+             * Exclude Ids
+             * @default []
+             */
+            exclude_ids: number[];
+            /** Group Id */
+            group_id?: number | null;
+            group_type: components["schemas"]["GroupType"];
+            /** On Behalf Of */
+            on_behalf_of?: number | null;
+            /**
+             * Part Of Day
+             * @default any
+             * @enum {string}
+             */
+            part_of_day: "any" | "morning" | "afternoon";
+            /**
+             * Period
+             * @default two_weeks
+             * @enum {string}
+             */
+            period: "this_week" | "next_week" | "two_weeks" | "month" | "custom";
+            /**
+             * Skip Weekdays
+             * @default []
+             */
+            skip_weekdays: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri")[];
+            /** Start */
+            start?: string | null;
+            /** Subject Id */
+            subject_id?: number | null;
+            type: components["schemas"]["EventType"];
+        };
         /** ForgotPasswordIn */
         ForgotPasswordIn: {
             /**
@@ -3785,7 +3861,10 @@ export interface components {
             type_label: string;
             work_period?: components["schemas"]["WorkPeriodOut"] | null;
         };
-        /** StudentIn */
+        /**
+         * StudentIn
+         * @description קלט תלמידה. בדיקות תקינות ואורכי עמודות ב-`services/input_rules.py` (QA397/QA398): שגיאה היא 400 בעברית.
+         */
         StudentIn: {
             /** Email */
             email?: string | null;
@@ -3843,7 +3922,10 @@ export interface components {
             /** To User Id */
             to_user_id: number;
         };
-        /** UserIn */
+        /**
+         * UserIn
+         * @description קלט משתמשת. בדיקות תקינות ואורכי עמודות ב-`services/input_rules.py` (QA397/QA398): שגיאה היא 400 בעברית.
+         */
         UserIn: {
             /** Email */
             email?: string | null;
@@ -4916,6 +4998,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    find_day_api_conflicts_find_day_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindDayIn"];
             };
         };
         responses: {
