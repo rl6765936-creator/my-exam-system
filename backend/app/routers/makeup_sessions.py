@@ -16,7 +16,7 @@ from ..models import (
     EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
-    STAFF, can_upload_form, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
+    NOT_ASSIGNED, STAFF, can_upload_form, manage_scope, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
 )
 from ..services import makeup as mk
 from ..services import jobs
@@ -96,6 +96,7 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
     # מבחנים ומשובצות בשאילתה אחת, לא לכל מבחן (ASSIGNED כלולים ב-SHOWN, ולכן החובות שלהן כבר טעונות)
     assigned = mk.slot_examinees(db, s, ms.ASSIGNED)
     exam_events = {e.id: e for e in db.query(Event).options(selectinload(Event.subject)).filter(Event.id.in_(exam_ids))}
+    rights = manage_scope(db, user) if user is not None else None  # פעם אחת למועד, לא לכל מבחן (גם השיוך, U5)
     for eid in exam_ids:
         e = exam_events[eid]
         if not visible(e.subject_id, e.owner_id):
@@ -104,7 +105,7 @@ def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool
                            "subject": e.subject.name if e.subject else None,
                            "examinees": len([m for m in assigned if m.debt.event_id == e.id]),
                            "form": _form_out(forms.get(e.id)),
-                           "can_upload": user is not None and can_upload_form(db, user, e)})
+                           "can_upload": user is not None and can_upload_form(db, user, e, rights)})
     return d
 
 
@@ -364,10 +365,11 @@ def _exam(db: Session, eid: int, user: User) -> Event:
 @router.post("/events/{eid}/makeup-form")
 async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depends(FORM_ROLES),
                       db: Session = Depends(get_db)):
-    """העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה."""
+    """העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה משויכת (U5)."""
     e = _exam(db, eid, user)
     if not can_upload_form(db, user, e):
-        forbid("רק מרכזת המקצוע או מזכירה")
+        # U5 (#412): מזכירה – רק למבחן של מרכזת ששויכה אליה
+        forbid(NOT_ASSIGNED if is_secretary(user) else "רק מרכזת המקצוע או מזכירה")
     ms.require_exam(e)  # לפני השמירה באחסון, כדי שלא יישאר קובץ יתום (FIX61, החלטה 1311)
     f = await save_upload(db, file, user, FORM_EXTENSIONS, "PDF או Word (DOCX)")
     form, replaced = ms.save_form(db, e, f, user)

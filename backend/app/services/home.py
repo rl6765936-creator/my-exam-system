@@ -505,12 +505,12 @@ def counters(db: Session, user: User) -> list[dict]:
 
 # ---------------- מזכירות: "מה מחכה לי היום" (M8, החלטות 850–859) ----------------
 
-def _s_lists(db: Session) -> list[dict]:
+def _s_lists(db: Session, mine: Callable[[int | None], bool]) -> list[dict]:
     """חלק 1: רשימות שמחכות להזנה – נוכחות, רשימת מי שלא עברה (שני שלבי U1), ותוצאות של מועד השלמה שהתקיים."""
     out: list[dict] = []
     exams = db.query(Event).filter(Event.status == EventStatus.published, Event.type.in_(list(EXAM_TYPES)),
                                    Event.date < today(), Event.list_status.in_([ListStatus.none, ListStatus.pending]))
-    exams_l = exams.order_by(Event.date, Event.id).all()
+    exams_l = exams.options(selectinload(Event.owner)).order_by(Event.date, Event.id).all()
     # מבחן בשלב הנוכחות שכל הנבחנות בו "נדחה באישור" לא מחכה להזנה (FIX34, החלטה 1041)
     nothing = all_postponed(db, [e for e in exams_l if e.list_status == ListStatus.none])
     for e in exams_l:
@@ -519,19 +519,22 @@ def _s_lists(db: Session) -> list[dict]:
         link = f"/events/{e.id}?tab=attendance"
         due = datetime.combine(e.date, datetime.min.time())
         if e.list_status == ListStatus.none:
-            out.append(_item("attendance", e.id, f"להזין נוכחות: {e.title}", fmt_date(e.date), link=link,
-                             due=due, actions=["open"]))
+            item = _item("attendance", e.id, f"להזין נוכחות: {e.title}", fmt_date(e.date), link=link,
+                         due=due, actions=["open"], for_name=e.owner.full_name)
         else:
-            out.append(_item("failed_list", e.id, f"להזין רשימת מי שלא עברה: {e.title}", fmt_date(e.date), link=link,
-                             due=due, actions=["open"], tag="נשלחה תזכורת" if e.list_secretary_reminded else None))
+            item = _item("failed_list", e.id, f"להזין רשימת מי שלא עברה: {e.title}", fmt_date(e.date), link=link,
+                         due=due, actions=["open"], tag="נשלחה תזכורת" if e.list_secretary_reminded else None,
+                         for_name=e.owner.full_name)
+        out.append({**item, "mine": mine(e.owner_id)})
     for s in db.query(MakeupSlot).filter(MakeupSlot.status == SlotStatus.held).order_by(MakeupSlot.date).all():
-        out.append(_item("makeup_results", s.id, f"להזין תוצאות של מועד השלמה: {fmt_date(s.date)} {fmt_time(s.time)}",
-                         ", ".join(x.name for x in s.subjects) or None, link=f"/slots/{s.id}", actions=["open"],
-                         due=datetime.combine(s.date, datetime.min.time())))
+        # מועד השלמה הוא עבודה כלל-מוסדית: של כל המזכירות (U5, #412)
+        out.append({**_item("makeup_results", s.id, f"להזין תוצאות של מועד השלמה: {fmt_date(s.date)} {fmt_time(s.time)}",
+                            ", ".join(x.name for x in s.subjects) or None, link=f"/slots/{s.id}", actions=["open"],
+                            due=datetime.combine(s.date, datetime.min.time())), "mine": True})
     return out
 
 
-def _s_makeup_days(db: Session) -> list[dict]:
+def _s_makeup_days(db: Session, mine: Callable[[int | None], bool]) -> list[dict]:
     """חלק 2: ימי השלמה קרובים (עד makeups.missing_form_school_days ימי לימודים), עם מספר נבחנות וטפסים שחסרים."""
     from .makeup_sessions import ASSIGNED, OPEN_SESSION, missing_forms
     sd = SchoolDays(db)
@@ -546,16 +549,18 @@ def _s_makeup_days(db: Session) -> list[dict]:
             continue
         n = len(slot_examinees(db, s, ASSIGNED))
         miss = missing.get(s.id, 0)
-        out.append(_item("makeup_day", s.id, f"יום השלמה {fmt_date(s.date)} {fmt_time(s.time)}",
+        out.append({**_item("makeup_day", s.id, f"יום השלמה {fmt_date(s.date)} {fmt_time(s.time)}",
                          plural_he(n, "נבחנת אחת", "נבחנות") + (
                          f" · חסר טופס ל{plural_he(miss, 'מבחן אחד', '-' + str(miss) + ' מבחנים')}" if miss else ""),
                          link=f"/slots/{s.id}", actions=["open"], due=datetime.combine(s.date, datetime.min.time()),
-                         tag="חסר טופס" if miss else None, data={"examinees": n, "missing_forms": miss}))
+                         tag="חסר טופס" if miss else None, data={"examinees": n, "missing_forms": miss}),
+                    "mine": True})  # כלל-מוסדי (U5)
     return out
 
 
-def _s_overdue_requests(db: Session) -> list[dict]:
-    """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
+def _s_overdue_requests(db: Session, mine: Callable[[int | None], bool]) -> list[dict]:
+    """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505).
+    כל המזכירות רואות את כולן; כפתור האישור – רק כשאחת המרכזות שויכה אליה (U5, #412)."""
     from .approvals import open_requests_loaded, secretary_allowed_for, secretary_votes
     out = []
     reqs = open_requests_loaded(db)  # FIX75 (החלטה 1470): הקולות, המאשרות וההגדרות שלהן נטענים יחד
@@ -567,25 +572,39 @@ def _s_overdue_requests(db: Session) -> list[dict]:
         waiting = [d.acting or d.approver for d in r.decisions if d.decision is None]
         names = [u.full_name for u in waiting if u is not None]
         on_behalf = [v.approver.full_name for v in votes]
-        out.append(_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
-                         "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,
-                         link=f"/approvals/{r.id}", actions=["approve"], created=r.created_at,
-                         data={"on_behalf_of": on_behalf}))
+        is_mine = any(mine(v.approver_id) for v in votes)
+        out.append({**_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
+                            "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,
+                            link=f"/approvals/{r.id}", actions=["approve"] if is_mine else ["open"], created=r.created_at,
+                            data={"on_behalf_of": on_behalf}), "mine": is_mine})
     return out
 
 
 # (מפתח, כותרת, קישור לרשימה המלאה, פונקציה). סדר החלקים במסך
-SECRETARY_SECTIONS: list[tuple[str, str, str, Callable[[Session], list[dict]]]] = [
+SECRETARY_SECTIONS: list[tuple[str, str, str, Callable[[Session, Callable[[int | None], bool]], list[dict]]]] = [
     ("lists", "רשימות שמחכות להזנה", "/board", _s_lists),
     ("makeup_days", "ימי השלמה קרובים", "/makeup-sessions", _s_makeup_days),
     ("overdue_requests", "בקשות שלא נענו בזמן", "/approvals", _s_overdue_requests),
 ]
 
 
-def secretary_today(db: Session) -> dict:
+def secretary_today(db: Session, user: User, only_mine: bool = False) -> dict:
+    """"מה מחכה לי היום" של המזכירה. כל פריט מסומן `mine`: של מרכזת ששויכה אליה, או עבודה כלל-מוסדית
+    (U5, #412). בכל חלק הפריטים שלה ראשונים; only_mine – רק הם."""
+    from ..security import secretary_serves, served_coordinator_ids
+    served = served_coordinator_ids(db, user)
+
+    def mine(coordinator_id: int | None) -> bool:
+        return secretary_serves(db, user, coordinator_id, served)
+
     sections: list[dict[str, Any]] = []
+    mine_total = 0
     for key, title, link, fn in SECRETARY_SECTIONS:
-        items = fn(db)
+        items = sorted(fn(db, mine), key=lambda i: not i["mine"])  # יציב: בתוך כל קבוצה הסדר נשמר
+        mine_total += sum(1 for i in items if i["mine"])
+        if only_mine:
+            items = [i for i in items if i["mine"]]
         sections.append({"key": key, "title": title, "link": link, "count": len(items), "items": items})
     total = sum(int(s["count"]) for s in sections)
-    return {"sections": sections, "total": total, "empty": total == 0}
+    return {"sections": sections, "total": total, "empty": total == 0, "mine_total": mine_total,
+            "only_mine": only_mine}

@@ -184,6 +184,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{uid}/secretaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Admin Set Secretaries
+         * @description תפקיד-על משייכת מזכירות למרכזת (U5, #412). רשימה ריקה = בלי מזכירה.
+         */
+        put: operations["admin_set_secretaries_api_admin_users__uid__secretaries_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/approvals/mine": {
         parameters: {
             query?: never;
@@ -953,7 +973,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Form
-         * @description העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה.
+         * @description העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה משויכת (U5).
          */
         post: operations["upload_form_api_events__eid__makeup_form_post"];
         delete?: never;
@@ -1398,7 +1418,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Secretary Home */
+        /**
+         * Secretary Home
+         * @description "מה מחכה לי היום": קודם הפריטים של המרכזות ששויכו אליה; only_mine=true – רק הם (U5, #412).
+         */
         get: operations["secretary_home_api_home_secretary_get"];
         put?: never;
         post?: never;
@@ -1714,7 +1737,7 @@ export interface paths {
         /**
          * On Behalf Queue
          * @description מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,
-         *     רק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.
+         *     רק של מרכזות ששויכו אליה (U5, #412) ושהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.
          */
         get: operations["on_behalf_queue_api_makeup_requests_on_behalf_get"];
         put?: never;
@@ -2354,6 +2377,27 @@ export interface paths {
         /** My Results Api */
         get: operations["my_results_api_api_me_results_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/secretaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Secretaries
+         * @description המזכירות שפועלות בשמי, ומי אפשר לבחור. כל מרכזת – רק שלה (בלי מזהה בכתובת).
+         */
+        get: operations["my_secretaries_api_me_secretaries_get"];
+        /** Save My Secretaries */
+        put: operations["save_my_secretaries_api_me_secretaries_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3741,6 +3785,14 @@ export interface components {
             /** Items */
             items: components["schemas"]["ResultItem"][];
         };
+        /** SecretariesIn */
+        SecretariesIn: {
+            /**
+             * Secretary Ids
+             * @default []
+             */
+            secretary_ids: number[];
+        };
         /** SessionChangeIn */
         SessionChangeIn: {
             /**
@@ -4354,6 +4406,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    admin_set_secretaries_api_admin_users__uid__secretaries_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretariesIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6629,7 +6716,9 @@ export interface operations {
     };
     secretary_home_api_home_secretary_get: {
         parameters: {
-            query?: never;
+            query?: {
+                only_mine?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8354,6 +8443,68 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    my_secretaries_api_me_secretaries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    save_my_secretaries_api_me_secretaries_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretariesIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

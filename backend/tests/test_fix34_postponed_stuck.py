@@ -80,7 +80,7 @@ def _postpone(db, e: Event, st: Student):
 
 
 def _waiting(db, e: Event) -> bool:
-    return any(i["id"] == e.id and i["type"] == "attendance" for i in home._s_lists(db))
+    return any(i["id"] == e.id and i["type"] == "attendance" for i in home._s_lists(db, lambda _cid: True))
 
 
 def _no_att(db) -> int:

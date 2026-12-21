@@ -443,14 +443,19 @@ def decide_change(db: Session, cr: SlotChangeRequest, actor: User, approve: bool
         notify(db, mr.debt.student, "slot_change", "ביטול השיבוץ אושר", body=mr.debt.event.title, link="/me/makeups")
 
 
-def changes_for_secretary(db: Session) -> list[dict]:
-    """בקשות להחלפת יום או ביטול שממתינות, ושמרכזת המקצוע התירה למזכירות לאשר בשמה (R2, #241)."""
+def changes_for_secretary(db: Session, secretary: User | None = None) -> list[dict]:
+    """בקשות להחלפת יום או ביטול שממתינות, ושמרכזת המקצוע התירה למזכירות לאשר בשמה (R2, #241).
+    secretary – רק של מרכזות ששויכו אליה (U5, #412)."""
+    from ..security import secretary_serves, served_coordinator_ids
     from .coordinator_prefs import SECRETARY_MAKEUP_CHANGE, secretary_allowed
+    served = served_coordinator_ids(db, secretary) if secretary is not None else None
     out = []
     for cr in db.query(SlotChangeRequest).filter_by(status="pending").order_by(SlotChangeRequest.id).all():
         mr = cr.request
         coord = subject_coordinator(db, mr.debt)
         if mr.status != MRStatus.placed or coord is None or not secretary_allowed(db, coord, SECRETARY_MAKEUP_CHANGE):
+            continue
+        if secretary is not None and not secretary_serves(db, secretary, coord.id, served):
             continue
         out.append({"id": cr.id, "request_id": mr.id, "kind": cr.kind, "reason": cr.reason,
                     "student": mr.debt.student.full_name, "event": mr.debt.event.title,

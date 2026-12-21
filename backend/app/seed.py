@@ -15,7 +15,7 @@ from .clock import today
 from .db import Base, SessionLocal, engine
 from .models import (
     AttStatus, DayType, Debt, Event, EventSource, EventStatus, EventType, GroupType, HomeClass, ImportJob, ImportRow, ImportStatus,
-    InstitutionDay, MakeupSlot, MRStatus, Perm, Role, Specialization, Student, StudentStatus,
+    InstitutionDay, MakeupSlot, MRStatus, Perm, Role, SecretaryCoordinator, Specialization, Student, StudentStatus,
     Subject, User, GradStatus, QuizRecord,
 )
 from .security import hash_password
@@ -51,6 +51,10 @@ LEGACY_TABLES = (
     "debts", "makeup_slots", "slot_events", "slot_subjects",  # d2a8f022c1e5 -> makeup_*
     "calls", "call_items",                                  # d7a3f5c91b24 -> voice_calls
 )
+
+
+# שיוך מזכירות בדמו (U5, #412): המרכזות של שרה. פסי בלי מזכירה
+SARA_COORDINATORS = ("miriam", "chana", "esther", "dvora", "bracha")
 
 
 def rebuild_tables(eng=engine):
@@ -136,6 +140,11 @@ def run():
     dvora = user("dvora", "דבורה חזן", [Role.coordinator.value], phone="052-7100004", specs_=[S["גננות"]])
     bracha = user("bracha", "ברכה שרייבר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200001")
     pessi = user("pessi", "פסי קינסטלכר", [Role.coordinator.value], [Perm.kodesh.value], phone="052-7200002")
+    # שיוך מזכירות למרכזות (U5, #412): שרה פועלת בשם כל המרכזות חוץ מפסי, ופסי בלי מזכירה – עובדת לבד.
+    # רבקה (תפקיד-על) פועלת בשם כולן גם בלי שיוך (החלטה 1563)
+    by_name = {u.username: u for u in (miriam, chana, esther, dvora, bracha, pessi)}
+    db.add_all([SecretaryCoordinator(secretary_id=sara.id, coordinator_id=by_name[c].id) for c in SARA_COORDINATORS])
+    db.flush()
 
     subjects = {}
     for name, spec, coord, kod in [

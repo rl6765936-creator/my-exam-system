@@ -12,7 +12,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..models import User
-from ..security import forbid, has_role, is_secretary
+from ..security import NOT_ASSIGNED, forbid, has_role, is_secretary, secretary_serves
 from .coordinator_prefs import secretary_allowed
 from .history import record
 from .notify import notify
@@ -26,9 +26,12 @@ def acts_as_secretary(user: User) -> bool:
 
 
 def check(db: Session, secretary: User, coordinator: User | None, kind: str, *, approve: bool) -> None:
-    """403 אם המזכירה דוחה, או שהמרכזת לא התירה את הסוג הזה. `coordinator` – המרכזת שהבקשה שלה (בלי מחליפה)."""
+    """403 אם המזכירה דוחה, אם המרכזת לא שויכה אליה (U5), או שהמרכזת לא התירה את הסוג הזה.
+    `coordinator` – המרכזת שהבקשה שלה (בלי מחליפה)."""
     if not approve:
         forbid("המזכירות יכולות רק לאשר בשם מרכזת. דחייה – רק המרכזת")
+    if coordinator is not None and not secretary_serves(db, secretary, coordinator.id):
+        forbid(NOT_ASSIGNED)  # U5 (#412): רק בשם מרכזת ששויכה אליה
     if coordinator is None or not secretary_allowed(db, coordinator, kind):
         forbid("המרכזת לא התירה למזכירות לאשר בשמה בקשה כזו")
 

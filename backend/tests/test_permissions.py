@@ -62,6 +62,9 @@ MATRIX = [
     ("/api/super/requests", {SUPER, MGMT}),
     # ההגדרות האישיות של המרכזת (U2): רק המרכזת עצמה; PUT לכל תפקיד – tests/test_coordinator_settings.py
     ("/api/me/coordinator-settings", {COORD, KODESH}),
+    # המזכירות שלי (U5, #412): רק המרכזת עצמה. PUT /api/me/secretaries ו-PUT /api/admin/users/{id}/secretaries
+    # (תפקיד-על) נבדקות לכל תפקיד ב-test_secretary_assignment.py
+    ("/api/me/secretaries", {COORD, KODESH}),
     ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
     # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
     ("/api/home/coordinator", {COORD, KODESH}),
