@@ -60,6 +60,8 @@ export const T = {
     },
     home: 'מסך הבית',
     board: 'לוח מרכזי',
+    // התפריט הראשי (V6): חמישה פריטים וקבוצת "עוד" מתקפלת
+    main: { home: 'הבית', requests: 'בקשות', myExams: 'המבחנים שלי', board: 'הלוח', makeups: 'השלמות', students: 'תלמידות', admin: 'ניהול', more: 'עוד' },
     sections: {
       coordinator: 'ההתמחות שלי',
       secretary: 'מזכירות',
@@ -1243,6 +1245,7 @@ export const T = {
     quickBoard: 'לוח מרכזי',
     openAllActions: 'לטיפול בכל הבקשות',
     hideAllActions: 'הסתרה',
+    allPending: 'כל הפעולות הממתינות (דחיות, שינויי השלמה וטיוטות)',
     upcomingTitle: 'השבוע שלי',
     noUpcoming: 'אין אירועים בימים הקרובים',
     toFullBoard: 'ללוח המלא ←',

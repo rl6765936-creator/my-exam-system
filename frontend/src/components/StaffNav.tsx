@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { T } from '../texts'
 
@@ -18,35 +18,74 @@ export function activeNavTo(pathname: string) {
   return hits.sort((a, b) => b.length - a.length)[0]
 }
 
+type Main = { to: string; label: string; badge?: number }
+
+/** חמשת הפריטים הראשיים לפי תפקיד (V6): מרכזת, מזכירה, ותפקיד-על בלבד. כל השאר נמצא תחת "עוד". */
+function mainItems(has: (...roles: string[]) => boolean, homeCount?: number): Main[] {
+  const M = T.nav.main
+  if (has('coordinator')) {
+    return [
+      { to: '/home', label: M.home },
+      { to: '/approvals', label: M.requests, badge: homeCount },
+      { to: '/coordinator/events', label: M.myExams },
+      { to: '/board', label: M.board },
+      { to: '/coordinator/debts', label: M.makeups },
+    ]
+  }
+  if (has('secretary')) {
+    return [
+      { to: '/secretary/today', label: M.home },
+      { to: '/approvals', label: M.requests },
+      { to: '/board', label: M.board },
+      { to: '/makeup-sessions', label: M.makeups },
+      { to: '/secretary/students', label: M.students },
+    ]
+  }
+  return [
+    { to: '/super/requests', label: M.requests },
+    { to: '/board', label: M.board },
+    { to: '/debts', label: M.makeups },
+    { to: '/admin', label: M.admin },
+    { to: '/admin/settings', label: T.nav.admin.systemSettings },
+  ]
+}
+
 export default function StaffNav({ has, homeCount }: { has: (...roles: string[]) => boolean; homeCount?: number }) {
   const { pathname } = useLocation()
   const nav = useNavigate()
   const active = activeNavTo(pathname)
+  const mains = mainItems(has, homeCount)
+  const mainTos = new Set(mains.map((m) => m.to))
+  const inMore = !!active && !mainTos.has(active)
+  // "עוד" נפתח מעצמו כשהמסך הפעיל נמצא בתוכו, ואחרת נשאר סגור עד שלוחצים
+  const [manual, setManual] = useState<boolean | null>(null)
+  const open = manual ?? inMore
   // לחיצה על פריט בסרגל תמיד מחזירה למסך הראשי של הנושא ומאפסת מצב מקומי, גם כשהכתובת זהה (App: key לפי reset)
   const go = (to: string) => (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
     nav(to, { state: { reset: Date.now() }, replace: pathname === to })
   }
-  const L = (to: string, label: string, badge?: number) => (
-    <Link to={to} onClick={go(to)} aria-current={active === to ? 'page' : undefined} className={'d-nav' + (active === to ? ' d-nav-on' : '')}>
+  const link = (to: string, label: string, badge?: number) => (
+    <Link key={to} to={to} onClick={go(to)} aria-current={active === to ? 'page' : undefined} className={'d-nav' + (active === to ? ' d-nav-on' : '')}>
       <span>{label}</span>
       {!!badge && <span className="count d-badge">{badge}</span>}
     </Link>
   )
+  // פריט בקבוצת "עוד": לא מופיע שוב אם כבר בראשיים
+  const L = (to: string, label: string) => (mainTos.has(to) ? null : link(to, label))
 
   return (
     <>
+      {mains.map((m) => link(m.to, m.label, m.badge))}
+      <button type="button" className="d-nav d-nav-more" aria-expanded={open} aria-controls="d-nav-more-list" onClick={() => setManual(!open)}>
+        <span>{T.nav.main.more}</span>
+        <span className="d-nav-caret" aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      <div id="d-nav-more-list" className="d-nav-more-list" hidden={!open}>
       {has('coordinator') && (
         <>
-          {L('/home', T.nav.home, homeCount)}
           {L('/events/new', T.app.newEvent)}
-        </>
-      )}
-      {has('secretary') && !has('coordinator') && L('/events/new', T.app.newEvent)}
-      {L('/board', T.nav.board)}
-      {has('coordinator') && (
-        <>
           <div className="nav-sec">{T.nav.sections.coordinator}</div>
           {L('/coordinator/events', T.nav.coordinator.events)}
           {L('/coordinator/debts', T.nav.coordinator.debts)}
@@ -58,9 +97,9 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/coordinator/calls', T.nav.coordinator.calls)}
           {L('/coordinator/settings', T.nav.coordinator.mySettings)}
           {!has('secretary') && L('/import-clashes', T.importClashes.nav)}
-          {L('/approvals', T.approvals.nav)}
         </>
       )}
+      {has('secretary') && !has('coordinator') && L('/events/new', T.app.newEvent)}
       {has('secretary') && (
         <>
           <div className="nav-sec">{T.nav.sections.secretary}</div>
@@ -77,9 +116,9 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
           {L('/secretary/graduates', T.nav.secretary.graduates)}
           {L('/secretary/calendar', T.nav.secretary.calendar)}
           {L('/reports/old-debts', T.nav.secretary.oldDebts)}
-          {!has('coordinator') && L('/approvals', T.approvals.nav)}
         </>
       )}
+      {has('coordinator', 'secretary') && L('/approvals', T.approvals.nav)}
       {has('super_role') && !has('secretary') && (
         <>
           <div className="nav-sec">{T.nav.sections.superView}</div>
@@ -98,6 +137,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
       <div className="nav-sec">{T.nav.sections.general}</div>
       {has('coordinator', 'secretary', 'super_role') && L('/settings', T.nav.settings)}
       {L('/demo', T.nav.demo)}
+      </div>
     </>
   )
 }
