@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// STAFF-secretary: רשימת בקשות האישור כתיבה (רשימה בצד, פירוט בצד השני).
+// STAFF-secretary: רשימת בקשות האישור כתיבה (שורות במלבן עם לשוניות, פתיחה לדף הבקשה).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -30,19 +30,26 @@ function show(routes: Record<string, unknown>) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('בקשות אישור: תיבה', { timeout: 20000 }, () => {
-  it('הבקשה הראשונה נבחרת ומוצג הפירוט שלה, ואפשר לעבור לבקשה אחרת', async () => {
-    show({ '/approvals/pending': [req(1, 'מבחן א'), req(2, 'מבחן ב')], '/approvals/mine': [], '/approvals/1': req(1, 'מבחן א'), '/approvals/2': req(2, 'מבחן ב') })
+  it('כל בקשה היא שורה עם כפתור פתיחה שמוביל לדף הבקשה', async () => {
+    show({ '/approvals/pending': [req(1, 'מבחן א'), req(2, 'מבחן ב')], '/approvals/mine': [] })
     const first = await screen.findByTestId('ap-item-1')
-    expect(first.getAttribute('aria-current')).toBe('true')
-    expect(await screen.findByRole('heading', { level: 2, name: /מבחן א/ })).toBeTruthy()
-    fireEvent.click(screen.getByTestId('ap-item-2'))
-    expect(await screen.findByRole('heading', { level: 2, name: /מבחן ב/ })).toBeTruthy()
+    expect(first.textContent).toContain('מבחן א')
+    expect(screen.getAllByText('פתיחה').length).toBe(2)
+    expect(screen.getAllByRole('tab').length).toBe(2)
+  })
+
+  it('לא מציג יותר מ-8 בקשות בעמוד', async () => {
+    show({ '/approvals/pending': Array.from({ length: 10 }, (_, k) => req(k + 1, `מבחן ${k + 1}`)), '/approvals/mine': [] })
+    await screen.findByTestId('ap-item-1')
+    expect(screen.getAllByText('פתיחה').length).toBe(8)
+    fireEvent.click(screen.getByRole('button', { name: 'עמוד 2' }))
+    expect(screen.getAllByText('פתיחה').length).toBe(2)
   })
 
   it('מעבר ל"ששלחתי" מציג את הבקשות ששלחה, ובלי בקשות – הודעת ריק', async () => {
     show({ '/approvals/pending': [], '/approvals/mine': [req(9, 'מבחן ג', 'approved')], '/approvals/9': req(9, 'מבחן ג', 'approved') })
     await screen.findByText(T.approvals.noneOverdue)
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(T.approvals.sent) }))
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(T.approvals.sent) }))
     expect(await screen.findByTestId('ap-item-9')).toBeTruthy()
   })
 })

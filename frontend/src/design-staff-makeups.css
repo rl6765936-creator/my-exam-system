@@ -55,3 +55,6 @@
 .staff-ui table.st-elig td:last-child { white-space: normal !important; min-width: 120px; }
 .staff-ui table.st-elig td:last-child .btn { margin-bottom: 4px; }
 .staff-ui .st-help { display: block; font-size: 13px; color: var(--d-text-3); }
+
+/* STAFF-v6 screens1: פירוט שורה מתחת למלבן */
+.sx-detail-below { margin-top: 18px; }

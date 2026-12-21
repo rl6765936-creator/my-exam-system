@@ -1,7 +1,7 @@
 // בקשות אישור על התנגשות (E4, #154): דף בקשה – מאשרות וטלפונים, אישור או דחייה עם נימוק, וביטול על ידי המבקשת.
 // ורשימה: "ממתינות לאישור שלי" ו"בקשות ששלחתי". ההרשאות נאכפות בשרת (routers/approvals.py).
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { post } from '../api'
 import { useAuth } from '../auth'
 import { short } from '../dates'
@@ -9,7 +9,7 @@ import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { ChainSummary } from '../components/ChainOptions'
 import { type ChainRequestView, type KodeshMakeup, kodeshNote } from '../chain'
-import { Chip, Dot, StaffEmpty, StaffHead, type Tone } from '../components/StaffUI'
+import { Chip, Dot, STAFF_PAGE_SIZE, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged, type PanelTab, type Tone } from '../components/StaffUI'
 import { Loading, Phone, ReasonBox, useAct, useOnce } from '../ui'
 import '../design-staff-secretary.css'
 import { T } from '../texts'
@@ -148,68 +148,54 @@ export function ApprovalPage() {
 
 const itemName = (r: ApprovalRequestView) => `${r.kind_label}: ${r.event.title}`
 
-/** רשימת הבקשות כתיבה: "ממתינות לאישור שלי" (או "שלא נענו בזמן" למזכירה) ו"ששלחתי", ובצד הפירוט */
+/** מסך הבקשות (02): פס שלבים, ומלבן עם לשונית "ממתינות לאישור שלי" (או "שלא נענו בזמן") ו"ששלחתי". פתיחה מובילה לדף הבקשה */
 export function ApprovalsList() {
   const { has } = useAuth()
+  const nav = useNavigate()
   const canPending = has('coordinator') || has('secretary')
   const pending = useApi<ApprovalRequestView[]>(canPending ? '/approvals/pending' : null)
   const mine = useApi<ApprovalRequestView[]>('/approvals/mine')
   const [filter, setFilter] = useState<'pending' | 'sent'>('pending')
-  const [selId, setSelId] = useState<number | null>(null)
-  const err = pending.error || mine.error
-  if (err || !mine.data || (canPending && !pending.data)) return <Loading error={err} />
-
-  const pendingRows = canPending ? pending.data ?? [] : []
-  const sentRows = mine.data
   const mode = canPending ? filter : 'sent'
+  const err = pending.error || mine.error
+  const ready = !(err || !mine.data || (canPending && !pending.data))
+  const pendingRows = canPending ? pending.data ?? [] : []
+  const sentRows = mine.data ?? []
   const shown = mode === 'pending' ? pendingRows : sentRows
-  const sel = shown.find((r) => r.id === selId) ?? shown[0] ?? null
-  const reloadAll = () => { pending.reload(); mine.reload() }
+  const paged = usePaged(shown, STAFF_PAGE_SIZE, mode)
+  if (!ready) return <Loading error={err} />
+
   const pendingLabel = has('coordinator') ? T.approvals.pendingForMe : T.approvals.overdueTitle
   const emptyText = mode === 'pending' ? (has('coordinator') ? T.approvals.nonePending : T.approvals.noneOverdue) : T.approvals.noneSent
   const waiting = has('coordinator') ? S.waitingMine(pendingRows.length) : S.waitingOverdue(pendingRows.length)
-  const tab = (k: 'pending' | 'sent', label: string, n: number) => (
-    <button type="button" className={'st-filter' + (mode === k ? ' st-filter-on' : '')} aria-pressed={mode === k} onClick={() => { setFilter(k); setSelId(null) }}>{label} ({n})</button>
-  )
+  const urgent = pendingRows.filter((r) => r.urgent).length
+  const steps = [
+    ...(canPending ? [{ key: 'pending', label: pendingLabel, count: pendingRows.length }, { key: 'urgent', label: S.stepUrgent, count: urgent }] : []),
+    { key: 'sent', label: T.approvals.sent, count: sentRows.length },
+    { key: 'done', label: S.stepApproved, count: sentRows.filter((r) => r.status === 'approved').length },
+  ]
+  const tabs: PanelTab[] = [
+    ...(canPending ? [{ key: 'pending', label: pendingLabel, count: pendingRows.length, hot: urgent > 0 }] : []),
+    { key: 'sent', label: T.approvals.sent, count: sentRows.length },
+  ]
   return (
-    <div className="st-split">
-      <section className="st-list" aria-label={S.listLabel}>
-        <div className="st-list-head">
-          <h1>{T.approvals.title}</h1>
-          <p className="st-sub">{canPending ? waiting : T.approvals.sent}</p>
-        </div>
-        {canPending && (
-          <div className="st-filters" role="group" aria-label={S.listLabel}>
-            {tab('pending', pendingLabel, pendingRows.length)}
-            {tab('sent', T.approvals.sent, sentRows.length)}
+    <div className="sx-page">
+      <StaffHead title={T.approvals.title} sub={canPending ? waiting : T.approvals.sent}>
+        {has('coordinator') && <Link className="st-btn st-btn-yellow" to="/events/new">{T.app.newEvent}</Link>}
+      </StaffHead>
+      <StaffPipeline steps={steps} active={mode} label={S.pipelineLabel} />
+      {mode === 'pending' && !has('coordinator') && <p className="sx-list-note">{T.approvals.overdueSub}</p>}
+      <StaffPanel label={S.listLabel} tabs={tabs} activeTab={mode} onTab={(k) => setFilter(k as 'pending' | 'sent')} pager={paged.pager}
+        empty={<div className="st-panel-empty">{emptyText}</div>}>
+        {paged.pageItems.length > 0 ? paged.pageItems.map((r, i) => (
+          <div key={r.id} data-testid={`ap-item-${r.id}`}>
+            <StaffRow name={itemName(r)} avatar={r.requester.name.trim().charAt(0)} avatarIdx={i} hot={r.urgent}
+              sub={<>{r.requester.name} · <HDate d={r.target_date} /></>}
+              chips={<><Chip tone={statusTone(r)}>{r.status_label}</Chip>{r.status === 'pending' && <Chip tone="gray">{T.approvals.due} <HDate at={r.due_at} /></Chip>}</>}
+              onOpen={() => nav(`/approvals/${r.id}`)} label={`${T.approvals.requestFor}: ${itemName(r)}`} />
           </div>
-        )}
-        {mode === 'pending' && !has('coordinator') && <p className="sx-list-note">{T.approvals.overdueSub}</p>}
-        {!shown.length && <div className="st-list-empty">{emptyText}</div>}
-        <ul className="st-items">
-          {shown.map((r) => (
-            <li key={r.id}>
-              <button type="button" className={'st-item' + (sel?.id === r.id ? ' st-item-on' : '')} aria-current={sel?.id === r.id ? 'true' : undefined}
-                data-testid={`ap-item-${r.id}`} onClick={() => setSelId(r.id)}>
-                <span>
-                  <span className="st-item-name">{itemName(r)}</span>
-                  <span className="st-item-sub">{r.requester.name} · <HDate d={r.target_date} /></span>
-                  <span className="st-item-chips">
-                    <Chip tone={statusTone(r)}>{r.status_label}</Chip>
-                    {r.status === 'pending' && <Chip tone="gray">{T.approvals.due} <HDate at={r.due_at} /></Chip>}
-                  </span>
-                </span>
-                <Dot tone={statusTone(r)} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="st-detail" aria-live="polite">
-        {sel
-          ? <ApprovalDetail key={sel.id} id={sel.id} variant="pane" onChanged={reloadAll} />
-          : <StaffEmpty title={S.emptyTitle} />}
-      </section>
+        )) : null}
+      </StaffPanel>
     </div>
   )
 }
