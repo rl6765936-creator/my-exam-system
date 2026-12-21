@@ -127,7 +127,7 @@ function Detail({ r, busy, next, onNext, onDecide }: {
         [X.rowStatus, !pending ? <span className="st-status-line"><Chip tone={statusTone(r)}>{r.status_label || r.status}</Chip></span> : null],
         [X.rowDecision, r.decision_note],
       ]} />
-      {r.note && <blockquote className="st-quote" data-testid="pp-note">{X.noteShort(r.note)}</blockquote>}
+      {r.note && <blockquote className="st-quote" data-testid="pp-note">״{r.note}״</blockquote>}
       {canDecide && (
         <>
           <label className="st-label" htmlFor={`pp-note-${r.id}`}>{X.studentNote}</label>
