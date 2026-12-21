@@ -6,7 +6,8 @@ import { long, short } from '../../dates'
 import { HDate } from '../../components/HDate'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
-import { Empty, Field, Loading, Modal, ReasonBox, useAct, useToast } from '../../ui'
+import { DayDialog } from './MakeupDayPicker'
+import { Empty, Loading, Modal, ReasonBox, useAct } from '../../ui'
 import '../../design-makeups.css'
 
 const M = T.makeups
@@ -23,7 +24,6 @@ export type DutyCard = {
   can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
 }
 type Duties = { cards: DutyCard[]; reasons?: string[]; other_reason?: string }
-type SlotOption = { id: number; date: string; time: string; full: boolean; current?: boolean }
 type Dialog = { card: DutyCard; mode: 'request' | 'pick' } | null
 
 /** הקישור מההתראה על תוצאה (`?renew=<מזהה חובה>`, M5 #158): פותח ישר את הבקשה לאותה חובה ("הגישי בקשה חדשה"),
@@ -134,73 +134,5 @@ export default function StudentMakeups() {
   )
 }
 
-/** נתיבים של המזכירות בשם תלמידה (FIX7, #207): אותו טופס ואותם כללים, בנתיבים של `/makeup-requests/duties`. */
-export const onBehalfApi = (dutyId: number) => ({
-  slots: `/makeup-requests/duties/${dutyId}/slots`, request: `/makeup-requests/duties/${dutyId}/request`,
-})
-type SecretarySlots = { slots: SlotOption[]; reasons: string[]; other_reason: string }
-
-/** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה.
- * `api` – המזכירות בשם תלמידה: הימים והסיבות מגיעים מהשרת (onBehalfApi), ורק בקשה חדשה. */
-export function DayDialog({ card, mode, reasons, other, api, onClose }: {
-  card: Pick<DutyCard, 'id' | 'subject' | 'next_action' | 'needs_approval'>; mode: 'request' | 'pick'
-  reasons?: string[]; other?: string; api?: { slots: string; request: string }; onClose: () => void
-}) {
-  const act = useAct()
-  const toast = useToast()
-  const res = useApi<SlotOption[] | SecretarySlots>(api ? api.slots : `/me/makeups/${card.id}/slots`)
-  const data = !res.data ? undefined : Array.isArray(res.data) ? res.data : res.data.slots
-  const srv = res.data && !Array.isArray(res.data) ? res.data : null
-  const reasonList = srv ? srv.reasons : reasons ?? []
-  const otherReason = srv ? srv.other_reason : other ?? M.otherFallback
-  const [slot, setSlot] = useState<number | null>(null)
-  const [reason, setReason] = useState('')
-  const [text, setText] = useState('')
-  const changing = card.next_action === 'assigned'
-  const reasonOk = mode === 'pick' || (reason && reason !== otherReason) || text.trim()
-  const send = async () => {
-    if (slot == null) return
-    if (mode === 'request') {
-      const r = await act(() => post<{ status: string }>(api ? api.request : `/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
-      if (r) { toast(api ? (r.status === 'placed' ? M.onBehalfPlaced : M.onBehalfPending) : r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
-    } else {
-      const r = await act(() => post<{ result: string }>(`/me/makeups/${card.id}/pick`, { slot_id: slot }))
-      if (r) { toast(r.result === 'change_requested' ? M.changeSent : r.result === 'pending' ? M.sentPending : M.changed); onClose() }
-    }
-  }
-  return (
-    <Modal title={mode === 'request' ? M.requestTitle(card.subject) : changing || card.next_action === 'pending' ? M.changeTitle(card.subject) : `${M.pick}: ${card.subject}`} onClose={onClose}>
-      {!data ? <Loading error={res.error} /> : !data.length ? <Empty>{M.noDays}</Empty> : (
-        <div className="stack-sm">
-          <div className="faint">{M.chooseDay}</div>
-          {data.map((s) => (
-            <button key={s.id} type="button" className={'btn' + (slot === s.id ? ' primary' : '')} disabled={s.full || s.current}
-              aria-pressed={slot === s.id} style={{ width: '100%', justifyContent: 'space-between' }} onClick={() => setSlot(s.id)}>
-              <span><HDate d={s.date} long /> · <span className="num">{s.time}</span></span>
-              {s.current ? <span className="tag">{M.currentDay}</span> : s.full && <span className="tag mark">{M.dayFull}</span>}
-            </button>
-          ))}
-          {mode === 'request' && (
-            <>
-              <Field label={M.chooseReason}>
-                <select value={reason} onChange={(e) => setReason(e.target.value)}>
-                  <option value="">{M.reasonPlaceholder}</option>
-                  {reasonList.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </Field>
-              <Field label={reason === otherReason ? M.otherNeedsText : M.freeText}>
-                {/* בלי aria-label: השם מגיע מהתווית הגלויה של Field, ומתעדכן כשהסיבה נעשית חובה (FIX72) */}
-                <textarea value={text} onChange={(e) => setText(e.target.value)} aria-required={reason === otherReason || undefined} />
-              </Field>
-            </>
-          )}
-          {changing && card.needs_approval && <div className="note plain">{M.changeNeedsApproval}</div>}
-          <div className="row">
-            <button className="btn primary" disabled={slot == null || !reasonOk} onClick={send}>{M.sendRequest}</button>
-            <button className="btn ghost" onClick={onClose}>{M.dialogCancel}</button>
-          </div>
-        </div>
-      )}
-    </Modal>
-  )
-}
+// בחירת היום (DayDialog) עברה לקובץ משלה (UI6); נשאר כאן כייצוא חוזר בשביל מי שמייבא מכאן
+export { DayDialog, onBehalfApi } from './MakeupDayPicker'

@@ -44,7 +44,7 @@ describe('פתיחת בקשה בשם תלמידה', () => {
     expect(screen.getByText(`${M.activeRequest}: ממתינה לאישור המרכזת`)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: M.onBehalfOpen('לקויות למידה') }))
     fireEvent.click(await screen.findByRole('button', { pressed: false, name: /14:30/ }))
-    fireEvent.change(screen.getByLabelText(M.chooseReason), { target: { value: 'מחלה' } })
+    fireEvent.click(screen.getByRole('button', { name: 'מחלה' }))
     fireEvent.click(screen.getByRole('button', { name: M.sendRequest }))
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(true))
     const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')!

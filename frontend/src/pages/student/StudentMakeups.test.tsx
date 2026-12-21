@@ -84,7 +84,7 @@ describe('ההשלמות שלי', () => {
     const send = screen.getByRole('button', { name: M.sendRequest }) as HTMLButtonElement
     fireEvent.click(screen.getAllByRole('button', { name: /14:00/ }).find((b) => !(b as HTMLButtonElement).disabled)!)
     expect(send.disabled).toBe(true) // עוד אין סיבה
-    fireEvent.change(screen.getByLabelText(M.chooseReason), { target: { value: 'אחר' } })
+    fireEvent.click(screen.getByRole('button', { name: 'אחר' })) // הסיבות הן צ'יפים (UI6)
     expect(send.disabled).toBe(true) // "אחר" בלי טקסט
     fireEvent.change(screen.getByLabelText(M.otherNeedsText), { target: { value: 'חתונה של אחי' } }) // אחרי "אחר" השם הנגיש מתעדכן לתווית הגלויה (FIX72)
     expect(send.disabled).toBe(false)

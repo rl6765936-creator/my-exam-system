@@ -86,7 +86,7 @@ describe('ב. בחירת יום השלמה: תווית שדה הסיבה', () =>
     mount(<DayDialog card={{ id: 1, subject: 'הלכה', next_action: 'request' }} mode="request" reasons={['מחלה', 'אחר']} other="אחר" onClose={() => {}} />)
     const dlg = await screen.findByRole('dialog')
     await within(dlg).findByText(/14:00/)
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: 'אחר' } })
+    fireEvent.click(within(dlg).getByRole('button', { name: 'אחר' }))
     expect(within(dlg).getByText('כתבי את הסיבה')).toBeTruthy() // התווית הגלויה השתנתה
     expect(within(dlg).getByRole('textbox', { name: 'כתבי את הסיבה' })).toBeTruthy() // קורא המסך עדיין שומע "או כתבי סיבה בעצמך"
   })

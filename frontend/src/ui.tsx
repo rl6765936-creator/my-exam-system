@@ -126,7 +126,7 @@ export function useOnce(): [boolean, <T>(f: () => Promise<T>) => Promise<T | und
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /** חלונית: מוכרזת כדיאלוג מודאלי עם שם, הפוקוס נכנס אליה, Tab נשאר בתוכה, Escape סוגר, והפוקוס חוזר למי שפתח (נגישות, S3 #169). */
-export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, className }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
   // מי שפתח נקבע בעיבוד הראשון: עד ה-effect שדה עם autoFocus כבר לקח את הפוקוס (FIX303, #235)
@@ -148,7 +148,7 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
   }
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={box} onKeyDown={onKey}>
+      <div className={'modal' + (wide ? ' wide' : '') + (className ? ' ' + className : '')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={box} onKeyDown={onKey}>
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>
           <button className="x" onClick={onClose} aria-label="סגירה">×</button>
