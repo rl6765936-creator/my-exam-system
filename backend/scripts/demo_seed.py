@@ -30,8 +30,9 @@ def _connect():
     import psycopg
 
     from app.config import settings
-    from app.db import _normalize  # postgres:// ← postgresql+psycopg://
-    url = _normalize(settings.database_url).replace("postgresql+psycopg://", "postgresql://", 1)
+    from app.db import _normalize, direct_url  # postgres:// ← postgresql+psycopg://
+    # נעילת advisory דורשת חיבור ישיר (לא pgbouncer במצב transaction), ולכן כתובת -pooler הופכת לישירה
+    url = direct_url(_normalize(settings.database_url)).replace("postgresql+psycopg://", "postgresql://", 1)
     return psycopg.connect(url, autocommit=True)
 
 
