@@ -64,6 +64,7 @@ class Template:
     kind = ""
     title = ""
     columns: list[str] = []
+    optional_columns: list[str] = []  # עמודות רשות: נכנסות לתבנית להורדה, ואין שגיאה כשהן חסרות (U15)
     queue_unknown = True  # שורה שלא זוהתה עוברת לתור של המזכירות (אחרת – שגיאה)
     check_duplicate_file = True
     can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 90)
@@ -100,6 +101,10 @@ class Template:
 
     def sample(self, db: Session, ctx: dict) -> list[list]:
         return []
+
+    def template_columns(self) -> list[str]:
+        """הכותרות בתבנית להורדה: החובה ואז הרשות. תבנית יכולה לקבוע סדר אחר (U15)."""
+        return list(self.columns) + list(self.optional_columns)
 
     def commit_report(self, db: Session, job: ImportJob) -> Any:
         """דוח שמוחזר בתשובת השמירה (לוח המבחנים: דוח ההתנגשויות, E8). ברירת מחדל: אין."""
