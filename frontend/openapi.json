@@ -406,6 +406,11 @@
             "title": "Blocked Before",
             "type": "integer"
           },
+          "can_move": {
+            "default": false,
+            "title": "Can Move",
+            "type": "boolean"
+          },
           "color": {
             "anyOf": [
               {
