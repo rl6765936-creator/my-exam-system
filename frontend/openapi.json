@@ -366,6 +366,21 @@
         "title": "Body_results_import_api_events__eid__results_import_post",
         "type": "object"
       },
+      "Body_staff_preview_api_admin_staff_import_preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_staff_preview_api_admin_staff_import_preview_post",
+        "type": "object"
+      },
       "Body_upload_event_file_api_events__eid__files_post": {
         "properties": {
           "file": {
@@ -3248,6 +3263,206 @@
           }
         ],
         "summary": "Admin Spec Active"
+      }
+    },
+    "/api/admin/staff-import/preview": {
+      "post": {
+        "description": "העלאה ותצוגה מקדימה. שום משתמשת לא נוצרת ולא משתנה עד השמירה.",
+        "operationId": "staff_preview_api_admin_staff_import_preview_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_staff_preview_api_admin_staff_import_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Preview"
+      }
+    },
+    "/api/admin/staff-import/template.xlsx": {
+      "get": {
+        "operationId": "staff_template_api_admin_staff_import_template_xlsx_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Template"
+      }
+    },
+    "/api/admin/staff-import/{iid}": {
+      "get": {
+        "operationId": "staff_get_api_admin_staff_import__iid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Get"
+      }
+    },
+    "/api/admin/staff-import/{iid}/cancel": {
+      "post": {
+        "operationId": "staff_cancel_api_admin_staff_import__iid__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Cancel"
+      }
+    },
+    "/api/admin/staff-import/{iid}/commit": {
+      "post": {
+        "description": "שמירה בטרנזקציה אחת. ב-report: מונים, והסיסמאות הזמניות של החדשות – פעם אחת בלבד, להדפסה.",
+        "operationId": "staff_commit_api_admin_staff_import__iid__commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "title": "Iid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Staff Commit"
       }
     },
     "/api/admin/subjects": {

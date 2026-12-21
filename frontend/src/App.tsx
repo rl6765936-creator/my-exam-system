@@ -35,6 +35,7 @@ import { QuizRecords } from './pages/QuizRecords'
 import InstitutionCalendar from './pages/InstitutionCalendar'
 import Students from './pages/Students'
 import Admin from './pages/Admin'
+import StaffImport from './pages/StaffImport'
 import SystemSettings from './pages/SystemSettings'
 import SuperRequests from './pages/SuperRequests'
 import { OldDebts } from './pages/Reports'
@@ -135,6 +136,7 @@ export default function App() {
             <Route path="/reports/old-debts" element={<RequireRole pattern="/reports/old-debts"><OldDebts /></RequireRole>} />
             <Route path="/admin" element={<RequireRole pattern="/admin"><Admin /></RequireRole>} />
             <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />
+            <Route path="/admin/staff-import" element={<RequireRole pattern="/admin/staff-import"><StaffImport /></RequireRole>} />
             <Route path="/settings" element={<RequireRole pattern="/settings"><Settings /></RequireRole>} />
             <Route path="/demo" element={<RequireRole pattern="/demo"><Demo /></RequireRole>} />
             <Route path="/import-clashes" element={<RequireRole pattern="/import-clashes"><ImportClashes /></RequireRole>} />
