@@ -8,6 +8,7 @@ import io
 
 from pypdf import PdfReader
 
+from . import institution
 from .files import read_file
 from .pdf import SignPage, TableSection, labels_pdf, merge_pdfs, signs_pdf, table_pdf
 from .util import fmt_date_heb, fmt_time, greg_date, heb_date
@@ -63,6 +64,9 @@ def build_kit(slot, examinees, forms: dict) -> bytes:
     if missing:
         sections.append(TableSection("טפסים שלא צורפו לערכה", ["מבחן", "קובץ", "סיבה"], missing,
                                      "יש להדפיס את הטפסים האלה בנפרד", [170, 170, 175]))
+    org = institution.name()  # U16: שם הסמינר בראש כל עמוד בערכה
+    for s in sections:
+        s.org = org
     return merge_pdfs([table_pdf(sections), *attached])
 
 
@@ -110,7 +114,7 @@ def by_class(examinees) -> list[tuple[str, list]]:
     return sorted(groups.items(), key=lambda kv: (kv[0] == NO_CLASS, kv[0]))
 
 
-def attendance_sections(slot, examinees, institution: str) -> list[TableSection]:
+def attendance_sections(slot, examinees, org: str) -> list[TableSection]:
     """רשימת נוכחות לכל כיתה: שם, ת"ז, המבחן, משבצת לחתימה ומשבצת נכחה / לא נכחה."""
     sub = f"מועד השלמה {fmt_date_heb(slot.date)} בשעה {fmt_time(slot.time)}"
     out = []
@@ -119,21 +123,21 @@ def attendance_sections(slot, examinees, institution: str) -> list[TableSection]
                 for i, mr in enumerate(mrs)]
         out.append(TableSection(f"רשימת נוכחות – {name}", ["#", "שם", "ת\"ז", "מבחן", "חתימה", "נכחה / לא נכחה"],
                                 rows, sub, [22, 95, 78, 122, 68, 130], subtitle_small=greg_date(slot.date),
-                                header=institution))
+                                org=org))
     if not out:
         out.append(TableSection("רשימת נוכחות", [], [], sub, empty_text="אין נבחנות משובצות במועד הזה",
-                                subtitle_small=greg_date(slot.date), header=institution))
+                                subtitle_small=greg_date(slot.date), org=org))
     return out
 
 
-def door_signs(slot, examinees, institution: str) -> list[SignPage]:
+def door_signs(slot, examinees, org: str) -> list[SignPage]:
     """שלט לדלת לכל כיתה: שם הכיתה, המבחנים שנבחנים בה והשעה, עם התאריך העברי והלועזי."""
     when = f"בשעה {fmt_time(slot.time)}"
     day = f"{fmt_date_heb(slot.date)} · {greg_date(slot.date)}"
     signs = []
     for name, mrs in by_class(examinees):
         exams = sorted({exam_label(m) for m in mrs})
-        signs.append(SignPage(f"מבחני השלמה – {name}", exams, when, header=institution, footer_small=day))
+        signs.append(SignPage(f"מבחני השלמה – {name}", exams, when, header=org, footer_small=day))
     return signs
 
 
@@ -141,16 +145,16 @@ def label_lines(mr) -> list[str]:
     return [mr.debt.student.full_name, f"ת\"ז {mr.debt.student.national_id}", exam_label(mr), class_of(mr)]
 
 
-def build_day_print(slot, examinees, parts=DAY_PRINT_PARTS, institution: str = "") -> bytes:
+def build_day_print(slot, examinees, parts=DAY_PRINT_PARTS, org: str = "") -> bytes:
     """קובץ PDF אחד עם החלקים שנבחרו, בסדר הקבוע: נוכחות, שלטים, מדבקות. מדבקה לכל נבחנת, לפי הכיתות."""
     docs = []
     if "attendance" in parts:
-        docs.append(table_pdf(attendance_sections(slot, examinees, institution)))
+        docs.append(table_pdf(attendance_sections(slot, examinees, org)))
     if "signs" in parts and examinees:
-        docs.append(signs_pdf(door_signs(slot, examinees, institution)))
+        docs.append(signs_pdf(door_signs(slot, examinees, org)))
     if "labels" in parts and examinees:
         docs.append(labels_pdf([label_lines(m) for _, mrs in by_class(examinees) for m in mrs]))
     if not docs:  # שלטים או מדבקות בלי נבחנות: עמוד שאומר זאת, ולא קובץ ריק
         docs.append(table_pdf(TableSection(f"מועד השלמה {heb_date(slot.date)}", [], [],
-                                           empty_text="אין נבחנות משובצות במועד הזה", header=institution)))
+                                           empty_text="אין נבחנות משובצות במועד הזה", org=org)))
     return merge_pdfs(docs, skip_invalid=False)

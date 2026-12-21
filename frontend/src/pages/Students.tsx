@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
@@ -29,6 +29,7 @@ export default function Students() {
   return (
     <div>
       <PageHead title={T.students.title} sub={T.students.sub}>
+        <Link className="btn" to="/secretary/student-passwords">{T.studentPasswords.open}</Link>
         <button className="btn primary" onClick={() => setEdit({})}>{T.students.newStudent}</button>
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>

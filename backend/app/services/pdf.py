@@ -63,7 +63,7 @@ class TableSection:
     widths: Sequence[float] | None = None
     empty_text: str = "אין נתונים להצגה"
     subtitle_small: str = ""  # מצויר משמאל לכותרת המשנה בגופן קטן, למשל התאריך הלועזי (FIX80)
-    header: str = ""  # שורה קטנה מעל הכותרת, למשל שם המוסד מההגדרות (U8, #447)
+    org: str = ""  # שם הסמינר, בגופן קטן בראש כל עמוד (U16, החלטה 1671). ריק = בלי
 
     def column_widths(self) -> list[float]:
         usable = PAGE_W - 2 * MARGIN
@@ -80,10 +80,10 @@ def _draw_section(c: canvas.Canvas, sec: TableSection) -> None:
 
     def heading(first: bool) -> float:
         y = PAGE_H - 60
-        if first and sec.header:
-            c.setFont(FONT_NAME, SMALL_SIZE + 1)
+        if sec.org:
+            c.setFont(FONT_NAME, SMALL_SIZE)
             c.setFillGray(0.4)
-            c.drawRightString(right, PAGE_H - 36, rtl(sec.header))
+            c.drawRightString(right, PAGE_H - 34, rtl(sec.org))
             c.setFillGray(0)
         if first:
             c.setFont(FONT_NAME, TITLE_SIZE)

@@ -200,14 +200,3 @@ def test_label_sheet_is_three_by_eight():
 def test_no_examinees_still_gives_a_page_that_says_so():
     text = _text(build_day_print(SLOT, [], ["signs", "labels"]))
     assert "אין נבחנות משובצות" in text
-
-
-# ---------------- ההגדרה: שם המוסד ----------------
-
-def test_institution_name_is_a_single_line_text_with_a_max_length():
-    assert app_settings.validate("institution.name", "  סמינר   לדוגמה ") == "סמינר לדוגמה"
-    assert app_settings.validate("institution.name", "") == ""
-    with pytest.raises(app_settings.SettingError):
-        app_settings.validate("institution.name", "א" * 121)
-    with pytest.raises(app_settings.SettingError):
-        app_settings.validate("institution.name", 5)

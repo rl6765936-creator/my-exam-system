@@ -166,7 +166,7 @@ def pdf_day_print(db, slot_id: int, user_id: int, parts: list[str] | None = None
 
     from .models import Debt, MakeupRequest, MakeupSlot, MRStatus, Student, User
     from .security import in_scope
-    from .services import app_settings
+    from .services import institution
     from .services.files import store_bytes
     from .services.kit import DAY_PRINT_PARTS, build_day_print
     slot, user = db.get(MakeupSlot, slot_id), db.get(User, user_id)
@@ -179,6 +179,6 @@ def pdf_day_print(db, slot_id: int, user_id: int, parts: list[str] | None = None
                      debt.selectinload(Debt.event), debt.selectinload(Debt.subject))
             .filter(MakeupRequest.slot_id == slot.id, MakeupRequest.status == MRStatus.placed).all())
     exs = [m for m in rows if in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
-    data = build_day_print(slot, exs, chosen, app_settings.get("institution.name", db) or "")
+    data = build_day_print(slot, exs, chosen, institution.name(db))
     f = store_bytes(db, data, ".pdf", f"הדפסה-ליום-ההשלמה-{slot.date.isoformat()}.pdf", user)
     return {"file_id": f.id, "examinees": len(exs), "slot_id": slot_id, "parts": chosen}

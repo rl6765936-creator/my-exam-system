@@ -1,10 +1,11 @@
-"""הדפסה ליום ההשלמה (U8, #447): שם המוסד בכותרת המסמכים המודפסים
+"""U16 (#457): הגדרות מוסד – שם הסמינר וטלפון המזכירות
 
-- settings: `institution.name` = "" – מופיע בראש רשימות הנוכחות והשלטים. ריק = בלי שם מוסד.
+- settings: `institution.name` = "" (שם הסמינר; ריק = בלי שם, כמו היום)
+- settings: `institution.secretary_phone` = "" (ריק = הטלפון מהגדרות השרת, כמו היום). החלטה 1670.
 
-אחורה: ההגדרה יורדת.
+אחורה: ההגדרות יורדות.
 
-Revision ID: c8d4e2f1a447
+Revision ID: d4c16a7e5b57
 Revises: b5e7c1a9d302
 Create Date: 2026-12-21 12:00:00
 
@@ -15,13 +16,13 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = 'c8d4e2f1a447'
+revision: str = 'd4c16a7e5b57'
 down_revision: Union[str, Sequence[str], None] = 'b5e7c1a9d302'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 # הגדרות חדשות שהמשימה מוסיפה לטבלת settings
-NEW_SETTINGS = {"institution.name": ""}
+NEW_SETTINGS = {"institution.name": "", "institution.secretary_phone": ""}
 
 settings_table = sa.table('settings', sa.column('key', sa.String), sa.column('value', sa.JSON))
 
