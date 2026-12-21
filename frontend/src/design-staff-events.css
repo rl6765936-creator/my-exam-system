@@ -16,7 +16,7 @@
 .staff-ui .se-dl { display: grid; grid-template-columns: 150px 1fr; gap: 14px 12px; margin: 0; font-size: 16px; }
 .staff-ui .se-dl dt { color: var(--d-text-3); font-size: 14px; padding-top: 2px; }
 .staff-ui .se-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.staff-ui .se-side h3 { margin: 0 0 12px; font-family: var(--d-serif); font-size: 22px; }
+.staff-ui .se-side h3 { margin: 0 0 12px; font-family: var(--d-head); font-size: 22px; }
 .staff-ui .se-req { padding: 14px 16px; border: 1px solid var(--st-list-line); border-radius: 8px; background: var(--d-white); }
 .staff-ui .se-req + .se-req { margin-top: 12px; }
 .staff-ui .se-req-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
@@ -26,7 +26,7 @@
 .staff-ui .se-form { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; align-items: start; }
 .staff-ui .se-form-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .staff-ui .se-form-main .st-card { background: var(--d-white); padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
-.staff-ui .se-form-main .st-section-h { font-family: var(--d-serif); font-size: 22px; margin: 0; }
+.staff-ui .se-form-main .st-section-h { font-family: var(--d-head); font-size: 22px; margin: 0; }
 .staff-ui .se-form .form-grid { gap: 16px 18px; }
 .staff-ui .se-form-side { position: sticky; top: 24px; min-width: 0; }
 .staff-ui .se-types { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
@@ -51,7 +51,7 @@
 .staff-ui .st-table select { min-height: 32px; padding: 0 8px; font-size: 14px; }
 .staff-ui .st-table td { vertical-align: middle; }
 .staff-ui .st-table .tag { white-space: nowrap; }
-.staff-ui .se-box > .se-row > b { font-family: var(--d-serif); font-size: 18px; }
-.staff-ui .se-box.stack-sm > b:first-child { font-family: var(--d-serif); font-size: 18px; }
+.staff-ui .se-box > .se-row > b { font-family: var(--d-head); font-size: 18px; }
+.staff-ui .se-box.stack-sm > b:first-child { font-family: var(--d-head); font-size: 18px; }
 .staff-ui a.st-btn, .staff-ui a.st-btn:hover { color: var(--d-ink); text-decoration: none; }
 .staff-ui .se-meta .tag + .tag { margin-inline-start: 0; }

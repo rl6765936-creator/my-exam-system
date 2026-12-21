@@ -21,7 +21,7 @@
 
 /* ---------- טופס הוספה בכרטיס ---------- */
 .sa-add { margin-top: 24px; }
-.sa-add-title { margin: 0 0 4px; font-family: var(--d-serif); font-size: 22px; font-weight: 700; }
+.sa-add-title { margin: 0 0 4px; font-family: var(--d-head); font-size: 22px; font-weight: 700; }
 .sa-add-hint { margin: 0 0 14px; font-size: 14px; color: var(--d-text-3); }
 .sa-add-row { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .sa-add-row .st-field { min-width: 200px; }
@@ -59,7 +59,7 @@
 .sa-settings .sa-block { max-width: 900px; }
 .sa-block { margin-bottom: 22px; padding: 6px 24px; }
 .sa-block-head { padding: 14px 0 6px; }
-.sa-block-head h2 { margin: 0; font-family: var(--d-serif); font-size: 24px; font-weight: 700; }
+.sa-block-head h2 { margin: 0; font-family: var(--d-head); font-size: 24px; font-weight: 700; }
 .sa-block-head p { margin: 2px 0 0; font-size: 14px; color: var(--d-text-3); }
 .sa-row { padding: 14px 0; border-top: 1px solid var(--st-row-line); }
 .sa-block-head + .sa-row { border-top: 0; }
@@ -80,7 +80,7 @@
 .sa-index a.st-filter { display: inline-flex; align-items: center; text-decoration: none; }
 .sa-group { margin-bottom: 26px; padding: 6px 4px 4px; scroll-margin-top: 80px; }
 .sa-group-h { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px 8px; }
-.sa-group-h h2 { margin: 0; font-family: var(--d-serif); font-size: 24px; font-weight: 700; }
+.sa-group-h h2 { margin: 0; font-family: var(--d-head); font-size: 24px; font-weight: 700; }
 .sa-group-h span { font-size: 13px; color: var(--d-text-3); }
 .sa-group .st-table th { background: transparent; }
 .sa-group .st-table td { vertical-align: top; padding: 14px 12px; }
@@ -92,10 +92,10 @@
 .sa-group .st-table input[type=number], .sa-group .st-table input[type=time], .sa-group .st-table input[type=text] { height: 38px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 15px; }
 
 /* ---------- מסכי התחברות צדדיים (שכחתי סיסמה, איפוס, החלפה ראשונה): אותה שפה כמו הכניסה ---------- */
-.sa-auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; direction: rtl; box-sizing: border-box; padding: 40px 20px; background: var(--d-bg); font-family: var(--d-font); color: var(--d-ink); }
+.sa-auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; direction: rtl; box-sizing: border-box; padding: 40px 20px; background: var(--d-bg); font-family: var(--d-body); color: var(--d-ink); }
 .sa-auth-sheet { width: 460px; max-width: 100%; box-sizing: border-box; padding: 44px 52px 40px; background: var(--d-white); border: 1px solid var(--d-line); border-radius: 10px; box-shadow: 0 2px 14px rgba(30, 42, 68, .07); display: flex; flex-direction: column; gap: 16px; }
 .sa-auth-eyebrow { font-size: 14px; letter-spacing: 2px; color: var(--d-text-3); }
-.sa-auth-sheet h1 { margin: 0 0 6px; font-family: var(--d-serif); font-size: 34px; font-weight: 700; line-height: 1.15; color: var(--d-ink); }
+.sa-auth-sheet h1 { margin: 0 0 6px; font-family: var(--d-head); font-size: 34px; font-weight: 700; line-height: 1.15; color: var(--d-ink); }
 .sa-auth-sheet form { display: flex; flex-direction: column; gap: 16px; }
 .sa-auth-sheet .field { display: flex; flex-direction: column; gap: 6px; }
 .sa-auth-sheet .field > span { font-size: 15px; font-weight: 500; color: var(--d-ink); }

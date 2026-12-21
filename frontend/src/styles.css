@@ -23,9 +23,9 @@
   --sea: #2d6f86;
   --shadow: 3px 3px 0 var(--ink);
   --shadow-sm: 2px 2px 0 var(--ink);
-  --head: 'Secular One', 'IBM Plex Sans Hebrew', Arial, sans-serif;
-  --body: 'IBM Plex Sans Hebrew', Arial, sans-serif;
-  --mono: 'IBM Plex Mono', 'IBM Plex Sans Hebrew', monospace;
+  --head: var(--d-head);
+  --body: var(--d-body);
+  --mono: var(--d-body);
 }
 
 * { box-sizing: border-box; }
