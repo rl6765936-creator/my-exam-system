@@ -7,9 +7,9 @@ import { T } from '../texts'
  */
 export default function StaffNav({ has, homeCount }: { has: (...roles: string[]) => boolean; homeCount?: number }) {
   const L = (to: string, label: string, badge?: number) => (
-    <NavLink to={to} end={to === '/home'}>
+    <NavLink to={to} end={to === '/home'} className={({ isActive }) => 'd-nav' + (isActive ? ' d-nav-on' : '')}>
       <span>{label}</span>
-      {!!badge && <span className="count">{badge}</span>}
+      {!!badge && <span className="count d-badge">{badge}</span>}
     </NavLink>
   )
 
