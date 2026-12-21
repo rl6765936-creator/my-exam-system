@@ -131,7 +131,7 @@ describe('ReasonBox', () => {
   })
 })
 
-describe('צרי עוד אחד כזה', () => {
+describe('שכפול אירוע', () => {
   it('מרכזת האירוע רואה את הכפתור, והוא פותח טופס אירוע חדש מתוך האירוע הזה', async () => {
     stubFetch((url) => (url.includes('/makeup-form') ? json(null) : json(EVENT)))
     renderAt('/events/7')

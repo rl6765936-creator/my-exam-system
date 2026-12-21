@@ -37,7 +37,7 @@ export default function EventForm() {
   const [checking, setChecking] = useState(false)
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
-  // "צרי עוד אחד כזה": /events/new?copy=<id> – אירוע חדש עם פרטי האירוע הקיים, בלי תאריך
+  // "שכפול אירוע": /events/new?copy=<id> – אירוע חדש עם פרטי האירוע הקיים, בלי תאריך
   const copyId = id ? null : sp.get('copy')
   const loadId = id || copyId
   const [loaded, setLoaded] = useState(!loadId)
