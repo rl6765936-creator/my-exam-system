@@ -157,8 +157,9 @@ def _grad_out(db: Session, s: Student) -> dict:
 
 @router.get("/graduates")
 def graduates(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return [_grad_out(db, s) for s in db.query(Student).filter(Student.status == StudentStatus.graduate)
-            .order_by(Student.last_name, Student.first_name).all()]
+    from ..services.groups import STUDENT_DISPLAY  # כיתה והתמחויות יחד, לא לכל בוגרת (FIX77)
+    return [_grad_out(db, s) for s in db.query(Student).options(*STUDENT_DISPLAY)
+            .filter(Student.status == StudentStatus.graduate).order_by(Student.last_name, Student.first_name).all()]
 
 
 @router.get("/graduates/suggested")
