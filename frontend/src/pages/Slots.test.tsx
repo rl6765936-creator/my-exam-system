@@ -39,3 +39,10 @@ describe('תצוגת ההשפעה לפני שינוי מועד', () => {
     expect(impactLines(none)).toEqual([T.sessions.impact.none])
   })
 })
+
+describe('מועדי השלמה בעיצוב "תיבה"', () => {
+  it('הטקסטים של המסך נמצאים בבלוק staffMakeups', () => {
+    expect(T.staffMakeups.slotsCols.waiting).toBeTruthy()
+    expect(T.staffMakeups.eligTiles.waiting).toBeTruthy()
+  })
+})
