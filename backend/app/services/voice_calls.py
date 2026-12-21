@@ -477,6 +477,15 @@ def _in_window(t: datetime, at: datetime, after_rest: bool) -> bool:
     return t <= end or after_rest or at <= end
 
 
+def can_call_now(db: Session, t: datetime) -> bool:
+    """האם מותר להוציא עכשיו צינתוק שאינו לפני מבחן (הודעה לכיתה, U10 #449): לא בשבת ובחג, וגם לא בשעה שאחרי
+    צאתם (`voice.after_rest_delay_minutes`), ורק בחלון השעות הרגיל – בין `voice.window_start` ל-`voice.window_end`.
+    אותם כללים כמו `_dispatch_one`, בלי ההרחבה עד חצות של צינתוק שהוחמץ (שהיא רק לתזכורת לפני מבחן)."""
+    if is_rest_time(db, t) or is_rest_time(db, t - _after_rest_delay()):
+        return False
+    return _hhmm("voice.window_start") <= t.time() <= _hhmm("voice.window_end")
+
+
 def _drop_disabled(db: Session, call: VoiceCall) -> None:
     """מרכזת שכיבתה את הצינתוק (#185) אחרי התכנון: המבחנים שלה יוצאים מהשיחה (החלטה 733)."""
     if call.kind != VoiceCallKind.reminder:

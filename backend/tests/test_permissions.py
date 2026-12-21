@@ -72,7 +72,10 @@ MATRIX = [
     # המזכירות שלי (U5, #412): רק המרכזת עצמה. PUT /api/me/secretaries ו-PUT /api/admin/users/{id}/secretaries
     # (תפקיד-על) נבדקות לכל תפקיד ב-test_secretary_assignment.py
     ("/api/me/secretaries", {COORD, KODESH}),
-    ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
+    ("/api/me/subject-messages", {STUDENT}),
+    # הודעה לכל הכיתה (U10, #449): כל הצוות. POST, /preview ו-/{id} נבדקים לכל תפקיד ב-test_class_messages.py
+    ("/api/class-messages", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/class-messages/options", {COORD, KODESH, SEC, SUPER, MGMT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
     # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
     ("/api/home/coordinator", {COORD, KODESH}),
     ("/api/home/secretary", {SEC, SUPER}),
