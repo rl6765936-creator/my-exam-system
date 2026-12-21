@@ -5,8 +5,9 @@ import { maskRawCell } from '../nationalId'
 import { T } from '../texts'
 import { StaffPager, usePaged } from './StaffUI'
 import { useAct } from '../ui'
+import { StudentRosterSummary } from './StudentRosterSummary'
 
-type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string; name?: string } }
+type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string; name?: string; [k: string]: any } }
 
 export type ImportView = {
   import_id: number
@@ -110,6 +111,7 @@ export function ImportPreview({ p, onDone, okLabel }: {
         <div className="note bad" role="alert">{X.already(cur.already_imported_at ? dateTime(cur.already_imported_at) : '')}</div>
       )}
       {previewOnly && <div className="note">{X.previewOnly}</div>}
+      {cur.kind === 'student_roster' && !closed && <StudentRosterSummary ok={cur.ok} errors={cur.errors.length} />}
       <PreviewGroup title={X.ok} rows={cur.ok} tone="ok" okLabel={okLabel} />
       <PreviewGroup title={X.unknown} rows={cur.unknown} tone="mark" note={canCommit ? X.unknownNote : undefined} />
       {!!cur.warnings?.length && <PreviewGroup title={X.warnings} rows={cur.warnings} tone="mark" note={X.warningsNote} />}
