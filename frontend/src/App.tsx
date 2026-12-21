@@ -4,6 +4,7 @@ import { errorText, post, put } from './api'
 import { Landing, RequireRole } from './access'
 import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
+import QuickSearch from './components/QuickSearch'
 import { useAuth } from './auth'
 import { long, todayIso } from './dates'
 import { HDate } from './components/HDate'
@@ -264,6 +265,7 @@ function TopBar({ student = false }: { student?: boolean } = {}) {
             <span><HDate d={t} long /></span>
           </div>
         </div>
+        {has('coordinator', 'secretary', 'super_role') && <QuickSearch />}
         {has('coordinator', 'secretary') && (
           <button className="btn primary" onClick={() => nav('/events/new')}><Icon name="plus" /> {T.app.newEvent}</button>
         )}

@@ -76,5 +76,9 @@ from .routers import super_role as _super_router  # noqa: E402  R1 (#201): תפ�
 app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 
+from .routers import search as _search_router  # noqa: E402  U6 (#445): חיפוש מהיר בכל המערכת
+
+app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
 from .routers import staff_import as _staff_import_router  # noqa: E402  U14 (#455): ייבוא צוות מאקסל
 app.include_router(_staff_import_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
