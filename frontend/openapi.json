@@ -411,6 +411,81 @@
         "title": "Body_upload_form_api_events__eid__makeup_form_post",
         "type": "object"
       },
+      "BulkAssignIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ids",
+          "slot_id"
+        ],
+        "title": "BulkAssignIn",
+        "type": "object"
+      },
+      "BulkDecideIn": {
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "approve",
+          "ids"
+        ],
+        "title": "BulkDecideIn",
+        "type": "object"
+      },
       "CentralEventOut": {
         "properties": {
           "blocked_after": {
@@ -1173,6 +1248,30 @@
         "title": "DateIn",
         "type": "object"
       },
+      "DayPrintIn": {
+        "description": "אילו חלקים להדפיס. ברירת מחדל: כולם.",
+        "properties": {
+          "parts": {
+            "default": [
+              "attendance",
+              "signs",
+              "labels"
+            ],
+            "items": {
+              "enum": [
+                "attendance",
+                "signs",
+                "labels"
+              ],
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "title": "DayPrintIn",
+        "type": "object"
+      },
       "DayType": {
         "enum": [
           "holiday",
@@ -1317,6 +1416,11 @@
               }
             ],
             "title": "Note"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
           },
           "show_note_to_student": {
             "default": false,
@@ -1865,6 +1969,82 @@
           "type"
         ],
         "title": "HolidayOut",
+        "type": "object"
+      },
+      "HomeClassIn": {
+        "properties": {
+          "graduation_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graduation Year"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "HomeClassIn",
+        "type": "object"
+      },
+      "HomeClassOut": {
+        "properties": {
+          "delete_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Block"
+          },
+          "event_count": {
+            "title": "Event Count",
+            "type": "integer"
+          },
+          "graduation_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graduation Year"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "student_count": {
+            "title": "Student Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "graduation_year",
+          "student_count",
+          "event_count",
+          "delete_block"
+        ],
+        "title": "HomeClassOut",
         "type": "object"
       },
       "IdsIn": {
@@ -5813,6 +5993,48 @@
         "summary": "Demo Run Daily"
       }
     },
+    "/api/duties/bulk-assign": {
+      "post": {
+        "description": "שיבוץ של כל החובות הנבחרות ליום השלמה אחד. התשובה: done, failed, ולכל חובה ok, result והסיבה.",
+        "operationId": "duties_bulk_assign_api_duties_bulk_assign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkAssignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Duties Bulk Assign"
+      }
+    },
     "/api/duties/{did}/close": {
       "post": {
         "description": "רק מרכזת המקצוע (או מי שמחליפה אותה) סוגרת חובה פתוחה, עם נימוק חובה (§10.2, עסקי §7.1.2).",
@@ -7713,6 +7935,178 @@
         "summary": "Generic History"
       }
     },
+    "/api/home-classes": {
+      "get": {
+        "operationId": "list_home_classes_api_home_classes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HomeClassOut"
+                  },
+                  "title": "Response List Home Classes Api Home Classes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Home Classes"
+      },
+      "post": {
+        "operationId": "create_home_class_api_home_classes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeClassIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Home Class"
+      }
+    },
+    "/api/home-classes/{hid}": {
+      "delete": {
+        "operationId": "delete_home_class_api_home_classes__hid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hid",
+            "required": true,
+            "schema": {
+              "title": "Hid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Home Class"
+      },
+      "put": {
+        "operationId": "update_home_class_api_home_classes__hid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hid",
+            "required": true,
+            "schema": {
+              "title": "Hid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeClassIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Home Class"
+      }
+    },
     "/api/home/coordinator": {
       "get": {
         "operationId": "coordinator_home_api_home_coordinator_get",
@@ -8501,7 +8895,7 @@
         "summary": "Eligibility Queue"
       },
       "post": {
-        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.",
+        "description": "אישור מרוכז, או דחייה של בקשה אחת עם נימוק חובה. רק מרכזת המקצוע (או המחליפה שלה).\nמזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241); ההיסטוריה בשם המרכזת.\npartial (U9, #448): כל בקשה בעסקה משלה, עד bulk.LIMIT בקשות, והתשובה – סיכום (done, failed, results).",
         "operationId": "eligibility_decide_api_makeup_requests_eligibility_post",
         "requestBody": {
           "content": {
@@ -8981,6 +9375,99 @@
           }
         ],
         "summary": "Comment Session"
+      }
+    },
+    "/api/makeup-sessions/{sid}/day-print": {
+      "get": {
+        "operationId": "day_print_status_api_makeup_sessions__sid__day_print_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Day Print Status"
+      },
+      "post": {
+        "description": "הפקת קובץ PDF אחד ליום ההשלמה, כמשימת רקע `pdf.day_print`: רשימת נוכחות לכל כיתה, שלט לדלת לכל כיתה\nודף מדבקות שמות (3×8). החזרה מיידית; `GET .../day-print` מראה מתי מוכן, וההורדה דרך `/files/{id}/url`.\nבקשה חוזרת כשהפקה עם אותם חלקים עוד רצה לא נכנסת שוב לתור. אין חלקים שנבחרו: 400.",
+        "operationId": "request_day_print_api_makeup_sessions__sid__day_print_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayPrintIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Day Print"
       }
     },
     "/api/makeup-sessions/{sid}/examinees.xlsx": {
@@ -10646,6 +11133,48 @@
           }
         ],
         "summary": "Postpone List"
+      }
+    },
+    "/api/postpone/bulk-decide": {
+      "post": {
+        "description": "U9 (#448): אישור או דחייה של כל הנבחרות (בדחייה – נימוק אחד לכולן). כל בקשה עוברת את ההחלטה הבודדת,\nבעסקה משלה: כשל באחת לא מבטל את האחרות. התשובה: done, failed, ולכל בקשה ok והסיבה.",
+        "operationId": "bulk_decide_api_postpone_bulk_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDecideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bulk Decide"
       }
     },
     "/api/postpone/{rid}/decide": {

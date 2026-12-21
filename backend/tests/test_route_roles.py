@@ -89,6 +89,7 @@ MAIN_CALL: dict[str, tuple[str, bool]] = {
     "/approvals/:id": ("/api/approvals/{approval}", True),
     "/messages": ("/api/class-messages", True),  # U10 (#449): ההודעות ששלחתי
     "/messages/:id": ("/api/class-messages/options", False),  # הודעה אחת צריכה הודעה קיימת: test_class_messages.py
+    "/home-classes": ("/api/home-classes", True),  # U11 (#452): ניהול כיתות אם
 }
 
 ROUTES = parse_route_roles()

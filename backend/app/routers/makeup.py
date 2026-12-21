@@ -14,6 +14,7 @@ from ..security import (
     STAFF, ManageScope, bad, forbid, in_coordinator_scope, in_scope, manage_scope, require_roles, scope_filter,
     sees_whole_institution,
 )
+from ..services import bulk
 from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import graduates as grads
@@ -299,3 +300,35 @@ def student_notes(sid: int, user: User = Depends(require_roles(*STAFF)), db: Ses
         forbid()
     return [{"author": n.author.full_name, "text": n.text, "at": n.created_at.isoformat()}
             for n in db.query(Note).filter_by(target_type="student", target_id=sid).all()]
+
+
+# ---------------- U9 (#448): פעולות על הרבה פריטים בבת אחת ----------------
+# כל פריט עובר את הפעולה הבודדת, בעסקה משלו (services/bulk.run_each): כשל באחד לא מבטל את האחרים.
+
+class BulkAssignIn(BaseModel):
+    ids: list[int]  # חובות
+    slot_id: int
+    reason: str | None = None  # כמו בבקשה בשם התלמידה: מהרשימה (postponement.reasons)
+    reason_text: str | None = None
+
+
+def _assign_duty(db: Session, did: int, slot: MakeupSlot | None, body: BulkAssignIn, user: User) -> dict:
+    """שיבוץ חובה אחת ליום, באותו מסלול כמו בפעולה הבודדת: בוגרת שהבקשה שלה ממתינה ליום – כמו "שיבוץ בוגרת"
+    (grad_assign); אחרת – בקשה בשם התלמידה (request_on_behalf), שב"נעדרה" ממתינה לאישור המרכזת.
+    בדיקת מקום פנוי: check_slot (היום כולל את המבחן, עוד לא הגיע, ולא מלא – makeups.max_per_day)."""
+    d = db.get(Debt, did)
+    if d is None:
+        raise HTTPException(404, "חובה לא נמצאה")
+    a = mk.active_request(d)
+    if (a is not None and a.status == MRStatus.awaiting_session_choice
+            and d.student.status == StudentStatus.graduate):
+        return placement.pick(db, a, slot, user)
+    mr = placement.request_makeup(db, d, slot, body.reason, body.reason_text, user)
+    return {"result": "placed" if mr.status == MRStatus.placed else "pending"}
+
+
+@router.post("/duties/bulk-assign")
+def duties_bulk_assign(body: BulkAssignIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """שיבוץ של כל החובות הנבחרות ליום השלמה אחד. התשובה: done, failed, ולכל חובה ok, result והסיבה."""
+    return bulk.run_each(db, body.ids, lambda did: _assign_duty(db, did, db.get(MakeupSlot, body.slot_id), body, user))
+

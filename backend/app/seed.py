@@ -181,6 +181,8 @@ def run():
     students = []
     spec_list = list(specs)
     year_end = (T.year + 1) if T.month >= 9 else T.year
+    for c in classes:  # שנת הסיום של הכיתה, כמו של התלמידות בה (U11, #452)
+        c.graduation_year = year_end if c.name.startswith("שנה ב") else year_end + 1
     for i in range(40):
         st = Student(first_name=FIRST[i], last_name=LAST[i % len(LAST)],
                      national_id=with_check_digit(str(30000000 + i * 7919)),

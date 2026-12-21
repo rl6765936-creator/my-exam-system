@@ -39,6 +39,7 @@ import StudentPasswords from './pages/StudentPasswords'
 import Admin from './pages/Admin'
 import StaffImport from './pages/StaffImport'
 import SystemSettings from './pages/SystemSettings'
+import HomeClasses from './pages/HomeClasses' // U11 (#452)
 import SuperRequests from './pages/SuperRequests'
 import { OldDebts } from './pages/Reports'
 import Settings from './pages/Settings'
@@ -141,6 +142,7 @@ export default function App() {
             <Route path="/reports/old-debts" element={<RequireRole pattern="/reports/old-debts"><OldDebts /></RequireRole>} />
             <Route path="/admin" element={<RequireRole pattern="/admin"><Admin /></RequireRole>} />
             <Route path="/admin/settings" element={<RequireRole pattern="/admin/settings"><SystemSettings /></RequireRole>} />
+            <Route path="/home-classes" element={<RequireRole pattern="/home-classes"><HomeClasses /></RequireRole>} />
             <Route path="/admin/staff-import" element={<RequireRole pattern="/admin/staff-import"><StaffImport /></RequireRole>} />
             <Route path="/settings" element={<RequireRole pattern="/settings"><Settings /></RequireRole>} />
             <Route path="/demo" element={<RequireRole pattern="/demo"><Demo /></RequireRole>} />

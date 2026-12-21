@@ -80,6 +80,9 @@ app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_R
 from .routers import class_messages as _class_messages_router  # noqa: E402
 
 app.include_router(_class_messages_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+from .routers import home_classes as _home_classes_router  # noqa: E402  U11 (#452): ניהול כיתות אם
+
+app.include_router(_home_classes_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 from .routers import student_passwords as _student_passwords  # noqa: E402  U13 (#454): סיסמאות זמניות לכיתות
 app.include_router(_student_passwords.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 from .routers import institution as _institution_router  # noqa: E402  U16 (#457): שם הסמינר למסך הכניסה
