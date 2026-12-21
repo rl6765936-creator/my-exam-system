@@ -7,7 +7,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..clock import today
-from ..models import GradReminder, MakeupSlot, SlotStatus
+from ..models import MakeupSlot, SlotStatus
 from .makeup import slot_examinees
 
 
@@ -48,9 +48,6 @@ def run_daily(db: Session) -> dict:
     mark_past_sessions(db)
     # טופס חסר: משימה נפרדת makeups.missing_forms (app/tasks.py, services/makeup_sessions.py)
     # תזכורת על בקשת זכאות שממתינה: משימה נפרדת makeups.eligibility_reminders (tasks.py, M3)
-    # בוגרות
-    prepare_grad_reminders(db)
-    for rem in db.query(GradReminder).filter(GradReminder.status == "prepared", GradReminder.date <= today()).all():
-        send_grad_reminder(db, rem)
+    # תזכורת חצי-שנתית לבוגרות: משימה נפרדת graduates.semiannual (app/tasks.py, services/graduates.py, #413)
     db.commit()
     return res
