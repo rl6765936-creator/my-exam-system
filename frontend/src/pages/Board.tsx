@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { addDays, hebDate, hebDay, iso, monthStart, parse, todayIso, WD_SHORT, WEEKDAYS, weekStart } from '../dates'
@@ -6,8 +6,10 @@ import { HDate, HPeriod } from '../components/HDate'
 import { DotsLegend, dotKindOf, MonthDots, StaffEmpty, StaffHead, StaffPanel, StaffRow, usePaged, DOT_COLORS, type DotKind, type MonthDay, type PanelTab } from '../components/StaffUI'
 import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
+import MoveEventDialog from '../components/MoveEventDialog'
+import { useBoardDrag, type MovePreview } from '../boardDrag'
 import { T } from '../texts'
-import { EV_TYPES, Icon, LoadBar, Loading, Seg, typeIcon } from '../ui'
+import { EV_TYPES, Icon, LoadBar, Loading, Seg, typeIcon, useToast } from '../ui'
 
 // הלוח המרכזי לצוות (E5 #151): GET /api/calendar/central. התחום והסינון נעשים בשרת (החלטות 340–349).
 // עיצוב סופי (V6): שבוע = לשוניות ימים בצד המלבן, חודש = נקודות צבע וקליק על יום לפרטים. כל התאריכים עבריים, לועזי בסוגריים.
@@ -51,7 +53,14 @@ export default function Board() {
   if (type) q.set('type', type)
   if (gt) { q.set('group_type', gt); if (gid) q.set('group_id', gid) }
   if (owner) q.set('owner_id', owner)
-  const { data, error } = useApi<BoardData>(`/calendar/central?${q}`)
+  const { data, error, reload } = useApi<BoardData>(`/calendar/central?${q}`)
+  const toast = useToast()
+
+  // U7 (#446): גרירת אירוע ליום אחר. הלוגיקה ב-boardDrag.ts: שורת האירוע נגררת, ולשונית היום (שבוע) או תא היום (חודש) הם היעד
+  const [moving, setMoving] = useState<{ e: BEvent; to: string; preview?: MovePreview } | null>(null)
+  const isOff = useCallback((d: string) => parse(d).getDay() === 6 || !!data?.holidays.some((h) => h.date === d), [data])
+  const drag = useBoardDrag({ isOff, onDrop: (e, to, preview) => setMoving({ e: e as BEvent, to, preview }) })
+  const anyMovable = !!data?.events.some((e) => e.can_move)
 
   const move = (n: number) => {
     if (view === 'week') { const d = addDays(anchor, 7 * n); setAnchor(d); setSel(d) }
@@ -86,11 +95,12 @@ export default function Board() {
       label: WEEKDAYS[parse(d).getDay()],
       sub: <>{hebDay(d)}{x.holiday && <> <span>{x.holiday.name}</span></>}</>,
       count: x.events.length + x.slots.length,
+      props: drag.dropProps(d),
     }
   })
   const activeInfo = activeDay ? dayInfo(activeDay) : null
   const rows = activeInfo ? [
-    ...activeInfo.events.map((e) => ({ k: 'e' + e.id, time: e.time, node: <EventRow key={'e' + e.id} e={e} onOpen={() => nav(`/events/${e.id}`)} /> })),
+    ...activeInfo.events.map((e) => ({ k: 'e' + e.id, time: e.time, node: <EventRow key={'e' + e.id} e={e} onOpen={() => nav(`/events/${e.id}`)} drag={drag.draggableProps(e)} /> })),
     ...activeInfo.slots.map((s) => ({ k: 's' + s.id, time: s.time, node: <SlotRow key={'s' + s.id} s={s} onOpen={() => nav(`/slots/${s.id}`)} /> })),
   ] : []
   const paged = usePaged(rows, undefined, activeDay ?? '')
@@ -100,7 +110,7 @@ export default function Board() {
     const dots: DotKind[] = [...x.events.map((e) => dotKindOf(e.type)), ...x.slots.map((): DotKind => 'makeup')]
     return {
       date: d, num: hebDay(d) === 'א׳' ? hebDate(d) : hebDay(d), name: hebDate(d), dots,
-      today: d === todayIso(), off: x.sat || !!x.holiday, out: parse(d).getMonth() !== parse(anchor).getMonth(), note: x.holiday?.name,
+      props: drag.dropProps(d), today: d === todayIso(), off: x.sat || !!x.holiday, out: parse(d).getMonth() !== parse(anchor).getMonth(), note: x.holiday?.name,
     }
   }) : []
   const selInfo = view === 'month' && sel ? dayInfo(sel) : null
@@ -182,7 +192,7 @@ export default function Board() {
                     <li key={'e' + e.id}>
                       <i className="st-ldot" style={{ background: DOT_COLORS[dotKindOf(e.type)] }} />
                       <span className="num">{e.time}</span>
-                      <button type="button" onClick={() => nav(`/events/${e.id}`)}>{e.title}</button>
+                      <button type="button" {...drag.draggableProps(e)} onClick={() => nav(`/events/${e.id}`)}>{e.title}</button>
                       <span className="st-sub" style={{ margin: 0 }}>{e.group}</span>
                     </li>
                   ))}
@@ -200,6 +210,12 @@ export default function Board() {
           )}
         </>
       )}
+      {anyMovable && <p className="st-sub no-print">{T.boardDrag.legend} ({T.boardDrag.keyHint})</p>}
+      <div className="sr-only" aria-live="polite" data-testid="drag-announce">{drag.announce}</div>
+      {moving && (
+        <MoveEventDialog e={moving.e} to={moving.to} preview={moving.preview} onClose={() => setMoving(null)}
+          onMoved={() => { setMoving(null); drag.clear(); reload(); toast(T.boardDrag.moved) }} />
+      )}
     </div>
   )
 }
@@ -207,10 +223,10 @@ export default function Board() {
 /** השם של מועד השלמה לקורא מסך: כולל המקצועות (FIX73). */
 const slotName = (s: Slot) => [B.makeup, s.time, s.subjects.join(', '), B.students(s.students)].filter(Boolean).join(', ')
 
-function EventRow({ e, onOpen }: { e: BEvent; onOpen: () => void }) {
+function EventRow({ e, onOpen, drag }: { e: BEvent; onOpen: () => void; drag?: Record<string, unknown> }) {
   const color = DOT_COLORS[dotKindOf(e.type)]
   return (
-    <StaffRow onOpen={onOpen} hot={e.status === 'pending_approval'}
+    <StaffRow onOpen={onOpen} hot={e.status === 'pending_approval'} rowProps={drag}
       label={[e.title, e.time, B.students(e.students_count), e.status_label, e.moved ? B.moved : null].filter(Boolean).join(', ')}
       name={<><i className="st-ldot" style={{ background: color, marginInlineEnd: 8 }} />{e.title}</>}
       sub={<>

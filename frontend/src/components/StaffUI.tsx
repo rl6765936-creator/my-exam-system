@@ -147,7 +147,7 @@ export function usePaged<T>(items: T[], pageSize = STAFF_PAGE_SIZE, resetKey?: s
   return { page, pageItems: items.slice((page - 1) * pageSize, page * pageSize), pager: { page, total: items.length, pageSize, onPage } as PagerProps }
 }
 
-export type PanelTab = { key: string; label: ReactNode; count?: number; sub?: ReactNode; /** מספר אדום (דחוף) */ hot?: boolean }
+export type PanelTab = { key: string; label: ReactNode; count?: number; sub?: ReactNode; /** מספר אדום (דחוף) */ hot?: boolean; /** מאפיינים נוספים ללשונית (למשל יעד שחרור בגרירה) */ props?: Record<string, unknown> }
 
 /**
  * מלבן עם לשוניות אנכיות בצד (קצה צהוב ללשונית הפעילה, מספר על כל לשונית), אזור תוכן ועימוד מובנה.
@@ -173,7 +173,7 @@ export function StaffPanel({ tabs, activeTab, onTab, children, pager, empty, lab
           const on = t.key === activeTab
           return (
             <button key={t.key} ref={(el) => { refs.current[t.key] = el }} type="button" role="tab" id={`${id}-t-${t.key}`} aria-selected={on} aria-controls={`${id}-p`}
-              tabIndex={on ? 0 : -1} className={'st-ptab' + (on ? ' st-ptab-on' : '')} onClick={() => onTab(t.key)} onKeyDown={(e) => onKey(e, i)}>
+              tabIndex={on ? 0 : -1} className={'st-ptab' + (on ? ' st-ptab-on' : '')} onClick={() => onTab(t.key)} onKeyDown={(e) => onKey(e, i)} {...t.props}>
               <span className="st-ptab-l">{t.label}{t.sub && <small>{t.sub}</small>}</span>
               {t.count !== undefined && <span className={'st-ptab-n st-num' + (t.hot ? ' st-ptab-hot' : '')}>{t.count}</span>}
             </button>
@@ -189,11 +189,12 @@ export function StaffPanel({ tabs, activeTab, onTab, children, pager, empty, lab
 }
 
 /** שורה ברשימה בתוך StaffPanel: עיגול (ראשי תיבות), שם, שורת משנה, תגיות וכפתור פתיחה בקצה. onOpen הופך את השם ללחיץ. */
-export function StaffRow({ name, sub, avatar, avatarIdx = 0, chips, action, hot, onOpen, label, title }: {
+export function StaffRow({ name, sub, avatar, avatarIdx = 0, chips, action, hot, onOpen, label, title, rowProps }: {
+  rowProps?: Record<string, unknown>
   name: ReactNode; sub?: ReactNode; avatar?: ReactNode; avatarIdx?: number; chips?: ReactNode; action?: ReactNode; hot?: boolean; onOpen?: () => void; label?: string; title?: string
 }) {
   return (
-    <div className={'st-row' + (onOpen ? ' st-row-click' : '')}>
+    <div className={'st-row' + (onOpen ? ' st-row-click' : '')} {...rowProps}>
       {avatar !== undefined && <span className={'st-av st-av-' + (avatarIdx % 4)} aria-hidden="true">{avatar}</span>}
       <div className="st-row-main">
         {onOpen ? <button type="button" className="st-row-name" aria-label={label} title={title} onClick={onOpen}>{name}</button> : <b className="st-row-name">{name}</b>}
@@ -266,6 +267,8 @@ export type MonthDay = {
   /** מחוץ לחודש המוצג */
   out?: boolean
   note?: string
+  /** מאפיינים נוספים לתא (יעד שחרור בגרירה) */
+  props?: Record<string, unknown>
 }
 
 /** לוח חודשי: 7 עמודות, בכל תא מספר היום ונקודות צבע. לחיצה על יום בוחרת אותו (selected); פרטיו מוצגים מתחת על ידי הקורא. */
@@ -278,7 +281,7 @@ export function MonthDots({ days, weekdays, selected, onSelect, label }: { days:
           <button key={d.date} type="button" data-date={d.date} aria-pressed={selected === d.date}
             aria-label={`${d.name}${d.note ? `, ${d.note}` : ''}${d.dots.length ? `, ${d.dots.length} אירועים` : ''}`}
             className={'st-md' + (d.out ? ' st-md-out' : '') + (d.off ? ' st-md-off' : '') + (d.today ? ' st-md-today' : '') + (selected === d.date ? ' st-md-sel' : '')}
-            onClick={() => onSelect(d.date)}>
+            onClick={() => onSelect(d.date)} {...d.props}>
             <b>{d.num}</b>
             {d.dots.length > 0 && (
               <span className="st-md-dots" aria-hidden="true">
