@@ -1468,6 +1468,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/home-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Home Classes */
+        get: operations["list_home_classes_api_home_classes_get"];
+        put?: never;
+        /** Create Home Class */
+        post: operations["create_home_class_api_home_classes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home-classes/{hid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Home Class */
+        put: operations["update_home_class_api_home_classes__hid__put"];
+        post?: never;
+        /** Delete Home Class */
+        delete: operations["delete_home_class_api_home_classes__hid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/home/coordinator": {
         parameters: {
             query?: never;
@@ -2034,6 +2070,29 @@ export interface paths {
         put?: never;
         /** Comment Session */
         post: operations["comment_session_api_makeup_sessions__sid__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/makeup-sessions/{sid}/day-print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Day Print Status */
+        get: operations["day_print_status_api_makeup_sessions__sid__day_print_get"];
+        put?: never;
+        /**
+         * Request Day Print
+         * @description הפקת קובץ PDF אחד ליום ההשלמה, כמשימת רקע `pdf.day_print`: רשימת נוכחות לכל כיתה, שלט לדלת לכל כיתה
+         *     ודף מדבקות שמות (3×8). החזרה מיידית; `GET .../day-print` מראה מתי מוכן, וההורדה דרך `/files/{id}/url`.
+         *     בקשה חוזרת כשהפקה עם אותם חלקים עוד רצה לא נכנסת שוב לתור. אין חלקים שנבחרו: 400.
+         */
+        post: operations["request_day_print_api_makeup_sessions__sid__day_print_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3601,6 +3660,21 @@ export interface components {
             urgent: boolean;
         };
         /**
+         * DayPrintIn
+         * @description אילו חלקים להדפיס. ברירת מחדל: כולם.
+         */
+        DayPrintIn: {
+            /**
+             * Parts
+             * @default [
+             *       "attendance",
+             *       "signs",
+             *       "labels"
+             *     ]
+             */
+            parts: ("attendance" | "signs" | "labels")[];
+        };
+        /**
          * DayType
          * @enum {string}
          */
@@ -3860,6 +3934,28 @@ export interface components {
             name: string;
             /** Type */
             type: string;
+        };
+        /** HomeClassIn */
+        HomeClassIn: {
+            /** Graduation Year */
+            graduation_year?: number | null;
+            /** Name */
+            name: string;
+        };
+        /** HomeClassOut */
+        HomeClassOut: {
+            /** Delete Block */
+            delete_block: string | null;
+            /** Event Count */
+            event_count: number;
+            /** Graduation Year */
+            graduation_year: number | null;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Student Count */
+            student_count: number;
         };
         /** IdsIn */
         IdsIn: {
@@ -7187,6 +7283,134 @@ export interface operations {
             };
         };
     };
+    list_home_classes_api_home_classes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeClassOut"][];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    create_home_class_api_home_classes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeClassIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeClassOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    update_home_class_api_home_classes__hid__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeClassIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeClassOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    delete_home_class_api_home_classes__hid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     coordinator_home_api_home_coordinator_get: {
         parameters: {
             query?: never;
@@ -8201,6 +8425,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    day_print_status_api_makeup_sessions__sid__day_print_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    request_day_print_api_makeup_sessions__sid__day_print_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DayPrintIn"];
             };
         };
         responses: {

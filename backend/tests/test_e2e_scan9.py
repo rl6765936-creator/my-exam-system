@@ -583,8 +583,16 @@ def test_s5_end_of_year_graduate(client, as_, db):
     assert not in_new
     # המזכירות פותחת מועד השלמה למבחן של החובה ← הבוגרת משובצת, והודעה בכל הערוצים (עסקי §7.2.5 #2)
     from app.models import MakeupRequest, MRStatus
-    debts = db.query(Debt).filter(Debt.student_id == cand.id, Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).all()
-    debt = debts[0]
+    # חובה שיש לה בקשה שמחכה ליום (לבחור מועד, בלי יום) – רק אותה המועד החדש משבץ. בלי order_by ובלי הסינון
+    # הזה debts[0] היה תלוי בסדר הפיזי של השורות במסד: אחרי תרחיש 1 יש למועמדת גם חובה פתוחה שההשלמה שלה
+    # "לא עברה" (בקשה אחרונה failed, בלי בקשה חדשה עד שתגיש), והבדיקה נכשלה לפעמים עם (failed, <מועד ישן>)
+    debts = (db.query(Debt).filter(Debt.student_id == cand.id,
+                                   Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]))
+             .order_by(Debt.id).all())
+    waiting = [d for d in debts if any(r.status == MRStatus.awaiting_session_choice and r.slot_id is None
+                                       for r in d.requests)]
+    assert waiting, [(d.id, [(r.status, r.slot_id) for r in d.requests]) for d in debts]
+    debt = waiting[0]
     t0 = clock.now()
     M = sd.add(today(), 4)
     S = ok(client.post("/api/makeup-sessions", headers=hs,

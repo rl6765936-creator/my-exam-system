@@ -44,6 +44,8 @@ MATRIX = [
     ("/api/makeup-payments/unpaid", {SEC, SUPER}),
     ("/api/makeup-payments/status", {COORD, KODESH, SUPER, MGMT}),
     ("/api/graduates", {SEC, SUPER}),
+    # U11 (#452): ניהול כיתות אם – מזכירות ותפקיד-על. POST/PUT/DELETE לכל תפקיד ב-test_home_classes.py
+    ("/api/home-classes", {SEC, SUPER, MGMT}),
     ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
     ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
@@ -81,11 +83,14 @@ MATRIX = [
     # מועדי השלמה (M2): צפייה לכל הצוות, הבורר רק למזכירות. הכתיבה לכל תפקיד – tests/test_makeup_sessions.py
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
+    # U8 (#447): POST/GET /api/makeup-sessions/{id}/day-print צריכות מועד; נבדקות לכל תפקיד ב-test_makeup_day_print.py
+    # (test_day_print_permissions: מזכירה, תפקיד-על גם לבדו ומרכזות – 200; תלמידה – 403; בלי התחברות – 401)
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
     # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
     # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
     ("/api/imports/templates/board.xlsx", {SEC, SUPER}),
+    ("/api/imports/templates/calendar.xlsx", {SEC, SUPER}),  # U15 (#456): כמו עריכת לוח המוסד
     ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
     # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
     ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),

@@ -48,8 +48,12 @@ class GradStatus(str, enum.Enum):
 
 class HomeClass(Base):
     __tablename__ = "home_classes"
+    # אותו שם מותר בשנות סיום שונות, אבל לא פעמיים באותה שנה. שנה ריקה נחשבת ערך אחד (U11, #452, החלטה 1620)
+    __table_args__ = (UniqueConstraint("name", "graduation_year", name="uq_home_classes_name_year",
+                                       postgresql_nulls_not_distinct=True),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    graduation_year: Mapped[int | None] = mapped_column(Integer)  # שנת הסיום של הכיתה (כמו בתלמידה)
 
 
 class Specialization(Base):
