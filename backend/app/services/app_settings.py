@@ -58,7 +58,7 @@ def can_edit(user: User, key: str) -> bool:
 class SettingDef:
     key: str
     default: Any
-    kind: str  # int / bool / time / choice / choice_list / str_list / day_month_list
+    kind: str  # int / bool / time / choice / choice_list / str / str_list / day_month_list
     label: str  # תיאור בעברית, למסך הניהול
     source: str  # מקור באפיון
     group: str  # כותרת במסך
@@ -146,6 +146,9 @@ _DEFS: list[SettingDef] = [
     SettingDef("makeups.missing_form_school_days", 3, "int", "התראה על טופס השלמה חסר כשהמועד בעוד (ימי לימודים)",
                "עסקי §7.1.5", "השלמות", minimum=1, maximum=30),
     SettingDef("payments.enabled", False, "bool", "תשלום על השלמה פעיל", "⏳ שאלה 21", "השלמות"),
+    # U8 (#447): בכותרת ההדפסה ליום ההשלמה (רשימות נוכחות, שלטים). ריק = בלי שם מוסד בכותרת
+    SettingDef("institution.name", "", "str", "שם המוסד בכותרת המסמכים המודפסים", "U8 #447", "השלמות",
+               maximum=120),
     # ---- צינתוק ----
     SettingDef("voice.enabled_by_default", True, "bool", "צינתוק דלוק כברירת מחדל", "⏳ שאלה 16", "צינתוק"),
     SettingDef("voice.default_timing", "1_day", "choice", "מועד ברירת המחדל לצינתוק", "עסקי §7.2.3", "צינתוק",
@@ -355,6 +358,13 @@ def validate(key: str, value: Any) -> Any:
         if len(set(value)) != len(value):
             raise SettingError("יש ערך שמופיע פעמיים")
         return [c for c in allowed if c in value]
+    if d.kind == "str":  # טקסט חופשי בשורה אחת. ריק מותר; maximum = האורך המרבי
+        if not isinstance(value, str):
+            raise SettingError("צריך להיות טקסט")
+        value = " ".join(value.split())
+        if d.maximum is not None and len(value) > d.maximum:
+            raise SettingError(f"עד {d.maximum} תווים")
+        return value
     if d.kind == "str_list":
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise SettingError("צריכה להיות רשימה של טקסטים")

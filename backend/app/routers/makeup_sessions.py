@@ -302,9 +302,10 @@ def results_template(sid: int, user: User = Depends(SEC), db: Session = Depends(
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename=results-template-{s.date.isoformat()}.xlsx"})
 
 
-def _kit_run(db: Session, sid: int, user: User):
-    """הריצה האחרונה של הפקת ערכה למועד הזה על ידי המשתמשת (המשימה רצה ברקע: pdf.session_kit)."""
-    for r in db.query(JobRun).filter(JobRun.name == "pdf.session_kit").order_by(JobRun.id.desc()).limit(200):
+def _kit_run(db: Session, sid: int, user: User, name: str = "pdf.session_kit"):
+    """הריצה האחרונה של הפקת ערכה למועד הזה על ידי המשתמשת (המשימה רצה ברקע: pdf.session_kit,
+    או pdf.day_print להדפסה ליום ההשלמה)."""
+    for r in db.query(JobRun).filter(JobRun.name == name).order_by(JobRun.id.desc()).limit(200):
         if (r.payload or {}).get("slot_id") == sid and (r.payload or {}).get("user_id") == user.id:
             return r
     return None
@@ -335,6 +336,45 @@ def request_kit(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Dep
 def kit_status(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
     _get(db, sid)
     return _kit_out(db, _kit_run(db, sid, user))
+
+
+# ---------------- הדפסה ליום ההשלמה (U8, #447) ----------------
+
+DAY_PRINT = require_roles(*STAFF)  # מזכירה, תפקיד-על, ומרכזת – רק הנבחנות במבחנים שלה (במשימה, in_scope)
+DayPart = Literal["attendance", "signs", "labels"]
+
+
+class DayPrintIn(BaseModel):
+    """אילו חלקים להדפיס. ברירת מחדל: כולם."""
+    parts: list[DayPart] = ["attendance", "signs", "labels"]
+
+
+def _day_print_out(db: Session, run) -> dict:
+    out = _kit_out(db, run)
+    out["parts"] = (run.payload or {}).get("parts") if run is not None else None
+    return out
+
+
+@router.post("/makeup-sessions/{sid}/day-print")
+def request_day_print(sid: int, body: DayPrintIn, user: User = Depends(DAY_PRINT), db: Session = Depends(get_db)):
+    """הפקת קובץ PDF אחד ליום ההשלמה, כמשימת רקע `pdf.day_print`: רשימת נוכחות לכל כיתה, שלט לדלת לכל כיתה
+    ודף מדבקות שמות (3×8). החזרה מיידית; `GET .../day-print` מראה מתי מוכן, וההורדה דרך `/files/{id}/url`.
+    בקשה חוזרת כשהפקה עם אותם חלקים עוד רצה לא נכנסת שוב לתור. אין חלקים שנבחרו: 400."""
+    _get(db, sid)
+    if not body.parts:
+        raise HTTPException(400, "יש לבחור לפחות דבר אחד להדפסה")
+    parts = [p for p in ("attendance", "signs", "labels") if p in body.parts]
+    cur = _kit_run(db, sid, user, "pdf.day_print")
+    if cur is None or cur.status not in ("queued", "running") or (cur.payload or {}).get("parts") != parts:
+        cur = jobs.enqueue(db, "pdf.day_print", slot_id=sid, user_id=user.id, parts=parts)
+    db.commit()
+    return _day_print_out(db, cur)
+
+
+@router.get("/makeup-sessions/{sid}/day-print")
+def day_print_status(sid: int, user: User = Depends(DAY_PRINT), db: Session = Depends(get_db)):
+    _get(db, sid)
+    return _day_print_out(db, _kit_run(db, sid, user, "pdf.day_print"))
 
 
 # ---------------- הערות ----------------

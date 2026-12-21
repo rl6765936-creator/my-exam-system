@@ -13,7 +13,7 @@ export type Item = {
   label: string
   group: string
   source: string
-  kind: 'int' | 'bool' | 'time' | 'choice' | 'choice_list' | 'str_list' | 'day_month_list'
+  kind: 'int' | 'bool' | 'time' | 'choice' | 'choice_list' | 'str' | 'str_list' | 'day_month_list'
   value: any
   default: any
   min: number | null
@@ -34,6 +34,7 @@ function show(it: Item, v: any): string {
   if (it.kind === 'bool') return v ? T.systemSettings.yes : T.systemSettings.no
   if (it.kind === 'choice') return it.choices.find((c) => c.value === v)?.label ?? String(v)
   if (it.kind === 'choice_list') return v.length ? v.map((x: string) => it.choices.find((c) => c.value === x)?.label ?? x).join(' · ') : T.systemSettings.empty
+  if (it.kind === 'str') return v || T.systemSettings.empty  // U8 (#447): שם המוסד
   if (it.kind === 'str_list') return v.join(' · ')
   if (it.kind === 'day_month_list') return dayMonthText(v)
   return String(v)
@@ -74,6 +75,8 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
       </span>
     )
   else if (it.kind === 'time') input = <input type="time" value={v} onChange={(e) => setV(e.target.value)} />
+  else if (it.kind === 'str')
+    input = <input type="text" value={v} maxLength={it.max ?? undefined} onChange={(e) => setV(e.target.value)} style={{ width: 280 }} />
   else if (it.kind === 'str_list')
     input = <textarea rows={Math.max(3, text.split('\n').length)} value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`h-${it.key}`} />
   else if (it.kind === 'day_month_list')
