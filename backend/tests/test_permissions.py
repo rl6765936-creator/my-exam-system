@@ -52,6 +52,7 @@ MATRIX = [
     ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
+    ("/api/imports/templates/student_roster.xlsx", {SEC, SUPER}),  # קליטת תלמידות (U12): כמו הוספת תלמידה ידנית
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
     ("/api/imports/templates/quiz.xlsx", {COORD, KODESH, SEC, SUPER}),  # בחנים וצפייה (052)
     ("/api/imports/templates/viewing.xlsx", {COORD, KODESH, SEC, SUPER}),

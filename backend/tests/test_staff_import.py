@@ -302,3 +302,11 @@ def test_cancel(client, as_):
     assert client.post(f"{BASE}/{p['import_id']}/cancel", headers=as_(SUPER)).status_code == 403
     assert client.post(f"{BASE}/{p['import_id']}/cancel", headers=as_(MGMT)).status_code == 200
     assert client.post(f"{BASE}/{p['import_id']}/commit", headers=as_(MGMT)).status_code == 400
+
+
+def test_phone_saved_as_number_in_excel_keeps_leading_zero(client, as_, db):
+    """כמו בייבוא התלמידות: טלפון שנשמר באקסל כמספר מקבל בחזרה את ה-0 שבהתחלה."""
+    u = _name()
+    _commit(client, as_(MGMT), _preview(client, as_(MGMT), [["רחל", u, "מרכזת", "", 501234567]]))
+    db.expire_all()
+    assert db.query(User).filter_by(username=u).one().phone == "0501234567"

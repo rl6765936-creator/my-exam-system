@@ -4,7 +4,7 @@ import uuid
 import pytest
 
 from app.models import History, Student, User
-from app.services.input_rules import GRADUATION_YEAR_MAX, GRADUATION_YEAR_MIN, column_limit
+from app.services.input_rules import GRADUATION_YEAR_MAX, GRADUATION_YEAR_MIN, column_limit, excel_phone
 from app.services.util import with_check_digit
 
 SEC, SUPER = "sara", "rivka"
@@ -208,3 +208,19 @@ def test_admin_user_valid_is_created(client, as_, cleanup):
 def test_other_validation_errors_stay_422(client, as_):
     r = client.post("/api/students", headers=as_(SEC), json={"last_name": "x"})
     assert r.status_code == 422 and r.json()["code"] == "validation_error"
+
+
+@pytest.mark.parametrize("raw,expected", [
+    (501234567, "0501234567"),  # תא מספר: ה-0 נעלם באקסל
+    (501234567.0, "0501234567"),  # float שלם, בלי ‎.0
+    (21234567, "021234567"),  # נייח, 8 ספרות
+    ("50-123 4567", "050-123 4567"),  # טקסט: מקפים ורווחים נשארים, רק ה-0 נוסף
+    ("0501234567", "0501234567"),  # כבר עם 0
+    ("+972501234567", "+972501234567"),  # קידומת בינלאומית – לא נוגעים
+    ("1234567", "1234567"),  # 7 ספרות – לא נוגעים (optional_phone בודקת)
+    ("1700500600", "1700500600"),  # 10 ספרות – לא נוגעים
+    (None, ""),
+    ("", ""),
+])
+def test_excel_phone_restores_leading_zero(raw, expected):
+    assert excel_phone(raw) == expected
