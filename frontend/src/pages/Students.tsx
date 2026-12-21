@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
 import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
@@ -8,6 +9,10 @@ import { OpenRequestModal } from '../components/OpenRequestModal'
 
 export default function Students() {
   const [q, setQ] = useState('')
+  // מהחיפוש המהיר (U6, #445): שם התלמידה מגיע ב-state של הניווט וממלא את שדה החיפוש
+  const loc = useLocation()
+  const prefill = (loc.state as { prefill?: string } | null)?.prefill
+  useEffect(() => { if (prefill) setQ(prefill) }, [prefill, loc.key])
   const [hc, setHc] = useState('')
   const base = useApi<any>('/basedata')
   const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}${hc ? `&home_class_id=${hc}` : ''}`)

@@ -1,0 +1,12 @@
+/* U7 (#446): סימון הימים בזמן גרירת אירוע בלוח. נשען על מאפייני data- בלבד, כדי שיתאים לכל עיצוב של הלוח */
+[data-drop='ok'] { outline: 3px solid var(--olive); outline-offset: -3px; background: var(--olive-soft) !important; }
+[data-drop='warn'] { outline: 3px dashed #b5651d; outline-offset: -3px; background: #f6dcc0 !important; }
+[data-drop='bad'] { outline: 3px solid #9b2c2c; outline-offset: -3px; background: #efcfcf !important; cursor: not-allowed; }
+[data-drop='checking'] { outline: 3px dotted var(--ink); outline-offset: -3px; }
+[data-can-move='true'] { cursor: grab; }
+[data-dragging='true'] { opacity: .55; }
+[data-move-blocked='true'] { cursor: not-allowed; position: relative; }
+[data-move-blocked='true']::after {
+  content: attr(data-move-label); position: absolute; inset-inline-start: 0; top: 0;
+  background: var(--ink); color: var(--sheet); font-size: 12px; padding: 1px 6px;
+}
