@@ -39,6 +39,8 @@ MATRIX = [
     # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
     # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
     ("/api/graduates", {SEC, SUPER}),
+    # U11 (#452): ניהול כיתות אם – מזכירות ותפקיד-על. POST/PUT/DELETE לכל תפקיד ב-test_home_classes.py
+    ("/api/home-classes", {SEC, SUPER, MGMT}),
     ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
     ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)

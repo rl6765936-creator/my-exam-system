@@ -369,7 +369,8 @@ def basedata(user: User = Depends(get_current_user), db: Session = Depends(get_d
     # ההתמחויות של המרכזות והמרכזת של כל מקצוע נטענות יחד, לא שאילתה לכל אחת (FIX77, החלטה 1490)
     coords = users_with(db, Role.coordinator, options=(selectinload(User.specializations),))
     return {
-        "home_classes": [{"id": h.id, "name": h.name} for h in db.query(HomeClass).order_by(HomeClass.name).all()],
+        "home_classes": [{"id": h.id, "name": h.name, "graduation_year": h.graduation_year}
+                         for h in db.query(HomeClass).order_by(HomeClass.name).all()],
         # גם מה שהורד מהבחירה (active=false), בשביל השמות במבחנים הישנים; הטפסים מסננים (החלטה 1431)
         "specializations": [{"id": s.id, "name": s.name, "color": s.color, "active": s.active}
                             for s in db.query(Specialization).order_by(Specialization.name).all()],
