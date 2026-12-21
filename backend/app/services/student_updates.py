@@ -36,7 +36,11 @@ def merge_details(n: Notification, line: str) -> str:
 def merge_date_change(n: Notification, line: str) -> str:
     """שינוי תאריך: מה שכבר נכתב נשאר, בלי שום תאריך קודם, ובסוף התאריך החדש."""
     kept: list[str] = []
+    new_headline = n.title.split(":")[0]
     for old in _lines(n):
+        if n.kind == "event_new" and old == new_headline and new_headline.endswith(" חדש"):
+            # ההודעה על המבחן החדש לא נקראה והמועד זז: כותרת שמתאימה להזזה ולא "חדש"
+            old = f"המועד של {new_headline.removesuffix(' חדש')} שונה"
         if old.startswith(NEW_DATE_PREFIX):
             continue
         if _WHEN.search(old):

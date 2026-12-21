@@ -73,6 +73,7 @@ MATRIX = [
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
+    # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
     # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
     ("/api/imports/templates/board.xlsx", {SEC, SUPER}),

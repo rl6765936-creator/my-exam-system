@@ -4,6 +4,7 @@ import { api, errorText, post, put } from '../api'
 import { useAuth } from '../auth'
 import { DateInput, HDate } from '../components/HDate'
 import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
+import { FindDayDialog } from '../components/FindDayDialog'
 import LoadCalendar from '../components/LoadCalendar'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
 import { emptyEventForm, eventFieldsFor, formToRequest, hoursToMinutes, minutesToHours, validateEventForm, type EventFormValues } from '../eventForm'
@@ -37,6 +38,7 @@ export default function EventForm() {
   const [loaded, setLoaded] = useState(!id)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editOwner, setEditOwner] = useState<number | null>(null) // בעריכה: המרכזת האחראית על האירוע
+  const [findOpen, setFindOpen] = useState(false) // "מצאי לי יום" (U4 #409)
   const set = (k: keyof EventFormValues, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
 
   const isCoord = has('coordinator')
@@ -139,6 +141,23 @@ export default function EventForm() {
     return () => { alive = false; clearTimeout(t) }
   }, [checkKey, formValid, id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "מצאי לי יום" (U4 #409): צריך קבוצה, ומזכירה – גם מרכזת. השדות נלקחים מהטופס
+  const findBlocked = !f.group ? T.findDay.needGroup : secretaryMode && !ownerId ? T.findDay.needCoordinator : null
+  const findForm = () => {
+    const r = formToRequest(f)
+    return {
+      type: r.type, subject_id: r.subject_id, group_type: r.group_type, group_id: r.group_id, exclude_ids: exclude, add_ids: add,
+      on_behalf_of: secretaryMode ? onBehalf || null : null, blocked_before: r.blocked_before, blocked_after: r.blocked_after,
+      duration_minutes: r.duration_minutes, exclude_event_id: id ? Number(id) : null,
+    }
+  }
+  const pickFound = (d: string, t: string | null) => {
+    setF((x) => ({ ...x, date: d, time: t || x.time }))
+    setAnalysis(null)
+    setFindOpen(false)
+    toast(T.findDay.picked)
+  }
+
   const submit = async (extra: any = {}) => {
     setTried(true)
     if (Object.keys(validateEventForm(f)).length) { toast(T.eventForm.invalid, true); return }
@@ -211,6 +230,10 @@ export default function EventForm() {
             </Field>
             <Field label={T.eventForm.time} required error={errors.time}><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
             <Field label={T.eventForm.date} required error={errors.date} hint={T.eventForm.dateHint}><DateInput value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <div className="full row wrap">
+              <button type="button" className="btn" disabled={!!findBlocked} aria-describedby="find-day-hint" onClick={() => setFindOpen(true)}>{T.findDay.open}</button>
+              <small id="find-day-hint" className="faint">{findBlocked || T.findDay.openHint}</small>
+            </div>
             {fl.prepStart && (
               <Field label={T.eventForm.prepStart} error={errors.prep_start}><DateInput value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
@@ -279,6 +302,7 @@ export default function EventForm() {
             query={{ group: f.group, exclude, add, eventId: undefined, excludeEventId: id ? Number(id) : undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
         </div>
       </div>
+      {findOpen && <FindDayDialog form={findForm()} onPick={pickFound} onClose={() => setFindOpen(false)} />}
     </div>
   )
 }

@@ -86,6 +86,7 @@ def test_submit_creates_pending_request_with_waiting_message_and_history(client,
     # המרכזת מקבלת את הבקשה לסיכום היומי (לא התראה מיידית)
     n = db.query(Notification).filter_by(ref_type="postpone", ref_id=req.id).all()
     assert n and not any(x.urgent for x in n)
+    assert {x.link for x in n if x.kind == "postpone_new"} == {"/postpone"}
 
 
 def test_button_state_reflects_event_rules(client, as_, db):
@@ -236,6 +237,7 @@ def test_urgent_request_notifies_coordinator_immediately(client, as_, db):
     coord = _user(db, COORD)
     n = db.query(Notification).filter_by(ref_type="postpone", ref_id=req.id, user_id=coord.id).all()
     assert n and any(x.urgent for x in n)
+    assert {x.link for x in n if x.kind == "postpone_new"} == {"/postpone"}
     item = next(i for i in home.p_postpone(db, coord, {coord.id}) if i["id"] == req.id)
     assert item["urgent"]
 
