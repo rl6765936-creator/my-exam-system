@@ -255,7 +255,8 @@ def _auto_movable(e: Event) -> bool:
 def next_free_day(db: Session, e: Event, also_exclude: Iterable[int] = ()) -> date | None:
     """יום הלימודים הקרוב **אחרי** התאריך המקורי שאין בו התנגשות לתלמידות (כולל ימים חסומים), בחלון
     `alternatives.window_school_days`. חג הוא כוח עליון, ולכן "לא ניתן לדחייה" ומקסימום ימי הדחייה
-    לא חוסמים את ההזזה (החלטה 551). None = אין יום פנוי בחלון.
+    לא חוסמים את ההזזה (החלטה 551). יום "מקרה חריג" (שישי) מדלגים עליו: מבחן לא זז אליו בלי אישור מפורש
+    (`clash.alternatives`, FIX69, החלטה 1392). None = אין יום פנוי בחלון.
 
     also_exclude – אירועים שלא נספרים בבדיקה: מבחנים שגם הם על החופשה החדשה ועוד יזוזו (החלטה 1150)."""
     window = app_settings.get("alternatives.window_school_days", db)
