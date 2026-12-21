@@ -129,3 +129,26 @@
 - השרת ב-`staging`/`production` מפנה כל בקשת http ל-https (308) ומוסיף `Strict-Transport-Security` (`HTTPSOnlyMiddleware`). `/health` פטור, כי בדיקת החיים של Render פונה מבפנים.
 - האתר הסטטי שולח `Strict-Transport-Security`, `X-Content-Type-Options` ו-`Referrer-Policy` (ב-`render.yaml`).
 - השרת לא עולה אם `FRONTEND_URL` או `CORS_ORIGINS` מוגדרים ב-`http://`.
+
+## 11. שיחות צינתוק אמיתיות (Twilio)
+
+ברירת המחדל היא `CALLER_BACKEND=dummy` (רק לוג). לחיבור Twilio:
+
+1. פותחים חשבון ב-twilio.com. בחשבון ניסיון (trial): מתקשרים רק למספרים מאומתים, כ-75 דקות בסך הכול, ו-Twilio מקריאה בתחילת כל שיחה הודעת ניסיון.
+2. ב-Console: Phone Numbers, Verified Caller IDs: מאמתים את המספר שאליו מתקשרים. Phone Numbers, Buy a number (או מספר הניסיון החינמי): זה מספר השולח.
+3. ב-Console בדף הראשי מעתיקים Account SID ו-Auth Token. הערכים נשמרים רק כסודות בסביבה (ב-Render: Environment), לעולם לא בגיט:
+
+| משתנה | ערך |
+|---|---|
+| `CALLER_BACKEND` | `twilio` |
+| `TWILIO_ACCOUNT_SID` | Account SID (מתחיל ב-AC) |
+| `TWILIO_AUTH_TOKEN` | Auth Token |
+| `TWILIO_FROM_NUMBER` | מספר השולח, בפורמט E.164 (`+1555...`) |
+
+4. בדיקת עשן מקומית (מתוך `backend/`; מספר היעד בפורמט E.164, מאומת):
+
+```
+CALLER_BACKEND=twilio TWILIO_ACCOUNT_SID=... TWILIO_AUTH_TOKEN=... TWILIO_FROM_NUMBER=+1555... python -m scripts.smoke_call +972501234567
+```
+
+הסקריפט מזמין שיחה ומציג את הסטטוס. שגיאות Twilio (למשל מספר לא מאומת) מוצגות כהודעה ברורה, ובמערכת השיחה מסומנת `failed` והמזכירות מקבלות התראה. Twilio לא מתזמנת שיחה לעתיד: השיחה יוצאת מיד.

@@ -181,3 +181,66 @@ def test_migration_downgrade_and_upgrade():
     command.upgrade(cfg, "head")
     cols = {c["name"] for c in inspect(engine).get_columns("call_log")}
     assert {"student_id", "scheduled_at", "provider", "provider_ref", "attempts", "error", "updated_at"} <= cols
+
+
+# ---- Twilio (HTTP ממוקם בלבד) ----
+import httpx  # noqa: E402
+
+
+@pytest.fixture()
+def twilio(monkeypatch):
+    monkeypatch.setattr(settings, "twilio_account_sid", "ACtest")
+    monkeypatch.setattr(settings, "twilio_auth_token", "tok")
+    monkeypatch.setattr(settings, "twilio_from_number", "+15550001111")
+    return voice.TwilioVoiceProvider()
+
+
+def test_twilio_registered_and_requires_env(monkeypatch):
+    assert voice.PROVIDERS["twilio"] is voice.TwilioVoiceProvider
+    monkeypatch.setattr(settings, "twilio_account_sid", None)
+    with pytest.raises(voice.VoiceError):
+        voice.TwilioVoiceProvider()
+
+
+def test_twilio_schedule_call_posts_twiml(twilio, monkeypatch):
+    seen = {}
+
+    def fake_post(url, **kw):
+        seen.update(url=url, **kw)
+        return httpx.Response(201, json={"sid": "CA123"})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert twilio.schedule_call("+972501234567", "שלום <b>") == "CA123"
+    assert seen["url"].endswith("/Accounts/ACtest/Calls.json")
+    assert seen["data"]["To"] == "+972501234567" and seen["data"]["From"] == "+15550001111"
+    assert 'language="he-IL"' in seen["data"]["Twiml"] and "&lt;b&gt;" in seen["data"]["Twiml"]
+
+
+def test_twilio_trial_error_is_clear(twilio, monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(
+        400, json={"code": 21219, "message": "The number is unverified. Trial accounts may only call verified numbers"}))
+    with pytest.raises(voice.VoiceError, match="21219"):
+        twilio.schedule_call("+972501234567", "x")
+
+
+def test_twilio_network_error_becomes_voice_error(twilio, monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ConnectTimeout("t")
+
+    monkeypatch.setattr(httpx, "post", boom)
+    with pytest.raises(voice.VoiceError):
+        twilio.schedule_call("+972501234567", "x")
+
+
+@pytest.mark.parametrize("tw,expected", [("queued", "scheduled"), ("ringing", "scheduled"), ("in-progress", "sent"),
+                                          ("completed", "sent"), ("busy", "failed"), ("no-answer", "failed"),
+                                          ("failed", "failed"), ("canceled", "failed")])
+def test_twilio_status_mapping(twilio, monkeypatch, tw, expected):
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(200, json={"status": tw}))
+    assert twilio.get_status("CA1") == expected
+
+
+def test_twilio_place_call_failure_marks_failed(db, twilio, monkeypatch):
+    monkeypatch.setattr(settings, "caller_backend", "twilio")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(400, json={"code": 21219, "message": "unverified"}))
+    assert voice.place_call(db, "+972501234567", "x") == voice.FAILED

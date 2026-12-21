@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import logging
 import uuid
+from xml.sax.saxutils import escape
 from abc import ABC, abstractmethod
 from datetime import datetime
 
+import httpx
 from sqlalchemy.orm import Session
 
 from ..clock import now
@@ -70,9 +72,75 @@ class DummyVoiceProvider(VoiceProvider):
         return SENT
 
 
+class TwilioVoiceProvider(VoiceProvider):
+    """Twilio: שיחה מוקלטת (TwiML Say בעברית) דרך ה-REST API. ההגדרות רק ממשתני סביבה.
+
+    TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER (פורמט E.164, למשל +15551234567).
+    חשבון ניסיון (trial): מתקשר רק למספרים מאומתים, כ-75 דקות בסך הכול, ו-Twilio מקריאה בתחילת
+    השיחה הודעת ניסיון. כל שגיאה של Twilio הופכת ל-VoiceError ברור, ו-place_call מסמן failed.
+    Twilio לא מתזמנת שיחה לעתיד ב-API הזה: השיחה יוצאת מיד, גם אם נמסר at.
+    """
+
+    name = "twilio"
+    api_base = "https://api.twilio.com/2010-04-01"
+    timeout = 15.0
+
+    # סטטוס Twilio -> סטטוס פנימי
+    _STATUS = {"queued": "scheduled", "ringing": "scheduled", "in-progress": "sent", "completed": "sent",
+               "busy": "failed", "no-answer": "failed", "failed": "failed", "canceled": "failed"}
+
+    def __init__(self) -> None:
+        self.sid = settings.twilio_account_sid
+        self.token = settings.twilio_auth_token
+        self.from_number = settings.twilio_from_number
+        missing = [n for n, v in (("TWILIO_ACCOUNT_SID", self.sid), ("TWILIO_AUTH_TOKEN", self.token),
+                                  ("TWILIO_FROM_NUMBER", self.from_number)) if not v]
+        if missing:
+            raise VoiceError("חסרים משתני סביבה: " + ", ".join(missing))
+
+    @staticmethod
+    def _error(resp: httpx.Response) -> VoiceError:
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
+        msg = str(data.get("message") or resp.text or "")[:300]
+        code = data.get("code")
+        hint = ""
+        if code == 21219 or "unverified" in msg.lower() or "trial" in msg.lower():
+            hint = " (חשבון ניסיון: אפשר להתקשר רק למספר מאומת ב-Twilio)"
+        return VoiceError(f"Twilio {resp.status_code} code={code}: {msg}{hint}")
+
+    def schedule_call(self, phone: str, message: str, at: datetime | None = None) -> str:
+        twiml = f'<Response><Say language="he-IL">{escape(message)}</Say></Response>'
+        try:
+            resp = httpx.post(f"{self.api_base}/Accounts/{self.sid}/Calls.json", auth=(self.sid, self.token),
+                              data={"To": phone, "From": self.from_number, "Twiml": twiml}, timeout=self.timeout)
+        except httpx.HTTPError as exc:
+            raise VoiceError(f"שגיאת רשת מול Twilio: {exc.__class__.__name__}") from None
+        if resp.status_code >= 400:
+            raise self._error(resp)
+        try:
+            return str(resp.json()["sid"])
+        except (ValueError, KeyError):
+            raise VoiceError("תשובה לא תקינה מ-Twilio") from None
+
+    def get_status(self, provider_ref: str) -> str:
+        try:
+            resp = httpx.get(f"{self.api_base}/Accounts/{self.sid}/Calls/{provider_ref}.json",
+                             auth=(self.sid, self.token), timeout=self.timeout)
+            if resp.status_code >= 400:
+                log.warning("twilio status check failed: %s", resp.status_code)
+                return SCHEDULED
+            return self._STATUS.get(resp.json().get("status"), SCHEDULED)
+        except (httpx.HTTPError, ValueError):
+            return SCHEDULED  # לא ידוע: נשאר מתוזמן ונבדק שוב
+
+
 # רישום הספקים. ספק אמיתי נוסף כאן, עם השם שלו כערך של CALLER_BACKEND.
 PROVIDERS: dict[str, type[VoiceProvider]] = {
     DummyVoiceProvider.name: DummyVoiceProvider,
+    TwilioVoiceProvider.name: TwilioVoiceProvider,
 }
 
 
