@@ -779,6 +779,15 @@ export const T = {
   subjectMessages: {
     title: 'הודעות מהמרכזות',
     from: (name: string, subjects: string[]) => `${name} · ${subjects.join(', ')}`,
+    // V5: כפתור "הודעות מהמרכזות" בלוח, והחלונית עם "ראיתי" לכל הודעה
+    buttonLabel: (unseen: number) => (unseen ? `הודעות מהמרכזות, ${unseen} לא נקראו` : 'הודעות מהמרכזות, הכול נקרא'),
+    hint: 'סמני ”ראיתי“ וההודעה תיעלם מהמונה. מה שלא סומן נשאר כאן.',
+    seenLabel: 'ראיתי',
+    markLabel: (name: string) => `ראיתי את ההודעה של ${name}`,
+    unseenList: 'הודעות שלא נקראו',
+    readSection: 'נקראו',
+    close: 'סגירה',
+    failed: 'הסימון לא נשמר, נסי שוב',
   },
   // מועד לא סופי (E3 #150, עסקי §5.1.2)
   draft: {

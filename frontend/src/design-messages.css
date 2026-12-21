@@ -1,0 +1,24 @@
+/* "הודעות מהמרכזות" (V5): כפתור מרקר עם מונה, וחלונית עם "ראיתי". ערכים מ-board5.html (.msgbtn .m .chk .seen) */
+.d-msgbtn { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; min-height: 44px; font: inherit; font-size: 15px; background: none; border: 0; padding: 0; color: var(--d-ink); cursor: pointer; }
+.d-msgbtn .mk { background: linear-gradient(transparent 38%, var(--d-yellow-soft, #FFE066) 38%); font-weight: 500; }
+.d-msgbtn .cnt { background: var(--d-red); color: #fff; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; display: grid; place-items: center; }
+.d-msgbtn:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.d-msgpop .hint { font-size: 13px; color: var(--d-text-3); margin: 0 0 4px; }
+.d-msgpop ul { list-style: none; margin: 0; padding: 0; }
+.d-msgpop .sec { font-size: 13px; color: var(--d-muted); margin: 12px 0 6px; font-weight: 400; }
+.d-msgpop .m { border: 1px solid #E4E1D8; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 12px; align-items: flex-start; }
+.d-msgpop .m .tx { flex: 1; }
+.d-msgpop .m .who { font-size: 13px; color: var(--d-text-3); margin-bottom: 3px; }
+.d-msgpop .m .who b { color: var(--d-ink); }
+.d-msgpop .m .body { font-size: 15px; line-height: 1.5; white-space: pre-line; }
+.d-msgpop .chk { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; margin-top: 2px; cursor: pointer; }
+.d-msgpop .chk input { appearance: none; -webkit-appearance: none; margin: 0; width: 18px; height: 18px; border: 2px solid var(--d-muted); border-radius: 4px; background: #fff; display: grid; place-items: center; cursor: pointer; }
+.d-msgpop .chk input:checked { background: var(--d-yellow); border-color: var(--d-ink); }
+.d-msgpop .chk input:checked::after { content: '✓'; font-size: 13px; line-height: 1; color: var(--d-ink); }
+.d-msgpop .chk input:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.d-msgpop .chk input:disabled { cursor: default; }
+.d-msgpop .m.seen { background: var(--d-paper); border-style: dashed; }
+.d-msgpop .m.seen .body { background: linear-gradient(transparent 55%, #FFE066 55%); display: inline; }
+.d-msgpop .err { color: var(--d-error); font-size: 14px; }
+.d-msgpop .foot2 { display: flex; justify-content: flex-start; margin-top: 12px; }
+.student-ui .d-msgpop .modal-head h2 { font-family: var(--d-serif); font-size: 26px; font-weight: 700; }
