@@ -62,7 +62,8 @@ describe('InstitutionCalendar', () => {
     mockServer([...HANUKKAH, PURIM])
     renderPage()
     const row = (await screen.findByText('חופשת חנוכה')).closest('tr')!
-    expect(within(row).getByText('14.12.2031 – 16.12.2031')).toBeTruthy()
+    // תאריך עברי, ולידו הלועזי בקטן (FIX80)
+    expect(row.textContent).toContain('כ״ט כסלו תשצ״ב 14.12.31 – א׳ טבת תשצ״ב 16.12.31')
     expect(within(row).getByText('3')).toBeTruthy()
     expect(screen.getByText('פורים')).toBeTruthy()
   })
@@ -88,6 +89,8 @@ describe('InstitutionCalendar', () => {
     const row = (await screen.findByText('חופשת חנוכה')).closest('tr')!
     fireEvent.click(within(row).getByRole('button', { name: T.calendar.edit }))
     expect((screen.getByLabelText(T.calendar.start) as HTMLInputElement).value).toBe('2031-12-14')
+    // מתחת לשדה התאריך: התאריך העברי של הבחירה (FIX80)
+    expect(screen.getByLabelText(T.calendar.start).parentElement!.getAttribute('data-heb')).toBe('כ״ט כסלו תשצ״ב')
     fireEvent.change(screen.getByLabelText(T.calendar.end), { target: { value: '2031-12-21' } })
     fireEvent.click(screen.getByRole('button', { name: T.calendar.save }))
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))

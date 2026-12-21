@@ -10,6 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from .db import SessionLocal
 from .services import rest_days
+from .services.util import greg_date, heb_date
 
 
 def _reopens_at():
@@ -24,6 +25,7 @@ class RestTimeMiddleware(BaseHTTPMiddleware):
         until = await run_in_threadpool(_reopens_at)
         if until is None:
             return await call_next(request)
-        msg = f"המערכת סגורה בשבת ובחג. היא תחזור לפעול ב-{until:%d.%m.%Y} בשעה {until:%H:%M}"
+        d = until.date()
+        msg = f"המערכת סגורה בשבת ובחג. היא תחזור לפעול ב-{heb_date(d)} בשעה {until:%H:%M} ({greg_date(d)})"
         body = {"code": "rest_day", "message_he": msg, "details": {"reopens_at": until.isoformat()}, "detail": msg}
         return JSONResponse(body, status_code=503, headers={"Retry-After": "3600"})

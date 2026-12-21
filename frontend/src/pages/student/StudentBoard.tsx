@@ -1,6 +1,7 @@
 // הלוח של התלמידה (S1 #149): פס 7 הימים, לשוניות, לוח שבועי/חודשי עם מקרא, וחלונית הפרטים.
-import { useState } from 'react'
-import { dayName, hebDate, long, MONTHS, parse, short, WD_SHORT, WEEKDAYS } from '../../dates'
+import { type KeyboardEvent, useRef, useState } from 'react'
+import { dayName, gregFull, hebDate, hebDay, parse, short, WD_SHORT, WEEKDAYS } from '../../dates'
+import { HDate, HPeriod } from '../../components/HDate'
 import { T } from '../../texts'
 import { EV_TYPES, Icon, Seg, typeIcon } from '../../ui'
 import {
@@ -53,7 +54,7 @@ export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; to
       <div className="strip" data-testid="upcoming">
         {days.map((d) => (
           <div key={d} className={'sd' + (d === today ? ' today' : '') + (isSat(d) ? ' sat' : '')} data-date={d}>
-            <h3><span>{d === today ? B.today : dayName(d)}</span><span className="num faint">{short(d)}</span></h3>
+            <h3><span>{d === today ? B.today : dayName(d)}</span><span className="num faint"><HDate d={d} /></span></h3>
             <div className="stack-sm" style={{ marginTop: 6 }}>
               {onDay(items, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} showSpec />)}
             </div>
@@ -75,10 +76,24 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen }: {
   const days = viewDays(view, anchor)
   const [from, to] = viewRange(view, anchor)
   const month = parse(anchor).getMonth()
-  const title = view === 'week' ? `${short(from)}–${short(to)}` : `${MONTHS[month]} ${parse(anchor).getFullYear()}`
-  const printDate = `${parse(today).getDate()}.${parse(today).getMonth() + 1}.${parse(today).getFullYear()}`
+  const title = view === 'week' ? <HPeriod from={from} to={to} /> : <HPeriod from={anchor} to={anchor} month />
+  const printDate = `${hebDate(today, true)} (${gregFull(today)})`
   const tabLabel = tabs.find((x) => x.key === tab)?.label
   const inYear = (d: string) => d >= year.start && d <= year.end
+  const dayLabel = (d: string) => `${WEEKDAYS[parse(d).getDay()]} ${short(d)}`
+  // לשוניות לפי תבנית WAI-ARIA (FIX72): לשונית אחת בסדר ה-Tab, חצים מעבירים ובוחרים. בימין-לשמאל חץ שמאלה הוא "הבאה".
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const tabId = (key: string) => `board-tab-${key}`
+  const focusKey = tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key
+  const onTabKey = (e: KeyboardEvent, i: number) => {
+    const step: Record<string, number> = { ArrowLeft: 1, ArrowRight: -1 }
+    const n = tabs.length
+    const j = e.key in step ? (i + step[e.key] + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
+    if (j < 0) return
+    e.preventDefault()
+    setTab(tabs[j].key)
+    tabRefs.current[tabs[j].key]?.focus()
+  }
   return (
     <section className="stack-sm">
       {student && (
@@ -90,26 +105,27 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen }: {
       )}
       <div className="row spread no-print">
         <div className="row wrap" role="tablist" aria-label={B.tabsLabel}>
-          {tabs.map((x) => (
-            <button key={x.key} role="tab" aria-selected={tab === x.key}
+          {tabs.map((x, i) => (
+            <button key={x.key} role="tab" id={tabId(x.key)} aria-selected={tab === x.key} aria-controls="board-panel"
+              tabIndex={focusKey === x.key ? 0 : -1} ref={(el) => { tabRefs.current[x.key] = el }} onKeyDown={(e) => onTabKey(e, i)}
               className={'btn sm' + (tab === x.key ? ' mark' : '')} onClick={() => setTab(x.key)}>{x.label}</button>
           ))}
         </div>
         <div className="row">
           <button className="btn sm" disabled={!canPrev(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, -1, year))}>{B.prev}</button>
-          <b style={{ minWidth: 150, textAlign: 'center' }} data-testid="period">{title}</b>
+          <b style={{ minWidth: 150, textAlign: 'center' }} data-testid="period" aria-live="polite">{title}</b>
           <button className="btn sm" disabled={!canNext(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, 1, year))}>{B.next}</button>
           <Seg value={view} onChange={setView} options={[['week', B.week], ['month', B.month]]} />
           <button className="btn sm" onClick={() => window.print()}><Icon name="print" /> {B.print}</button>
         </div>
       </div>
       <div className="board-wrap">
-      <div>
+      <div role="tabpanel" id="board-panel" aria-labelledby={tabId(tab)}>
       {view === 'week' ? (
         <div className="week" data-testid="week" style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
-          {days.map((d) => <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num">{short(d)} · {hebDate(d)}</span></div>)}
+          {days.map((d) => <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num"><HDate d={d} /></span></div>)}
           {days.map((d) => (
-            <div key={d} data-date={d} className={'day' + (d === today ? ' today' : '') + (isSat(d) ? ' holiday' : '') + (inYear(d) ? '' : ' out')} style={{ minHeight: 220 }}>
+            <div key={d} data-date={d} role="group" aria-label={dayLabel(d)} className={'day' + (d === today ? ' today' : '') + (isSat(d) ? ' holiday' : '') + (inYear(d) ? '' : ' out')} style={{ minHeight: 220 }}>
               {onDay(shown, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} full showSpec={tab === 'all'} />)}
             </div>
           ))}
@@ -118,8 +134,8 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen }: {
         <div className="month" data-testid="month">
           {WD_SHORT.map((w) => <div key={w} className="mh">{w}</div>)}
           {days.map((d) => (
-            <div key={d} data-date={d} className={'md' + (parse(d).getMonth() !== month ? ' out' : '') + (isSat(d) ? ' sat' : '')}>
-              <div className="dn"><span>{parse(d).getDate()}</span></div>
+            <div key={d} data-date={d} role="group" aria-label={dayLabel(d)} className={'md' + (parse(d).getMonth() !== month ? ' out' : '') + (isSat(d) ? ' sat' : '')}>
+              <div className="dn"><span>{hebDay(d)} <small className="greg">{parse(d).getDate()}</small></span></div>
               {onDay(shown, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} showSpec={tab === 'all'} />)}
             </div>
           ))}
@@ -163,8 +179,7 @@ export function EventDetails({ e }: { e: BoardItem }) {
         {e.moved && <span className="tag">{B.tagMoved}</span>}
       </div>
       <div style={{ fontSize: 20 }}>
-        <b>{long(e.date)}</b>{e.time && <> · <span className="num">{e.time}</span></>}
-        <div className="faint">{hebDate(e.date, true)}</div>
+        <b><HDate d={e.date} long /></b>{e.time && <> · <span className="num">{e.time}</span></>}
       </div>
       {e.group && <div>{B.details.group}: {e.group}</div>}
       {e.work_period && <div>{B.details.workPeriod(short(e.work_period.from), short(e.work_period.to))}</div>}

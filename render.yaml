@@ -36,6 +36,9 @@ projects:
             envVars:
               - key: APP_ENV
                 value: staging
+              # כתובת הלקוחה להגבלת הקצב: Cloudflare, שלפני Render, קובע אותה בכותרת הזו (FIX58, החלטה 1280)
+              - key: CLIENT_IP_HEADER
+                value: CF-Connecting-IP
               - key: PYTHON_VERSION
                 value: 3.13.1
               - key: DATABASE_URL
@@ -140,6 +143,9 @@ projects:
             envVars:
               - key: APP_ENV
                 value: production
+              # כתובת הלקוחה להגבלת הקצב: Cloudflare, שלפני Render, קובע אותה בכותרת הזו (FIX58, החלטה 1280)
+              - key: CLIENT_IP_HEADER
+                value: CF-Connecting-IP
               - key: PYTHON_VERSION
                 value: 3.13.1
               - key: DATABASE_URL

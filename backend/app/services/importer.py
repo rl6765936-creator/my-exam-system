@@ -27,6 +27,7 @@ import hashlib
 import io
 import logging
 import os
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -43,6 +44,7 @@ from . import files
 from .excel import table_xlsx
 from .history import record
 from .notify import notify, secretaries
+from .util import plural_he
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +92,9 @@ class Template:
         status, data = self.classify(db, data_row, ctx)
         if status != "ok":
             bad(f"אי אפשר לשייך את השורה: {data}")
+        if data.get("warning"):
+            # FIX64: שורה עם אזהרה לא נשמרת (למשל "נדחה באישור" בנוכחות). בשיוך ידני – 400, והשורה נשארת בתור
+            bad(data["warning"])
         self.save(db, [{**data, "_row_id": row.id}], ctx, user)
         return data
 
@@ -176,8 +181,9 @@ def read_lines(content: bytes, filename: str | None = None) -> list[tuple[int, d
 
 
 def normalize_nid(nid) -> str:
-    """ת"ז בלי רווחים ובלי אפסים מובילים: 012345678 ו-12345678 הן אותה תלמידה."""
-    return str(nid or "").strip().lstrip("0")
+    """ת"ז – רק הספרות, בלי אפסים מובילים: 012345678 ו-12345678 הן אותה תלמידה. תווים שאינם ספרות (רווחים,
+    מקפים, תווי כיווניות בלתי נראים מהעתקה מ-Word או Excel) מוסרים, כמו nidKey בלקוח (FIX64)."""
+    return re.sub(r"\D", "", str(nid or "")).lstrip("0")
 
 
 def student_by_nid(db: Session, nid: str) -> Student | None:
@@ -308,6 +314,9 @@ def _link(job: ImportJob) -> str:
         return f"/events/{ctx['event_id']}?tab=attendance"
     if ctx.get("slot_id"):
         return f"/slots/{ctx['slot_id']}"
+    if job.kind in ("quiz", "viewing"):
+        # מסך הבחנים פתוח גם למרכזת, ומסך הייבואים רק למזכירה (FIX60, החלטה 1300)
+        return f"/quiz-records?import_id={job.id}"
     return "/secretary/imports"
 
 
@@ -422,8 +431,8 @@ def _notify_queue(db: Session, job: ImportJob, queued: int, t: Template) -> None
     """התראה למזכירות על שורות חדשות בתור (אפיון עסקי §11). התראה אחת ליום שמתעדכנת (group_key)."""
     total = queue_query(db).count()
     for s in secretaries(db):
-        notify(db, s, "import_queue", f"{total} שורות ייבוא ממתינות לטיפול ידני",
-               body=f"{queued} שורות מהקובץ {job.filename} ({t.title})", link="/secretary/queue",
+        notify(db, s, "import_queue", ("שורת ייבוא אחת ממתינה לטיפול ידני" if total == 1 else f"{total} שורות ייבוא ממתינות לטיפול ידני"),
+               body=f"{plural_he(queued, 'שורה אחת', 'שורות')} מהקובץ {job.filename} ({t.title})", link="/secretary/queue",
                group_key="import-queue", ref_type="import", ref_id=job.id)
 
 

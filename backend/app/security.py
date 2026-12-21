@@ -7,6 +7,8 @@
 תחום אחריות: רשימה מסוננת ב-scope_filter (מחוץ לתחום = לא מופיע), ופעולה על פריט בודד
 מחוץ לתחום מחזירה 403 (can_manage_event / in_scope + forbid).
 """
+import secrets
+from dataclasses import dataclass
 from datetime import timedelta
 
 import bcrypt
@@ -16,7 +18,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, false, func, or_
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Query, Session, selectinload
 
 from .clock import today, utcnow
 from .config import settings
@@ -55,6 +57,19 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
+# גיבוב קבוע לבדיקה מדומה, כשאין משתמשת כזו: Argon2 רץ בכל מקרה, וזמן התגובה לא מגלה מי רשומה
+# (FIX58, החלטה 1280). נוצר פעם אחת, בהגדרות של _hasher, ולא מתאים לאף סיסמה.
+_DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(32))
+
+
+def verify_password_or_dummy(pw: str, hashed: str | None) -> bool:
+    """כמו verify_password. בלי גיבוב (אין משתמשת) – בודקת מול גיבוב קבוע ומחזירה False."""
+    if hashed is None:
+        verify_password(pw, _DUMMY_HASH)
+        return False
+    return verify_password(pw, hashed)
+
+
 def needs_rehash(hashed: str) -> bool:
     return is_legacy_hash(hashed) or _hasher.check_needs_rehash(hashed)
 
@@ -73,6 +88,7 @@ def find_login_user(db: Session, identifier: str) -> User | None:
     elif "@" in ident:
         rows = [u for u in db.query(User).filter(func.lower(User.email) == ident.lower()).all()
                 if not u.has(Role.student)]
+        rows = [u for u in rows if u.active] or rows  # חשבון ישן מושבת עם אותו מייל לא חוסם את הפעיל (החלטה 1170)
     else:
         rows = db.query(User).filter(User.username == ident).all()
     return rows[0] if len(rows) == 1 else None
@@ -165,13 +181,27 @@ def acting_ids(db: Session, user: User) -> set[int]:
     return ids
 
 
-def substitute_chain(db: Session, user_id: int) -> list[User]:
+def active_availabilities(db: Session) -> dict[int, Availability]:
+    """כל ההיעדרויות הפעילות כרגע, לפי המרכזת, בשאילתה אחת (FIX76): לרשימות שמחשבות שרשרת מחליפות לכל שורה."""
+    out: dict[int, Availability] = {}
+    rows = (db.query(Availability).filter(Availability.unavailable_until >= today())
+            .options(selectinload(Availability.substitute)).order_by(Availability.id).all())
+    for a in rows:
+        out.setdefault(a.user_id, a)
+    return out
+
+
+def substitute_chain(db: Session, user_id: int, active: dict[int, Availability] | None = None) -> list[User]:
     """שרשרת המחליפות של user_id לפי הסדר: המחליפה, ואם גם היא לא זמינה – המחליפה שלה, וכן הלאה
-    (החלטות 510, 1045). נעצרת במי שזמינה, ובמעגל. ריקה = המרכזת זמינה."""
+    (החלטות 510, 1045). נעצרת במי שזמינה, ובמעגל. ריקה = המרכזת זמינה.
+    active – ההיעדרויות הפעילות שכבר נטענו (active_availabilities), כדי לא לשאול את המסד לכל שורה ברשימה."""
     seen, out, cur = {user_id}, [], user_id
     while True:
-        a = db.query(Availability).filter(Availability.user_id == cur,
-                                          Availability.unavailable_until >= today()).first()
+        if active is not None:
+            a = active.get(cur)
+        else:
+            a = db.query(Availability).filter(Availability.user_id == cur,
+                                              Availability.unavailable_until >= today()).first()
         if a is None or a.substitute_id in seen:
             return out
         seen.add(a.substitute_id)
@@ -179,8 +209,9 @@ def substitute_chain(db: Session, user_id: int) -> list[User]:
         cur = a.substitute_id
 
 
-def my_subject_ids(db: Session, user: User) -> set[int]:
-    ids = acting_ids(db, user)
+def my_subject_ids(db: Session, user: User, acting: set[int] | None = None) -> set[int]:
+    """המקצועות שלה ושל מי שהיא מחליפה. acting – acting_ids שכבר חושב באותה בקשה (FIX76)."""
+    ids = acting if acting is not None else acting_ids(db, user)
     return {s.id for s in db.query(Subject).filter(Subject.coordinator_id.in_(ids)).all()}
 
 
@@ -232,13 +263,15 @@ def in_scope(db: Session, user: User, subject_id: int | None, owner_id: int | No
     return sees_whole_institution(user) or in_coordinator_scope(db, user, subject_id, owner_id)
 
 
-def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None) -> bool:
-    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות ותפקיד-על."""
+def in_coordinator_scope(db: Session, user: User, subject_id: int | None, owner_id: int | None = None,
+                         scope: "ManageScope | None" = None) -> bool:
+    """לפעולות שהן של מרכזת המקצוע בלבד (סגירת חובה, זכאות): בלי ההרחבה של מזכירות ותפקיד-על.
+    scope – מ-manage_scope, כשבודקים הרבה שורות ברצף (FIX76)."""
     if not has_role(user, Role.coordinator):
         return False
     if subject_id is not None:
-        return subject_id in my_subject_ids(db, user)
-    return owner_id is not None and owner_id in acting_ids(db, user)
+        return subject_id in (scope.subjects if scope else my_subject_ids(db, user))
+    return owner_id is not None and owner_id in (scope.acting if scope else acting_ids(db, user))
 
 
 # ---------- אירועים ----------
@@ -262,18 +295,50 @@ def require_visible_event(user: User, event: Event) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "האירוע לא נמצא")
 
 
-def can_manage_event(db: Session, user: User, event: Event) -> bool:
-    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע."""
+@dataclass(frozen=True)
+class ManageScope:
+    """acting_ids ו-my_subject_ids של המשתמשת, מחושבים פעם אחת לבקשה – לרשימות שבודקות הרשאה לכל אירוע (FIX76)."""
+    acting: frozenset[int]
+    subjects: frozenset[int]
+
+
+def manage_scope(db: Session, user: User) -> ManageScope:
+    acting = acting_ids(db, user)
+    subjects = my_subject_ids(db, user, acting) if has_role(user, Role.coordinator) else set()
+    return ManageScope(frozenset(acting), frozenset(subjects))
+
+
+def can_manage_event(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
+    """מי רשאית לשנות, לבטל ולאשר התנגשות באירוע. scope – מ-manage_scope, כשבודקים הרבה אירועים ברצף
+    (רשימות FIX76, ובקשות האישור במסך הבית של FIX75)."""
     if has_role(user, Role.coordinator):
-        if event.owner_id in acting_ids(db, user):
+        if event.owner_id in (scope.acting if scope else acting_ids(db, user)):
             return True
         if is_kodesh(user) and is_kodesh_domain(event):
             return True  # אירועי כיתות אם וכל המוסד שייכים לברכה ופסי יחד
-        if event.subject_id and event.subject_id in my_subject_ids(db, user):
+        if event.subject_id and event.subject_id in (scope.subjects if scope else my_subject_ids(db, user)):
             return True  # מקצוע שהועבר אליה
     if is_secretary(user) and created_on_behalf(event):
         return True
     return False
+
+
+def acting_for(db: Session, user: User, event: Event) -> User:
+    """בשם מי user פועלת באירוע שהיא מנהלת (can_manage_event), החלטה 535.
+
+    בזכות עצמה: בעלת האירוע, השותפה לקודש (בעלות משותפת), ומרכזת שהמקצוע הועבר אליה. בשם אחרת: מחליפה –
+    בשם מי שהיא מחליפה, ומזכירה – בשם בעלת האירוע.
+    """
+    if user.id == event.owner_id or (is_kodesh(user) and is_kodesh_domain(event)):
+        return user
+    coordinator = event.subject.coordinator if event.subject else None
+    if has_role(user, Role.coordinator) and coordinator is not None:
+        if coordinator.id == user.id:
+            return user
+        acting = acting_ids(db, user)
+        if event.owner_id not in acting and coordinator.id in acting:
+            return coordinator
+    return event.owner
 
 
 def manageable_events(db: Session, user: User, query: Query) -> Query:
@@ -291,30 +356,45 @@ def manageable_events(db: Session, user: User, query: Query) -> Query:
     return query.filter(or_(*conds))
 
 
-def full_event_view(db: Session, user: User, event: Event) -> bool:
+def can_view_results(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
+    """נוכחות ותוצאות של מבחן (020): מזכירה – כל מבחן; מרכזת – מבחן שהיא מנהלת או במקצוע שלה.
+    תפקיד-על לבדו לא מספיק. הלקוח מציג את הלשונית לפי אותו כלל (FIX67, החלטה 1371)."""
+    return (is_secretary(user) or can_manage_event(db, user, event, scope)
+            or (event.subject_id is not None
+                and event.subject_id in (scope.subjects if scope else my_subject_ids(db, user))))
+
+
+def can_upload_form(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
+    """טופס מבחן השלמה: מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
+    return is_secretary(user) or in_coordinator_scope(db, user, event.subject_id, event.owner_id, scope)
+
+
+def full_event_view(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
     """צפייה מלאה (כולל הערות פנימיות, קבצים ושמות). אחרת – רק פרטי תכנון."""
     if is_secretary(user) or has_role(user, Role.super_role):
         return True
-    return can_manage_event(db, user, event)
+    return can_manage_event(db, user, event, scope)
 
 
 def can_download_file(db: Session, user: User, f) -> bool:
     """הורדת קובץ (משימה 009). תלמידות לא מקבלות קבצים (אפיון עסקי: חלונית פרטי אירוע).
 
     מזכירות ותפקיד-על: הכול. מי שהעלתה: את הקובץ שלה. קובץ מצורף לאירוע: מי שיש לה צפייה מלאה באירוע.
-    טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו.
+    טופס מבחן להשלמה: כל הצוות, כמו הצפייה בטופס עצמו (GET /events/{id}/makeup-form).
     קובץ שמצורף רק לטיוטות פרטיות של אחרת: 404 לכולן, גם למזכירה ולתפקיד-על (require_visible_event, החלטה 985).
+    זה כולל טופס השלמה של טיוטה פרטית (FIX61, החלטה 1310): גם הצפייה בטופס עצמו מחזירה להן 404.
     """
     from .models import EventFile, MakeupForm
     if not has_role(user, *STAFF):
         return False
     if f.uploaded_by_id == user.id:
         return True
-    if db.query(MakeupForm.event_id).filter(MakeupForm.file_id == f.id).first():
+    form_events = db.query(Event).join(MakeupForm, MakeupForm.event_id == Event.id).filter(MakeupForm.file_id == f.id).all()
+    if any(not is_hidden_draft(user, e) for e in form_events):
         return True
     events = db.query(Event).join(EventFile, EventFile.event_id == Event.id).filter(EventFile.file_id == f.id).all()
     visible = [e for e in events if not is_hidden_draft(user, e)]
-    if events and not visible:
+    if (events or form_events) and not visible:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "הקובץ לא נמצא")
     if sees_whole_institution(user):
         return True

@@ -4,15 +4,16 @@ import { del, downloadFile, errorText, post, ApiError } from '../api'
 import FileUpload from '../components/FileUpload'
 import { type Candidate } from '../components/ParticipantsPicker'
 import { useAuth } from '../auth'
-import { dateTime, hebDate, long, short, todayIso } from '../dates'
+import { long, short, todayIso } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
 import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
-import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useToast } from '../ui'
+import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useOnce, useToast } from '../ui'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import ChainOptions from '../components/ChainOptions'
-import { type ChainOption } from '../chain'
+import { type ChainOption, type KodeshMakeup, kodeshNote } from '../chain'
 import LoadCalendar from '../components/LoadCalendar'
 import { maskNationalId } from '../nationalId'
 import { cancelNotes, dateChangeNotes, isExternal, listChangeMessage } from '../publishedChanges'
@@ -41,7 +42,8 @@ export default function EventPage() {
   const tabs: [Tab, string][] = [['details', T.eventPage.tabDetails]]
   if (e.full) {
     tabs.push(['students', T.eventPage.tabStudents(e.students_count)])
-    if (isExam && published) tabs.push(['attendance', T.eventPage.tabAttendance])
+    // רק למי שהשרת מתיר (can_results, FIX67): תפקיד-על לבדו נותן צפייה מלאה, אבל לא את התוצאות
+    if (isExam && published && e.can_results) tabs.push(['attendance', T.eventPage.tabAttendance])
     tabs.push(['files', T.eventPage.tabFiles])
     tabs.push(['history', T.eventPage.tabHistory])
   } else if (has('super_role')) tabs.push(['files', T.eventPage.superNotes])
@@ -71,7 +73,8 @@ export default function EventPage() {
         {e.can_manage && published && (
           <>
             <button className="btn" onClick={() => setModal('details')}>{T.eventPage.fixDetails}</button>
-            {(!e.fixed || isExternal(e)) && e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
+            {/* גם במבחן "קבוע": המרכזת מזיזה אותו בעצמה, "קבוע" רק מוציא אותו משרשרת ההחלפות (שאלה 2, החלטה 1432) */}
+            {e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
             <button className="btn danger" onClick={() => setModal('cancel')}>{T.eventPage.cancelEvent}</button>
           </>
         )}
@@ -117,7 +120,7 @@ function Details({ e }: { e: any; reload: () => void }) {
   return (
     <div className="grid2" style={{ alignItems: 'start' }}>
       <div className="card">
-        <Row k={T.eventPage.date} v={<>{long(e.date)} · {hebDate(e.date, true)}</>} />
+        <Row k={T.eventPage.date} v={<HDate d={e.date} long />} />
         <Row k={T.eventPage.time} v={<span className="num">{e.time}</span>} />
         <Row k={T.eventPage.subject} v={e.subject} />
         <Row k={T.eventPage.group} v={e.group} />
@@ -128,7 +131,7 @@ function Details({ e }: { e: any; reload: () => void }) {
         <Row k={T.eventPage.coordinator} v={<span className="row">{e.owner.name} <Phone n={e.owner.phone} /></span>} />
         {e.full && (
           <>
-            <Row k={T.eventPage.prepStart} v={e.prep_start && long(e.prep_start)} />
+            <Row k={T.eventPage.prepStart} v={e.prep_start && <HDate d={e.prep_start} long />} />
             <Row k={T.eventPage.duration} v={durationText(e.duration_minutes)} />
             <Row k={T.eventPage.teacher} v={e.teacher_name} />
             <Row k={T.eventPage.description} v={e.description && <span style={{ whiteSpace: 'pre-line' }}>{e.description}</span>} />
@@ -176,6 +179,10 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
   const [adding, setAdding] = useState(false)
   const [pp, setPp] = useState<number | null>(null)
   const [ppReason, setPpReason] = useState('')
+  const [ppText, setPpText] = useState('')
+  const [ppBusy, ppOnce] = useOnce()
+  // כמו במסך התלמידה (PostponeBox): "אחר" מחייב פירוט, והוא נשלח כ-reason_text (FIX67)
+  const ppValid = (!!ppReason && ppReason !== T.postponements.other) || !!ppText.trim()
   const canChange = e.can_manage && e.status === 'published'
   const active = e.participants.filter((p: any) => !p.manually_excluded)
   const send = async (add: number[], rem: number[], reason: string) => {
@@ -195,11 +202,11 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       )}
       <div className="t-wrap">
         <table className="t">
-          <thead><tr>{canChange && <th />}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th />}</tr></thead>
+          <thead><tr>{canChange && <th><span className="sr-only">{T.eventPage.removeFromList}</span></th>}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th><span className="sr-only">{T.eventPage.postponeTitle}</span></th>}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
-              <tr key={p.student_id} style={p.manually_excluded ? { opacity: 0.5 } : undefined}>
-                {canChange && <td>{!p.manually_excluded && <input type="checkbox" checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
+              <tr key={p.student_id} className={p.manually_excluded ? 'dimmed' : undefined}>
+                {canChange && <td>{!p.manually_excluded && <input type="checkbox" aria-label={T.eventPage.removeStudent(p.name)} checked={remove.includes(p.student_id)} onChange={(x) => setRemove(x.target.checked ? [...remove, p.student_id] : remove.filter((i) => i !== p.student_id))} />}</td>}
                 <td>{p.name}</td>
                 <td className="num">{maskNationalId(p.national_id)}</td>
                 <td>{p.home_class}</td>
@@ -215,7 +222,7 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       <div className="faint">{T.eventPage.activeCount(active.length)}</div>
       {adding && <AddStudents e={e} onClose={() => setAdding(false)} onSend={(ids, reason) => send(ids, [], reason)} />}
       {pp && (
-        <Modal title={T.eventPage.postponeTitle} onClose={() => setPp(null)}>
+        <Modal title={T.eventPage.postponeTitle} onClose={() => { setPp(null); setPpText('') }}>
           <div className="stack">
             <div className="note">{T.eventPage.postponeNote}</div>
             <Field label={T.eventPage.postponeReason}>
@@ -224,9 +231,11 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
                 {me?.postpone_reasons.map((r) => <option key={r}>{r}</option>)}
               </select>
             </Field>
-            <button className="btn primary" disabled={!ppReason} onClick={async () => {
-              if (await act(() => post('/me/postpone', { event_id: e.id, student_id: pp, reason: ppReason }), T.eventPage.postponeSent)) setPp(null)
-            }}>{T.eventPage.send}</button>
+            <Field label={T.eventPage.postponeText}><textarea value={ppText} onChange={(x) => setPpText(x.target.value)} /></Field>
+            <button className="btn primary" disabled={!ppValid || ppBusy} onClick={() => ppOnce(async () => {
+              const body = { event_id: e.id, student_id: pp, reason: ppReason || null, reason_text: ppText.trim() || null }
+              if (await act(() => post('/me/postpone', body), T.eventPage.postponeSent)) { setPp(null); setPpText('') }
+            })}>{T.eventPage.send}</button>
           </div>
         </Modal>
       )}
@@ -244,7 +253,7 @@ function AddStudents({ e, onClose, onSend }: { e: any; onClose: () => void; onSe
   return (
     <Modal title={T.participants.addModalTitle} onClose={onClose}>
       <div className="stack">
-        <input type="search" placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
+        <input type="search" aria-label={T.participants.search} placeholder={T.participants.search} value={q} onChange={(x) => setQ(x.target.value)} />
         <div style={{ maxHeight: 260, overflow: 'auto', columns: 2 }}>
           {shown.map((s) => (
             <label key={s.student_id} className="check" style={{ display: 'flex' }}>
@@ -284,9 +293,10 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
               <h3>{T.eventPage.makeupForm}</h3>
               <p className="faint" style={{ marginTop: 0 }}>{T.eventPage.makeupFormHint}</p>
               {form.data ? (
-                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">{T.eventPage.uploaded} {dateTime(form.data.uploaded_at)}{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
+                <div className="row"><button className="btn ghost" onClick={() => act(() => downloadFile(form.data.file.id))}><Icon name="file" /> {form.data.file.name}</button><span className="faint">{T.eventPage.uploaded} <HDate at={form.data.uploaded_at} />{form.data.uploaded_by ? ` · ${form.data.uploaded_by}` : ''}</span></div>
               ) : <div className="note">{T.eventPage.noForm}</div>}
-              {has('coordinator', 'secretary') && form.data?.can_upload !== false && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
+              {/* לפי השרת (can_upload_form, FIX67), גם כשעדיין אין טופס */}
+              {e.can_upload_form && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/makeup-form`} extensions={['.pdf', '.docx']} onUploaded={form.reload} /></div>}
             </div>
           )}
         </div>
@@ -295,11 +305,11 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         <h3>{T.eventPage.superNotes}</h3>
         {!e.notes?.length && <div className="faint">{T.eventPage.noNotes}</div>}
         {e.notes?.map((n: any, i: number) => (
-          <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint">{dateTime(n.created_at)}</span><div>{n.text}</div></div>
+          <div key={i} className="note plain"><b>{n.author}</b> · <span className="faint"><HDate at={n.created_at} /></span><div>{n.text}</div></div>
         ))}
         {has('super_role') && (
           <div className="stack-sm">
-            <textarea placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
+            <textarea aria-label={T.eventPage.notePlaceholder} placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
             <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), T.eventPage.noteSaved)) { setNote(''); reload() } }}>{T.eventPage.saveNote}</button>
           </div>
         )}
@@ -343,7 +353,7 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
         <div className="stack">
           <div className="form-grid">
             <Field label={T.eventPage.currentDate}><input type="text" value={long(e.date)} disabled /></Field>
-            <Field label={T.eventPage.newDate}><input type="date" value={d} onChange={(x) => setD(x.target.value)} /></Field>
+            <Field label={T.eventPage.newDate}><DateInput value={d} onChange={(x) => setD(x.target.value)} /></Field>
             <Field label={T.eventPage.reasonRequired} className="full"><textarea value={reason} onChange={(x) => setReason(x.target.value)} style={{ minHeight: 60 }} /></Field>
           </div>
           {pv?.rule_error && <div className="note bad">{pv.rule_error}</div>}
@@ -356,13 +366,15 @@ function ChangeDate({ e, onClose, initialDate = '' }: { e: any; onClose: () => v
               </div>
               {dateChangeNotes(e, d, pv).map((n, i) => <div key={i} className={n.tone === 'plain' ? 'note plain' : 'note'}>{n.text}</div>)}
               {pv.findings.length > 0 && <FindingList findings={pv.findings} />}
+              {/* FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת */}
+              {(pv.kodesh_makeups || []).map((k: KodeshMakeup) => <div key={k.event_id} className="note" data-testid="kodesh-makeup">{kodeshNote(k, short)}</div>)}
               <Alternatives a={pv} onPick={setD} />
               {pv.has_clash && !isExternal(e) && (
                 <ChainOptions chains={pv.chains || []} ceiling={pv.chain_ceiling} explanation={pv.chain_explanation}
                   canSend={!!reason.trim()} busy={busy} onSend={sendChain} />
               )}
               <div className="row">
-                {pv.has_clash && !isExternal(e) ? (
+                {(pv.has_clash || pv.needs_request) && !isExternal(e) ? (
                   <>
                     <button className="btn primary" disabled={busy || !reason.trim()} onClick={() => send(true)}>{T.eventPage.sendRequestTo(pv.needs_approval_from)}</button>
                     <label className="check"><input type="checkbox" checked={urgent} onChange={(x) => setUrgent(x.target.checked)} /> {T.eventPage.urgent}</label>

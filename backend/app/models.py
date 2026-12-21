@@ -56,6 +56,8 @@ class Specialization(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     color: Mapped[str | None] = mapped_column(String(20))  # צבע ההתמחות בלוחות
+    # הורדה מהבחירה (החלטה 1431): לא מופיעה בטפסים, אבל נשארת במבחנים, בחובות ובהיסטוריה הישנים
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
 
 
 class Subject(Base):
@@ -67,6 +69,8 @@ class Subject(Base):
     # לכל מקצוע מרכזת אחת בלבד (אפיון הרשאות, החלטה 3)
     coordinator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     is_kodesh: Mapped[bool] = mapped_column(Boolean, default=False)  # מקצוע קודש (כיתות אם)
+    # הורדה מהבחירה (החלטה 1431): לא מופיע בטפסים, אבל נשאר במבחנים, בחובות ובהיסטוריה הישנים
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     specialization: Mapped[Specialization | None] = relationship()
     coordinator: Mapped["User | None"] = relationship(foreign_keys=[coordinator_id])
 
@@ -637,8 +641,10 @@ class ApprovalRequest(Base):
     reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
     close_reason: Mapped[str | None] = mapped_column(Text)
+    # FIX53 (#316): מי שהקלידה את הבקשה בשם המבקשת (מזכירה, מחליפה). None – המבקשת עצמה (החלטה 1221)
+    typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     event: Mapped[Event] = relationship()
-    requester: Mapped[User] = relationship()
+    requester: Mapped[User] = relationship(foreign_keys=[requester_id])
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
 
 
@@ -661,7 +667,8 @@ class ApprovalDecision(Base):
 class Chain(Base):
     __tablename__ = "chains"
     id: Mapped[int] = mapped_column(primary_key=True)
-    request_id: Mapped[int] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
+    # FIX69: בלי בקשה – הזזה רגילה שנשמרה מיד וגררה השלמות של מבחן קודש (`chain.move_now_with_kodesh`)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="CASCADE"))
     steps: Mapped[list] = mapped_column(JSON)  # [{event_id, from, to}]
     fail_reason: Mapped[str | None] = mapped_column(Text)
     # C2 (#166): תלמידות שמבחן הקודש שלהן נופל ביום שאליו מבחן בשרשרת זז. הן עוברות להשלמה של מבחן הקודש
@@ -884,7 +891,7 @@ class MRStatus(str, enum.Enum):
     failed = "failed"  # לא עברה
     no_show = "no_show"  # לא הגיעה
     cancelled = "cancelled"  # בוטלה
-    expired = "expired"  # פגה: המרכזת לא אישרה עד יום ההשלמה, והתלמידה לא באה (הצעה §6.3, החלטה 316)
+    expired = "expired"  # פגה: המרכזת לא אישרה עד יום לפני ההשלמה (דחופה – עד יום ההשלמה), והתלמידה לא באה (הצעה §6.3, החלטות 316, 1240, 1351)
 
 
 class MRResult(str, enum.Enum):
@@ -930,7 +937,7 @@ REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
     # M4 (החלטה 311): בקשה עם יום וסיבה נולדת ב"ממתינה לאישור המרכזת". דחייה מאושרת, או "לא עברה" בלי יום
     # השלמה פנוי – ב"לבחור מועד". "לא עברה" עם יום פנוי ובוגרת שהמזכירות משבצת – ישר "שובצה"
     None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed}),
-    # אישור עם יום ← שובצה; אישור בלי יום (היום בוטל בינתיים) ← לבחור מועד; פקיעה ביום ההשלמה ← פגה
+    # אישור עם יום ← שובצה; אישור בלי יום (היום בוטל בינתיים) ← לבחור מועד; פקיעה יום לפני ההשלמה ← פגה
     MRStatus.awaiting_eligibility: frozenset({MRStatus.eligibility_rejected, MRStatus.awaiting_session_choice,
                                               MRStatus.placed, MRStatus.expired}) | _CANCEL,
     MRStatus.awaiting_session_choice: frozenset({MRStatus.placed}) | _CANCEL,
@@ -1048,6 +1055,11 @@ class MakeupRequest(Base):
     eligibility_by_id: Mapped[int | None] = mapped_column("eligibility_by", ForeignKey("users.id"))
     eligibility_at: Mapped[datetime | None] = mapped_column(DateTime)
     eligibility_note: Mapped[str | None] = mapped_column(Text)
+    # הערת הדחייה מוצגת לתלמידה רק אם המרכזת בחרה בכך (FIX54, ט29; החלטה 1240)
+    note_visible_to_student: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # הוגשה כשנשארו פחות מ-makeups.urgent_school_days ימי לימודים עד יום ההשלמה: אפשר לאשר עד יום ההשלמה עצמו
+    # (FIX65, ט110; החלטה 1351). רגילה – פגה יום לפני (makeups.expire_school_days_before)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     slot_id: Mapped[int | None] = mapped_column("session_id", ForeignKey("makeup_sessions.id"))
     placement_approved_by_id: Mapped[int | None] = mapped_column("placement_approved_by", ForeignKey("users.id"))
     placement_approved_at: Mapped[datetime | None] = mapped_column(DateTime)

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .models import InvalidEventTransition, InvalidMakeupTransition
+from .services.input_rules import InputProblem
 
 # קוד באנגלית (קבוע, לשימוש הלקוח) לפי סטטוס HTTP
 CODES: dict[int, str] = {
@@ -103,6 +104,36 @@ def _validation_details(exc: RequestValidationError) -> list[dict[str, Any]]:
     return out
 
 
+class ServerErrorMiddleware:
+    """שגיאה לא צפויה בשרת: 500 בפורמט האחיד, בעברית (FIX58).
+
+    נרשמת בתוך CORS (ב-main.py לפני CORSMiddleware), כדי שגם לתשובה הזו יהיו כותרות CORS,
+    והדפדפן יציג את ההודעה ולא "שגיאת CORS". אחרי שהתשובה נשלחה השגיאה ממשיכה למעלה,
+    ונרשמת בלוג וב-Sentry כמו קודם. פרטי השגיאה לא נשלחים ללקוח.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def _send(message: Any) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+        try:
+            await self.app(scope, receive, _send)
+        except Exception:
+            if not started:
+                await JSONResponse(error_body(500, None), status_code=500)(scope, receive, send)
+            raise
+
+
 def install(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException):
@@ -130,6 +161,13 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
+        # בדיקת תקינות עם הודעה בעברית (services/input_rules.py): 400 בפורמט האחיד, כמו bad() (QA397/QA398)
+        for e in exc.errors():
+            problem = (e.get("ctx") or {}).get("error")
+            if isinstance(problem, InputProblem):
+                field = ".".join(str(p) for p in e.get("loc", ()) if p != "body")
+                return JSONResponse(error_body(400, {"message_he": problem.message_he, "details": {"field": field}}),
+                                    status_code=400)
         body = {"code": CODES[422], "message_he": VALIDATION_MESSAGE, "details": _validation_details(exc),
                 "detail": _json_safe(jsonable_encoder(exc.errors()))}
         return JSONResponse(body, status_code=422)

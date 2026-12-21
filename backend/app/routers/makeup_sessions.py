@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import today
 from ..db import get_db
@@ -16,7 +16,7 @@ from ..models import (
     EXAM_TYPES, Debt, Event, EventStatus, JobRun, MakeupForm, MakeupRequest, MakeupSlot, MRStatus, Role, SlotStatus, StoredFile, User,
 )
 from ..security import (
-    STAFF, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
+    STAFF, can_upload_form, forbid, in_coordinator_scope, in_scope, is_secretary, require_roles, require_visible_event,
 )
 from ..services import makeup as mk
 from ..services import jobs
@@ -54,42 +54,55 @@ def _form_out(f: MakeupForm | None) -> dict | None:
             "uploaded_at": f.uploaded_at.isoformat()}
 
 
-def can_upload_form(db: Session, user: User, e: Event) -> bool:
-    """מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
-    return is_secretary(user) or in_coordinator_scope(db, user, e.subject_id, e.owner_id)
-
-
-def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool = False) -> dict:
+def session_out(db: Session, s: MakeupSlot, user: User | None = None, full: bool = False, *,
+                counts: dict[int, int] | None = None, with_results: set[int] | None = None) -> dict:
+    """counts ו-with_results – מספרי הנבחנות והמועדים עם תוצאות, שחושבו פעם אחת לכל הרשימה (FIX77, החלטה 1490)."""
     d = {"id": s.id, "date": s.date.isoformat(), "time": fmt_time(s.time), "status": s.status.value,
          "status_label": SLOT_STATUS_LABEL[s.status.value], "reason": s.reason,
          "subjects": [{"id": x.id, "name": x.name} for x in s.subjects],
          "events": [{"id": x.id, "title": x.title, "date": x.date.isoformat()} for x in s.events],
-         "count": len(mk.slot_examinees(db, s, (MRStatus.placed,))),
+         "count": counts.get(s.id, 0) if counts is not None else len(mk.slot_examinees(db, s, (MRStatus.placed,))),
          "pending": 0,  # מאז M4 אין שיבוץ שממתין למזכירות (החלטה 311); השדה נשאר לתאימות הלקוח
-         "editable": s.status in ms.OPEN_SESSION}
+         "editable": ms.is_editable(db, s, with_results)}
     if not full:
         return d
-    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול
-    exs = [m for m in mk.slot_examinees(db, s, SHOWN)
-           if user is None or in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
-    forms = {f.event_id: f for f in db.query(MakeupForm).filter(MakeupForm.event_id.in_(ms.session_exam_ids(db, s)))}
+    # מרכזת רואה רק נבחנות במקצועות שלה (BR-20). מזכירות ותפקיד-על – הכול.
+    # התשובה לכל (מקצוע, בעלת מבחן) נשמרת, כדי שלא תהיה בדיקת היקף לכל נבחנת (FIX77)
+    scope: dict[tuple[int | None, int | None], bool] = {}
+
+    def visible(subject_id: int | None, owner_id: int | None) -> bool:
+        if user is None:
+            return True
+        if (subject_id, owner_id) not in scope:
+            scope[(subject_id, owner_id)] = in_scope(db, user, subject_id, owner_id)
+        return scope[(subject_id, owner_id)]
+
+    shown = mk.slot_examinees(db, s, SHOWN, detailed=True)  # החובה, התלמידה והמבחן יחד, לא לכל נבחנת
+    exs = [m for m in shown if visible(m.debt.subject_id, m.debt.event.owner_id)]
+    exam_ids = ms.session_exam_ids(db, s)
+    forms = {f.event_id: f for f in db.query(MakeupForm).filter(MakeupForm.event_id.in_(exam_ids))}
     d["results_open"] = s.status != SlotStatus.cancelled and s.date <= today()
     d["examinees"] = [{"request_id": m.id, "student": m.debt.student.full_name,
                        "national_id": m.debt.student.national_id, "event": m.debt.event.title,
+                       "subject": m.debt.subject.name if m.debt.subject else None,
                        "event_id": m.debt.event_id, "status": mk.shown_status(m).value,
-                       "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": m.debt.teacher_name,
+                       "status_label": MR_STATUS_LABEL[mk.shown_status(m).value], "teacher": ms.teacher_of(m),
                        "result_note": m.no_show_reason, "result": m.result.value if m.result else None,
-                       "correctable": mkr.correctable(m, s), "has_form": m.debt.event_id in forms} for m in exs]
+                       "correctable": mkr.correctable(m, s) and (user is None or can_correct(db, user, m)),
+                       "has_form": m.debt.event_id in forms} for m in exs]
     d["comments"] = [{"id": c.id, "user": c.user.full_name, "text": c.text, "at": c.created_at.isoformat()}
                      for c in sorted(s.comments, key=lambda c: c.id)]
     d["forms"] = []
-    for eid in ms.session_exam_ids(db, s):
-        e = db.get(Event, eid)
-        if user is not None and not in_scope(db, user, e.subject_id, e.owner_id):
+    # מבחנים ומשובצות בשאילתה אחת, לא לכל מבחן (ASSIGNED כלולים ב-SHOWN, ולכן החובות שלהן כבר טעונות)
+    assigned = mk.slot_examinees(db, s, ms.ASSIGNED)
+    exam_events = {e.id: e for e in db.query(Event).options(selectinload(Event.subject)).filter(Event.id.in_(exam_ids))}
+    for eid in exam_ids:
+        e = exam_events[eid]
+        if not visible(e.subject_id, e.owner_id):
             continue
         d["forms"].append({"event_id": e.id, "event": e.title, "event_date": e.date.isoformat(),
                            "subject": e.subject.name if e.subject else None,
-                           "examinees": len([m for m in mk.slot_examinees(db, s, ms.ASSIGNED) if m.debt.event_id == e.id]),
+                           "examinees": len([m for m in assigned if m.debt.event_id == e.id]),
                            "form": _form_out(forms.get(e.id)),
                            "can_upload": user is not None and can_upload_form(db, user, e)})
     return d
@@ -102,7 +115,7 @@ def list_sessions(status: Literal["upcoming", "all", "cancelled", "past"] = "upc
                   date_from: Date | None = None, date_to: Date | None = None,
                   user: User = Depends(VIEW), db: Session = Depends(get_db)):
     """רשימת מועדים עם סינון: קרובים (פורסם / שונה, מהיום), עברו, בוטלו או הכול; מקצוע; טווח תאריכים."""
-    q = db.query(MakeupSlot)
+    q = db.query(MakeupSlot).options(selectinload(MakeupSlot.subjects), selectinload(MakeupSlot.events))
     if status == "upcoming":
         q = q.filter(MakeupSlot.status.in_(list(ms.OPEN_SESSION)), MakeupSlot.date >= today())
     elif status == "past":
@@ -118,7 +131,9 @@ def list_sessions(status: Literal["upcoming", "all", "cancelled", "past"] = "upc
     if subject_id:
         rows = [s for s in rows if any(x.id == subject_id for x in s.subjects)
                 or any(e.subject_id == subject_id for e in s.events)]
-    return [session_out(db, s) for s in rows]
+    ids = [s.id for s in rows]
+    counts, with_results = mk.slot_counts(db, ids), ms.sessions_with_results(db, ids)
+    return [session_out(db, s, counts=counts, with_results=with_results) for s in rows]
 
 
 @router.get("/makeup-sessions/exam-options")
@@ -169,14 +184,16 @@ def _plan_out(plan: ms.ChangePlan) -> dict:
                 "status": mr.status.value, "status_label": MR_STATUS_LABEL[mr.status.value]}
     return {"date_changed": plan.date_changed, "targets_changed": plan.targets_changed,
             "notified": [who(m) for m in plan.keep] if plan.date_changed else [],
-            "released": [who(m) for m in plan.release], "over_limit": [who(m) for m in plan.over_limit]}
+            "released": [who(m) for m in plan.release], "over_limit": [who(m) for m in plan.over_limit],
+            "pending_released": [who(m) for m in plan.pending_release]}
 
 
 @router.post("/makeup-sessions/{sid}/preview")
 def preview_change(sid: int, body: SessionIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
     """תצוגת השפעה לפני שינוי (טכנולוגי §10.1), בלי לשמור: מי תקבל הודעה, מי תחזור לבחירת מועד,
-    ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום."""
+    אילו בקשות ממתינות יאבדו את היום, ומי תעבור בתאריך החדש את מספר מבחני ההשלמה ביום."""
     s = _get(db, sid)
+    ms.ensure_not_started(db, s)
     subjects, events = ms._load_targets(db, body.subject_ids, body.event_ids)
     return _plan_out(ms.plan_change(db, s, body.date, body.time, subjects, events))
 
@@ -233,13 +250,23 @@ def enter_results(sid: int, body: ResultsIn, user: User = Depends(SEC), db: Sess
     return {**session_out(db, s, user, full=True), "entered": n}
 
 
+def can_correct(db: Session, user: User, mr: MakeupRequest) -> bool:
+    """מי מתקנת תוצאת השלמה: המזכירה, וגם מרכזת המקצוע של המבחן (או המחליפה שלה). תשובות המרכזות 20.12
+    (ט50; החלטות 710, 1240)."""
+    return is_secretary(user) or in_coordinator_scope(db, user, mr.debt.subject_id, mr.debt.event.owner_id)
+
+
 @router.post("/makeup-sessions/{sid}/results/{rid}/correct")
-def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(SEC), db: Session = Depends(get_db)):
-    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה."""
+def correct_result(sid: int, rid: int, body: CorrectIn, user: User = Depends(WRITE_COMMENT),
+                   db: Session = Depends(get_db)):
+    """תיקון תוצאה שהוזנה בטעות (F10): נימוק חובה, החובה נפתחת מחדש לפי התוצאה הנכונה, והכול בהיסטוריה.
+    המזכירה, או מרכזת המקצוע של המבחן (FIX54). מרכזת של מקצוע אחר – 403."""
     s = _get(db, sid)
     mr = db.get(MakeupRequest, rid)
     if mr is None or mr.slot_id != sid:
         raise HTTPException(404, "הנבחנת לא נמצאה במועד הזה")
+    if not can_correct(db, user, mr):
+        forbid("הנבחנת אינה במקצוע שלך")
     mkr.correct(db, s, mr, body.result, body.reason, user)
     db.commit()
     db.refresh(s)
@@ -256,9 +283,11 @@ def _visible_examinees(db: Session, user: User, s: MakeupSlot) -> list[MakeupReq
 def examinees_xlsx(sid: int, user: User = Depends(WRITE_COMMENT), db: Session = Depends(get_db)):
     """ייצוא רשימת הנבחנות לאקסל."""
     s = _get(db, sid)
-    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.event.title, m.debt.teacher_name or "",
-             MR_STATUS_LABEL[m.status.value]] for m in _visible_examinees(db, user, s)]
-    data = template_xlsx(["שם", "ת\"ז", "מבחן", "מורה", "סטטוס"], rows)
+    # המקצוע והמורה של כל נבחנת, כדי שהמזכירה תכין לכל אחת את המבחן שלה (תשובות המרכזות 20.12; החלטה 1240)
+    rows = [[m.debt.student.full_name, m.debt.student.national_id, m.debt.subject.name if m.debt.subject else "",
+             m.debt.event.title, ms.teacher_of(m) or "", MR_STATUS_LABEL[m.status.value]]
+            for m in _visible_examinees(db, user, s)]
+    data = template_xlsx(["שם", "ת\"ז", "מקצוע", "מבחן", "מורה", "סטטוס"], rows)
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename=examinees-{s.date.isoformat()}.xlsx"})
 
 
@@ -339,6 +368,7 @@ async def upload_form(eid: int, file: UploadFile = File(...), user: User = Depen
     e = _exam(db, eid, user)
     if not can_upload_form(db, user, e):
         forbid("רק מרכזת המקצוע או מזכירה")
+    ms.require_exam(e)  # לפני השמירה באחסון, כדי שלא יישאר קובץ יתום (FIX61, החלטה 1311)
     f = await save_upload(db, file, user, FORM_EXTENSIONS, "PDF או Word (DOCX)")
     form, replaced = ms.save_form(db, e, f, user)
     db.commit()

@@ -315,17 +315,18 @@ def run():
     kd_debts = by_event.get(past4.id, [])
     # בקשות השלמה (יום וסיבה) שממתינות לאישור של מרים – מוצגות לתלמידה באפור
     for d in ms_debts[:1]:
-        if placement.slot_matches(slot1, d):
-            placement.request_makeup(db, d, slot1, "מחלה", None,
+        slot = next((s for s in (slot1, slot2) if placement.slot_matches(s, d)), None)
+        if slot is not None:
+            placement.request_makeup(db, d, slot, "מחלה", None,
                                      db.query(User).filter_by(student_id=d.student_id).one())
-        else:
-            mr_svc.open_requests(db, [d], db.query(User).filter_by(student_id=d.student_id).one())
     # משובצות במועד שעבר (ממתין לתוצאות)
     for d in cs_debts[:2]:
-        r = mr_svc.open_requests(db, [d], sara)[0]
-        mr_svc.decide_eligibility(db, [r], chana, True, None)
+        r = placement.request_makeup(db, d, slot1, "מחלה", None, sara)  # יום וסיבה (R4, החלטה 1410)
+        if r.status == MRStatus.awaiting_eligibility:
+            mr_svc.decide_eligibility(db, [r], chana, True, None)
         r.slot_id = slot_past.id
-        mk.set_mr_status(db, r, MRStatus.placed, sara)
+        if r.status != MRStatus.placed:
+            mk.set_mr_status(db, r, MRStatus.placed, sara)
     # ממתינות לאישור המרכזת עם יום קרוב
     for d in cs_debts[2:3] + kd_debts[:1]:
         placement.request_makeup(db, d, slot1, "אירוע משפחתי", None, sara)

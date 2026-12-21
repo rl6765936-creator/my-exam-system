@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { post } from '../../api'
 import { long, short } from '../../dates'
+import { HDate } from '../../components/HDate'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, useAct, useToast } from '../../ui'
@@ -15,6 +16,7 @@ export type DutyCard = {
   status: string | null; status_label: string; next_action: 'request' | 'pending' | 'pick' | 'assigned' | null
   attempts: number; request_opened_at: string | null; request_id: number | null
   needs_approval?: boolean; in_person?: boolean; request_reason?: string | null
+  rejection_note?: string | null // רק כשהמרכזת בחרה שהתלמידה תראה את הנימוק (FIX54)
   slot?: { id?: number; date: string; time: string; pending?: boolean }; call_date?: string | null
   can_return_to_original?: boolean
   can_request_change?: boolean; change_request_pending?: boolean; change_to?: { date: string; time: string }
@@ -64,26 +66,27 @@ export default function StudentMakeups() {
                 <div className="row spread top">
                   <div>
                     <h2 id={`duty-${c.id}`}>{c.subject}</h2>
-                    <div className="faint">{c.event} · {M.originalDate} {short(c.event_date)} · {M.reason}: {c.reason}</div>
+                    <div className="faint">{c.event} · {M.originalDate} <HDate d={c.event_date} /> · {M.reason}: {c.reason}</div>
                     <div className="faint">
                       {M.attempts}: <span className="num">{c.attempts}</span>
-                      {c.request_opened_at && <> · {M.openedAt} {short(c.request_opened_at.slice(0, 10))}</>}
+                      {c.request_opened_at && <> · {M.openedAt} <HDate d={c.request_opened_at.slice(0, 10)} /></>}
                     </div>
                   </div>
                   <span className={'stamp'} style={{ color: c.next_action === 'pick' || c.next_action === 'request' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
                 </div>
                 {c.slot && (
                   <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19 }}>
-                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> {M.atTime} <span className="num">{c.slot.time}</span>
+                    <Icon name="clock" /> <b><HDate d={c.slot.date} long /></b> {M.atTime} <span className="num">{c.slot.time}</span>
                     {c.slot.pending && <span className="tag" style={{ marginRight: 8 }}>{M.pendingNote}</span>}
                   </div>
                 )}
                 {c.next_action === 'pending' && c.in_person && <div className="note plain">{M.inPersonNote}</div>}
                 {c.request_reason && c.next_action === 'pending' && <div className="faint">{M.yourReason}: {c.request_reason}</div>}
+                {c.rejection_note && <div className="note plain">{M.rejectionNote}: {c.rejection_note}</div>}
                 {c.can_return_to_original && (
                   <div className="note plain stack-sm">
                     <div>{M.returnNote}</div>
-                    <button className="btn sm" onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
+                    <button className="btn sm" aria-describedby={`duty-${c.id}`} onClick={async () => { if (await act(() => post(`/me/makeups/${c.id}/return-to-original`), M.returnDone)) reload() }}>{M.returnToOriginal}</button>
                   </div>
                 )}
                 {c.next_action === 'request' && <button className="btn mark" aria-describedby={`duty-${c.id}`} onClick={() => setDialog({ card: c, mode: 'request' })}>{M.requestBtn}</button>}
@@ -171,20 +174,21 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
           {data.map((s) => (
             <button key={s.id} type="button" className={'btn' + (slot === s.id ? ' primary' : '')} disabled={s.full || s.current}
               aria-pressed={slot === s.id} style={{ width: '100%', justifyContent: 'space-between' }} onClick={() => setSlot(s.id)}>
-              <span>{long(s.date)} · <span className="num">{s.time}</span></span>
+              <span><HDate d={s.date} long /> · <span className="num">{s.time}</span></span>
               {s.current ? <span className="tag">{M.currentDay}</span> : s.full && <span className="tag mark">{M.dayFull}</span>}
             </button>
           ))}
           {mode === 'request' && (
             <>
               <Field label={M.chooseReason}>
-                <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label={M.chooseReason}>
+                <select value={reason} onChange={(e) => setReason(e.target.value)}>
                   <option value="">{M.reasonPlaceholder}</option>
                   {reasonList.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               </Field>
               <Field label={reason === otherReason ? M.otherNeedsText : M.freeText}>
-                <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label={M.freeText} />
+                {/* בלי aria-label: השם מגיע מהתווית הגלויה של Field, ומתעדכן כשהסיבה נעשית חובה (FIX72) */}
+                <textarea value={text} onChange={(e) => setText(e.target.value)} aria-required={reason === otherReason || undefined} />
               </Field>
             </>
           )}

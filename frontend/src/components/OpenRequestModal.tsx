@@ -1,7 +1,7 @@
 // המזכירות פותחת בקשת השלמה בשם תלמידה (M3, #148 חלק 030). מאז FIX7 (#207): באותו מסלול של התלמידה –
 // יום וסיבה לכל חובה (DayDialog), ו"נעדרה" בלבד עוברת לאישור המרכזת (החלטה 312). השרת רושם שהמזכירה פתחה.
 import { useState } from 'react'
-import { short } from '../dates'
+import { HDate } from './HDate'
 import { useApi } from '../hooks'
 import { DayDialog, onBehalfApi } from '../pages/student/StudentMakeups'
 import { T } from '../texts'
@@ -29,7 +29,7 @@ export function OpenRequestModal({ student, onClose }: { student: { id: number; 
             <tbody>
               {open.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.event}<div className="faint">{d.subject ? `${d.subject} · ` : ''}{short(d.event_date)}</div></td>
+                  <td>{d.event}<div className="faint">{d.subject ? `${d.subject} · ` : ''}<HDate d={d.event_date} /></div></td>
                   <td>{d.reason_label}</td>
                   <td>{d.active_request ? <span className="faint">{M.activeRequest}: {d.active_request.status_label}</span> : (
                     <button className="btn sm" onClick={() => setDuty(d)}>{M.onBehalfOpen(d.event)}</button>

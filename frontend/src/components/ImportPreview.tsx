@@ -9,6 +9,8 @@ type PreviewRow = { line: number; row: Record<string, string>; reason?: string; 
 
 export type ImportView = {
   import_id: number
+  /** סוג הייבוא (quiz, viewing, attendance...). השרת תמיד מחזיר */
+  kind?: string
   title: string
   status: 'preview' | 'committed' | 'cancelled'
   processing?: boolean
@@ -89,11 +91,14 @@ export function ImportPreview({ p, onDone }: { p: ImportView; onDone: (result?: 
     )
   }
   const canCommit = cur.can_commit
-  const previewOnly = !canCommit && !cur.already_imported
+  // ייבוא שכבר טופל ונפתח שוב מקישור בהתראה (FIX60, החלטה 1300): אומרים את זה, ולא "תבנית לבדיקה בלבד"
+  const closed = cur.status === 'preview' ? null : X.closed[cur.status]
+  const previewOnly = !canCommit && !cur.already_imported && !closed
   return (
     <div className="card stack">
       <h3>{X.title(cur.title)}</h3>
-      {cur.already_imported && (
+      {closed && <div className="note">{closed}</div>}
+      {cur.already_imported && !closed && (
         <div className="note bad" role="alert">{X.already(cur.already_imported_at ? dateTime(cur.already_imported_at) : '')}</div>
       )}
       {previewOnly && <div className="note">{X.previewOnly}</div>}

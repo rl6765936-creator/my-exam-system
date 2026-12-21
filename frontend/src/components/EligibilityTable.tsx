@@ -3,7 +3,7 @@
 // ואת החיפוש לפי ת"ז (/coordinator/makeup-lookup).
 import { useState } from 'react'
 import { post } from '../api'
-import { short } from '../dates'
+import { HDate } from './HDate'
 import { T } from '../texts'
 import { ReasonBox, useAct } from '../ui'
 
@@ -36,8 +36,10 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
   const [gone, setGone] = useState<number[]>([])
   const [asked, setAsked] = useState<number[]>([])
   const left = rows.filter((r) => !gone.includes(r.id))
-  const decide = async (ids: number[], approve: boolean, note?: string) => {
-    const ok = await act(() => post('/makeup-requests/eligibility', { ids, approve, note }), approve ? M.approved : M.rejected)
+  const decide = async (ids: number[], approve: boolean, note?: string, showNote = false) => {
+    // בדחייה: האם התלמידה תראה את הנימוק (ברירת מחדל: לא; FIX54)
+    const body = approve ? { ids, approve, note } : { ids, approve, note, show_note_to_student: showNote }
+    const ok = await act(() => post('/makeup-requests/eligibility', body), approve ? M.approved : M.rejected)
     if (ok) {
       setGone([...gone, ...ids])
       setSel(sel.filter((x) => !ids.includes(x)))
@@ -67,8 +69,8 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
             <tr key={r.id}>
               <td><input type="checkbox" aria-label={M.select(r.student)} checked={sel.includes(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} /></td>
               <td>{r.student}{r.home_class && <div className="faint">{r.home_class}</div>}{r.by_secretary && <div className="faint">{M.bySecretary}</div>}</td>
-              <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}{short(r.event_date)}</div></td>
-              <td>{r.slot ? <>{short(r.slot.date)} <span className="num">{r.slot.time}</span></> : <span className="faint">{M.noDay}</span>}</td>
+              <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}<HDate d={r.event_date} /></div></td>
+              <td>{r.slot ? <><HDate d={r.slot.date} /> <span className="num">{r.slot.time}</span></> : <span className="faint">{M.noDay}</span>}</td>
               <td>{r.request_reason || <span className="faint">—</span>}{(r.see_me || asked.includes(r.id)) && <div><span className="tag">{M.seeMeTag}</span></div>}</td>
               <td>{r.reason_label}</td>
               <td className="num">{r.attempt}</td>
@@ -80,7 +82,7 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
               <td style={{ whiteSpace: 'nowrap' }}>
                 {rej === r.id ? (
                   <ReasonBox label={M.rejectLabel} danger sendText={M.reject} onCancel={() => setRej(null)}
-                    onSend={(t) => { setRej(null); decide([r.id], false, t) }} />
+                    checkLabel={M.showNoteToStudent} onSend={(t, show) => { setRej(null); decide([r.id], false, t, show) }} />
                 ) : (
                   <>
                     <button className="btn sm primary" onClick={() => decide([r.id], true)}>{M.approve}</button>{' '}

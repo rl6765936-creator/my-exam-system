@@ -31,12 +31,16 @@ MATRIX = [
     ("/api/students", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/postpone", {COORD, KODESH, SEC, SUPER}),
     ("/api/voice-calls", {COORD, KODESH, SEC, SUPER}),
+    # POST /api/voice-calls/{id}/cancel (M6, 042): רק מרכזת המבחן (FIX19: גם בעלת מבחן בלי מקצוע); צריכה צינתוק
+    # מתוכנן, ולכן נבדקת לכל תפקיד ב-test_voice_calls.py (test_cancel_permissions, test_owner_of_exam_without_subject_*)
     ("/api/me/requests", {STUDENT}),  # P1: הבקשות שלי. הגשה, ביטול והחלטה – tests/test_postponements.py
     # M4: אין אישור שיבוץ של המזכירות – /api/assignments הוסר (החלטה 311)
     ("/api/makeup-requests/by-student?national_id=000000000", {COORD, KODESH}),  # M4: לפי ת"ז
     # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
     # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
     ("/api/graduates", {SEC, SUPER}),
+    ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
+    ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
@@ -69,6 +73,7 @@ MATRIX = [
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
+    # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
     # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
     ("/api/imports/templates/board.xlsx", {SEC, SUPER}),

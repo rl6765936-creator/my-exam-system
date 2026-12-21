@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorText, post, put } from '../api'
 import { useAuth } from '../auth'
-import { long } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { Alternatives, CheckStatus, ClashPanel, type Analysis } from '../components/ClashPanel'
+import { FindDayDialog } from '../components/FindDayDialog'
 import LoadCalendar from '../components/LoadCalendar'
 import ParticipantsPicker, { type Candidate } from '../components/ParticipantsPicker'
 import { emptyEventForm, eventFieldsFor, formToRequest, hoursToMinutes, minutesToHours, validateEventForm, type EventFormValues } from '../eventForm'
@@ -37,6 +38,7 @@ export default function EventForm() {
   const [loaded, setLoaded] = useState(!id)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editOwner, setEditOwner] = useState<number | null>(null) // בעריכה: המרכזת האחראית על האירוע
+  const [findOpen, setFindOpen] = useState(false) // "מצאי לי יום" (U4 #409)
   const set = (k: keyof EventFormValues, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
 
   const isCoord = has('coordinator')
@@ -65,10 +67,17 @@ export default function EventForm() {
 
   const groups = useMemo(() => {
     if (!base.data) return []
+    // התמחות שהורדה מהבחירה לא מוצעת, חוץ מהקבוצה שכבר נבחרה באירוע הזה (FIX71, החלטה 1431)
+    const selectableSpec = (sid: number | null | undefined) => {
+      if (sid == null) return true
+      const s = base.data.specializations.find((x: any) => x.id === sid)
+      return !s || s.active !== false || f.group === `specialization:${sid}`
+    }
     const out: { v: string; l: string }[] = []
     if (!otherOwner && me) {
       for (const g of me.groups) {
         if (g.group_type === 'institution' && EXAM_TYPES.includes(f.type)) continue
+        if (!selectableSpec(g.group_type === 'specialization' ? g.group_id : null)) continue
         out.push({ v: `${g.group_type}:${g.group_id ?? ''}`, l: g.name })
       }
       return out
@@ -77,16 +86,17 @@ export default function EventForm() {
     if (!c) return out
     for (const sid of c.specialization_ids) {
       const s = base.data.specializations.find((x: any) => x.id === sid)
-      if (s) out.push({ v: `specialization:${s.id}`, l: s.name })
+      if (s && selectableSpec(s.id)) out.push({ v: `specialization:${s.id}`, l: s.name })
     }
     if (c.kodesh) {
       for (const h of base.data.home_classes) out.push({ v: `home_class:${h.id}`, l: h.name })
       if (!EXAM_TYPES.includes(f.type)) out.push({ v: 'institution:', l: T.eventForm.institution })
     }
     return out
-  }, [base.data, me, otherOwner, ownerId, f.type])
+  }, [base.data, me, otherOwner, ownerId, f.type, f.group])
 
-  const subjects = (base.data?.subjects || []).filter((s: any) => s.coordinator_id === ownerId)
+  // מקצוע או התמחות שהורדו מהבחירה לא מוצעים, חוץ ממה שכבר נבחר באירוע הזה (FIX71, החלטה 1431)
+  const subjects = (base.data?.subjects || []).filter((s: any) => s.coordinator_id === ownerId && (s.active !== false || s.id === f.subject_id))
 
   // תלמידות הקבוצה (להחרגה)
   useEffect(() => {
@@ -131,6 +141,23 @@ export default function EventForm() {
     return () => { alive = false; clearTimeout(t) }
   }, [checkKey, formValid, id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "מצאי לי יום" (U4 #409): צריך קבוצה, ומזכירה – גם מרכזת. השדות נלקחים מהטופס
+  const findBlocked = !f.group ? T.findDay.needGroup : secretaryMode && !ownerId ? T.findDay.needCoordinator : null
+  const findForm = () => {
+    const r = formToRequest(f)
+    return {
+      type: r.type, subject_id: r.subject_id, group_type: r.group_type, group_id: r.group_id, exclude_ids: exclude, add_ids: add,
+      on_behalf_of: secretaryMode ? onBehalf || null : null, blocked_before: r.blocked_before, blocked_after: r.blocked_after,
+      duration_minutes: r.duration_minutes, exclude_event_id: id ? Number(id) : null,
+    }
+  }
+  const pickFound = (d: string, t: string | null) => {
+    setF((x) => ({ ...x, date: d, time: t || x.time }))
+    setAnalysis(null)
+    setFindOpen(false)
+    toast(T.findDay.picked)
+  }
+
   const submit = async (extra: any = {}) => {
     setTried(true)
     if (Object.keys(validateEventForm(f)).length) { toast(T.eventForm.invalid, true); return }
@@ -158,7 +185,7 @@ export default function EventForm() {
 
   return (
     <div>
-      <PageHead title={id ? T.eventForm.editTitle : T.eventForm.newTitle} sub={f.date ? long(f.date) : T.eventForm.sub} />
+      <PageHead title={id ? T.eventForm.editTitle : T.eventForm.newTitle} sub={f.date ? <HDate d={f.date} long /> : T.eventForm.sub} />
       <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 24, alignItems: 'start' }}>
         <div className="card stack">
           {has('secretary') && !id && (
@@ -202,9 +229,13 @@ export default function EventForm() {
               </select>
             </Field>
             <Field label={T.eventForm.time} required error={errors.time}><input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} /></Field>
-            <Field label={T.eventForm.date} required error={errors.date} hint={T.eventForm.dateHint}><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <Field label={T.eventForm.date} required error={errors.date} hint={T.eventForm.dateHint}><DateInput value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <div className="full row wrap">
+              <button type="button" className="btn" disabled={!!findBlocked} aria-describedby="find-day-hint" onClick={() => setFindOpen(true)}>{T.findDay.open}</button>
+              <small id="find-day-hint" className="faint">{findBlocked || T.findDay.openHint}</small>
+            </div>
             {fl.prepStart && (
-              <Field label={T.eventForm.prepStart} error={errors.prep_start}><input type="date" value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
+              <Field label={T.eventForm.prepStart} error={errors.prep_start}><DateInput value={f.prep_start} max={f.date || undefined} onChange={(e) => set('prep_start', e.target.value)} /></Field>
             )}
             <Field label={T.eventForm.duration} hint={fl.blockedDays ? T.eventForm.durationHintBlocked : T.eventForm.shownIfFilled} error={errors.duration_hours}><input type="number" min={0.25} step={0.25} value={f.duration_hours} aria-label={T.eventForm.durationAria} onChange={(e) => set('duration_hours', numIn(e.target.value))} /></Field>
             <Field label={T.eventForm.teacher} hint={T.eventForm.shownIfFilled}><input type="text" value={f.teacher_name} onChange={(e) => set('teacher_name', e.target.value)} /></Field>
@@ -268,9 +299,10 @@ export default function EventForm() {
         </div>
         <div className="stack">
           <LoadCalendar value={f.date} onPick={(d) => set('date', d)}
-            query={{ group: f.group, exclude, add, eventId: undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
+            query={{ group: f.group, exclude, add, eventId: undefined, excludeEventId: id ? Number(id) : undefined, type: f.type, blockedBefore: f.blocked_before, blockedAfter: f.blocked_after, time: f.time, durationMinutes: hoursToMinutes(f.duration_hours === '' ? null : Number(f.duration_hours)) }} />
         </div>
       </div>
+      {findOpen && <FindDayDialog form={findForm()} onPick={pickFound} onClose={() => setFindOpen(false)} />}
     </div>
   )
 }

@@ -28,6 +28,7 @@ from . import clash as engine
 from .groups import participant_ids
 from .history import record
 from .notify import mark_handled, notify
+from .school_calendar import SchoolDays
 from .util import fmt_date, fmt_time
 
 
@@ -36,7 +37,8 @@ from .util import fmt_date, fmt_time
 def drop_student_requests(db: Session, event: Event, actor: User | None, what: str,
                           student_ids: set[int] | None = None, reset_approved: bool = False) -> dict:
     """בקשת דחייה ממתינה מתבטלת; חובה בעילה "דחייה מאושרת" של המבחן הזה מתבטלת ביחד עם הבקשה שלה (F7).
-    `reset_approved` – רק בהזזת תאריך: גם הבקשה שאושרה מתבטלת, ו"נדחה באישור" מתאפס (FIX16, החלטה 950).
+    `reset_approved` – בהזזת תאריך ובהוצאה מהרשימה: גם הבקשה שאושרה מתבטלת, ו"נדחה באישור" מתאפס (FIX16,
+    החלטות 950, 1500). בביטול המבחן לא: אין מועד שבו התלמידה תיבחן.
     `what` – "המבחן הוזז ל-…", "המבחן בוטל" או "הוצאת מהרשימה"; `student_ids` – רק התלמידות האלה (הוצאה מהרשימה). התלמידה מקבלת הודעה, והיא יכולה להגיש בקשה חדשה."""
     from . import makeup  # ייבוא מאוחר: makeup מייבא את events
 
@@ -70,8 +72,9 @@ def drop_student_requests(db: Session, event: Event, actor: User | None, what: s
 
 def _cancel_approved_postponements(db: Session, event: Event, actor: User | None, what: str,
                                    student_ids: set[int] | None, cancelled_duty: set[int]) -> int:
-    """בהזזת תאריך: בקשת דחייה שאושרה מתבטלת יחד עם החובה שלה (החלטה 950, שאלה ט95). אחרת "נדחה באישור"
-    נשאר, ובמועד החדש אי אפשר להזין לתלמידה נוכחות ואי אפשר להגיש בקשה חדשה.
+    """בהזזת תאריך ובהוצאה מהרשימה (`student_ids`): בקשת דחייה שאושרה מתבטלת יחד עם החובה שלה (החלטות 950, 1500,
+    שאלה ט95). אחרת "נדחה באישור" נשאר, ובמועד החדש (או אחרי החזרה לרשימה) אי אפשר להזין לתלמידה נוכחות ואי
+    אפשר להגיש בקשה חדשה.
     רק כשהחובה אכן בוטלה (ההגדרה `changes.cancel_approved_postponement_duties`): בלי ההגדרה, או כשהחובה כבר
     נסגרה (למשל עברה את ההשלמה), הדחייה נשארת כמו שהיא. "נדחה באישור" מתאפס במודול הנוכחות (`PostponementCancelled`).
     `cancelled_duty` – תלמידות שהחובה שלהן בוטלה עכשיו. גם בלי בקשת דחייה (תלמידה שעברה להשלמה של מבחן קודש
@@ -92,9 +95,13 @@ def _cancel_approved_postponements(db: Session, event: Event, actor: User | None
         n += 1
         record(db, "postpone", p.id, f"הדחייה המאושרת בוטלה: {what}", actor=actor, new={"status": p.status})
         bus.publish(db, bus.PostponementCancelled(request=p, actor=actor))
-        notify(db, p.student, "postpone_cancelled", f"הדחייה שאושרה לך ב{event.title} בוטלה",
-               body=f"{what}. במועד החדש את נבחנת כרגיל. אם צריך, אפשר להגיש בקשת דחייה חדשה",
-               link=f"/me?event={event.id}", ref_type="event", ref_id=event.id)
+        if student_ids is not None:  # הוצאה מהרשימה: המבחן כבר לא בלוח שלה
+            body, link = f"{what}. אם תוחזרי לרשימה, תיבחני כרגיל", "/me/requests"
+        else:
+            body = f"{what}. במועד החדש את נבחנת כרגיל. אם צריך, אפשר להגיש בקשת דחייה חדשה"
+            link = f"/me?event={event.id}"
+        notify(db, p.student, "postpone_cancelled", f"הדחייה שאושרה לך ב{event.title} בוטלה", body=body,
+               link=link, ref_type="event", ref_id=event.id)
     # מי שהייתה לה בקשה כבר אופסה דרך המאזין; לשאר – אותו איפוס ישירות (שורה שאינה "נדחה באישור" לא משתנה)
     for sid in sorted(cancelled_duty):
         attendance.clear_postponed(db, event, sid, actor)
@@ -187,13 +194,14 @@ def move_makeups_off_day(db: Session, event: Event, new_date: date, actor: User 
 # ---------------- התראות למרכזות ----------------
 
 def alert_clashing_owners(db: Session, event: Event, *, kind: str, title: str, body: str, subkinds: set[str] | None = None,
-                          email: bool = False) -> list[Event]:
+                          email: bool = False, on_date: date | None = None) -> list[Event]:
     """התראה (עם "דורש טיפול") לבעלת כל מבחן אחר שהאירוע, בתאריכו הנוכחי, מתנגש איתו או נופל עליו. לא מזיזה כלום:
-    המרכזות מחליטות מה זז, בתהליך הרגיל של שינוי תאריך."""
+    המרכזות מחליטות מה זז, בתהליך הרגיל של שינוי תאריך. on_date: בודקים כאילו האירוע ביום הזה (למשל היום שאחרי
+    הטיול, FIX54); {date} בגוף ההודעה נשאר התאריך של האירוע עצמו."""
     from .events import event_link
 
     seen: dict[int, tuple[Event, int]] = {}
-    for f in engine.check(db, engine.ProposedEvent.from_event(event)):
+    for f in engine.check(db, engine.ProposedEvent.from_event(event, on_date=on_date)):
         if f.event_id is None or EventType(f.type) not in EXAM_TYPES:
             continue
         if subkinds is not None and f.subkind not in subkinds:
@@ -227,6 +235,15 @@ def _alert_late_trip(db: Session, event: Event) -> None:
         db, event, kind="trip_late_set", subkinds={"load_event"},
         title="נקבע טיול או מחנה ביום של {other}",
         body="{event} נקבע ל-{date}, ו-{n} תלמידות משותפות עם {other}. לא זז כלום אוטומטית: להחליט אם להעביר")
+    # גם מבחנים בימי הלימודים שאחרי הטיול (תשובות המרכזות 20.12, ט74; changes.late_trip_alert_days_after)
+    sd = SchoolDays(db)
+    for k in range(1, app_settings.get("changes.late_trip_alert_days_after", db) + 1):
+        when = "ביום שאחריו" if k == 1 else f"{k} ימי לימודים אחריו"
+        alert_clashing_owners(
+            db, event, kind="trip_late_set", subkinds={"load_event"}, on_date=sd.add(event.date, k),
+            title="נקבע טיול או מחנה לפני {other}",
+            body="{event} נקבע ל-{date}, ו-{other} " + when + ", עם {n} תלמידות משותפות. "
+                 "לא זז כלום אוטומטית: להחליט אם להעביר")
 
 
 # ---------------- מאזינים ----------------

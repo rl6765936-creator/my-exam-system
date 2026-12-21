@@ -72,6 +72,13 @@ def makeups_missing_forms(db):
     from .services.makeup_sessions import notify_missing_forms
     return notify_missing_forms(db)
 
+@job("makeups.day_list", daily_at=daily_jobs_time)
+def makeups_day_list(db):
+    """ביום הלימודים שלפני יום ההשלמה: הודעה לכל מזכירה עם קישור לרשימת הנבחנות (מקצוע ומורה לכל אחת) ולערכה
+    (FIX54, #318; החלטה 1240). אידמפוטנטית: הודעה אחת למזכירה לכל מועד ותאריך."""
+    from .services.makeup_sessions import remind_day_list
+    return remind_day_list(db)
+
 @job("makeups.eligibility_reminders", daily_at=daily_jobs_time)
 def makeups_eligibility_reminders(db):
     """בקשת זכאות שממתינה X ימי לימודים (makeups.eligibility_reminder_days) נכנסת שוב לסיכום היומי של
@@ -87,8 +94,9 @@ def attendance_unapproved_lists(db):
 
 @job("makeups.expire_requests", daily_at=daily_jobs_time)
 def makeups_expire_requests(db):
-    """בקשת השלמה שהמרכזת לא אישרה עד יום ההשלמה – פגה, והתלמידה לא באה (M4, הצעה §6.3). גם בקשת החלפת
-    יום שלא אושרה עד היום החדש. אידמפוטנטית: רק בקשות שעדיין ממתינות (החלטה 316)."""
+    """בקשת השלמה שהמרכזת לא אישרה עד יום לפני ההשלמה (makeups.expire_school_days_before) – פגה, והתלמידה
+    לא באה (M4, הצעה §6.3; FIX54). גם בקשת החלפת יום שלא אושרה עד היום החדש. אידמפוטנטית: רק בקשות שעדיין
+    ממתינות (החלטות 316, 1240)."""
     from .services.makeup_placement import expire_pending
     return expire_pending(db)
 

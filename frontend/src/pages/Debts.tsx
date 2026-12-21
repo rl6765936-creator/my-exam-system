@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { post } from '../api'
 import { useAuth } from '../auth'
-import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
-import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct } from '../ui'
+import { Empty, Field, Loading, Modal, PageHead, ReasonBox, Seg, useAct, useOnce } from '../ui'
 import { maskNationalId } from '../nationalId'
 import { DayDialog, onBehalfApi } from './student/StudentMakeups'
 import { T } from '../texts'
@@ -30,11 +30,11 @@ export default function Debts({ mine }: { mine?: boolean }) {
         <Seg value={status} onChange={setStatus} options={[['open', T.debts.open], ['all', T.debts.all]]} />
       </PageHead>
       <div className="row wrap" style={{ marginBottom: 14 }}>
-        <select value={subject} onChange={(e) => setSubject(e.target.value)}>
+        <select aria-label={T.reports.colSubject} value={subject} onChange={(e) => setSubject(e.target.value)}>
           <option value="">{T.debts.allSubjects}</option>
           {subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <input type="search" placeholder={T.debts.search} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" aria-label={T.debts.search} placeholder={T.debts.search} value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="faint">{T.debts.count(rows.length)}</span>
       </div>
       {!data ? <Loading error={error} /> : !rows.length ? <Empty>{T.debts.empty}</Empty> : (
@@ -46,11 +46,11 @@ export default function Debts({ mine }: { mine?: boolean }) {
                 <tr key={d.id}>
                   <td>{d.student}{d.student_status === 'graduate' && <span className="tag mark" style={{ marginRight: 6 }}>{T.debts.graduate}</span>}<div className="faint num">{maskNationalId(d.national_id)}</div></td>
                   <td>{d.home_class}</td>
-                  <td>{d.event}<div className="faint">{d.subject} · {short(d.event_date)}</div></td>
+                  <td>{d.event}<div className="faint">{d.subject} · <HDate d={d.event_date} /></div></td>
                   <td>{d.reason_label}</td>
                   <td><span className={'tag ' + (d.status.startsWith('closed') ? 'ok' : d.status === 'cancelled' ? '' : 'mark')}>{d.status_label}</span>{d.close_reason && <div className="faint">{d.close_reason}</div>}</td>
                   <td>
-                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">{T.debts.slot} {short(d.active_request.slot.date)} {d.active_request.slot.time}</div>}<div className="faint">{T.debts.attempt} {d.active_request.attempt}</div></> : <span className="faint">{T.debts.noRequest}</span>}
+                    {d.active_request ? <>{d.active_request.status_label}{d.active_request.slot && <div className="faint">{T.debts.slot} <HDate d={d.active_request.slot.date} /> {d.active_request.slot.time}</div>}<div className="faint">{T.debts.attempt} {d.active_request.attempt}</div></> : <span className="faint">{T.debts.noRequest}</span>}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {has('secretary') && !d.active_request && ['open', 'in_progress'].includes(d.status) && (
@@ -59,7 +59,8 @@ export default function Debts({ mine }: { mine?: boolean }) {
                     {has('secretary') && d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice' && (
                       <button className="btn sm mark" onClick={() => setAssign(d)}>{T.debts.assignGraduate}</button>
                     )}
-                    {has('coordinator') && me?.subjects.some((s) => s.name === d.subject) && ['open', 'in_progress'].includes(d.status) && (
+                    {/* לפי השרת (can_close, FIX67): גם מבחן בלי מקצוע, לפי בעלת האירוע ומי שמחליפה אותה */}
+                    {d.can_close && ['open', 'in_progress'].includes(d.status) && (
                       <button className="btn sm ghost" onClick={() => setClosing(d)}>{T.debts.manualClose}</button>
                     )}
                     {has('super_role') && <button className="btn sm ghost" onClick={() => setNoteFor(d)}>{T.debts.note}</button>}
@@ -95,6 +96,7 @@ export function CloseDuty({ d, onClose, onDone }: { d: any; onClose: () => void;
   const [kind, setKind] = useState<CloseKind>('exemption')
   const [reason, setReason] = useState('')
   const needsText = kind === 'other'
+  const [busy, once] = useOnce()  // לחיצה כפולה סוגרת פעם אחת (FIX67)
   return (
     <Modal title={T.debts.closeTitle(d.student)} onClose={onClose}>
       <div className="stack-sm">
@@ -104,9 +106,9 @@ export function CloseDuty({ d, onClose, onDone }: { d: any; onClose: () => void;
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
         </Field>
         <div className="row">
-          <button className="btn sm primary" disabled={needsText && !reason.trim()} onClick={async () => {
+          <button className="btn sm primary" disabled={(needsText && !reason.trim()) || busy} onClick={() => once(async () => {
             if (await act(() => post(`/duties/${d.id}/close`, { kind, reason: reason.trim() || null }), T.debts.closed)) onDone()
-          }}>{T.debts.closeDuty}</button>
+          })}>{T.debts.closeDuty}</button>
           <button className="btn sm ghost" onClick={onClose}>{T.debts.cancel}</button>
         </div>
       </div>
@@ -125,7 +127,7 @@ export function GradAssign({ d, onClose }: { d: any; onClose: () => void }) {
         <Field label={T.debts.makeupSlot}>
           <select value={slot ?? ''} onChange={(e) => setSlot(Number(e.target.value))}>
             <option value="">{T.debts.chooseSlot}</option>
-            {data?.map((s) => <option key={s.id} value={s.id}>{short(s.date)} {s.time}{s.needs_approval ? T.debts.needsApproval : ''}</option>)}
+            {data?.map((s) => <option key={s.id} value={s.id}><HDate d={s.date} /> {s.time}{s.needs_approval ? T.debts.needsApproval : ''}</option>)}
           </select>
         </Field>
         <button className="btn primary" disabled={!slot} onClick={async () => {

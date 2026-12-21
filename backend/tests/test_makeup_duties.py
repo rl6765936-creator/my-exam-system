@@ -15,6 +15,7 @@ from app.services import after_exam as ae
 from app.services import app_settings, bus
 from app.services import makeup as mk
 from app.services import makeup_placement as placement
+from app.services.util import heb_date
 
 COORD, OTHER_COORD, KODESH, SEC, SUPER, MGMT, STUDENT = "miriam", "chana", "bracha", "sara", "rivka", "leah", "talmida"
 
@@ -172,6 +173,9 @@ def test_correction_cancels_placement_and_call(tx):
     """BR-15: ביטול מדורג – בקשה פעילה, שיבוץ וצינתוק."""
     e, (st,) = _approved_exam(tx, [AttStatus.absent])
     (d,) = _duties(tx, e)
+    # צינתוק אחד לתלמידה (החלטה 1101): צינתוק שבדיקות אחרות השאירו לה היה מצרף אליו את המבחן
+    tx.query(VoiceCall).filter_by(student_id=st.id, status=VoiceCallStatus.planned).update(
+        {"status": VoiceCallStatus.cancelled})
     coord, sara = _user(tx, COORD), _user(tx, SEC)
     slot = MakeupSlot(date=today() + timedelta(days=10), time=time(10, 0), created_by_id=sara.id)
     slot.subjects = [e.subject]
@@ -466,6 +470,11 @@ def test_old_duties_excel_export_is_scoped(client, as_, db):
     expected = client.get("/api/reports/old-debts", headers=as_(COORD)).json()["rows"]
     assert len(rows) - 1 == len(expected)
     assert d["foreign"].event.title not in {row[3] for row in rows[1:]}
+    # תאריך המבחן ותאריך היצירה: עמודה עברית ועמודה לועזית (תאריך אמיתי) לכל אחד (FIX80)
+    assert rows[0][4:8] == ("תאריך המבחן (עברי)", "תאריך המבחן (לועזי)", "עילה", "נוצרה (עברי)")
+    assert len(rows) > 1
+    for row in rows[1:]:
+        assert row[4] == heb_date(row[5].date()) and row[7] == heb_date(row[8].date())
 
 
 def test_report_list_ids_are_unique(client, as_, db):

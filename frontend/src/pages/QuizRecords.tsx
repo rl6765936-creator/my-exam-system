@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { download } from '../api'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { api, download } from '../api'
 import { useAuth } from '../auth'
-import { short } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
@@ -46,6 +47,19 @@ export function QuizRecords() {
   const [end, setEnd] = useState('')
   const [preview, setPreview] = useState<ImportView | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
+  // קישור מהתראת "התצוגה המקדימה מוכנה" (פענוח ברקע): פותחים את הייבוא בטאב של הסוג שלו (FIX60, החלטה 1300)
+  const [sp, setSp] = useSearchParams()
+  const importId = sp.get('import_id')
+  useEffect(() => {
+    if (!importId) return
+    setSp((p) => { p.delete('import_id'); return p }, { replace: true })
+    act(() => api<ImportView>(`/imports/${importId}`)).then((v) => {
+      if (!v) return
+      if (v.kind === 'quiz' || v.kind === 'viewing') setKind(v.kind)
+      setResult(null)
+      setPreview(v)
+    })
+  }, [importId]) // eslint-disable-line react-hooks/exhaustive-deps
   const base = useApi<{ subjects: { id: number; name: string }[] }>('/basedata')
   const q = new URLSearchParams({ kind })
   if (subject) q.set('subject_id', subject)
@@ -99,8 +113,8 @@ export function QuizRecords() {
             <option value="false">{Q.absent}</option>
           </select>
         </Field>}
-        <Field label={Q.filters.from}><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-        <Field label={Q.filters.to}><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+        <Field label={Q.filters.from}><DateInput value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label={Q.filters.to}><DateInput value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
       </div>
 
       {!records.data ? <Loading error={records.error} /> : !records.data.items.length ? <Empty>{Q.empty}</Empty> : (
@@ -118,7 +132,7 @@ export function QuizRecords() {
                   <td className="num faint">{maskNationalId(r.national_id)}</td>
                   <td>{r.item}</td>
                   <td>{r.subject}</td>
-                  <td className="num">{short(r.date)}</td>
+                  <td className="num"><HDate d={r.date} /></td>
                   <td>{r.result === 'fail' ? <span className="tag bad">{Q.failed}</span> : r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
                   <td className="faint">{r.filename ?? Q.manual}</td>
                 </tr>

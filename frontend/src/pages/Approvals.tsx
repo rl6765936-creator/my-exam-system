@@ -4,11 +4,12 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, long, short } from '../dates'
+import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { ChainSummary } from '../components/ChainOptions'
-import { type ChainRequestView } from '../chain'
-import { Empty, Loading, PageHead, Phone, ReasonBox, useAct } from '../ui'
+import { type ChainRequestView, type KodeshMakeup, kodeshNote } from '../chain'
+import { Empty, Loading, PageHead, Phone, ReasonBox, useAct, useOnce } from '../ui'
 import { T } from '../texts'
 
 export type ApprovalVote = {
@@ -23,7 +24,10 @@ export type ApprovalRequestView = {
   requester: { id: number; name: string; phone?: string | null }; approvers: ApprovalVote[]
   clashes: { event_id: number; title: string; date: string; owner_name: string; count: number; subkind_label: string }[]
   can_vote: boolean; can_cancel: boolean; approve_only?: boolean
+  // מזכירה: בשם אילו מרכזות האישור חל. השאר מאשרות בעצמן (ט890, החלטה 1350)
+  secretary_on_behalf?: string[]
   chain?: ChainRequestView | null
+  kodesh_makeups?: KodeshMakeup[]  // FIX69: הזזה רגילה ליום של מבחן קודש
 }
 
 export function statusTag(r: Pick<ApprovalRequestView, 'status' | 'urgent'>): string {
@@ -47,14 +51,15 @@ export function ApprovalPage() {
   const act = useAct()
   const { data: r, error, reload } = useApi<ApprovalRequestView>(`/approvals/${id}`)
   const [rejecting, setRejecting] = useState(false)
+  const [busy, once] = useOnce()
   if (!r) return <Loading error={error} />
-  const vote = async (decision: 'approved' | 'rejected', note?: string) => {
+  const vote = async (decision: 'approved' | 'rejected', note?: string) => once(async () => {
     if (await act(() => post(`/approvals/${r.id}/vote`, { decision, note }), decision === 'approved' ? T.approvals.approvedToast : T.approvals.rejectedToast)) {
       setRejecting(false)
-      reload()
+      await reload() // הכפתורים נעולים עד שהמסך מציג את המצב החדש
     }
-  }
-  const cancel = async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.approvals.cancelledToast)) reload() }
+  })
+  const cancel = () => once(async () => { if (await act(() => post(`/approvals/${r.id}/cancel`), T.approvals.cancelledToast)) await reload() })
   return (
     <div className="stack">
       <PageHead
@@ -62,12 +67,12 @@ export function ApprovalPage() {
         sub={<span className="row wrap" style={{ gap: 8 }}>
           <span className={statusTag(r)}>{r.status_label}</span>
           <span>{T.approvals.requester} {r.requester.name}</span>
-          <span>· {T.approvals.target} {long(r.target_date)}</span>
-          {r.status === 'pending' && <span>· {T.approvals.due} {dateTime(r.due_at)}</span>}
+          <span>· {T.approvals.target} <HDate d={r.target_date} long /></span>
+          {r.status === 'pending' && <span>· {T.approvals.due} <HDate at={r.due_at} /></span>}
         </span>}
       >
         <Link className="btn" to={`/events/${r.event.id}`}>{T.approvals.toEvent}</Link>
-        {r.can_cancel && <button className="btn" onClick={cancel}>{T.approvals.cancel}</button>}
+        {r.can_cancel && <button className="btn" disabled={busy} onClick={cancel}>{T.approvals.cancel}</button>}
       </PageHead>
       {r.close_reason && <div className="note">{r.close_reason}</div>}
       {r.reason && <div className="faint">{T.approvals.reason} {r.reason}</div>}
@@ -84,19 +89,20 @@ export function ApprovalPage() {
         ))}
       </div>
       {r.chain && <ChainSummary chain={r.chain} />}
+      {(r.kodesh_makeups || []).map((k) => <div key={k.event_id} className="note plain" data-testid="kodesh-makeup">{kodeshNote(k, short)}</div>)}
       {r.clashes.length > 0 && (
         <div className="card stack-sm">
           <h3>{T.approvals.clashes}</h3>
           {r.clashes.map((c) => (
-            <div key={c.event_id}>{c.title} · {short(c.date)} · {c.owner_name} · {c.subkind_label} · {c.count} {T.approvals.students}</div>
+            <div key={c.event_id}>{c.title} · <HDate d={c.date} /> · {c.owner_name} · {c.subkind_label} · {c.count} {T.approvals.students}</div>
           ))}
         </div>
       )}
-      {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}</div>}
+      {r.can_vote && r.approve_only && <div className="note">{T.approvals.secretaryNote}{!!r.secretary_on_behalf?.length && <div>{T.approvals.onBehalfOf(r.secretary_on_behalf)}</div>}</div>}
       {r.can_vote && (
         <div className="row wrap">
-          <button className="btn primary" onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>
-          {!rejecting && !r.approve_only && <button className="btn danger" onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
+          <button className="btn primary" disabled={busy} onClick={() => vote('approved')}>{r.approve_only ? T.approvals.approveInstead : T.approvals.approve}</button>
+          {!rejecting && !r.approve_only && <button className="btn danger" disabled={busy} onClick={() => setRejecting(true)}>{T.approvals.reject}</button>}
           {rejecting && <ReasonBox label={T.approvals.rejectReason} danger sendText={T.approvals.reject} onSend={(t) => vote('rejected', t)} onCancel={() => setRejecting(false)} />}
         </div>
       )}
@@ -107,10 +113,10 @@ export function ApprovalPage() {
 function RequestRow({ r }: { r: ApprovalRequestView }) {
   return (
     <div className="card flat row spread wrap">
-      <span><Link to={`/approvals/${r.id}`}><b>{r.kind_label}: {r.event.title}</b></Link> · {short(r.target_date)} · {r.requester.name}</span>
+      <span><Link to={`/approvals/${r.id}`}><b>{r.kind_label}: {r.event.title}</b></Link> · <HDate d={r.target_date} /> · {r.requester.name}</span>
       <span className="row" style={{ gap: 8 }}>
         <span className={statusTag(r)}>{r.status_label}</span>
-        {r.status === 'pending' && <span className="faint">{T.approvals.due} {dateTime(r.due_at)}</span>}
+        {r.status === 'pending' && <span className="faint">{T.approvals.due} <HDate at={r.due_at} /></span>}
       </span>
     </div>
   )

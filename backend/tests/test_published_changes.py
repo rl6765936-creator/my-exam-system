@@ -788,6 +788,28 @@ def test_late_trip_alert_can_be_turned_off(client, as_, db, setting, no_availabi
     assert not _notes(db, "trip_late_set", ref_id=exam.id)
 
 
+def test_late_trip_alerts_exams_on_the_day_after(client, as_, db, no_availability):
+    """FIX54 (#318): מתריעים גם על מבחנים ביום שאחרי הטיול (יום הלימודים הבא), לא רק באותו יום."""
+    d = _day(db)
+    after = SchoolDays(db).add(d, 1)
+    exam = _event(db, "miriam", after)
+    trip = _publish_trip(db, "chana", d)
+    db.expire_all()
+    [n] = _notes(db, "trip_late_set", user_id=_user(db, "miriam").id, ref_id=exam.id)
+    assert n.needs_action and trip.title in n.body and "ביום שאחריו" in n.body and "לפני" in n.title
+    assert db.get(Event, exam.id).date == after
+
+
+def test_late_trip_day_after_is_a_setting(client, as_, db, setting, no_availability):
+    assert app_settings.get("changes.late_trip_alert_days_after", db) == 1
+    setting("changes.late_trip_alert_days_after", 0)
+    d = _day(db)
+    exam = _event(db, "miriam", SchoolDays(db).add(d, 1))
+    _publish_trip(db, "chana", d)
+    db.expire_all()
+    assert not _notes(db, "trip_late_set", ref_id=exam.id)
+
+
 # ======================= הרשאות לכל תפקיד =======================
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
@@ -973,8 +995,10 @@ def test_a_new_postponement_after_the_move_can_be_approved_again(client, as_, db
     assert sorted(d.status != DebtStatus.cancelled for d in duties) == [False, True]
 
 
-def test_removing_the_student_from_the_list_leaves_the_approved_postponement(client, as_, db, no_availability):
-    """הוצאה מרשימת הנבחנות: רק החובה מבוטלת (F7), הבקשה נשארת "אושרה" – היא כבר לא נבחנת במבחן הזה."""
+def test_removing_the_student_from_the_list_cancels_the_approved_postponement(client, as_, db, no_availability):
+    """הוצאה מרשימת הנבחנות: החובה מבוטלת (F7), וגם הדחייה המאושרת, ו"נדחה באישור" חוזר ל"טרם הוזן" (החלטה 1500).
+    אחרת תלמידה שמוחזרת לרשימה נשארת "נדחה באישור" בלי חובה."""
+    from app.models import AttStatus
     e = _event(db, "chana", _day(db))
     st, r = _approved_postponement(db, e)
     res = _participants(client, as_, "chana", e.id, remove=[st.id], reason="עברה לקורס אחר")
@@ -982,7 +1006,8 @@ def test_removing_the_student_from_the_list_leaves_the_approved_postponement(cli
     db.expire_all()
     assert db.query(Debt).filter_by(event_id=e.id, student_id=st.id,
                                     reason=DebtReason.postponement_approved).one().status == DebtStatus.cancelled
-    assert db.get(PostponeRequest, r.id).status == PostponeStatus.approved
+    assert db.get(PostponeRequest, r.id).status == PostponeStatus.cancelled
+    assert _att(db, e, st).outcome == AttStatus.not_entered
 
 
 def test_approved_postponement_stays_when_the_setting_is_off(client, as_, db, setting, no_availability):
