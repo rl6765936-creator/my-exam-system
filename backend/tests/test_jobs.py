@@ -377,3 +377,118 @@ def test_moving_daily_time_to_a_later_hour_does_not_run_now(reg, db, sched):
     worker.reschedule_daily(sched)
     sleep(0.5)
     assert _wait_runs(db, reg, 0) == []
+
+
+# ---------------- FIX66 (#349), ממצא 1: ריצה שנתקעה ב-running אחרי שהתהליך מת (החלטה 1360) ----------------
+
+@pytest.fixture()
+def stale(monkeypatch):
+    """משימת בדיקה מהתור, ופונקציה שמסמנת ריצה כאילו תהליך לקח אותה ומת לפני `minutes` דקות."""
+    from datetime import timedelta
+
+    from app.db import SessionLocal
+    monkeypatch.setattr(jobs, "_registry", {})
+    name = f"t{uuid.uuid4().hex[:8]}.echo"
+    calls: list = []
+    abandoned: list = []
+
+    @jobs.job(name, on_abandon=lambda db, payload: abandoned.append(payload))
+    def echo(db, value=None):
+        calls.append(value)
+        return {"value": value}
+
+    ids: list[int] = []
+
+    def make(minutes: int, *, trigger: str = "queue", result=None) -> int:
+        with SessionLocal() as s:
+            r = JobRun(name=name, trigger=trigger, payload={"value": 1}, status="running", result=result,
+                       created_at=clock.now() - timedelta(minutes=minutes), started_at=clock.now() - timedelta(minutes=minutes))
+            s.add(r)
+            s.commit()
+            ids.append(r.id)
+            return r.id
+
+    def get(rid: int) -> JobRun:
+        with SessionLocal() as s:
+            r = s.get(JobRun, rid)
+            assert r is not None
+            return r
+
+    yield type("S", (), {"name": name, "calls": calls, "abandoned": abandoned, "make": staticmethod(make),
+                         "get": staticmethod(get)})
+    with SessionLocal() as s:
+        s.query(JobRun).filter(JobRun.id.in_(ids)).delete()
+        s.commit()
+
+
+def test_stale_queued_run_is_requeued_and_runs(stale):
+    """התהליך לקח ריצה מהתור ומת (פריסה, קריסה). בסבב הבא של התור היא חוזרת לתור ורצה."""
+    rid = stale.make(180)
+    jobs.run_queued()
+    r = stale.get(rid)
+    assert r.status == "ok" and stale.calls == [1]
+    assert stale.abandoned == []
+
+
+def test_stale_queued_run_fails_after_second_crash(stale):
+    """ריצה שכבר הוחזרה לתור פעם אחת ונתקעה שוב נכשלת (כדי שמשימה שמפילה את התהליך לא תרוץ שוב ושוב),
+    ו-on_abandon של המשימה מקבל את ה-payload (למשל ייבוא שלא יישאר "בפענוח")."""
+    rid = stale.make(180, result={"recovered": 1})
+    jobs.run_queued()
+    r = stale.get(rid)
+    assert r.status == "failed" and r.finished_at is not None
+    assert "נעצר" in (r.error or "")
+    assert stale.calls == [] and stale.abandoned == [{"value": 1}]
+
+
+def test_stale_scheduled_run_is_marked_failed(stale):
+    """ריצה מתוזמנת או ידנית שנתקעה לא חוזרת לתור (המתזמן יריץ אותה שוב), אבל לא נשארת "רצה" ביומן."""
+    rid = stale.make(180, trigger="schedule")
+    jobs.run_queued()
+    r = stale.get(rid)
+    assert r.status == "failed" and r.finished_at is not None
+    assert stale.calls == []
+
+
+def test_recent_running_run_is_untouched(stale):
+    rid = stale.make(5)
+    jobs.run_queued()
+    assert stale.get(rid).status == "running" and stale.calls == []
+
+
+def test_stale_run_with_held_lock_is_untouched(stale):
+    """נעילת השם תפוסה: תהליך אחר מריץ את המשימה עכשיו, ולכן הריצה לא מתה. לא נוגעים בה."""
+    rid = stale.make(180)
+    with jobs._lock(stale.name) as got:
+        assert got
+        jobs.run_queued()
+    assert stale.get(rid).status == "running" and stale.calls == []
+
+
+def test_imports_process_abandoned_cancels_import():
+    """ייבוא שהפענוח שלו ברקע נעצר פעמיים לא נשאר "בפענוח": הוא מבוטל עם הודעה, כמו בכישלון רגיל (החלטה 990)."""
+    from app import tasks  # noqa: F401  רישום המשימות
+    from app.db import SessionLocal
+    from app.models import ImportJob, ImportStatus, User
+    spec = jobs.get("imports.process")
+    assert spec.on_abandon is not None
+    with SessionLocal() as s:
+        u = s.query(User).filter(User.username == "chana").one()
+        job = ImportJob(kind="quiz", filename="גדול.xlsx", file_hash=uuid.uuid4().hex, user_id=u.id,
+                        status=ImportStatus.preview, counts=None)
+        s.add(job)
+        s.commit()
+        jid = job.id
+    try:
+        with SessionLocal() as s:
+            spec.on_abandon(s, {"import_id": jid})
+            s.commit()
+        with SessionLocal() as s:
+            job = s.get(ImportJob, jid)
+            assert job.status == ImportStatus.cancelled and job.error
+    finally:
+        with SessionLocal() as s:
+            from app.models import Notification
+            s.query(Notification).filter(Notification.ref_type == "import", Notification.ref_id == jid).delete()
+            s.query(ImportJob).filter(ImportJob.id == jid).delete()
+            s.commit()

@@ -54,6 +54,7 @@ cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 cd backend
 python -m app.seed          # ממלא רק אם המסד ריק
 python -m app.seed --reset  # מוחק הכול ובונה מחדש
+# בייצור (APP_ENV=production) שתי הפקודות מסרבות לרוץ. ב-staging חובה SEED_PASSWORD חזקה (החלטות 1361–1362)
 ```
 
 הבדיקות (`pytest`) מריצות `seed.reset()` ו-`seed.run()` בתחילת הריצה על המסד שב-`TEST_DATABASE_URL` (ברירת מחדל `exam_test`).
