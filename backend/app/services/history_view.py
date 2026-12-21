@@ -36,6 +36,8 @@ LABELS: dict[str, str] = {
     "first_name": "שם פרטי", "last_name": "שם משפחה", "full_name": "שם מלא", "national_id": "ת\"ז",
     "graduation_year": "שנת סיום", "stop_reminders": "הפסקת תזכורות", "home_class_id": "כיתת אם",
     "specializations": "התמחויות",
+    # ייבוא הלוח (E8)
+    "import_id": "מספר ייבוא",
     # מועד השלמה
     "subjects": "מקצועות", "exams": "מבחנים",
     # כללי
