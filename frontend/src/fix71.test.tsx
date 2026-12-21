@@ -92,7 +92,7 @@ describe('מקצועות במסך הניהול', () => {
     const newSpecSelect = screen.getAllByRole('combobox').at(-1) as HTMLSelectElement
     expect([...newSpecSelect.options].map((o) => o.text)).toEqual([T.admin.noSpec, 'חינוך מיוחד'])
     fireEvent.click(screen.getByRole('button', { name: T.admin.tabSpecs }))
-    const card = (await screen.findByText('חינוך מיוחד')).closest('.card')!
+    const card = (await screen.findByText('חינוך מיוחד')).closest('.st-card')!
     fireEvent.click(card.querySelector('button')!)
     fireEvent.change(await screen.findByDisplayValue('חינוך מיוחד'), { target: { value: 'חינוך מיוחד א' } })
     fireEvent.click(screen.getByRole('button', { name: T.admin.save }))
