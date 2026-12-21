@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from ..models import HomeClass, ImportJob, Specialization, Student, StudentStatus, User
 from .history import changed_fields, record
 from .importer import Template, register, student_by_nid
-from .input_rules import InputProblem, optional_email, optional_phone, required_text
+from .input_rules import InputProblem, excel_phone, optional_email, optional_phone, required_text
 from .lifecycle import membership_impact
 from .util import normalize_national_id, valid_national_id
 
@@ -136,7 +136,7 @@ class StudentRosterTemplate(Template):
 
         first, last = _names(row)
         for check, value, key in ((_check_first, first, "first_name"), (_check_last, last, "last_name"),
-                                  (_check_phone, row.get(PHONE), "phone"), (_check_email, row.get(EMAIL), "email")):
+                                  (_check_phone, excel_phone(row.get(PHONE)), "phone"), (_check_email, row.get(EMAIL), "email")):
             try:
                 data[key] = check(value or "")
             except InputProblem as p:
