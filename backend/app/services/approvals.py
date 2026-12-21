@@ -363,13 +363,9 @@ def set_availability(db: Session, user: User, until: date | None, substitute_id:
             counts = {"approval": q.count(), **_substitute_other_decisions(db, user, av.substitute_id, since)}
             decided = sum(counts.values())
             if decided:
-<<<<<<< HEAD
-                notify(db, user, "back", "בזמן שלא היית המחליפה החליטה " + ("בעניין אחד" if decided == 1 else f"ב-{decided} עניינים"), link="/approvals")
-=======
                 body = ", ".join(f"{n} {_BACK_LABELS[k][n != 1]}" for k, n in counts.items() if n)
-                notify(db, user, "back", f"בזמן שלא היית המחליפה החליטה ב-{decided} עניינים", body=body,
+                notify(db, user, "back", "בזמן שלא היית המחליפה החליטה " + ("בעניין אחד" if decided == 1 else f"ב-{decided} עניינים"), body=body,
                        link="/approvals" if decided == counts["approval"] else "/")
->>>>>>> origin/main
             record(db, "user", user.id, _BACK, actor=user)
             db.delete(av)
             db.flush()
