@@ -2652,6 +2652,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quick Search
+         * @description עד 8 תוצאות לכל סוג, רק מה שמותר למשתמשת לראות. פחות מ-2 תווים – תשובה ריקה.
+         */
+        get: operations["quick_search_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -3822,6 +3842,38 @@ export interface components {
         ResultsIn: {
             /** Items */
             items: components["schemas"]["ResultItem"][];
+        };
+        /** SearchItemOut */
+        SearchItemOut: {
+            /** Date */
+            date: string | null;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Link */
+            link: string;
+            /** National Id */
+            national_id: string | null;
+            /** Prefill */
+            prefill: string | null;
+            /** Sub */
+            sub: string | null;
+            /** Title */
+            title: string;
+        };
+        /** SearchOut */
+        SearchOut: {
+            /** Events */
+            events: components["schemas"]["SearchItemOut"][];
+            /** Groups */
+            groups: components["schemas"]["SearchItemOut"][];
+            /** Q */
+            q: string;
+            /** Students */
+            students: components["schemas"]["SearchItemOut"][];
+            /** Users */
+            users: components["schemas"]["SearchItemOut"][];
         };
         /** SecretariesIn */
         SecretariesIn: {
@@ -8970,6 +9022,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    quick_search_api_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */

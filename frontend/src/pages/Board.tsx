@@ -31,6 +31,15 @@ export default function Board() {
   const { key } = useLocation()
   const linkDate = sp.get('date')
   useEffect(() => { if (linkDate) setAnchor(linkDate) }, [linkDate, key])
+  // מהחיפוש המהיר (U6, #445): ?group=home_class:3 או ?owner=5 – הלוח מסונן לקבוצה או למרכזת, בכל המוסד
+  const linkGroup = sp.get('group')
+  const linkOwner = sp.get('owner')
+  useEffect(() => {
+    if (!linkGroup && !linkOwner) return
+    setGroup(linkGroup || '')
+    setOwner(linkOwner || '')
+    setScope('all')
+  }, [linkGroup, linkOwner, key])
 
   const start = view === 'week' ? weekStart(anchor) : weekStart(monthStart(anchor))
   const end = view === 'week' ? addDays(start, 6) : addDays(start, 41)
