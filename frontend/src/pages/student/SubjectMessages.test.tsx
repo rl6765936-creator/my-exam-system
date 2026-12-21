@@ -55,6 +55,7 @@ describe('הודעות מהמרכזות', () => {
     const read = within(dlg).getByRole('list', { name: 'נקראו' })
     expect(within(read).getByText('הודעה של דבורה')).toBeTruthy()
 
+    await new Promise((r) => setTimeout(r, 450))  // מעבר לחלון ההגנה אחרי הפתיחה
     const chk = within(dlg).getByRole('checkbox', { name: 'ראיתי את ההודעה של חנה' }) as HTMLInputElement
     expect(chk.checked).toBe(false)
     fireEvent.click(chk)
@@ -67,5 +68,19 @@ describe('הודעות מהמרכזות', () => {
     fireEvent.keyDown(dlg, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(await screen.findByRole('button', { name: 'הודעות מהמרכזות, 1 לא נקראו' })).toBeTruthy()
+  })
+
+  it('פתיחת החלונית לא שולחת "ראיתי" ולא משנה את המונה; לחיצה מיד אחרי הפתיחה לא מסמנת', async () => {
+    const f = setup([mk(1, 'חנה'), mk(2, 'מרים')])
+    const b = await screen.findByRole('button', { name: 'הודעות מהמרכזות, 2 לא נקראו' })
+    fireEvent.click(b)
+    const dlg = await screen.findByRole('dialog')
+    const posts = () => f.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    expect(posts()).toHaveLength(0)
+    expect(b.getAttribute('aria-label')).toBe('הודעות מהמרכזות, 2 לא נקראו')
+    fireEvent.click(within(dlg).getByRole('checkbox', { name: 'ראיתי את ההודעה של חנה' }))  // הקשה כפולה
+    await new Promise((r) => setTimeout(r, 50))
+    expect(posts()).toHaveLength(0)
+    expect(within(dlg).queryByRole('list', { name: 'נקראו' })).toBeNull()
   })
 })

@@ -6,6 +6,7 @@ import { Modal } from '../../ui'
 import '../../design-messages.css'
 
 const M = T.subjectMessages
+const OPEN_GUARD_MS = 400
 
 export type SubjectMessage = { coordinator_id: number; coordinator: string; subjects: string[]; message: string; seen: boolean }
 
@@ -32,6 +33,7 @@ function MessagesPopup({ items, onClose, onChanged }: { items: SubjectMessage[];
   const [local, setLocal] = useState<Set<number>>(new Set())
   const [focusId, setFocusId] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const openedAt = useRef(Date.now())
   const isSeen = (m: SubjectMessage) => m.seen || local.has(m.coordinator_id)
   // ההודעה עוברת לרשימה אחרת והתיבה נבנית מחדש: מחזירים אליה את הפוקוס
   useEffect(() => {
@@ -40,6 +42,8 @@ function MessagesPopup({ items, onClose, onChanged }: { items: SubjectMessage[];
     setFocusId(null)
   }, [focusId, local])
   const mark = async (m: SubjectMessage) => {
+    // הקשה כפולה על הכפתור לא אמורה לסמן הודעה שנחתה מתחת לעכבר: "ראיתי" רק בבחירה מכוונת
+    if (Date.now() - openedAt.current < OPEN_GUARD_MS) return
     setErr(null)
     try {
       await post(`/me/subject-messages/${m.coordinator_id}/seen`)
