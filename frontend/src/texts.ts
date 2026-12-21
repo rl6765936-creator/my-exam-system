@@ -763,6 +763,24 @@ export const T = {
     error: 'החיפוש נכשל',
   },
   // ההגדרות האישיות של המרכזת (U2 #185, הצעת האפיון 18.12 §5)
+  // חיפוש מהיר בכל המערכת (U6, #445): Ctrl+K או השדה בסרגל העליון
+  quickSearch: {
+    open: 'חיפוש',
+    openHint: 'חיפוש מהיר (Ctrl+K)',
+    shortcut: 'Ctrl K',
+    title: 'חיפוש מהיר',
+    label: 'מה לחפש?',
+    placeholder: 'שם או ת"ז של תלמידה, מבחן, כיתה או משתמשת',
+    minChars: 'אפשר להתחיל להקליד: לפחות 2 תווים',
+    searching: 'מחפשת…',
+    nothing: (q: string) => `לא נמצא דבר עבור "${q}"`,
+    error: 'החיפוש לא הצליח. אפשר לנסות שוב',
+    keysHint: 'חצים למעבר בין התוצאות · Enter לפתיחה · Esc לסגירה',
+    results: (n: number) => (n === 1 ? 'נמצאה תוצאה אחת' : `נמצאו ${n} תוצאות`),
+    kinds: { students: 'תלמידות', events: 'מבחנים ואירועים', groups: 'כיתות וקבוצות', users: 'משתמשות' } as Record<string, string>,
+    groupKinds: { home_class: 'כיתת אם', specialization: 'התמחות' } as Record<string, string>,
+    userKinds: { coordinator: 'מרכזת', secretary: 'מזכירה', super_role: 'תפקיד-על' } as Record<string, string>,
+  },
   mySettings: {
     title: 'ההגדרות שלי',
     sub: 'רק את רואה ומשנה אותן. השינוי חל מיד, ונרשם בהיסטוריה',
