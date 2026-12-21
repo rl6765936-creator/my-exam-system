@@ -7,6 +7,7 @@
     ת"ז           – חובה, עם בדיקת ספרת ביקורת. מזהה את התלמידה: ת"ז קיימת = עדכון, חדשה = הוספה.
     שם פרטי, שם משפחה – או במקומן "שם מלא" (המילה הראשונה = שם פרטי, השאר = שם משפחה).
     כיתת אם        – חובה, שם של כיתה קיימת.
+    שנת סיום       – רשות: בוחרת בין כמה כיתות אם באותו שם (בשנים שונות). בלי שנה ועם כמה התאמות – שגיאה.
     התמחויות       – רשות: שמות מופרדים בפסיק. ריק בתלמידה קיימת = ההתמחויות לא משתנות; מלא = מחליף אותן.
     טלפון, מייל    – רשות. ריק בתלמידה קיימת = לא משתנה.
 שמות כיתות והתמחויות מותאמים בלי רווחים מיותרים, ובלי הבדל בגרשיים ובאותיות סופיות (החלטה 1632).
@@ -27,8 +28,8 @@ from .input_rules import InputProblem, optional_email, optional_phone, required_
 from .lifecycle import membership_impact
 from .util import normalize_national_id, valid_national_id
 
-NID, FIRST, LAST, FULL, CLASS, SPECS, PHONE, EMAIL = (
-    "ת\"ז", "שם פרטי", "שם משפחה", "שם מלא", "כיתת אם", "התמחויות", "טלפון", "מייל")
+NID, FIRST, LAST, FULL, CLASS, YEAR, SPECS, PHONE, EMAIL = (
+    "ת\"ז", "שם פרטי", "שם משפחה", "שם מלא", "כיתת אם", "שנת סיום", "התמחויות", "טלפון", "מייל")
 
 # פרטי התלמידה שהייבוא מעדכן (השיוך לכיתה ולהתמחויות נרשם בנפרד, ב-_set_membership)
 FIELDS = ("first_name", "last_name", "phone", "email")
@@ -60,6 +61,28 @@ def _by_key(rows) -> dict[str, list]:
     for r in rows:
         out.setdefault(name_key(r.name), []).append(r)
     return out
+
+
+def _pick_class(db: Session, name: str, year: str, errors: list[str]) -> HomeClass | None:
+    """כיתת האם לפי שם, ו"שנת סיום" (רשות) כשיש כמה כיתות באותו שם בשנים שונות (#452, החלטה 1636).
+    לא לוקחים סתם את הראשונה: כמה התאמות בלי שנה – שגיאה בשורה. עובד גם כשלכיתה אין שדה שנה במסד."""
+    found = _by_key(db.query(HomeClass).all()).get(name_key(name), [])
+    if not found:
+        errors.append(f"כיתת האם \"{name}\" לא קיימת")
+        return None
+    if year:
+        if not year.isdigit():
+            errors.append(f"שנת הסיום \"{year}\" אינה תקינה")
+            return None
+        if hasattr(HomeClass, "graduation_year"):
+            found = [c for c in found if getattr(c, "graduation_year", None) == int(year)]
+            if not found:
+                errors.append(f"אין כיתת אם \"{name}\" עם שנת סיום {year}")
+                return None
+    if len(found) > 1:
+        errors.append(f"יש כמה כיתות אם בשם \"{name}\" – ציינו גם שנת סיום")
+        return None
+    return found[0]
 
 
 def _nid_digits(raw: str) -> str:
@@ -95,8 +118,8 @@ class StudentRosterTemplate(Template):
             missing += [c for c in (FIRST, LAST) if c not in header]
         return missing
 
-    def download_columns(self) -> list[str]:
-        return [NID, FIRST, LAST, CLASS, SPECS, PHONE, EMAIL]
+    def template_columns(self) -> list[str]:
+        return [NID, FIRST, LAST, CLASS, YEAR, SPECS, PHONE, EMAIL]
 
     def classify(self, db: Session, row: dict, ctx: dict):
         errors: list[str] = []
@@ -124,12 +147,7 @@ class StudentRosterTemplate(Template):
         if not class_name:
             errors.append("חסרה כיתת אם")
         else:
-            found = _by_key(db.query(HomeClass).all()).get(name_key(class_name), [])
-            if len(found) == 1:
-                home_class = found[0]
-            else:
-                errors.append(f"כיתת האם \"{class_name}\" לא קיימת" if not found
-                              else f"יש כמה כיתות אם בשם \"{class_name}\"")
+            home_class = _pick_class(db, class_name, (row.get(YEAR) or "").strip(), errors)
 
         spec_ids: list[int] | None = None  # None = העמודה ריקה: לא משנים את ההתמחויות (החלטה 1633)
         spec_names = split_list(row.get(SPECS, ""))

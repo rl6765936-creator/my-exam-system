@@ -18,6 +18,8 @@ export type Me = {
   substituting: { name: string; until: string }[]
   student?: any
   secretary_phone: string
+  /** שם הסמינר מהגדרות המערכת; ריק = לא הוגדר (U16, #457) */
+  institution_name?: string
   postpone_reasons: string[]
   /** תווית עילה ← סוג פרטים (family_event / illness), מהשרת */
   postpone_detail_kinds?: Record<string, string>

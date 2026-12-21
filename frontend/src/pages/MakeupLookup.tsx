@@ -1,6 +1,7 @@
 // "חובה להגיע אליה" (M4, #153; הצעת האפיון 18.12 §4): התלמידה מגיעה למרכזת, והמרכזת מקלידה את תעודת הזהות
 // שלה ורואה את בקשות ההשלמה שממתינות לאישורה, עם היום והסיבה שהתלמידה כתבה. האישור – באותה טבלה.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../api'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 import { maskNationalId } from '../nationalId'
@@ -14,10 +15,18 @@ export default function MakeupLookup() {
   const act = useAct()
   const [nid, setNid] = useState('')
   const [found, setFound] = useState<Found | null>(null)
-  const search = async () => {
-    const r = await act(() => api<Found>(`/makeup-requests/by-student?national_id=${encodeURIComponent(nid.trim())}`))
+  const search = async (value = nid) => {
+    const r = await act(() => api<Found>(`/makeup-requests/by-student?national_id=${encodeURIComponent(value.trim())}`))
     setFound(r ?? null)
   }
+  // מהחיפוש המהיר (U6, #445): הת"ז מגיעה ב-state של הניווט (לא בכתובת), ממלאת את השדה ומחפשת מיד
+  const loc = useLocation()
+  const prefill = (loc.state as { prefill?: string } | null)?.prefill
+  useEffect(() => {
+    if (!prefill) return
+    setNid(prefill)
+    search(prefill)
+  }, [prefill, loc.key]) // eslint-disable-line
   return (
     <div className="stack">
       <PageHead title={M.lookupTitle} sub={M.lookupSub} />
