@@ -30,7 +30,7 @@ from ..services.input_rules import (
     FirstName, FullName, GraduationYear, LastName, StudentEmail, StudentPhone, UserEmail, UserPerms, UserPhone,
     UserRoles, Username,
 )
-from ..services.util import hebrew_year_name, normalize_national_id, valid_national_id
+from ..services.util import hebrew_year_name, normalize_national_id, plural_he, valid_national_id
 
 router = APIRouter()
 
@@ -236,7 +236,7 @@ def save_my_coordinator_settings(body: CoordinatorPrefsIn, user: User = Depends(
         coordinator_prefs.set_values(db, user, body.values, actor=user)
     except coordinator_prefs.PrefError as exc:
         db.rollback()
-        raise HTTPException(422, str(exc))
+        bad(str(exc))
     db.commit()
     return coordinator_prefs.listing(db, user)
 
@@ -249,7 +249,7 @@ def complete_my_onboarding(body: CoordinatorPrefsIn, user: User = Depends(requir
         coordinator_prefs.complete_setup(db, user, body.values)
     except coordinator_prefs.PrefError as exc:
         db.rollback()
-        raise HTTPException(422, str(exc))
+        bad(str(exc))
     db.commit()
     return coordinator_prefs.listing(db, user)
 
@@ -793,8 +793,9 @@ def transfer_subject(sid: int, body: TransferIn, user: User = Depends(SUPER), db
     pending_pp = db.query(PostponeRequest).join(Event).filter(Event.subject_id == sid, PostponeRequest.status == "pending").count()
     record(db, "subject", sid, "העברת מקצוע", actor=user, old={"coordinator_id": frm_id}, new={"coordinator_id": to.id})
     notify(db, to, "subject_transfer", f"המקצוע {subj.name} הועבר אלייך",
-           body=f"{len(moved)} אירועים, {debts} חובות פתוחות, {pending_pp} בקשות דחייה ממתינות, "
-                f"{approvals_moved} בקשות אישור ממתינות", link="/",
+           body=f"{plural_he(len(moved), 'אירוע אחד', 'אירועים')}, {plural_he(debts, 'חוב פתוח אחד', 'חובות פתוחים')}, "
+                f"{plural_he(pending_pp, 'בקשת דחייה אחת ממתינה', 'בקשות דחייה ממתינות')}, "
+                f"{plural_he(approvals_moved, 'בקשת אישור אחת ממתינה', 'בקשות אישור ממתינות')}", link="/",
            channels=("in_app", "digest"))
     if frm_id:
         notify(db, db.get(User, frm_id), "subject_transfer", f"המקצוע {subj.name} הועבר ל{to.full_name}",

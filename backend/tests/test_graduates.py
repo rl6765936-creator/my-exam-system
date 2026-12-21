@@ -169,7 +169,8 @@ def test_reminder_message_has_remaining_count_and_all_channels(tx, monkeypatch):
     assert grads.send_grad_reminder(tx, rem) == 1
     (sid, kind, body, channels), = sent
     assert sid == g.id and kind == "grad_reminder"
-    assert f"נותרו לך {grads.remaining_debts(tx, g.id)} השלמות" in body
+    left = grads.remaining_debts(tx, g.id)
+    assert ("נותרה לך השלמה אחת" if left == 1 else f"נותרו לך {left} השלמות") in body
     assert set(channels) == {"email", "call"}
     assert rem.status == "sent"
 

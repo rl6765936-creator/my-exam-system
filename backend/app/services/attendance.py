@@ -315,7 +315,8 @@ def enter_failed(db: Session, event: Event, failed_ids: set[int], actor: User) -
     by_sid = {r.student_id: r for r in res}
     missing = [r.student.full_name for r in res if r.outcome == AttStatus.not_entered]
     if missing:
-        bad(f"עוד לא הוזנה נוכחות ל-{len(missing)} תלמידות. קודם משלימות את הנוכחות")
+        bad(("עוד לא הוזנה נוכחות לתלמידה אחת. קודם משלימות את הנוכחות" if len(missing) == 1
+             else f"עוד לא הוזנה נוכחות ל-{len(missing)} תלמידות. קודם משלימות את הנוכחות"))
     not_present = sorted(by_sid[s].student.full_name for s in failed_ids
                          if s in by_sid and by_sid[s].outcome != AttStatus.present)
     if not_present:

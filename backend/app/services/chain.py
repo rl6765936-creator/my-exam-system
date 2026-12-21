@@ -627,9 +627,11 @@ def release_kodesh_makeups(db: Session, moved: Event, old_date: date, actor: Use
             notify(db, debt.student, "kodesh_back", f"חזרת למבחן ב{kodesh.title}", body=reason,
                    link="/me", ref_type="event", ref_id=kodesh.id)
         names = ", ".join(sorted(d.student.full_name for d in debts))
-        notify(db, kodesh.owner, "kodesh_back", f"תלמידות חזרו למבחן {kodesh.title}",
-               body=f"המבחן {moved.title} {why}, ולכן {len(debts)} תלמידות חזרו לרשימת הנבחנות וההשלמה שלהן "
-                    f"בוטלה: {names}", link=f"/events/{kodesh.id}", ref_type="event", ref_id=kodesh.id)
+        notify(db, kodesh.owner, "kodesh_back", (f"תלמידה חזרה למבחן {kodesh.title}" if len(debts) == 1 else f"תלמידות חזרו למבחן {kodesh.title}"),
+               body=(f"המבחן {moved.title} {why}, ולכן תלמידה אחת חזרה לרשימת הנבחנות וההשלמה שלה בוטלה: {names}"
+                     if len(debts) == 1 else
+                     f"המבחן {moved.title} {why}, ולכן {len(debts)} תלמידות חזרו לרשימת הנבחנות וההשלמה שלהן "
+                     f"בוטלה: {names}"), link=f"/events/{kodesh.id}", ref_type="event", ref_id=kodesh.id)
         record(db, "event", kodesh.id, "תלמידות חזרו למבחן הקודש", actor=actor,
                new={"students": sorted(d.student_id for d in debts), "moved_event_id": moved.id,
                     "debt_ids": sorted(d.id for d in debts)})

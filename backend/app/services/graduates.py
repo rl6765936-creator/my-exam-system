@@ -20,7 +20,7 @@ from . import app_settings, bus
 from .history import changed_fields, record
 from .makeup import OPEN_DEBT
 from .notify import notify, secretaries
-from .util import fmt_date
+from .util import fmt_date, plural_he
 
 
 def remaining_debts(db: Session, student_id: int) -> int:
@@ -165,7 +165,7 @@ def prepare_grad_reminders(db: Session) -> GradReminder | None:
                                       Student.stop_reminders.is_(False)).all():
         rem.recipients.append(GradReminderRecipient(student_id=s.id))
     for sec in secretaries(db):
-        notify(db, sec, "grad_reminder_ready", f"תזכורת חצי-שנתית לבוגרות מוכנה ({len(rem.recipients)} בוגרות)",
+        notify(db, sec, "grad_reminder_ready", f"תזכורת חצי-שנתית לבוגרות מוכנה ({plural_he(len(rem.recipients), 'בוגרת אחת', 'בוגרות')})",
                body=f"תישלח ב-{fmt_date(target)}. אפשר להוריד בוגרות מהרשימה", link="/secretary/graduates")
     return rem
 
@@ -179,7 +179,7 @@ def send_grad_reminder(db: Session, rem: GradReminder) -> int:
             continue
         x = remaining_debts(db, r.student_id)
         notify(db, r.student, "grad_reminder", "טרם קיבלת תעודה",
-               body=f"נותרו לך {x} השלמות. לפרטים פני למזכירות בטלפון {settings.secretary_phone}",
+               body=f"{plural_he(x, 'נותרה לך השלמה אחת', f'נותרו לך {x} השלמות')}. לפרטים פני למזכירות בטלפון {settings.secretary_phone}",
                channels=tuple(rem.channels or ("email", "call")))
         n += 1
     rem.status = "sent"

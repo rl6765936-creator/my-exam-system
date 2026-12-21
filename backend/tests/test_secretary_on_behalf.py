@@ -69,7 +69,7 @@ def test_save_kinds_records_history_and_rejects_bad_values(client, as_, db):
                                  History.action.like("שינוי הגדרה אישית: %")).all()
     assert any(x.new_value == {"key": KEY, "value": ["conflict", "postpone"]} for x in h)
     for bad in (["nope"], "conflict", [1], None):
-        assert client.put(URL, headers=as_("miriam"), json={"values": {KEY: bad}}).status_code == 422, bad
+        assert client.put(URL, headers=as_("miriam"), json={"values": {KEY: bad}}).status_code == 400, bad
     assert client.put(URL, headers=as_("bracha"), json={"values": {KEY: []}}).status_code == 200
 
 
