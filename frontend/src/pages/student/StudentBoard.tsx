@@ -1,182 +1,321 @@
-// הלוח של התלמידה (S1 #149): פס 7 הימים, לשוניות, לוח שבועי/חודשי עם מקרא, וחלונית הפרטים.
-import { type KeyboardEvent, useRef, useState } from 'react'
-import { dayName, gregFull, hebDate, hebDay, parse, short, WD_SHORT, WEEKDAYS } from '../../dates'
-import { HDate, HPeriod } from '../../components/HDate'
+// הלוח של התלמידה (S1 #149, עיצוב V5): לוח אחד על דף לבן – שבוע (רשימה על שורות מחברת, ברירת מחדל) או חודש עברי,
+// כל כותרת אירוע על מרקר בצבע הסוג, הדפסה בשלוש צורות, וחלונית הפרטים.
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { dayName, gregFull, greg, hebDate, hebDay, hebMonthTitle, hebParts, hebRange, parse, short, WEEKDAYS } from '../../dates'
+import { HDate } from '../../components/HDate'
 import { T } from '../../texts'
 import '../../design-board.css'
-import { EV_TYPES, Icon, Seg, typeIcon } from '../../ui'
+import '../../design-board-v5.css'
+import { EV_TYPES, Icon } from '../../ui'
 import {
-  type BoardData, type BoardItem, type BoardTab, canNext, canPrev, clampToYear, inTab, itemIcon, move, nextSevenDays, onDay,
-  type View, viewDays, viewRange, type Year,
+  type BoardData, type BoardItem, type BoardTab, byTime, canNext, canPrev, clampToYear, gregMonths, gregRange, inTab,
+  itemIcon, markOf, move, onDay, type View, viewDays, viewRange, type Year,
 } from './board'
 
 const B = T.student.board
-const KIND_COLOR: Record<string, string> = { makeup_mine: '#2d6f86' }
-const color = (it: BoardItem) => EV_TYPES[it.type]?.color || KIND_COLOR[it.kind] || '#1f5e4e'
 const isSat = (d: string) => parse(d).getDay() === 6
+const MAX_CHIPS = 2
 
-/** פריט בלוח. חג – תגית; מועד השלמה כללי – בעדינות; אירוע ומבחן השלמה שלי – כרטיס עם סמל. */
-export function BoardChip({ it, onOpen, full, showSpec }: { it: BoardItem; onOpen: (it: BoardItem) => void; full?: boolean; showSpec?: boolean }) {
+type PrintMode = 'week' | 'month' | 'all'
+
+/** תגיות קטנות ליד הכותרת: התמחות, "חדש", "הוזז", "ממתין". */
+function Flags({ it, showSpec }: { it: BoardItem; showSpec?: boolean }) {
+  return (
+    <>
+      {showSpec && it.specialization && <span className="v5-tag" data-testid="spec-tag">{it.specialization}</span>}
+      {it.is_new && <span className="v5-tag v5-new" data-tag="new">{B.tagNew}</span>}
+      {it.moved && <span className="v5-tag v5-moved" data-tag="moved">{B.tagMoved}</span>}
+      {it.pending && <span className="v5-tag v5-pend" data-tag="pending">{T.makeups.pendingNote}</span>}
+    </>
+  )
+}
+
+/** שורת אירוע בלוח השבועי: שעה (מודגשת), הכותרת על מרקר, ותגיות. חג – שורה שקטה; מועד השלמה כללי – קו מקווקו. */
+export function BoardLine({ it, onOpen, showSpec }: { it: BoardItem; onOpen: (it: BoardItem) => void; showSpec?: boolean }) {
+  const mark = markOf(it)
   if (it.kind === 'holiday') {
-    return <button className="tag chip-btn" onClick={() => onOpen(it)}><Icon name="holiday" /> {it.title}</button>
+    return <button className="v5-line v5-hol" data-kind="holiday" onClick={() => onOpen(it)}><span className="v5-nm">{it.title}</span></button>
   }
   if (it.kind === 'makeup_general') {
     return (
-      <button className="slot-chip soft" title={it.title} onClick={() => onOpen(it)} data-kind="makeup_general">
-        <Icon name="makeup" /> {B.generalMakeup} {it.time}
+      <button className="v5-line soft" title={it.title} onClick={() => onOpen(it)} data-kind="makeup_general">
+        <span className="v5-tm">{it.time}</span><span className="v5-nm mkr-gen">{B.generalMakeup} {it.time}</span>
       </button>
     )
   }
   return (
-    <button className="ev" style={{ ['--c' as string]: it.pending ? '#6b6b6b' : color(it) }}
-      onClick={() => onOpen(it)} data-kind={it.kind} data-type={it.type} data-pending={it.pending ? 'true' : undefined}>
-      <div className="ev-t"><Icon name={itemIcon(it)} /> <span>{it.title}</span>
-        {/* בהדפסה: מילת הסוג, כדי שהלוח יהיה קריא גם בשחור-לבן */}
-        <span className="print-only small-tag"> ({it.type_label})</span></div>
-      <div className="ev-s">
-        <span className="ev-time">{it.time}{full && it.group ? ` · ${it.group}` : ''}</span>
-        {(showSpec && it.specialization || it.is_new || it.moved || it.pending) && (
-          <span className="ev-tags">
-            {showSpec && it.specialization && <span className="tag spec-tag" data-testid="spec-tag">{it.specialization}</span>}
-            {it.is_new && <span className="tag mark small-tag" data-tag="new">{B.tagNew}</span>}
-            {it.moved && <span className="tag small-tag" data-tag="moved">{B.tagMoved}</span>}
-            {it.pending && <span className="tag small-tag" data-tag="pending">{T.makeups.pendingNote}</span>}
-          </span>
-        )}
-      </div>
+    <button className="v5-line" onClick={() => onOpen(it)} data-kind={it.kind} data-type={it.type} data-pending={it.pending ? 'true' : undefined}>
+      <span className="v5-tm">{it.time}</span>
+      <span className={'v5-nm mkr-' + mark}>{it.title}</span>
+      {/* בהדפסה: מילת הסוג, כדי שהלוח יהיה קריא גם בשחור-לבן */}
+      <span className="print-only small-tag"> ({it.type_label})</span>
+      <Flags it={it} showSpec={showSpec} />
     </button>
   )
 }
 
-/** פס "7 הימים הקרובים": כל המסגרות, מהיום ועד שישה ימים קדימה, גם בשבוע הבא (עסקי §5.2.2). */
-export function UpcomingStrip({ items, today, onOpen }: { items: BoardItem[]; today: string; onOpen: (it: BoardItem) => void }) {
-  const days = nextSevenDays(today)
-  const empty = days.every((d) => !onDay(items, d).length)
+/** שבב קצר בתא של החודש: שורה אחת, בלי גלישה. */
+function MonthChip({ it, onOpen }: { it: BoardItem; onOpen: (it: BoardItem) => void }) {
+  const mark = markOf(it)
+  const text = it.kind === 'holiday' ? it.title : it.kind === 'makeup_general' ? `${B.generalMakeup} ${it.time}` : `${it.time} ${it.title}`
   return (
-    <section aria-labelledby="upcoming-title">
-      <h2 id="upcoming-title" className="d-h2">{B.upcomingTitle}</h2>
-      {empty && <p className="faint">{B.upcomingEmpty}</p>}
-      <div className="strip" data-testid="upcoming">
-        {days.map((d) => (
-          <div key={d} className={'sd' + (d === today ? ' today' : '') + (isSat(d) ? ' sat' : '')} data-date={d}>
-            <h3><span>{d === today ? B.today : dayName(d)}</span><span className="num faint"><HDate d={d} /></span></h3>
-            <div className="stack-sm" style={{ marginTop: 6 }}>
-              {onDay(items, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} showSpec />)}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
+    <button className={'v5-chip' + (it.kind === 'holiday' ? ' v5-hol' : '')} title={it.title} onClick={() => onOpen(it)}
+      data-kind={it.kind} data-type={it.type} data-pending={it.pending ? 'true' : undefined}>
+      <span className={'v5-nm mkr-' + mark}>{text}</span>
+      <span className="print-only small-tag"> ({it.type_label})</span>
+      {it.is_new && <span className="v5-tag v5-new" data-tag="new">{B.tagNew}</span>}
+      {it.moved && <span className="v5-tag v5-moved" data-tag="moved">{B.tagMoved}</span>}
+    </button>
   )
 }
 
-/** הלוח: לשוניות, שבוע (ברירת מחדל) או חודש, דפדוף בתוך שנת הלימודים, ומקרא. */
-export function StudentCalendar({ items, tabs, year, today, student, onOpen, footer = true }: {
+/** שורה של יום ברשימה (גם בשבוע וגם בהדפסת הלוח הכללי). */
+function DayRow({ d, today, items, onOpen, showSpec }: { d: string; today: string; items: BoardItem[]; onOpen: (it: BoardItem) => void; showSpec?: boolean }) {
+  return (
+    <div data-date={d} role="group" aria-label={`${dayName(d)} ${short(d)}`} className={'v5-r' + (d === today ? ' today' : '')}>
+      <div className="v5-d">
+        <b>{dayName(d)}</b>
+        <span>{hebDate(d)} · {greg(d)}{d === today ? ` · ${B.todayMark}` : ''}</span>
+      </div>
+      <div className="v5-evs">
+        {items.length ? items.map((it) => <BoardLine key={it.id} it={it} onOpen={onOpen} showSpec={showSpec} />)
+          : <div className="v5-none">{B.noEventsToday}</div>}
+      </div>
+    </div>
+  )
+}
+
+/** תפריט קטן שנפתח מכפתור: נסגר בבחירה, ב-Escape ובלחיצה מחוץ לו. */
+function useMenu() {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', out)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', key) }
+  }, [open])
+  return { open, setOpen, ref }
+}
+
+/** הלוח: שבוע (ברירת מחדל) או חודש עברי, דפדוף בתוך שנת הלימודים, סינון, הדפסה, ומקרא שקט. */
+export function StudentCalendar({ items, tabs, year, today, student, onOpen, duties }: {
   items: BoardItem[]; tabs: BoardTab[]; year: Year; today: string; student?: BoardData['student']; onOpen: (it: BoardItem) => void
-  /** מקרא והודעת "שימי לב" בתוך הלוח (ברירת מחדל). בדף הבית הם מוצגים מתחת לפס 7 הימים, ולכן שם: false */
-  footer?: boolean
+  /** מספר החובות הפתוחות (חסר או 0 = "אין חובות פתוחות") */
+  duties?: number
 }) {
   const [tab, setTab] = useState('all')
   const [view, setView] = useState<View>('week')
   const [anchor, setAnchor] = useState(() => clampToYear(today, year))
+  const [printing, setPrinting] = useState<{ mode: PrintMode; view: View; anchor: string } | null>(null)
+  const filter = useMenu()
+  const print = useMenu()
+  const panelId = useId()
   const shown = items.filter((i) => inTab(i, tab))
   const days = viewDays(view, anchor)
   const [from, to] = viewRange(view, anchor)
-  const month = parse(anchor).getMonth()
-  const title = view === 'week' ? <HPeriod from={from} to={to} /> : <HPeriod from={anchor} to={anchor} month />
+  const hebMonth = hebParts(anchor).month
+  const showSpec = tab === 'all'
+  const maxChips = printing?.mode === 'month' ? Infinity : MAX_CHIPS
+  const tabLabel = tabs.find((x) => x.key === tab)?.label ?? tabs[0]?.label
+  const hebTitle = view === 'week' ? hebRange(from, to) : hebMonthTitle(from)
+  const gregTitle = view === 'week' ? gregRange(from, to) : gregMonths(from, to)
+  const dayLabel = (d: string) => `${dayName(d)} ${short(d)}`
   const printDate = `${hebDate(today, true)} (${gregFull(today)})`
-  const tabLabel = tabs.find((x) => x.key === tab)?.label
-  const inYear = (d: string) => d >= year.start && d <= year.end
-  const dayLabel = (d: string) => `${WEEKDAYS[parse(d).getDay()]} ${short(d)}`
-  // לשוניות לפי תבנית WAI-ARIA (FIX72): לשונית אחת בסדר ה-Tab, חצים מעבירים ובוחרים. בימין-לשמאל חץ שמאלה הוא "הבאה".
+  const mode: PrintMode = printing?.mode ?? view
+  const periodText = mode === 'all' ? B.printAllPeriod(printDate) : `${hebTitle} ${gregTitle}`
+  const printTitle = mode === 'all' ? B.printTitleAll : mode === 'week' ? B.printTitleWeek(`${hebTitle} (${gregTitle})`) : B.printTitleMonth(`${hebTitle} (${gregTitle})`)
+  const titleRef = useRef(printTitle)
+  titleRef.current = printTitle
+
+  // הדפסה: מעבירים את הלוח לתצוגה המבוקשת, מדפיסים, וחוזרים למה שהוצג (גם אם החלון נסגר בלי להדפיס)
+  const startPrint = (m: PrintMode) => {
+    print.setOpen(false)
+    if (m === 'week') {
+      setView('week')
+      if (view === 'month') setAnchor(clampToYear(today, year))
+    } else if (m === 'month') setView('month')
+    setPrinting({ mode: m, view, anchor })
+  }
+  useEffect(() => {
+    if (!printing) return
+    const old = document.title
+    let finished = false
+    const done = () => {
+      if (finished) return
+      finished = true
+      document.title = old
+      setView(printing.view)
+      setAnchor(printing.anchor)
+      setPrinting(null)
+    }
+    const t = setTimeout(() => {
+      document.title = titleRef.current
+      window.addEventListener('afterprint', done, { once: true })
+      window.print()
+      done()
+    }, 0)
+    return () => { clearTimeout(t); window.removeEventListener('afterprint', done) }
+  }, [printing])
+
+  const weekHint = (d: string) => { const [a, b] = viewRange('week', d); return `${greg(a)}–${greg(b)}` }
+  const printItems: [PrintMode, string, string][] = [
+    ['week', view === 'week' ? B.printWeekShown : B.printWeekNow, weekHint(view === 'week' ? anchor : today)],
+    ['month', B.printMonth, hebMonthTitle(view === 'month' ? from : anchor)],
+    ['all', B.printAll, B.printAllHint],
+  ]
+  if (view === 'month') printItems.unshift(printItems.splice(1, 1)[0])
+
+  // שבוע/חודש כלשוניות לפי תבנית WAI-ARIA (FIX72): לשונית אחת בסדר ה-Tab, חצים מעבירים ובוחרים. בימין-לשמאל חץ שמאלה הוא "הבאה".
+  const viewTabs: [View, string][] = [['week', B.week], ['month', B.month]]
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const tabId = (key: string) => `board-tab-${key}`
-  const focusKey = tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key
-  const onTabKey = (e: KeyboardEvent, i: number) => {
+  const onViewKey = (e: KeyboardEvent, i: number) => {
     const step: Record<string, number> = { ArrowLeft: 1, ArrowRight: -1 }
-    const n = tabs.length
-    const j = e.key in step ? (i + step[e.key] + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
+    const j = e.key in step ? (i + step[e.key] + 2) % 2 : e.key === 'Home' ? 0 : e.key === 'End' ? 1 : -1
     if (j < 0) return
     e.preventDefault()
-    setTab(tabs[j].key)
-    tabRefs.current[tabs[j].key]?.focus()
+    setView(viewTabs[j][0])
+    tabRefs.current[viewTabs[j][0]]?.focus()
   }
+
+  const upcoming = [...shown.filter((i) => i.date >= today)].sort((a, b) => a.date.localeCompare(b.date) || byTime(a, b))
+  const upcomingDays = [...new Set(upcoming.map((i) => i.date))]
+
+  let body: ReactNode
+  if (view === 'week') {
+    const rest: string[] = []
+    const rows: ReactNode[] = []
+    for (const d of days) {
+      const list = onDay(shown, d)
+      if (list.length || d === today) rows.push(<DayRow key={d} d={d} today={today} items={list} onOpen={onOpen} showSpec={showSpec} />)
+      else rest.push(WEEKDAYS[parse(d).getDay()])
+    }
+    body = (
+      <div className="v5-list" data-testid="week">
+        {rows}
+        {rest.length > 0 && <div className="v5-rest"><b>{B.noEventsRest}</b><span>{rest.join(' · ')}</span></div>}
+      </div>
+    )
+  } else {
+    body = (
+      <div className="v5-month" data-testid="month">
+        <div className="v5-mh">{WEEKDAYS.map((w) => <div key={w}>{w}</div>)}</div>
+        <div className="v5-mg">
+          {days.map((d) => {
+            const list = onDay(shown, d)
+            const p = hebParts(d)
+            const more = list.length - maxChips
+            return (
+              <div key={d} data-date={d} role="group" aria-label={dayLabel(d)}
+                className={'v5-c' + (p.month !== hebMonth ? ' out' : '') + (isSat(d) ? ' sat' : '') + (d === today ? ' today' : '')}>
+                <div className="v5-n"><b>{hebDay(d)}{p.day === 1 ? ' ' + p.month : ''}</b><small>{parse(d).getDate()}.{parse(d).getMonth() + 1}</small></div>
+                {list.slice(0, maxChips).map((it) => <MonthChip key={it.id} it={it} onOpen={onOpen} />)}
+                {more > 0 && (
+                  <button className="v5-more" aria-label={B.moreEventsLabel(more, dayLabel(d))} onClick={() => { setAnchor(d); setView('week') }}><span dir="ltr">{B.moreEvents(more)}</span></button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <section className="stack-sm">
+    <section className={'v5 stack-sm' + (printing?.mode === 'all' ? ' v5-printing-all' : '')}>
       {student && (
         <div className="print-only print-header" data-testid="print-header">
           <h1>{student.name}</h1>
           <div>{B.printClass}: {student.home_class ?? ''}{student.specializations.length > 0 && <> · {B.printSpecs}: {student.specializations.join(', ')}</>}</div>
-          <div>{B.printPeriod}: {title}{tab !== 'all' && tabLabel ? ` · ${B.printTab}: ${tabLabel}` : ''} · {B.printedOn(printDate)}</div>
+          <div>{B.printPeriod}: {periodText}{tab !== 'all' && tabLabel ? ` · ${B.printTab}: ${tabLabel}` : ''} · {B.printedOn(printDate)}</div>
         </div>
       )}
-      <div className="row spread no-print">
-        <div className="row wrap" role="tablist" aria-label={B.tabsLabel}>
-          {tabs.map((x, i) => (
-            <button key={x.key} role="tab" id={tabId(x.key)} aria-selected={tab === x.key} aria-controls="board-panel"
-              tabIndex={focusKey === x.key ? 0 : -1} ref={(el) => { tabRefs.current[x.key] = el }} onKeyDown={(e) => onTabKey(e, i)}
-              className={'btn sm' + (tab === x.key ? ' mark' : '')} onClick={() => setTab(x.key)}>{x.label}</button>
-          ))}
-        </div>
-        <div className="row">
-          <button className="btn sm" disabled={!canPrev(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, -1, year))}>{B.prev}</button>
-          <b style={{ minWidth: 150, textAlign: 'center' }} data-testid="period" aria-live="polite">{title}</b>
-          <button className="btn sm" disabled={!canNext(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, 1, year))}>{B.next}</button>
-          <Seg value={view} onChange={setView} options={[['week', B.week], ['month', B.month]]} />
-          <button className="btn sm" onClick={() => window.print()}><Icon name="print" /> {B.print}</button>
-        </div>
-      </div>
-      <div className="board-wrap">
-      <div role="tabpanel" id="board-panel" aria-labelledby={tabId(tab)}>
-      {view === 'week' ? (
-        <div className="week" data-testid="week" style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
-          {days.map((d) => <div key={'h' + d} className="dh"><b>{WEEKDAYS[parse(d).getDay()]}</b><span className="num"><HDate d={d} /></span></div>)}
-          {days.map((d) => (
-            <div key={d} data-date={d} role="group" aria-label={dayLabel(d)} className={'day' + (d === today ? ' today' : '') + (isSat(d) ? ' holiday' : '') + (inYear(d) ? '' : ' out')} style={{ minHeight: 220 }}>
-              {onDay(shown, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} full showSpec={tab === 'all'} />)}
+      <div className="v5-sheet">
+        <div className="v5-bar no-print">
+          <div className="v5-tabs" role="tablist" aria-label={B.viewLabel}>
+            {viewTabs.map(([v, l], i) => (
+              <button key={v} role="tab" id={`${panelId}-${v}`} aria-selected={view === v} aria-controls="board-panel" tabIndex={view === v ? 0 : -1}
+                ref={(el) => { tabRefs.current[v] = el }} onKeyDown={(e) => onViewKey(e, i)} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{l}</button>
+            ))}
+          </div>
+          <div className="v5-rng">
+            <button className="v5-ar" aria-label={B.prev} disabled={!canPrev(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, -1, year))}>›</button>
+            <div className="v5-t" data-testid="period" aria-live="polite">
+              <span className="v5-t-main">{hebTitle}</span>{' '}<small>{gregTitle}</small>
             </div>
-          ))}
-        </div>
-      ) : (
-        <div className="month" data-testid="month">
-          {WD_SHORT.map((w) => <div key={w} className="mh">{w}</div>)}
-          {days.map((d) => (
-            <div key={d} data-date={d} role="group" aria-label={dayLabel(d)} className={'md' + (parse(d).getMonth() !== month ? ' out' : '') + (isSat(d) ? ' sat' : '')}>
-              <div className="dn"><span>{hebDay(d)} <small className="greg">{parse(d).getDate()}</small></span></div>
-              {onDay(shown, d).map((it) => <BoardChip key={it.id} it={it} onOpen={onOpen} showSpec={tab === 'all'} />)}
+            <button className="v5-ar" aria-label={B.next} disabled={!canNext(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, 1, year))}>‹</button>
+            <button className="v5-today" onClick={() => setAnchor(clampToYear(today, year))}>{B.today}</button>
+          </div>
+          <div className="v5-acts">
+            <div className="v5-menu-wrap" ref={filter.ref}>
+              <button className="v5-act" aria-haspopup="menu" aria-expanded={filter.open} onClick={() => filter.setOpen(!filter.open)}>
+                {B.filterLabel}: {tabLabel} <span aria-hidden="true">▾</span>
+              </button>
+              {filter.open && (
+                <div className="v5-menu" role="menu" aria-label={B.filterMenu}>
+                  {tabs.map((x) => (
+                    <button key={x.key} role="menuitemradio" aria-checked={tab === x.key} className={tab === x.key ? 'hl' : ''}
+                      onClick={() => { setTab(x.key); filter.setOpen(false) }}>{x.label}</button>
+                  ))}
+                </div>
+              )}
             </div>
-          ))}
+            <div className="v5-menu-wrap" ref={print.ref}>
+              <button className="v5-act" aria-haspopup="menu" aria-expanded={print.open} onClick={() => print.setOpen(!print.open)}>
+                <Icon name="print" /> {B.print} <span aria-hidden="true">▾</span>
+              </button>
+              {print.open && (
+                <div className="v5-menu v5-print-menu" role="menu" aria-label={B.printMenu}>
+                  {printItems.map(([m, label, hint], i) => (
+                    <button key={m} role="menuitem" className={i === 0 ? 'hl' : ''} data-print={m} onClick={() => startPrint(m)}>
+                      <span>{label}</span><small>{hint}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      )}
+        <div role="tabpanel" id="board-panel" aria-labelledby={`${panelId}-${view}`} className="v5-panel">{body}</div>
+        {printing?.mode === 'all' && (
+          <div className="print-only v5-all" data-testid="print-all">
+            {upcomingDays.length ? upcomingDays.map((d) => <DayRow key={d} d={d} today={today} items={onDay(upcoming, d)} onOpen={onOpen} showSpec={showSpec} />)
+              : <p>{B.printAllEmpty}</p>}
+          </div>
+        )}
       </div>
-      {footer && <NotFinal />}
-      </div>
-      {footer && <Legend />}
+      <BoardFooter duties={duties} />
     </section>
+  )
+}
+
+/** תחתית שקטה: מקרא של מרקרים, "הלוח עוד בתנועה" על מרקר צהוב בהיר, ושורת החובות הפתוחות. */
+export function BoardFooter({ duties }: { duties?: number }) {
+  return (
+    <div className="v5-foot">
+      <Legend />
+      <NotFinal />
+      <span className="v5-duties" data-testid="duties-line">
+        {duties ? <Link to="/me/makeups" className="d-link">{B.duties(duties)}</Link> : B.noDuties}
+      </span>
+    </div>
   )
 }
 
 /** "שימי לב": הלוח עוד בתנועה. */
 export function NotFinal() {
-  return (
-    <aside className="card not-final" data-testid="not-final" aria-label={B.notFinalTitle}>
-      <b>{B.notFinalTitle}:</b> {B.notFinal}
-    </aside>
-  )
+  return <mark className="v5-note" data-testid="not-final" aria-label={B.notFinalTitle}>{B.notFinalShort}</mark>
 }
 
-/** מקרא: סמל ושם לכל סוג (קריא גם בשחור-לבן), ומועד השלמה כללי בעדינות. */
+/** מקרא: מדגמי מרקר קטנים בשורה אחת. */
 export function Legend() {
+  const items: [string, string][] = [['exam', B.legendExam], ['mine', B.legendMine], ['sub', B.legendSub], ['act', B.legendAct], ['gen', B.legendGen]]
   return (
-    <div className="legend" role="group" aria-label={B.legendTitle} data-testid="legend">
-      {Object.entries(EV_TYPES).map(([k, v]) => (
-        <span key={k}><span className="tag lg-tag" data-type={k}><Icon name={typeIcon(k)} /> {v.label}</span></span>
-      ))}
-      <span><span className="tag lg-tag" data-lg="holiday"><Icon name="holiday" /> {B.legend.holiday}</span></span>
-      <span><span className="tag lg-tag" data-kind="makeup_mine"><Icon name="makeup" /> {B.legend.makeupMine}</span></span>
-      <span><span className="slot-chip soft lg-tag"><Icon name="makeup" /> {B.legend.makeupGeneral}</span></span>
-      <span><span className="tag mark small-tag" data-tag="new">{B.tagNew}</span> {B.legend.isNew}</span>
-      <span><span className="tag small-tag" data-tag="moved">{B.tagMoved}</span> {B.legend.moved}</span>
+    <div className="v5-legend" role="group" aria-label={B.legendTitle} data-testid="legend">
+      {items.map(([k, l]) => <span key={k} className="v5-lg"><i className={'v5-sw mkr-' + k} aria-hidden="true" />{l}</span>)}
     </div>
   )
 }

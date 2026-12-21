@@ -1,6 +1,6 @@
-// הלוח של התלמידה (S1 #149): לוגיקה בלי תצוגה – לשוניות, טווח התצוגה, דפדוף בתוך שנת הלימודים ופס 7 הימים.
+// הלוח של התלמידה (S1 #149, V5): לוגיקה בלי תצוגה – לשוניות, טווח התצוגה (שבוע או חודש עברי) ודפדוף בתוך שנת הלימודים.
 import type { components } from '../../generated/api-schema'
-import { addDays, iso, monthStart, parse, weekStart } from '../../dates'
+import { addDays, hebParts, MONTHS, parse, weekStart } from '../../dates'
 import { typeIcon } from '../../ui'
 
 export type BoardItem = components['schemas']['BoardItemOut']
@@ -15,29 +15,43 @@ export const inTab = (it: BoardItem, tab: string) => tab === 'all' || !it.tab ||
 export const byTime = (a: BoardItem, b: BoardItem) => (a.time || '').localeCompare(b.time || '')
 export const onDay = (items: BoardItem[], d: string) => items.filter((i) => i.date === d).sort(byTime)
 
-/** הסמל של כל סוג פריט (עסקי §5.2.2). */
+/** הסמל של כל סוג פריט (בחלונית הפרטים). */
 export const itemIcon = (it: BoardItem) =>
   it.kind === 'holiday' ? 'holiday' : it.kind.startsWith('makeup') ? 'makeup' : typeIcon(it.type)
 
-/** 7 הימים הקרובים, מהיום, גם כשהם עוברים לשבוע הבא. כל המסגרות – בלי סינון לפי לשונית. */
-export const nextSevenDays = (today: string) => Array.from({ length: 7 }, (_, i) => addDays(today, i))
-
-const monthEnd = (s: string) => {
-  const d = parse(monthStart(s))
-  d.setMonth(d.getMonth() + 1, 0)
-  return iso(d)
+/** סוג הסימון (צבע המרקר) של פריט: מבחן, ההשלמה שלי, הגשה ופרויקט, טיול ופעילות, מועד השלמה כללי (קו מקווקו), חג. */
+export type Mark = 'exam' | 'mine' | 'sub' | 'act' | 'gen' | 'hol'
+export function markOf(it: BoardItem): Mark {
+  if (it.kind === 'holiday') return 'hol'
+  if (it.kind === 'makeup_general') return 'gen'
+  if (it.kind === 'makeup_mine') return 'mine'
+  if (it.type === 'submission' || it.type === 'project') return 'sub'
+  if (it.type === 'trip' || it.type === 'activity') return 'act'
+  return 'exam'
 }
 
-/** הימים שמוצגים: שבוע מיום ראשון, או 6 שורות של חודש (מיום ראשון שלפני ה-1 בחודש). */
+/** החודש העברי של תאריך: היום הראשון והאחרון שלו (התאריך העברי רק מהעזרים ב-dates.ts). */
+export function hebMonthRange(s: string): [string, string] {
+  const p = hebParts(s)
+  const first = addDays(s, 1 - p.day)
+  let last = s
+  while (hebParts(addDays(last, 1)).month === p.month) last = addDays(last, 1)
+  return [first, last]
+}
+
+/** הימים שמוצגים: שבוע מיום ראשון, או שורות שלמות של החודש העברי (מיום ראשון שלפני היום הראשון ועד שבת שאחרי האחרון). */
 export function viewDays(view: View, anchor: string): string[] {
-  const start = view === 'week' ? weekStart(anchor) : weekStart(monthStart(anchor))
-  return Array.from({ length: view === 'week' ? 7 : 42 }, (_, i) => addDays(start, i))
+  if (view === 'week') return Array.from({ length: 7 }, (_, i) => addDays(weekStart(anchor), i))
+  const [first, last] = hebMonthRange(anchor)
+  const start = weekStart(first)
+  const span = Math.round((parse(last).getTime() - parse(start).getTime()) / 864e5) + 1
+  return Array.from({ length: Math.ceil(span / 7) * 7 }, (_, i) => addDays(start, i))
 }
 
-/** הטווח שהתצוגה מכסה בפועל (בחודש: מה-1 עד סוף החודש). */
+/** הטווח שהתצוגה מכסה בפועל (בחודש: מהיום הראשון של החודש העברי ועד האחרון). */
 export function viewRange(view: View, anchor: string): [string, string] {
   if (view === 'week') return [weekStart(anchor), addDays(weekStart(anchor), 6)]
-  return [monthStart(anchor), monthEnd(anchor)]
+  return hebMonthRange(anchor)
 }
 
 export const clampToYear = (d: string, y: Year) => (d < y.start ? y.start : d > y.end ? y.end : d)
@@ -48,7 +62,28 @@ export const canNext = (view: View, anchor: string, y: Year) => viewRange(view, 
 
 export function move(view: View, anchor: string, n: number, y: Year): string {
   if (view === 'week') return clampToYear(addDays(anchor, 7 * n), y)
-  const d = parse(monthStart(anchor))
-  d.setMonth(d.getMonth() + n, 1)
-  return clampToYear(iso(d), y)
+  let d = anchor
+  for (let i = 0; i < Math.abs(n); i++) {
+    const [first, last] = hebMonthRange(d)
+    d = n > 0 ? addDays(last, 1) : addDays(first, -1)
+  }
+  return clampToYear(d, y)
+}
+
+/** הטווח הלועזי לכותרת שבוע: "20–26 בדצמבר 2026", או "28 בדצמבר 2026 – 3 בינואר 2027" כשהשבוע חוצה חודש. */
+export function gregRange(from: string, to: string): string {
+  const a = parse(from)
+  const b = parse(to)
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return `${a.getDate()}–${b.getDate()} ב${MONTHS[b.getMonth()]} ${b.getFullYear()}`
+  const one = (d: Date, year: boolean) => `${d.getDate()} ב${MONTHS[d.getMonth()]}${year ? ' ' + d.getFullYear() : ''}`
+  return `${one(a, a.getFullYear() !== b.getFullYear())} – ${one(b, true)}`
+}
+
+/** הטווח הלועזי של חודש עברי, לכותרת הקטנה: "דצמבר 2026 – ינואר 2027". */
+export function gregMonths(from: string, to: string): string {
+  const a = parse(from)
+  const b = parse(to)
+  const x = `${MONTHS[a.getMonth()]} ${a.getFullYear()}`
+  const y = `${MONTHS[b.getMonth()]} ${b.getFullYear()}`
+  return x === y ? x : `${x} – ${y}`
 }
