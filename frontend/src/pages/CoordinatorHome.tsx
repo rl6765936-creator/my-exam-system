@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, del, post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, dayName, dueLabel, greg, hebDay, todayIso } from '../dates'
+import { dateTime, dayName, dueLabel, hebDay, todayIso } from '../dates'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { EV_TYPES, Empty, Icon, LoadBar, Loading, Phone, ReasonBox, typeIcon, useAct, useOnce } from '../ui'
 import { HandledButton } from '../components/HandledButton'
-import { Chip, StaffHead, StatTiles } from '../components/StaffUI'
+import { Chip, StaffHead } from '../components/StaffUI'
 import { EligibilityTable, type EligibilityRow } from '../components/EligibilityTable'
 
 type Action = {
@@ -53,38 +53,21 @@ export default function CoordinatorHome() {
   const { me, firstInYear, schoolYearName } = useAuth()
   const { data, error, reload } = useApi<Home>('/home/coordinator', { every: 120000 })
   const s = me?.settings || {}
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(s.collapsed || {})
   const [full, setFull] = useState(false)
   if (!data) return <Loading error={error} />
   const urgentCount = data.actions.filter(isUrgent).length
   const upcoming = data.board.days.flatMap((d) => d.events.map((e) => ({ d: d.date, e })))
   const noSpec = me && me.specializations.length === 0 && !me.perms.includes('kodesh') && me.subjects.length === 0
 
-  const Z = ({ n, title, extra, id, children }: { n: number; title: string; extra?: React.ReactNode; id: string; children: React.ReactNode }) => (
-    <section className="zone">
-      <div className="zone-head">
-        <span className="idx">{n}</span>
-        <h2 className="grow">{title}</h2>
-        {extra}
-        {n >= 3 && (
-          <button className="btn sm ghost" onClick={() => setCollapsed({ ...collapsed, [id]: !collapsed[id] })}>
-            {collapsed[id] ? T.coordinatorHome.expand : T.coordinatorHome.collapse}
-          </button>
-        )}
-      </div>
-      {!collapsed[id] && <div className="zone-body">{children}</div>}
-    </section>
-  )
-
   const CH = T.coordinatorHome
   const pendingN = data.actions.length
-  const share = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
-  const rows = data.actions.slice(0, 6)
+  const rows = data.actions.slice(0, 4)
   return (
     <div className="st-home">
       {firstInYear && <div className="banner"><Icon name="holiday" /> {CH.newYear(schoolYearName)} <Link to="/coordinator/settings">{T.coordinatorSetup.yearReminder}</Link></div>}
       {noSpec && <div className="note">{CH.noSpec}</div>}
 
+      <div className="st-hero">
       <StaffHead title={CH.welcome(me?.full_name?.split(' ')[0])}
         sub={<><HDate d={todayIso()} long /> · {pendingN
           ? <>{CH.waitingPrefix} <b className="num">{pendingN}</b> {CH.waitingItems}{urgentCount ? <>{CH.waitingOfThem} <b className="num">{urgentCount}</b> {CH.waitingUrgent}</> : null}.</>
@@ -92,63 +75,70 @@ export default function CoordinatorHome() {
         <Link className="st-btn st-btn-yellow" to="/events/new">{CH.quickNewEvent}</Link>
         <Link className="st-btn" to="/board">{CH.quickBoard}</Link>
       </StaffHead>
+      </div>
 
-      <StatTiles tiles={[
-        { key: 'pending', value: pendingN, label: CH.tiles.pending, pct: Math.min(100, pendingN * 10), color: 'var(--d-yellow)' },
-        { key: 'urgent', value: urgentCount, label: CH.tiles.urgent, pct: share(urgentCount, pendingN), color: 'var(--d-red)' },
-        { key: 'upcoming', value: upcoming.length, label: CH.tiles.upcoming, pct: Math.min(100, upcoming.length * 10), to: '/board' },
-        { key: 'updates', value: data.info.length, label: CH.tiles.updates, pct: Math.min(100, data.info.length * 10), color: 'var(--st-dot-green)' },
-      ]} />
+      <div className="st-stc3">
+        <div className="st-stc st-stc-yellow" data-testid="tile-pending"><span className="st-stc-ic"><Icon name="list" /></span><div><b className="st-num">{pendingN}</b><span>{CH.tiles.pending}</span></div></div>
+        <div className="st-stc st-stc-red" data-testid="tile-urgent"><span className="st-stc-ic"><Icon name="exception" /></span><div><b className="st-num">{urgentCount}</b><span>{CH.tiles.urgent}</span></div></div>
+        <Link to="/board" className="st-stc st-stc-blue" data-testid="tile-upcoming"><span className="st-stc-ic"><Icon name="exam" /></span><div><b className="st-num">{upcoming.length}</b><span>{CH.tiles.upcoming}</span></div></Link>
+      </div>
 
-      <section aria-labelledby="st-home-actions">
+      <div className="st-home-cols">
+      <section className="st-calm" aria-labelledby="st-home-actions">
         <h2 className="st-section-h" id="st-home-actions">{CH.actionsTitle}
-          {pendingN > 0 && <button type="button" className="st-link" onClick={() => setFull(!full)}>{full ? CH.hideAllActions : CH.openAllActions}</button>}
+          {pendingN > 0 && full && <button type="button" className="st-link" onClick={() => setFull(false)}>{CH.hideAllActions}</button>}
         </h2>
         {data.unavailable ? <Empty>{CH.unavailable}</Empty>
           : !pendingN ? <div className="st-empty"><span className="st-empty-title">{CH.nothingWaiting}</span>{CH.noTasks}</div>
           : full ? <ActionList groups={data.groups} sort={s.sort || 'urgency'} reload={reload} />
           : (
-            <table className="st-table">
-              <thead><tr><th>{CH.cols.request}</th><th>{CH.cols.type}</th><th>{CH.cols.due}</th><th /></tr></thead>
-              <tbody>
-                {rows.map((a) => {
-                  const due = dueLabel(a.due_at)
-                  const hot = isUrgent(a)
-                  return (
-                    <tr key={a.type + a.id} className={'st-click' + (hot ? ' st-hot' : '')} onClick={() => setFull(true)}>
-                      <td><b>{a.title}</b>{a.subtitle && <div className="st-sub">{a.subtitle}</div>}</td>
-                      <td><Chip>{TYPE_LABEL[a.type] || a.type}</Chip></td>
-                      <td>{hot ? <Chip tone="red">{CH.urgent}</Chip> : due ? <span className="st-sub">{due.text}</span> : null}</td>
-                      <td className="st-cell-actions" onClick={(e) => e.stopPropagation()}>
-                        {a.link ? <Link className="st-link" to={a.link}>{CH.details}</Link> : <button type="button" className="st-link" onClick={() => setFull(true)}>{CH.details}</button>}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <ul className="st-quiet">
+              {rows.map((a, i) => {
+                const hot = isUrgent(a)
+                const who = (a.title.includes(':') ? a.title.split(':')[1] : a.title).trim()
+                return (
+                  <li key={a.type + a.id} className={'st-quiet-row st-click' + (hot ? ' st-hot' : '')} onClick={() => setFull(true)}>
+                    <span className={'st-av st-av-' + (i % 4)} aria-hidden="true">{who.charAt(0)}</span>
+                    <div className="st-quiet-main">
+                      <b>{a.title}</b>
+                      <span className="st-sub">{TYPE_LABEL[a.type] || a.type}{a.subtitle ? ` · ${a.subtitle}` : ''}</span>
+                    </div>
+                    <div className="st-quiet-side" onClick={(e) => e.stopPropagation()}>
+                      {hot ? <Chip tone="red">{CH.urgent}</Chip> : null}
+                      {a.link ? <Link className={'st-btn st-btn-sm' + (hot ? ' st-btn-primary' : '')} to={a.link}>{CH.open}</Link> : <button type="button" className={'st-btn st-btn-sm' + (hot ? ' st-btn-primary' : '')} onClick={() => setFull(true)}>{CH.open}</button>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
           )}
-        {!full && pendingN > rows.length && <button type="button" className="st-link" style={{ marginTop: 10 }} onClick={() => setFull(true)}>{CH.showAll(pendingN)}</button>}
+        {!full && pendingN > 0 && <button type="button" className="st-link st-all" onClick={() => setFull(true)}>{pendingN > rows.length ? CH.showAll(pendingN) : CH.openAllActions}</button>}
       </section>
 
-      <div className="st-two st-section">
-        <section aria-labelledby="st-home-upc">
-          <h2 className="st-section-h" id="st-home-upc">{CH.upcomingTitle}</h2>
-          {!upcoming.length && <div className="st-sub">{CH.noUpcoming}</div>}
-          <table className="st-table">
-            <tbody>
-              {upcoming.slice(0, 5).map(({ d, e }) => (
-                <tr key={e.id}>
-                  <td className="st-num"><b>{hebDay(d)}</b> <span className="st-sub">{greg(d)}</span></td>
-                  <td><Link to={`/events/${e.id}`}>{e.title}</Link><div className="st-sub">{dayName(d)} · {e.time} · {e.group}</div></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {upcoming.length > 0 && <Link to="/board" className="st-link" style={{ display: 'inline-block', marginTop: 10 }}>{CH.toFullBoard}</Link>}
-        </section>
-        <section aria-labelledby="st-home-counters">
-          <h2 className="st-section-h" id="st-home-counters">{CH.countersTitle}</h2>
+      <aside className="st-week" aria-labelledby="st-home-upc">
+        <h2 className="st-section-h" id="st-home-upc">{CH.upcomingTitle}</h2>
+        {!upcoming.length && <div className="st-sub">{CH.noUpcoming}</div>}
+        <ul className="st-quiet">
+          {upcoming.slice(0, 3).map(({ d, e }) => (
+            <li key={e.id} className="st-week-row" style={{ ['--c' as string]: e.color || EV_TYPES[e.type]?.color || 'var(--d-blue)' }}>
+              <i className="st-week-bar" />
+              <div><Link to={`/events/${e.id}`}>{e.title}</Link><div className="st-sub">{dayName(d)} {hebDay(d)} · {e.time}</div></div>
+            </li>
+          ))}
+        </ul>
+        {upcoming.length > 0 && <Link to="/board" className="st-link st-all">{CH.toFullBoard}</Link>}
+      </aside>
+      </div>
+
+      <div className="st-more-list st-more-bars">
+        <More title={CH.infoTitle} count={data.info.length}>
+          <InfoZone data={data} reload={reload} />
+        </More>
+        <More title={CH.sentTitle} count={data.sent.length}>
+          {!data.sent.length && <Empty>{CH.noSent}</Empty>}
+          {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
+        </More>
+        <More title={CH.countersTitle}>
           <table className="st-table">
             <tbody>
               {data.counters.map((c) => (
@@ -156,20 +146,20 @@ export default function CoordinatorHome() {
               ))}
             </tbody>
           </table>
-          <div className={'st-notice st-section' + (urgentCount ? ' st-notice-red' : ' st-notice-green')}>
-            <b>{urgentCount ? CH.statusUrgent(urgentCount) : CH.statusOk}</b> {urgentCount ? CH.statusUrgentHint : CH.statusOkHint}
-          </div>
-        </section>
-      </div>
-
-      <div className="st-two st-section" style={{ alignItems: 'start' }}>
-        <InfoZone data={data} reload={reload} />
-        <Z n={3} id="sent" title={CH.sentTitle}>
-          {!data.sent.length && <Empty>{CH.noSent}</Empty>}
-          {data.sent.map((r) => <SentRow key={r.id} r={r} reload={reload} />)}
-        </Z>
+          <p className="st-sub"><b>{urgentCount ? CH.statusUrgent(urgentCount) : CH.statusOk}</b> {urgentCount ? CH.statusUrgentHint : CH.statusOkHint}</p>
+        </More>
       </div>
     </div>
+  )
+}
+
+/** אזור משני סגור כברירת מחדל: שורה אחת שקטה עם מונה, נפתחת ל"עוד" */
+function More({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+  return (
+    <details className="st-more">
+      <summary><span>{title}</span>{count !== undefined && <span className="st-more-n num">{count}</span>}</summary>
+      <div className="st-more-body">{children}</div>
+    </details>
   )
 }
 
@@ -311,15 +301,11 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
   const rest = data.info.filter((n) => !INFO_GROUP.some(([, , f]) => f(n.kind)))
   const all = [...groups, ['other', T.coordinatorHome.infoOther, rest] as const].filter((g) => g[2].length)
   return (
-    <section className="zone">
-      <div className="zone-head">
-        <span className="idx">2</span>
-        <h2 className="grow">{T.coordinatorHome.infoTitle}</h2>
-        {data.info.length > 0 && (
-          <button className="btn sm" onClick={async () => { await act(() => post('/notifications/read-all')); reload() }}>{T.coordinatorHome.readAll}</button>
-        )}
-      </div>
-      <div className="zone-body">
+    <div>
+      {data.info.length > 0 && (
+        <div style={{ marginBottom: 10 }}><button className="btn sm" onClick={async () => { await act(() => post('/notifications/read-all')); reload() }}>{T.coordinatorHome.readAll}</button></div>
+      )}
+      <div>
         {data.info.length > 0 ? (
           <p className="muted" style={{ marginTop: 0 }}>
             <span className="hl">{T.coordinatorHome.updatesCount(data.info.length)}</span> {data.info_since ? T.coordinatorHome.since(dateTime(data.info_since)) : T.coordinatorHome.sinceFirst}
@@ -352,7 +338,7 @@ function InfoZone({ data, reload }: { data: Home; reload: () => void }) {
           </div>
         )}
       </div>
-    </section>
+    </div>
   )
 }
 
