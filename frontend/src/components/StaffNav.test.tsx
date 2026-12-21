@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // מעטפת הצוות (013): כל תפקיד רואה את התפריט שלו, וכל קישור בו פתוח לתפקיד בטבלת ההרשאות.
-import { cleanup, render } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { canAccess } from '../access'
 import { hasRole, type Me } from '../auth'
 import { T } from '../texts'
-import StaffNav from './StaffNav'
+import StaffNav, { activeNavTo } from './StaffNav'
 
 afterEach(cleanup)
 
@@ -72,5 +72,28 @@ describe('תפריט הצוות לפי תפקיד', () => {
       expect(hrefs.filter((h) => h === '/quiz-records')).toHaveLength(1)
       cleanup()
     }
+  })
+
+  it('ההדגשה הפעילה רק של הפריט הנכון: /admin/settings לא מדליק גם את /admin; תת-דף שייך לנושא שלו', () => {
+    expect(activeNavTo('/admin/settings')).toBe('/admin/settings')
+    expect(activeNavTo('/admin')).toBe('/admin')
+    expect(activeNavTo('/approvals/5')).toBe('/approvals')
+    expect(activeNavTo('/events/7')).toBeUndefined()
+  })
+
+  it('לחיצה על הפריט הפעיל בסרגל מחזירה למסך הראשי של הנושא ומאפסת מצב (state.reset)', () => {
+    const me = user(['secretary', 'super_role'])
+    let seen: { search: string; state: any } = { search: '', state: null }
+    const Spy = () => { const l = useLocation(); seen = { search: l.search, state: l.state }; return null }
+    render(
+      <MemoryRouter initialEntries={['/admin?tab=x']}>
+        <StaffNav has={(...r) => hasRole(me, ...r)} />
+        <Routes><Route path="*" element={<Spy />} /></Routes>
+      </MemoryRouter>,
+    )
+    expect(seen.search).toBe('?tab=x')
+    fireEvent.click(screen.getByText(T.nav.admin.users))
+    expect(seen.search).toBe('')
+    expect(typeof seen.state?.reset).toBe('number')
   })
 })

@@ -1100,7 +1100,7 @@ export const T = {
     countersTitle: 'תמונת מצב',
     noTasks: 'אין כרגע משימות שמחכות לך',
     // לוח המחוונים במסך הבית
-    welcome: (name?: string) => (name ? `ברוכה הבאה, ${name}` : 'ברוכה הבאה'),
+    welcome: (name?: string) => (name ? `שלום המורה ${name}` : 'שלום המורה'),
     waitingPrefix: 'מחכים לטיפולך',
     waitingItems: 'פריטים',
     waitingOfThem: ', מתוכם',

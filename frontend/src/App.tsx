@@ -81,6 +81,13 @@ function LoadFailed({ message }: { message: string }) {
   )
 }
 
+/** מרכיבה מחדש את המסך לפי הנתיב (לא לפי query של לשוניות) ולפי state.reset שלחיצה בסרגל הצד מוסיפה: חזרה נקייה למסך הראשי של הנושא */
+function KeyedRoutes({ children }: { children: React.ReactNode }) {
+  const loc = useLocation()
+  const reset = (loc.state as { reset?: number } | null)?.reset ?? ''
+  return <Routes key={loc.pathname + '|' + reset}>{children}</Routes>
+}
+
 export default function App() {
   const { me, loading, loadError } = useAuth()
   const rest = useRestDay()
@@ -100,7 +107,7 @@ export default function App() {
         <ChangePassword />
       ) : (
         <Shell>
-          <Routes>
+          <KeyedRoutes>
             <Route path="/" element={<Landing />} />
             {/* תלמידה. ההרשאות לכל מסך: ROUTE_ROLES ב-access.tsx */}
             <Route path="/me" element={<RequireRole pattern="/me"><StudentHome /></RequireRole>} />
@@ -142,7 +149,7 @@ export default function App() {
             <Route path="/approvals/:id" element={<RequireRole pattern="/approvals/:id"><ApprovalPage /></RequireRole>} />
             <Route path="/super/requests" element={<RequireRole pattern="/super/requests"><SuperRequests /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          </KeyedRoutes>
         </Shell>
       )}
     </ToastProvider>
