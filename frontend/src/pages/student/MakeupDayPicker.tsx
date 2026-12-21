@@ -6,6 +6,8 @@ import { dayName, gregFull, hebDate } from '../../dates'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Empty, Field, Loading, Modal, useAct, useToast } from '../../ui'
+import { emptyForm, formPayload, formValid, kindOf, PostponeFields } from './PostponeFields'
+import { RequestSentModal } from './RequestSentModal'
 import type { DutyCard } from './StudentMakeups'
 import '../../design-makeup-picker.css'
 
@@ -17,13 +19,13 @@ type SlotOption = { id: number; date: string; time: string; full: boolean; curre
 export const onBehalfApi = (dutyId: number) => ({
   slots: `/makeup-requests/duties/${dutyId}/slots`, request: `/makeup-requests/duties/${dutyId}/request`,
 })
-type SecretarySlots = { slots: SlotOption[]; reasons: string[]; other_reason: string }
+type SecretarySlots = { slots: SlotOption[]; reasons: string[]; other_reason: string; detail_kinds?: Record<string, string> }
 
 /** בחירת יום (ובבקשה חדשה גם סיבה). יום מלא מוצג ולא ניתן לבחירה.
  * `api` – המזכירות בשם תלמידה: הימים והסיבות מגיעים מהשרת (onBehalfApi), ורק בקשה חדשה. */
-export function DayDialog({ card, mode, reasons, other, api, onClose }: {
+export function DayDialog({ card, mode, reasons, other, detailKinds, api, onClose }: {
   card: Pick<DutyCard, 'id' | 'subject' | 'next_action' | 'needs_approval'>; mode: 'request' | 'pick'
-  reasons?: string[]; other?: string; api?: { slots: string; request: string }; onClose: () => void
+  reasons?: string[]; other?: string; detailKinds?: Record<string, string>; api?: { slots: string; request: string }; onClose: () => void
 }) {
   const act = useAct()
   const toast = useToast()
@@ -35,18 +37,27 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
   const [slot, setSlot] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [text, setText] = useState('')
+  // פרטים לפי עילה והערה: אותם שדות ואותו אימות כמו בבקשת דחייה (PostponeFields); סוג הפרטים מהשרת
+  const [form, setForm] = useState(emptyForm)
+  const [sent, setSent] = useState(false)
+  const kind = kindOf(reason, srv ? srv.detail_kinds : detailKinds)
   const changing = card.next_action === 'assigned'
-  const reasonOk = mode === 'pick' || (reason && reason !== otherReason) || text.trim()
+  const reasonOk = mode === 'pick' || (((reason && reason !== otherReason) || text.trim()) && formValid(kind, form))
   const send = async () => {
     if (slot == null) return
     if (mode === 'request') {
-      const r = await act(() => post<{ status: string }>(api ? api.request : `/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null }))
-      if (r) { toast(api ? (r.status === 'placed' ? M.onBehalfPlaced : M.onBehalfPending) : r.status === 'placed' ? M.sentPlaced : M.sentPending); onClose() }
+      const r = await act(() => post<{ status: string }>(api ? api.request : `/me/makeups/${card.id}/request`, { slot_id: slot, reason: reason || null, reason_text: text.trim() || null, ...formPayload(kind, form) }))
+      if (!r) return
+      // התלמידה שהבקשה שלה ממתינה לאישור: חלונית "הבקשה נשלחה" (היום עוד לא נקבע). שיבוץ מיידי והמזכירה: הודעה קצרה
+      if (!api && r.status !== 'placed') { setSent(true); return }
+      toast(api ? (r.status === 'placed' ? M.onBehalfPlaced : M.onBehalfPending) : M.sentPlaced)
+      onClose()
     } else {
       const r = await act(() => post<{ result: string }>(`/me/makeups/${card.id}/pick`, { slot_id: slot }))
       if (r) { toast(r.result === 'change_requested' ? M.changeSent : r.result === 'pending' ? M.sentPending : M.changed); onClose() }
     }
   }
+  if (sent) return <RequestSentModal title={M.sentTitle} body={M.sentBody} ok={M.sentOk} onClose={onClose} />
   return (
     <Modal className="d-mk-modal" title={mode === 'request' ? M.requestTitle(card.subject) : changing || card.next_action === 'pending' ? M.changeTitle(card.subject) : `${M.pick}: ${card.subject}`} onClose={onClose}>
       {!data ? <Loading error={res.error} /> : !data.length ? <Empty>{M.noDays}</Empty> : (
@@ -76,6 +87,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
                   <textarea className="d-field" value={text} onChange={(e) => setText(e.target.value)} aria-required />
                 </Field>
               )}
+              {(reason || text.trim()) && <div className="d-mk-more"><PostponeFields kind={kind} form={form} onChange={setForm} /></div>}
             </>
           )}
           {changing && card.needs_approval && <div className="d-note">{M.changeNeedsApproval}</div>}

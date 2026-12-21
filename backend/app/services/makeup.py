@@ -299,7 +299,8 @@ def makeups_on_day(db: Session, student_id: int, d: date, exclude_mr: int | None
     rows = (db.query(MakeupRequest).join(Debt, Debt.id == MakeupRequest.debt_id)
             .join(MakeupSlot, MakeupSlot.id == MakeupRequest.slot_id)
             .filter(Debt.student_id == student_id, MakeupSlot.date == d,
-                    MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_eligibility])).all())
+                    MakeupRequest.status.in_([MRStatus.placed, MRStatus.awaiting_eligibility,
+                                             MRStatus.approved_unpaid])).all())
     return [r for r in rows if r.id != exclude_mr]
 
 

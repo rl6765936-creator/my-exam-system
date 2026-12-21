@@ -29,19 +29,19 @@ export default function ForgotPassword() {
   return (
     <AuthLayout title={T.auth.forgotTitle}>
       {msg ? (
-        <div className="note" role="status">{msg}</div>
+        <div className="sa-auth-note sa-auth-note-ok" role="status">{msg}</div>
       ) : (
-        <form className="stack" onSubmit={submit}>
-          <div className="faint">{T.auth.forgotHint}</div>
+        <form onSubmit={submit}>
+          <p className="sa-auth-hint">{T.auth.forgotHint}</p>
           <Field label={T.auth.email}>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus />
           </Field>
-          {err && <div className="note bad" role="alert">{err}</div>}
-          <button className="btn primary big" disabled={busy || !email}>{T.auth.sendLink}</button>
+          {err && <div className="sa-auth-note sa-auth-note-red" role="alert">{err}</div>}
+          <button className="d-btn" disabled={busy || !email}>{T.auth.sendLink}</button>
         </form>
       )}
-      <div className="faint">{T.auth.studentForgot}</div>
-      <Link to="/">{T.auth.backToLogin}</Link>
+      <p className="sa-auth-hint">{T.auth.studentForgot}</p>
+      <div className="sa-auth-links"><Link to="/">{T.auth.backToLogin}</Link></div>
     </AuthLayout>
   )
 }

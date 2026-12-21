@@ -22,7 +22,7 @@ const renderCal = (view?: 'month') => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2027, 0, 14, 10))
   render(<StudentCalendar items={ITEMS} tabs={TABS} year={YEAR} today={TODAY} student={STUDENT} onOpen={() => {}} />)
-  if (view) fireEvent.click(screen.getByText('חודש'))
+  if (view) fireEvent.click(screen.getByRole('tab', { name: 'חודש' }))
 }
 
 describe('כותרת הדפסה', () => {
@@ -34,15 +34,16 @@ describe('כותרת הדפסה', () => {
     expect(t).toContain('אסתי כהן')
     expect(t).toContain('כיתה 1')
     expect(t).toContain('חינוך מיוחד, אנגלית')
-    expect(t).toContain('ב׳–ח׳ שבט 10.1–16.1')
+    expect(t).toContain('ב׳–ח׳ שבט 10–16 בינואר 2027')
     expect(t).toContain('הודפס ב-ו׳ שבט תשפ״ז (14.1.27)')
   })
 
   it('בחודש התקופה היא החודש, ובלשונית – שם הלשונית', () => {
     renderCal('month')
-    fireEvent.click(screen.getByRole('tab', { name: 'כיתה 1' }))
+    fireEvent.click(screen.getByRole('button', { name: /^הצגה:/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'כיתה 1' }))
     const t = screen.getByTestId('print-header').textContent!
-    expect(t).toContain('טבת–שבט תשפ״ז ינואר 2027')
+    expect(t).toContain('שבט תשפ״ז ינואר 2027 – פברואר 2027')
     expect(t).toContain('כיתה 1')
   })
 
@@ -58,7 +59,7 @@ describe('הודעה שכלום עוד לא סופי', () => {
   it('מופיעה בצד הלוח, ומודפסת איתו', () => {
     renderCal()
     const n = screen.getByTestId('not-final')
-    expect(n.textContent).toContain('עוד לא סופי')
+    expect(n.textContent).toContain('הלוח עוד בתנועה')
     expect(n.className).not.toContain('no-print')
   })
 })

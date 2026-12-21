@@ -143,15 +143,24 @@ describe('בקשת דחייה בחלונית המבחן', () => {
       const send = screen.getByRole('button', { name: X.send }) as HTMLButtonElement
       expect(screen.getByTestId('pp-illness')).toBeTruthy()
       expect(send.disabled).toBe(true)
-      fireEvent.change(screen.getByLabelText(X.illFrom), { target: { value: '2027-01-05' } })
+      fireEvent.change(screen.getByLabelText(X.illFrom), { target: { value: '2026-12-05' } })
       expect(send.disabled).toBe(false)
-      fireEvent.change(screen.getByLabelText(X.illTo), { target: { value: '2027-01-03' } })
+      fireEvent.change(screen.getByLabelText(X.illTo), { target: { value: '2026-12-03' } })
       expect(send.disabled).toBe(true)
-      fireEvent.change(screen.getByLabelText(X.illTo), { target: { value: '2027-01-07' } })
+      fireEvent.change(screen.getByLabelText(X.illTo), { target: { value: '2026-12-07' } })
       fireEvent.click(send)
       await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-      expect(body(fetchMock).details).toEqual({ from: '2027-01-05', to: '2027-01-07' })
+      expect(body(fetchMock).details).toEqual({ from: '2026-12-05', to: '2026-12-07' })
       expect(body(fetchMock).note).toBeUndefined()
+    })
+
+    it('מחלה: תאריך בעתיד חוסם את השליחה, והשדות מוגבלים להיום', () => {
+      open(['מחלה'])
+      fireEvent.click(screen.getByRole('button', { name: 'מחלה' }))
+      const from = screen.getByLabelText(X.illFrom) as HTMLInputElement
+      expect(from.max).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      fireEvent.change(from, { target: { value: '2999-01-01' } })
+      expect((screen.getByRole('button', { name: X.send }) as HTMLButtonElement).disabled).toBe(true)
     })
 
     it('עילה אחרת: בלי שדות חובה, רק הערה אופציונלית', () => {
@@ -175,7 +184,7 @@ describe('בקשת דחייה בחלונית המבחן', () => {
 
     it('בקשה ממתינה מציגה את הפרטים וההערה', () => {
       setup({ ...free, show_button: false, can_submit: false, request: { id: 5, status: 'pending', reason: 'מחלה',
-        details: { kind: 'illness', from: '2027-01-05' }, note: 'הערה שלי' } })
+        details: { kind: 'illness', from: '2026-12-05' }, note: 'הערה שלי' } })
       expect(screen.getByTestId('pp-view').textContent).toContain('הערה שלי')
     })
   })

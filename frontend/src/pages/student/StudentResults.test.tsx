@@ -26,9 +26,9 @@ describe('התוצאות שלי', () => {
       { event_id: 2, title: 'מבחן ב', date: '2026-12-02', subject: 'תכנות', status: 'failed', result: 'לא עברה', locked: false },
       { event_id: 3, title: 'מבחן ג', date: '2026-12-03', subject: null, status: 'absent', result: 'לא עשתה מבחן, יש להשלים', locked: false },
     ])
-    expect((await screen.findByText('עברה בהצלחה')).className).toBe('tag d-tag ok')
-    expect(screen.getByText('לא עברה').className).toBe('tag d-tag bad')
-    expect(screen.getByText('לא עשתה מבחן, יש להשלים').className).toBe('tag d-tag bad')
+    expect((await screen.findByText('עברה בהצלחה')).className).toBe('sv-chip sv-ok')
+    expect(screen.getByText('לא עברה').className).toBe('sv-chip sv-bad')
+    expect(screen.getByText('לא עשתה מבחן, יש להשלים').className).toBe('sv-chip sv-bad')
     expect(screen.getAllByText(T.attendance.me.locked)).toHaveLength(1) // רק המבחן שעברה נעול
     const link = screen.getByRole('link', { name: T.attendance.me.toMakeup })
     expect(link.getAttribute('href')).toBe('/me/makeups')

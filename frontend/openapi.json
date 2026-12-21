@@ -1851,6 +1851,29 @@
       },
       "MakeupRequestIn": {
         "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "reason": {
             "anyOf": [
               {
@@ -1899,6 +1922,29 @@
       },
       "OnBehalfIn": {
         "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "reason": {
             "anyOf": [
               {
@@ -7546,6 +7592,153 @@
         "summary": "Import Commit"
       }
     },
+    "/api/makeup-payments/status": {
+      "get": {
+        "description": "מרכזת: רק המקצועות שלה (ושל מי שהיא מחליפה). תפקיד-על: כל המוסד.",
+        "operationId": "status_api_makeup_payments_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Status"
+      }
+    },
+    "/api/makeup-payments/unpaid": {
+      "get": {
+        "operationId": "unpaid_api_makeup_payments_unpaid_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unpaid"
+      }
+    },
+    "/api/makeup-payments/{rid}/paid": {
+      "post": {
+        "operationId": "mark_paid_api_makeup_payments__rid__paid_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Paid"
+      }
+    },
+    "/api/makeup-payments/{rid}/undo": {
+      "post": {
+        "operationId": "undo_paid_api_makeup_payments__rid__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Undo Paid"
+      }
+    },
     "/api/makeup-requests/by-student": {
       "get": {
         "description": "\"חובה להגיע אליה\": המרכזת פותחת לפי ת\"ז את הבקשות הממתינות של התלמידה, בתחום שלה בלבד.",
@@ -9656,6 +9849,49 @@
           }
         ],
         "summary": "My Subject Messages"
+      }
+    },
+    "/api/me/subject-messages/{coordinator_id}/seen": {
+      "post": {
+        "description": "\"ראיתי\" על ההודעה של מרכזת (V5). אידמפוטנטי; ההודעה חוזרת להיות לא נקראה אם המרכזת תשנה את הנוסח.",
+        "operationId": "mark_subject_message_seen_api_me_subject_messages__coordinator_id__seen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "coordinator_id",
+            "required": true,
+            "schema": {
+              "title": "Coordinator Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Subject Message Seen"
       }
     },
     "/api/notifications": {

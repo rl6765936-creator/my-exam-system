@@ -95,6 +95,12 @@ def reset():
 
 
 def run():
+    from .services import makeup_payment
+    with makeup_payment.suspended():  # החלטה 1690: בנתוני הדמו ההשלמות כבר רשומות
+        _run()
+
+
+def _run():
     check_environment()
     random.seed(7)
     db = SessionLocal()
@@ -301,7 +307,7 @@ def run():
     pp_sid = sorted(sid for sid in ev.participant_ids(up["exam_ms"]) if sid != talmida.id)[0]
     pp_st = db.get(Student, pp_sid)
     postponements.submit(db, up["exam_ms"], pp_st, "מחלה", None, db.query(User).filter_by(student_id=pp_sid).one(),
-                       details={"from": up["exam_ms"].date.isoformat()}, note="לא הרגשתי טוב כמה ימים")
+                       details={"from": today().isoformat()}, note="לא הרגשתי טוב כמה ימים")
 
     # ---------- מועדי השלמה ----------
     slot_past = MakeupSlot(date=sday(-2), time=time(14, 0), created_by_id=sara.id)
@@ -327,8 +333,10 @@ def run():
     for d in ms_debts[:1]:
         slot = next((s for s in (slot1, slot2) if placement.slot_matches(s, d)), None)
         if slot is not None:
-            placement.request_makeup(db, d, slot, "מחלה", None,
-                                     db.query(User).filter_by(student_id=d.student_id).one())
+            placement.request_makeup(db, d, slot, "שמחה משפחתית", None,
+                                     db.query(User).filter_by(student_id=d.student_id).one(),
+                                     details={"simcha_type": "wedding", "date": sday(5).isoformat(), "kinship": 2},
+                                     note="החתונה בעיר אחרת")
     # משובצות במועד שעבר (ממתין לתוצאות)
     for d in cs_debts[:2]:
         r = placement.request_makeup(db, d, slot1, "מחלה", None, sara)  # יום וסיבה (R4, החלטה 1410)
@@ -339,7 +347,7 @@ def run():
             mk.set_mr_status(db, r, MRStatus.placed, sara)
     # ממתינות לאישור המרכזת עם יום קרוב
     for d in cs_debts[2:3] + kd_debts[:1]:
-        placement.request_makeup(db, d, slot1, "אירוע משפחתי", None, sara)
+        placement.request_makeup(db, d, slot1, "שמחה משפחתית", None, sara)
     # משובצת במועד קרוב + צינתוק
     for d in kd_debts[1:2]:
         r = placement.request_makeup(db, d, slot2, "מחלה", None, sara)

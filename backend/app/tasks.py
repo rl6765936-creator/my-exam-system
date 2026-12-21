@@ -109,6 +109,14 @@ def makeups_expire_requests(db):
     return expire_pending(db)
 
 
+@job("makeups.payment_deadline", daily_at=daily_jobs_time)
+def makeups_payment_deadline(db):
+    """השלמה שאושרה וממתינה לתשלום במזכירות (החלטה 1690): שחרור מי שלא שילמה עד המועד האחרון (המקום חוזר, והיא
+    בוחרת יום מחדש, עם הודעה), ותזכורת אחת יומיים לפני. אידמפוטנטית: רק מי שעדיין ממתינה לתשלום."""
+    from .services.makeup_payment import daily
+    return daily(db)
+
+
 def voice_plan_time() -> time:
     """שעת התכנון היומי של הצינתוקים (voice.plan_time, ברירת מחדל 12:00)."""
     h, m = (int(x) for x in app_settings.get("voice.plan_time").split(":"))

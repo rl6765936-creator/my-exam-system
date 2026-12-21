@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { post } from '../api'
 import { HDate } from './HDate'
+import { PostponeDetailsView } from '../pages/student/PostponeFields'
 import { T } from '../texts'
 import { ReasonBox, useAct } from '../ui'
 
@@ -24,6 +25,8 @@ export type EligibilityRow = {
   overdue?: boolean
   slot?: { id: number; date: string; time: string } | null
   request_reason?: string | null
+  details?: Record<string, any> | null
+  note?: string | null
   see_me?: boolean
 }
 
@@ -56,7 +59,7 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
   const allOn = left.length > 0 && left.every((r) => sel.includes(r.id))
   return (
     <div className="stack-sm">
-      <table className="t">
+      <table className="t st-elig">
         <thead>
           <tr>
             <th><input type="checkbox" aria-label={M.selectAll} checked={allOn} onChange={(e) => setSel(e.target.checked ? left.map((r) => r.id) : [])} /></th>
@@ -71,7 +74,7 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
               <td>{r.student}{r.home_class && <div className="faint">{r.home_class}</div>}{r.by_secretary && <div className="faint">{M.bySecretary}</div>}</td>
               <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}<HDate d={r.event_date} /></div></td>
               <td>{r.slot ? <><HDate d={r.slot.date} /> <span className="num">{r.slot.time}</span></> : <span className="faint">{M.noDay}</span>}</td>
-              <td>{r.request_reason || <span className="faint">—</span>}{(r.see_me || asked.includes(r.id)) && <div><span className="tag">{M.seeMeTag}</span></div>}</td>
+              <td>{r.request_reason || <span className="faint">—</span>}<PostponeDetailsView details={r.details} note={r.note} />{(r.see_me || asked.includes(r.id)) && <div><span className="tag">{M.seeMeTag}</span></div>}</td>
               <td>{r.reason_label}</td>
               <td className="num">{r.attempt}</td>
               <td>{r.previous.length ? r.previous.map((p) => <div key={p.attempt}>{M.attemptOf(p.attempt)}: {p.result_label}</div>) : <span className="faint">{M.noPrevious}</span>}</td>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { post, put } from './api'
+import { errorText, post, put } from './api'
 import { Landing, RequireRole } from './access'
 import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
@@ -9,7 +9,7 @@ import { long } from './dates'
 import { HDate } from './components/HDate'
 import { useApi } from './hooks'
 import { T } from './texts'
-import { Icon, ToastProvider } from './ui'
+import { Icon, ToastProvider, useToast } from './ui'
 import { useIdleLogout } from './idle'
 import { useRestDay } from './restDay'
 import { STUDENT_NAV, useMakeupsWaiting } from './studentNav'
@@ -290,6 +290,7 @@ function Bell() {
   const [open, setOpen] = useState(false)
   const { data, reload } = useApi<{ items: Notif[]; unread: number }>('/notifications', { every: 120000 })
   const nav = useNavigate()
+  const toast = useToast()
   const ref = useRef<HTMLDivElement>(null)
   const bellRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -297,11 +298,23 @@ function Bell() {
     document.addEventListener('mousedown', h)
     return () => document.removeEventListener('mousedown', h)
   }, [])
+  // Escape סוגר גם כשהפוקוס מחוץ לרשימה (למשל אחרי לחיצה על המסך)
+  useEffect(() => {
+    if (!open) return
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('keydown', h)
+    return () => document.removeEventListener('keydown', h)
+  }, [open])
   const click = async (n: Notif) => {
     if (!n.read) await post(`/notifications/${n.id}/read`)
     setOpen(false)
     reload()
     if (n.link) nav(n.link)
+  }
+  // כשל בשרת (שבת, פג תוקף, רשת) לא נבלע בשקט: מודיעים, ובכל מקרה טוענים מחדש את המונה והרשימה
+  const markAll = async () => {
+    try { await post('/notifications/read-all') } catch (e) { toast(errorText(e), true) }
+    await reload()
   }
   return (
     // Escape סוגר את הרשימה ומחזיר את הפוקוס לפעמון (FIX72)
@@ -310,9 +323,9 @@ function Bell() {
       {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
         <div className="pop" role="dialog" aria-label={T.app.notifications}>
-          <div className="row spread" style={{ padding: '8px 14px', borderBottom: '2px solid var(--ink)' }}>
+          <div className="row spread pop-head">
             <b>{T.app.notifications}</b>
-            <button className="btn sm ghost" onClick={async () => { await post('/notifications/read-all'); reload() }}>{T.app.markAllRead}</button>
+            <button className="btn sm ghost" onClick={async () => { await markAll() }}>{T.app.markAllRead}</button>
           </div>
           {!data?.items.length && <div className="empty" style={{ margin: 12 }}>{T.app.noNotifications}</div>}
           {data?.items.slice(0, 40).map((n) => (

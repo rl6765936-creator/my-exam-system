@@ -153,6 +153,8 @@ class MakeupRequestIn(BaseModel):
     slot_id: int
     reason: str | None = None  # מהרשימה (postponement.reasons)
     reason_text: str | None = None  # סיבה חופשית, או פירוט ל"אחר"
+    details: dict | None = None  # לפי העילה (services/postpone_details): שמחה משפחתית, מחלה
+    note: str | None = None  # "להוסיף למרכזת עוד משהו", עד 500 תווים
 
 
 @router.post("/makeups/{did}/request")
@@ -160,7 +162,8 @@ def request_makeup(did: int, body: MakeupRequestIn, user: User = Depends(require
                    db: Session = Depends(get_db)):
     """כפתור "השלמה": יום וסיבה בשלב אחד (M4, הצעה §4). "נעדרה" – ממתינה לאישור המרכזת; אחרת – שובצה."""
     d = _my_debt(db, user, did)
-    mr = placement.request_makeup(db, d, db.get(MakeupSlot, body.slot_id), body.reason, body.reason_text, user)
+    mr = placement.request_makeup(db, d, db.get(MakeupSlot, body.slot_id), body.reason, body.reason_text, user,
+                                  details=body.details, note=body.note)
     db.commit()
     return {"request_id": mr.id, "status": mr.status.value}
 
@@ -219,4 +222,15 @@ def my_results_api(user: User = Depends(require_roles(Role.student)), db: Sessio
 @router.get("/subject-messages")
 def my_subject_messages(user: User = Depends(require_roles(Role.student)), db: Session = Depends(get_db)):
     """המסרים הקבועים של מרכזות המקצועות שלי (U2, הגדרה אישית של המרכזת)."""
-    return coordinator_prefs.messages_for_student(db, user.student)
+    return coordinator_prefs.messages_for_student(db, user.student) if user.student else []
+
+
+@router.post("/subject-messages/{coordinator_id}/seen")
+def mark_subject_message_seen(coordinator_id: int, user: User = Depends(require_roles(Role.student)),
+                              db: Session = Depends(get_db)):
+    """"ראיתי" על ההודעה של מרכזת (V5). אידמפוטנטי; ההודעה חוזרת להיות לא נקראה אם המרכזת תשנה את הנוסח."""
+    item = coordinator_prefs.mark_seen(db, user.student, coordinator_id) if user.student else None
+    if item is None:
+        raise HTTPException(404, "אין הודעה כזו")
+    db.commit()
+    return item

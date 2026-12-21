@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import '../design-staff-events.css'
 import { api, download, patch, post } from '../api'
 import { ImportPreview, type ImportView } from '../components/ImportPreview'
 import { dateTime } from '../dates'
@@ -94,7 +95,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
       {!canEnter && <div className="note" data-testid="not-assigned">{X.notAssigned}</div>}
 
       {data.stage === 'failed' && canEnter && (
-        <div className="card flat stack-sm">
+        <div className="se-box stack-sm">
           <b>{X.failedTitle}</b>
           {!data.can_enter_failed ? (
             <div className="note">{X.failedNeedsAttendance(c.not_entered ?? 0)}</div>
@@ -108,7 +109,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
                 <div className="err" role="alert">{X.failedNotPresent(match.notPresent.map((r) => r.name).join(', '))}</div>
               )}
               <div className="row">
-                <button className="btn primary" disabled={match.unknown.length > 0 || match.notPresent.length > 0}
+                <button className="st-btn st-btn-primary" disabled={match.unknown.length > 0 || match.notPresent.length > 0}
                   onClick={() => setConfirm(true)}>{X.failedCheck}</button>
               </div>
             </>
@@ -116,14 +117,14 @@ export function EventAttendance({ eventId }: { eventId: number }) {
         </div>
       )}
 
-      {data.stage !== 'done' && canEnter && <div className="card flat row wrap">
+      {data.stage !== 'done' && canEnter && <div className="se-box se-row">
         <b>{X.importTitle}</b>
-        <button className="btn sm" onClick={() => act(() => download(`/events/${eventId}/results/template.xlsx`, X.templateFile(eventId)))}>
+        <button className="st-btn st-btn-sm" onClick={() => act(() => download(`/events/${eventId}/results/template.xlsx`, X.templateFile(eventId)))}>
           {X.template}
         </button>
         <input type="file" accept=".xlsx" aria-label={X.importTitle}
           onChange={(x) => { setFile(x.target.files?.[0] || null); setPreview(null) }} />
-        <button className="btn sm" disabled={!file} onClick={doPreview}>{X.preview}</button>
+        <button className="st-btn st-btn-sm" disabled={!file} onClick={doPreview}>{X.preview}</button>
       </div>}
       {preview && <ImportPreview p={preview} onDone={() => { setPreview(null); setFile(null); reload() }} />}
 
@@ -132,8 +133,8 @@ export function EventAttendance({ eventId }: { eventId: number }) {
         {X.onlyNotEntered} (<span className="num">{c.not_entered ?? 0}</span>)
       </label>
       {!rows.length ? <Empty>{X.none}</Empty> : (
-        <div className="t-wrap">
-          <table className="t">
+        <div>
+          <table className="st-table">
             <thead><tr>
               <th>{X.cols.name}</th><th>{X.cols.nid}</th><th>{X.cols.status}</th>
               {data.store_score && <th>{X.cols.score}</th>}
@@ -143,9 +144,9 @@ export function EventAttendance({ eventId }: { eventId: number }) {
               {rows.map((r) => (
                 <tr key={r.student_id}>
                   <td>{r.name}</td>
-                  <td className="num">{maskNationalId(r.national_id)}</td>
+                  <td className="st-num">{maskNationalId(r.national_id)}</td>
                   <td><span className={'tag ' + tone(r.status)}>{r.status_label}</span></td>
-                  {data.store_score && <td className="num">{r.score ?? ''}</td>}
+                  {data.store_score && <td className="st-num">{r.score ?? ''}</td>}
                   <td className="faint">{X.source[r.source] ?? r.source}</td>
                   <td>
                     {r.status !== 'postponed' && canEnter && (
@@ -173,8 +174,8 @@ export function EventAttendance({ eventId }: { eventId: number }) {
             ) : <div className="note">{X.failedNone}</div>}
             <div className="note plain">{X.failedNote}</div>
             <div className="row">
-              <button className="btn primary" onClick={saveFailed}>{X.failedConfirm}</button>
-              <button className="btn ghost" onClick={() => setConfirm(false)}>{T.imports.cancel}</button>
+              <button className="st-btn st-btn-primary" onClick={saveFailed}>{X.failedConfirm}</button>
+              <button className="st-btn" onClick={() => setConfirm(false)}>{T.imports.cancel}</button>
             </div>
           </div>
         </Modal>

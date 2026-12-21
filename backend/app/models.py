@@ -242,6 +242,18 @@ class CoordinatorPreference(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class StudentMessageAck(Base):
+    """"ראיתי" של תלמידה על ההודעה הקבועה של מרכזת (V5): שורה לכל תלמידה ומרכזת, עם גיבוב הנוסח שראתה.
+
+    ההודעה נחשבת נקראה רק כשהגיבוב השמור שווה לגיבוב הנוסח הנוכחי: מרכזת ששינתה את הנוסח – ההודעה שוב לא נקראה לכולן.
+    """
+    __tablename__ = "student_message_acks"
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    coordinator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    text_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class Channel(str, enum.Enum):
     in_app = "in_app"
     email = "email"
@@ -908,7 +920,10 @@ class MRStatus(str, enum.Enum):
     awaiting_session_choice = "awaiting_session_choice"  # אושרה (או לא צריכה אישור) – לבחור מועד
     awaiting_exception = "awaiting_exception"  # לא בשימוש מאז M4 (היה: ממתינה לאישור חריגה)
     awaiting_placement = "awaiting_placement"  # לא בשימוש מאז M4 (היה: ממתינה לאישור שיבוץ של המזכירות)
-    placed = "placed"  # שובצה
+    # אושרה (או לא צריכה אישור) ויש לה יום, אבל עוד לא שילמה במזכירות, ולכן עוד לא רשומה (החלטה 1690).
+    # המקום שמור לה עד payment_due_at; אחריו הוא משתחרר והיא חוזרת ל"אפשר לבחור יום"
+    approved_unpaid = "approved_unpaid"
+    placed = "placed"  # שובצה (רשומה: שולם, או שהתשלום לא נדרש)
     passed = "passed"  # עברה
     failed = "failed"  # לא עברה
     no_show = "no_show"  # לא הגיעה
@@ -958,16 +973,20 @@ _CANCEL = frozenset({MRStatus.cancelled})
 REQUEST_TRANSITIONS: dict[MRStatus | None, frozenset[MRStatus]] = {
     # M4 (החלטה 311): בקשה עם יום וסיבה נולדת ב"ממתינה לאישור המרכזת". דחייה מאושרת, או "לא עברה" בלי יום
     # השלמה פנוי – ב"לבחור מועד". "לא עברה" עם יום פנוי ובוגרת שהמזכירות משבצת – ישר "שובצה"
-    None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed}),
+    None: frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed,
+                     MRStatus.approved_unpaid}),
     # אישור עם יום ← שובצה; אישור בלי יום (היום בוטל בינתיים) ← לבחור מועד; פקיעה יום לפני ההשלמה ← פגה
     MRStatus.awaiting_eligibility: frozenset({MRStatus.eligibility_rejected, MRStatus.awaiting_session_choice,
-                                              MRStatus.placed, MRStatus.expired}) | _CANCEL,
-    MRStatus.awaiting_session_choice: frozenset({MRStatus.placed}) | _CANCEL,
+                                              MRStatus.placed, MRStatus.approved_unpaid, MRStatus.expired}) | _CANCEL,
+    MRStatus.awaiting_session_choice: frozenset({MRStatus.placed, MRStatus.approved_unpaid}) | _CANCEL,
+    # אושרה וממתינה לתשלום: שולמה ← שובצה; לא שולמה בזמן, או שהמועד בוטל ← לבחור מועד (החלטה 1690)
+    MRStatus.approved_unpaid: frozenset({MRStatus.placed, MRStatus.awaiting_session_choice}) | _CANCEL,
     MRStatus.awaiting_exception: frozenset(),  # לא בשימוש מאז M4
     MRStatus.awaiting_placement: frozenset(),  # לא בשימוש מאז M4
     # ← לבחור מועד: המועד בוטל או שהמבחן הוצא ממנו
+    # ← ממתינה לתשלום: רק ביטול סימון "שולם" שנעשה בטעות, באותו יום (החלטה 1690)
     MRStatus.placed: frozenset({MRStatus.passed, MRStatus.failed, MRStatus.no_show,
-                                MRStatus.awaiting_session_choice}) | _CANCEL,
+                                MRStatus.awaiting_session_choice, MRStatus.approved_unpaid}) | _CANCEL,
     MRStatus.no_show: frozenset({MRStatus.awaiting_session_choice}),  # הזכאות בתוקף (BR-17)
     MRStatus.eligibility_rejected: frozenset(),
     # חזרה ל"שובצה" רק בתיקון תוצאה עם נימוק (M5, החלטה 710): הבקשה חוזרת לרשימת המועד והתוצאה מוזנת מחדש
@@ -986,7 +1005,8 @@ SESSION_TRANSITIONS: dict[SlotStatus | None, frozenset[SlotStatus]] = {
     SlotStatus.cancelled: frozenset(),
     SlotStatus.completed: frozenset(),
 }
-ACTIVE_MR = frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.placed})
+ACTIVE_MR = frozenset({MRStatus.awaiting_eligibility, MRStatus.awaiting_session_choice, MRStatus.approved_unpaid,
+                       MRStatus.placed})
 OPEN_DEBT = frozenset({DebtStatus.open, DebtStatus.in_progress})
 
 
@@ -1091,7 +1111,15 @@ class MakeupRequest(Base):
     call_pref: Mapped[CallPref] = mapped_column("voice_timing", E(CallPref), default=CallPref.one_day)
     # M4: הסיבה שהתלמידה בחרה מהרשימה או כתבה (הצעה §4 "בקשת השלמה" #4), ו"תגשי אליי" של המרכזת (החלטה 314)
     request_reason: Mapped[str | None] = mapped_column(Text)
+    # פרטים לפי עילה והערה למרכזת: אותה סכמה ואימות כמו בבקשת דחייה (services/postpone_details, החלטה 1680)
+    details: Mapped[dict | None] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(Text)
     see_me_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # תשלום במזכירות (החלטה 1690): עד מתי צריך לשלם, מתי ועל ידי מי סומן "שולם", ותזכורת שכבר נשלחה
+    payment_due_at: Mapped[datetime | None] = mapped_column(DateTime)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime)
+    paid_by_id: Mapped[int | None] = mapped_column("paid_by", ForeignKey("users.id"))
+    payment_reminded_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     debt: Mapped[Debt] = relationship(back_populates="requests")
     slot: Mapped["MakeupSlot | None"] = relationship()

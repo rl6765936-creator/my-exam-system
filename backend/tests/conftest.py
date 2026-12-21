@@ -26,6 +26,7 @@ def seeded():
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "payment: בדיקה של תשלום על השלמה במזכירות (החלטה 1690): התשלום נדרש בה")
     config.addinivalue_line("markers", "exceptional_day: בדיקה של אישור \"מקרה חריג\" למבחן ביום שישי (FIX36)")
 
 
@@ -38,6 +39,20 @@ def _no_exceptional_day(request, monkeypatch):
         from app.services import events
         monkeypatch.setattr(events, "exceptional_day", lambda db, event_type, d: None)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_makeup_payment(request):
+    """החלטה 1690: ברירת המחדל של `makeups.payment_required` דלוקה, והשלמה שאושרה ממתינה לתשלום ולא נרשמת.
+    רוב הבדיקות בודקות את שאר התהליך (שיבוץ, רשימות, תוצאות), ולכן התשלום כבוי בהן. הבדיקות של התשלום עצמו
+    מסומנות ב-`pytest.mark.payment` (tests/test_makeup_payment.py)."""
+    from app.services import makeup_payment
+    if request.node.get_closest_marker("payment") is not None:
+        yield
+        return
+    # לא monkeypatch: בדיקות שקוראות ל-monkeypatch.undo() (למשל test_voice_calls) היו מחזירות את התשלום
+    with makeup_payment.suspended():
+        yield
 
 
 @pytest.fixture(autouse=True)

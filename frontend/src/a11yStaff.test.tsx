@@ -81,9 +81,9 @@ describe('ו. שדות בלי תווית במסכי הצוות', () => {
     auth.current = SEC
     stub((u) => (u.includes('/basedata') ? BASE : []))
     mount(<Admin />, '/admin')
-    fireEvent.click(await screen.findByRole('button', { name: /מקצועות/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: /מקצועות/ }))
     const a = unlabeled()
-    fireEvent.click(screen.getByRole('button', { name: /התמחויות/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /התמחויות/ }))
     expect([...a, ...unlabeled()]).toEqual([])
   })
 

@@ -107,6 +107,10 @@ def test_secretary_adds_edits_and_assigns(client, as_, db, cleanup, captured):
     found = client.get(f"/api/students?q={nid}", headers=h).json()
     assert [x["id"] for x in found] == [sid]
     assert sid in {x["id"] for x in client.get("/api/students?q=נועה", headers=h).json()}
+    # שם מלא (שם פרטי ושם משפחה יחד) וגם ת"ז חלקית
+    assert sid in {x["id"] for x in client.get("/api/students?q=" + "נועה בדיקה", headers=h).json()}
+    assert sid in {x["id"] for x in client.get(f"/api/students?q={nid[-4:]}", headers=h).json()}
+    assert sid not in {x["id"] for x in client.get("/api/students?q=" + "נועה אחרת", headers=h).json()}
 
 
 def test_edit_without_membership_change_publishes_nothing(client, as_, db, cleanup, captured):

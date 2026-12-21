@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from datetime import date, time
@@ -25,7 +26,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..clock import now
-from ..models import CoordinatorPreference, Student, Subject, User
+from ..models import CoordinatorPreference, Student, StudentMessageAck, StudentStatus, Subject, User
 from ..security import has_role
 from . import app_settings
 
@@ -155,9 +156,17 @@ def digest_time(db: Session, user: User, day: date) -> time:
     return time(h, m)
 
 
+def text_hash(message: str) -> str:
+    return hashlib.sha256(message.encode("utf-8")).hexdigest()
+
+
 def messages_for_student(db: Session, student: Student) -> list[dict]:
     """המסרים הקבועים של מרכזות המקצועות של התלמידה: מקצועות ההתמחויות שלה, ומקצועות כיתות האם
-    (בלי התמחות). מרכזת עם כמה מקצועות – מסר אחד, עם שמות המקצועות."""
+    (בלי התמחות). מרכזת עם כמה מקצועות – מסר אחד, עם שמות המקצועות.
+
+    `seen` (V5): התלמידה סימנה "ראיתי" על הנוסח הנוכחי. נוסח ששונה – שוב לא נקרא."""
+    if student.status == StudentStatus.graduate:
+        return []
     spec_ids = [s.id for s in student.specializations]
     q = db.query(Subject).filter(Subject.coordinator_id.isnot(None))
     subjects = [s for s in q.order_by(Subject.name).all()
@@ -166,6 +175,8 @@ def messages_for_student(db: Session, student: Student) -> list[dict]:
     for s in subjects:
         assert s.coordinator_id is not None
         by_coord.setdefault(s.coordinator_id, []).append(s.name)
+    acks = {a.coordinator_id: a.text_hash for a in
+            db.query(StudentMessageAck).filter(StudentMessageAck.student_id == student.id)}
     out = []
     for uid, names in by_coord.items():
         u = db.get(User, uid)
@@ -173,8 +184,24 @@ def messages_for_student(db: Session, student: Student) -> list[dict]:
             continue
         msg = student_message(db, u)
         if msg:
-            out.append({"coordinator": u.full_name, "subjects": names, "message": msg})
+            out.append({"coordinator_id": uid, "coordinator": u.full_name, "subjects": names, "message": msg,
+                        "seen": acks.get(uid) == text_hash(msg)})
     return out
+
+
+def mark_seen(db: Session, student: Student, coordinator_id: int) -> dict | None:
+    """"ראיתי" על ההודעה של מרכזת (אידמפוטנטי). None = אין לתלמידה הודעה כזו. בלי commit."""
+    item = next((m for m in messages_for_student(db, student) if m["coordinator_id"] == coordinator_id), None)
+    if item is None:
+        return None
+    ack = db.get(StudentMessageAck, (student.id, coordinator_id))
+    h = text_hash(item["message"])
+    if ack is None:
+        db.add(StudentMessageAck(student_id=student.id, coordinator_id=coordinator_id, text_hash=h))
+    elif ack.text_hash != h:
+        ack.text_hash = h
+        ack.created_at = now()
+    return {**item, "seen": True}
 
 
 def values_for(db: Session, user_ids: set[int], key: str) -> dict[int, Any]:
