@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react'
 import { post } from '../api'
 import { HDate } from '../components/HDate'
 import { Chip, DefList, Dot, StaffEmpty } from '../components/StaffUI'
+import { PostponeDetailsView } from './student/PostponeFields'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Loading, useAct, useOnce } from '../ui'
@@ -13,7 +14,7 @@ import '../design-staff-secretary.css'
 const X = T.onBehalf
 const S = T.staffSecretary.onBehalf
 
-type Elig = { id: number; student: string; event: string; event_date: string; subject?: string | null; request_reason?: string | null; slot?: { date: string; time: string } | null }
+type Elig = { id: number; student: string; event: string; event_date: string; subject?: string | null; request_reason?: string | null; details?: Record<string, any> | null; note?: string | null; slot?: { date: string; time: string } | null }
 type Change = { id: number; request_id: number; kind: 'change' | 'cancel'; reason: string; student: string; event: string; coordinator: string; slot: string | null; new_slot: string | null }
 type Queue = { eligibility: Elig[]; changes: Change[] }
 
@@ -102,7 +103,7 @@ function Detail({ item, busy, next, onNext, onApprove }: { item: Item; busy: boo
       [S.rowType, X.eligibility],
       [S.rowExam, <>{item.r.event}{item.r.subject && <small>{item.r.subject}</small>}<small><HDate d={item.r.event_date} /></small></>],
       [S.rowSlot, item.r.slot ? <HDate d={item.r.slot.date} long /> : null],
-      [S.rowReason, item.r.request_reason],
+      [S.rowReason, <>{item.r.request_reason}<PostponeDetailsView details={item.r.details} note={item.r.note} /></>],
     ]
     : [
       [S.rowType, kindLabel(item)],
