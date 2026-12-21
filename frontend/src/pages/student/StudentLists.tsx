@@ -4,6 +4,7 @@ import { HDate } from '../../components/HDate'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Empty, Loading, PageHead, useAct } from '../../ui'
+import '../../design-results.css'
 
 /** הבקשות שלי (P1): כל בקשות הדחייה, עם סטטוס, נימוק הדחייה, ביטול כשהיא ממתינה והפניה להשלמה כשאושרה. */
 export function StudentRequests() {
@@ -41,8 +42,6 @@ export type MyRequest = {
 
 type MyResult = { event_id: number; title: string; date: string; subject: string | null; status: string; result: string; locked?: boolean }
 
-const MARK: Record<string, string> = { passed: '✅ ', absent: '❌ ' }
-
 /** התוצאות שלי (056, U1): "לא עשתה מבחן" מיד אחרי הזנת הנוכחות; עברה / לא עברה – כשהוזנה רשימת מי שלא
  *  עברה. בלי ציון. מבחן שעברה – נעול, בלי פעולות. */
 export function StudentResults() {
@@ -50,16 +49,17 @@ export function StudentResults() {
   const { data, error } = useApi<MyResult[]>('/me/results')
   const tone = (s: string) => (s === 'passed' ? 'ok' : s === 'failed' || s === 'absent' ? 'bad' : '')
   return (
-    <div>
-      <PageHead title={X.title} sub={X.sub} />
+    <div className="dr-results">
+      <h1 className="d-h1">{X.title}</h1>
+      <p className="dr-sub">{X.sub}</p>
       {!data ? <Loading error={error} /> : !data.length ? <Empty>{X.empty}</Empty> : (
-        <div className="t-wrap"><table className="t">
+        <div className="dr-card"><table className="dr-table">
           <thead><tr><th>{X.cols.exam}</th><th>{X.cols.subject}</th><th>{X.cols.date}</th><th>{X.cols.result}</th></tr></thead>
           <tbody>{data.map((r) => (
-            <tr key={r.event_id}><td>{r.title}</td><td>{r.subject ?? ''}</td><td className="num"><HDate d={r.date} /></td>
-              <td><span className={'tag ' + tone(r.status)}>{MARK[r.status] ?? ''}{r.result}</span>
-                {r.locked && <div className="faint">{X.locked}</div>}
-                {r.status === 'absent' && <div><Link to="/me/makeups">{X.toMakeup}</Link></div>}</td></tr>
+            <tr key={r.event_id}><td>{r.title}</td><td>{r.subject ?? ''}</td><td><HDate d={r.date} /></td>
+              <td><span className={'tag d-tag ' + tone(r.status)}>{r.result}</span>
+                {r.locked && <span className="dr-locked">{X.locked}</span>}
+                {r.status === 'absent' && <Link className="dr-link" to="/me/makeups">{X.toMakeup}</Link>}</td></tr>
           ))}</tbody>
         </table></div>
       )}
