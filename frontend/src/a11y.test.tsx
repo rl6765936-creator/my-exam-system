@@ -96,23 +96,23 @@ afterEach(() => {
 })
 
 describe('axe: אין הפרות נגישות במסכי התלמידה', () => {
-  it('מסך הבית: פס 7 הימים, לוח שבועי, מסרים ומקרא', async () => {
+  it('מסך הבית: לוח שבועי, מסרים ומקרא', async () => {
     mount(<StudentHome />)
-    await screen.findByTestId('upcoming')
+    await screen.findByTestId('week')
     await screen.findByText('בהצלחה')
     expect(await violations()).toEqual([])
   })
 
   it('מסך הבית בתצוגה חודשית', async () => {
     mount(<StudentHome />)
-    await screen.findByTestId('upcoming')
-    fireEvent.click(screen.getByRole('button', { name: 'חודש' }))
+    await screen.findByTestId('week')
+    fireEvent.click(screen.getByRole('tab', { name: 'חודש' }))
     expect(await violations()).toEqual([])
   })
 
   it('חלונית פרטי אירוע עם בקשת דחייה', async () => {
     mount(<StudentHome />)
-    fireEvent.click(within(await screen.findByTestId('upcoming')).getByText('מבחן בתנ"ך'))
+    fireEvent.click(within(await screen.findByTestId('week')).getByText('מבחן בתנ"ך'))
     fireEvent.click(await screen.findByRole('button', { name: 'בקשת דחייה' }))
     expect(await violations()).toEqual([])
   })
@@ -224,13 +224,13 @@ describe('מקלדת ופוקוס', () => {
     expect(document.activeElement).toBe(inner)
   })
 
-  it('לוח: לשונית נבחרת, והחלפת תצוגה עם aria-pressed', async () => {
+  it('לוח: סינון נבחר, והחלפת תצוגה עם לשוניות שבוע/חודש', async () => {
     mount(<StudentHome />)
-    await screen.findByTestId('upcoming')
-    expect(screen.getByRole('tab', { name: 'הכול' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('button', { name: 'שבוע' }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'חודש' }))
-    expect(screen.getByRole('button', { name: 'חודש' }).getAttribute('aria-pressed')).toBe('true')
+    await screen.findByTestId('week')
+    expect(screen.getByRole('button', { name: 'הצגה: הכול' }).getAttribute('aria-haspopup')).toBe('menu')
+    expect(screen.getByRole('tab', { name: 'שבוע' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: 'חודש' }))
+    expect(screen.getByRole('tab', { name: 'חודש' }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('כפתור הביטול בטבלת הבקשות מתאר את המבחן שלו', async () => {
