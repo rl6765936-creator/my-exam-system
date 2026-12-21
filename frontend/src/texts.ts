@@ -1612,4 +1612,22 @@ export const T = {
     openDebts: (n: number) => (n === 1 ? 'חובה אחת' : `${n} חובות`),
     removedBy: (n: string) => `הוסרה על ידי ${n}`,
   },
+  // ===== STAFF-events: מסכי האירועים של המרכזת (MyEvents, EventForm, EventPage, QuizRecords) =====
+  stEvents: {
+    filtersLabel: 'סינון האירועים',
+    tileTotal: 'אירועים ברשימה',
+    tileUpcoming: 'קרובים',
+    tileListPending: 'נוכחות הוזנה',
+    tileResults: 'תוצאות הוזנו',
+    sectionsLabel: 'חלקי האירוע',
+    formBasics: 'פרטי האירוע',
+    formWhen: 'מועד וקבוצה',
+    formRules: 'כללי הזזה',
+    formParticipants: 'משתתפות',
+    formCheck: 'בדיקה ושמירה',
+    calendarTitle: 'עומס בלוח',
+    requestsEmpty: 'אין בקשות לאירוע הזה',
+    quizFilters: 'סינון הרשומות',
+    quizResultTitle: 'תוצאת הייבוא',
+  },
 } as const
