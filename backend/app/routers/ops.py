@@ -329,8 +329,9 @@ def demo_only():
 def demo_run_daily(user: User = Depends(require_roles(*WORKERS))):
     """הרצה ידנית של המשימות היומיות והסיכום, דרך תשתית משימות הרקע (כל ריצה נרשמת ב-job_runs)."""
     daily = run_job("lifecycle.daily", trigger="manual")
+    grads = run_job("graduates.semiannual", trigger="manual")
     digest = run_job("digest.daily", trigger="manual", payload={"force": True})  # בלי לחכות לשעה של כל מרכזת
-    if daily.status != "ok" or digest.status != "ok":
+    if daily.status != "ok" or grads.status != "ok" or digest.status != "ok":
         raise HTTPException(500, "הרצת המשימות נכשלה. הפרטים נשמרו ביומן הריצות")
     res = dict(daily.result)
     res["digest"] = digest.result["sent"]

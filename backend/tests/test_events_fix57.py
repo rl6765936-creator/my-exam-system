@@ -93,7 +93,7 @@ def test_partner_change_date_notifies_owner_as_partner(db, as_):
 
 
 def test_secretary_cancel_still_on_behalf(db, as_):
-    """מזכירה שמבטלת בשם מרכזת: ההודעה "מזכירה ביטלה בשמך" נשארת."""
+    """מזכירה שמבטלת בשם מרכזת: ההודעה "... ביטלה בשמך" נשארת, ומאז #260 עם השם שלה (החלטה 1581)."""
     miriam = db.query(User).filter_by(username="miriam").one()
     r = c.post("/api/events", headers=as_("sara"),
                json=_body(db, _day(db, 170), title="FIX57 מזכירה", on_behalf_of=miriam.id))
@@ -103,7 +103,7 @@ def test_secretary_cancel_still_on_behalf(db, as_):
     r = c.post(f"/api/events/{eid}/cancel", headers=as_("sara"), json={"reason": "בדיקה"})
     assert r.status_code == 200, r.text
     titles = [n.title for n in _new_notifs(db, miriam.id, mark) if n.kind == "on_behalf"]
-    assert titles and titles[0].startswith("מזכירה ביטלה בשמך"), titles
+    assert titles and titles[0].startswith("שרה גבאי ביטלה בשמך"), titles
 
 
 def test_other_coordinator_cancel_is_by_her_name(db, as_):

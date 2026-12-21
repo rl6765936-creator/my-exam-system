@@ -105,6 +105,7 @@ def test_defaults(client, as_):
     assert s["makeups.voice_reminder"]["value"] is True  # דלוק כברירת מחדל
     assert s["subject.student_message"]["value"] == ""
     assert s["subject.exam_count"]["value"] is None
+    assert s["events.notify_list_and_files"]["value"] is True
 
 
 def test_general_default_is_22(db):
@@ -171,7 +172,9 @@ def test_each_coordinator_sees_only_her_own(client, as_, db):
 def test_invalid_values_are_rejected_and_nothing_saved(client, as_, db, values):
     body = {"values": {"subject.notes": "נשמר?", **values}}
     r = client.put(URL, json=body, headers=as_("miriam"))
-    assert r.status_code == 422, r.text
+    assert r.status_code == 400, r.text
+    body = r.json()  # QA407: אותו פורמט כמו שאר ה-API
+    assert body["code"] == "bad_request" and body["message_he"] and body["message_he"] == body["detail"]
     assert db.query(CoordinatorPreference).filter_by(user_id=_user(db, "miriam").id).count() == 0
 
 

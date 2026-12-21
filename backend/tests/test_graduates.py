@@ -169,9 +169,35 @@ def test_reminder_message_has_remaining_count_and_all_channels(tx, monkeypatch):
     assert grads.send_grad_reminder(tx, rem) == 1
     (sid, kind, body, channels), = sent
     assert sid == g.id and kind == "grad_reminder"
-    assert f"נותרו לך {grads.remaining_debts(tx, g.id)} השלמות" in body
+    left = grads.remaining_debts(tx, g.id)
+    assert ("נותרה לך השלמה אחת" if left == 1 else f"נותרו לך {left} השלמות") in body
     assert set(channels) == {"email", "call"}
     assert rem.status == "sent"
+
+
+def test_semiannual_task_is_separate_and_sends_due_reminder(tx, monkeypatch):
+    """#413: `graduates.semiannual` (טכנולוגי §6) מכינה ושולחת; `lifecycle.run_daily` כבר לא נוגעת בתזכורת."""
+    import inspect
+
+    from app.services import lifecycle
+    src = inspect.getsource(lifecycle.run_daily)
+    assert "send_grad_reminder" not in src and "prepare_grad_reminders" not in src
+    g = _grad(tx)
+    g.grad_status, g.stop_reminders = GradStatus.no_cert, False
+    rem = GradReminder(date=today())
+    tx.add(rem)
+    tx.flush()
+    rem.recipients.append(GradReminderRecipient(student_id=g.id))
+    tx.flush()
+    sent = []
+    monkeypatch.setattr(grads, "notify", lambda db, to, kind, *a, **k: sent.append((to.id, kind)))
+    monkeypatch.setattr(grads, "prepare_grad_reminders", lambda db: None)
+    first = grads.run_semiannual(tx)
+    assert first["sent"] >= 1
+    assert (g.id, "grad_reminder") in sent and rem.status == "sent"
+    sent.clear()
+    tx.flush()  # המשימה עושה commit בתשתית; כאן אין, והסשן בלי autoflush
+    assert grads.run_semiannual(tx)["sent"] == 0 and sent == []  # אידמפוטנטית
 
 
 # ממצא 3

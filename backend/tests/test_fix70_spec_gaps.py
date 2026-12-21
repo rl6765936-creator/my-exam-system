@@ -81,7 +81,7 @@ def test_secretary_list_change_notifies_coordinator(client, as_, db, no_availabi
                     json={"add": [], "remove": [sid], "reason": "בדיקה"})
     assert r.status_code == 200, r.text
     titles = [n.title for n in _notes(db, chana, mark, "on_behalf")]
-    assert len(titles) == 1 and titles[0].startswith("מזכירה שינתה את רשימת הנבחנות בשמך"), titles
+    assert len(titles) == 1 and titles[0].startswith("שרה גבאי שינתה את רשימת הנבחנות בשמך"), titles
 
 
 def test_secretary_delete_before_publish_notifies_coordinator(client, as_, db, no_availability):  # noqa: F811
@@ -91,7 +91,7 @@ def test_secretary_delete_before_publish_notifies_coordinator(client, as_, db, n
     r = client.delete(f"/api/events/{eid}", headers=as_("sara"))
     assert r.status_code == 200, r.text
     got = _notes(db, chana, mark, "on_behalf")
-    assert len(got) == 1 and got[0].title.startswith("מזכירה מחקה בשמך"), [n.title for n in got]
+    assert len(got) == 1 and got[0].title.startswith("שרה גבאי מחקה בשמך"), [n.title for n in got]
     assert got[0].link is None  # האירוע כבר לא קיים
 
 
@@ -115,7 +115,7 @@ def test_secretary_date_request_notifies_coordinator_and_execution_keeps_typed_b
                     json={"date": d.isoformat(), "reason": "בקשה", "send_request": True})
     assert r.status_code == 200 and r.json()["status"] == "pending", r.text
     titles = [n.title for n in _notes(db, chana, mark, "on_behalf")]
-    assert len(titles) == 1 and titles[0].startswith("מזכירה שלחה בקשת שינוי תאריך בשמך"), titles
+    assert len(titles) == 1 and titles[0].startswith("שרה גבאי שלחה בקשת שינוי תאריך בשמך"), titles
     req = db.get(ApprovalRequest, r.json()["request_id"])
     assert req.typed_by_id == sara.id
     # המאשרת מאשרת: התאריך משתנה, ובהיסטוריה של האירוע נשמר שהמזכירה הקלידה
@@ -145,7 +145,7 @@ def test_secretary_chain_request_notifies_coordinator(client, as_, db, monkeypat
                     json={"steps": step, "reason": "שרשרת", "urgent": False})
     assert r.status_code == 200, r.text
     titles = [n.title for n in _notes(db, chana, mark, "on_behalf")]
-    assert len(titles) == 1 and titles[0].startswith("מזכירה שלחה בקשת שרשרת החלפות בשמך"), titles
+    assert len(titles) == 1 and titles[0].startswith("שרה גבאי שלחה בקשת שרשרת החלפות בשמך"), titles
 
 
 # ---------------- 3. "כבר טופל על ידי X" ----------------

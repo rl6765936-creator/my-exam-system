@@ -7,7 +7,7 @@
 אחורה: הטבלה יורדת, וחוזרים ל"כל המזכירות שוות".
 
 Revision ID: f629b6dd7304
-Revises: c4d9e1f2a540
+Revises: a260c7e4d1b9
 Create Date: 2026-12-21 13:00:00
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'f629b6dd7304'
-down_revision: Union[str, Sequence[str], None] = 'c4d9e1f2a540'
+down_revision: Union[str, Sequence[str], None] = 'a260c7e4d1b9'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
