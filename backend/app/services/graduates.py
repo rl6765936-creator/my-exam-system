@@ -186,6 +186,16 @@ def send_grad_reminder(db: Session, rem: GradReminder) -> int:
     return n
 
 
+def run_semiannual(db: Session) -> dict:
+    """המשימה `graduates.semiannual` (טכנולוגי §6): שבוע לפני התאריך – הרשימה למזכירות; בתאריך ואחריו – שליחה.
+    אידמפוטנטית: תזכורת אחת לכל תאריך, ותזכורת שנשלחה לא נשלחת שוב."""
+    prepared = prepare_grad_reminders(db)
+    sent = 0
+    for rem in db.query(GradReminder).filter(GradReminder.status == "prepared", GradReminder.date <= today()).all():
+        sent += send_grad_reminder(db, rem)
+    return {"prepared": prepared.id if prepared is not None and prepared.status == "prepared" else None, "sent": sent}
+
+
 def toggle_recipient(db: Session, x: GradReminderRecipient, actor: User) -> None:
     """הורדה או החזרה של בוגרת לתזכורת שעוד לא נשלחה, עם היסטוריה (החלטה 1405)."""
     from ..security import bad
