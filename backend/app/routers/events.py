@@ -1,5 +1,6 @@
 """אירועים, לוח מרכזי, לוח עומס, בקשות אישור (משימות 017–018, 059–087)."""
 from datetime import date as Date, time as Time
+from typing import Protocol
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict
@@ -110,7 +111,16 @@ def _check_selectable(db: Session, body, existing: Event | None) -> None:
             bad(f"ההתמחות {spec.name} הורדה מהבחירה")
 
 
-def _validate_scope(db: Session, owner: User, body: EventIn, existing: Event | None = None) -> None:
+class ScopeFields(Protocol):
+    """השדות ש-_validate_scope בודקת: גם EventIn וגם הקלט של "מצאי לי יום" (conflicts.FindDayIn, U4)."""
+    type: EventType
+    subject_id: int | None
+    group_type: GroupType
+    group_id: int | None
+    add_ids: list[int]
+
+
+def _validate_scope(db: Session, owner: User, body: ScopeFields, existing: Event | None = None) -> None:
     _check_selectable(db, body, existing)
     if not can_use_group(db, owner, body.group_type, body.group_id, body.type):
         forbid("אי אפשר ליצור אירוע לקבוצה שאינה באחריות המרכזת")
