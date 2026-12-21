@@ -224,7 +224,9 @@ def send_reset_email(db: Session, user: User, raw: str) -> None:
     from .notify import render_email, render_email_text, send_email
     minutes = int(app_settings.get("auth.reset_link_minutes", db))
     title = "איפוס סיסמה למערכת ניהול המבחנים"
-    body = (f"שלום {user.full_name},\nביקשת לאפס את הסיסמה. הקישור בתוקף {minutes} דקות ולשימוש אחד.\n"
+    # מרכזות פונות כ"המורה" (משוב הבעלים); שאר התפקידים נשארים בשם המלא
+    hello = f"שלום המורה {(user.full_name or '').split(' ')[0]}" if user.has("coordinator") else f"שלום {user.full_name}"
+    body = (f"{hello},\nביקשת לאפס את הסיסמה. הקישור בתוקף {minutes} דקות ולשימוש אחד.\n"
             "אם לא ביקשת – אפשר להתעלם מההודעה, והסיסמה לא תשתנה.")
     link = reset_link(raw)
     send_email(db, user.email, title, render_email(title, body, link), render_email_text(title, body, link),
