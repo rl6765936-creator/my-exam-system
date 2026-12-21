@@ -79,3 +79,15 @@ app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_R
 from .routers import home_classes as _home_classes_router  # noqa: E402  U11 (#452): ניהול כיתות אם
 
 app.include_router(_home_classes_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+from .routers import student_passwords as _student_passwords  # noqa: E402  U13 (#454): סיסמאות זמניות לכיתות
+app.include_router(_student_passwords.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+from .routers import institution as _institution_router  # noqa: E402  U16 (#457): שם הסמינר למסך הכניסה
+
+app.include_router(_institution_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+from .routers import search as _search_router  # noqa: E402  U6 (#445): חיפוש מהיר בכל המערכת
+
+app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+from .routers import staff_import as _staff_import_router  # noqa: E402  U14 (#455): ייבוא צוות מאקסל
+app.include_router(_staff_import_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

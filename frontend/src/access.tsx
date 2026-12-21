@@ -52,10 +52,12 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   '/secretary/calls': SECRETARY,
   '/secretary/calendar': SECRETARY,
   '/secretary/students': SECRETARY,
+  '/secretary/student-passwords': SECRETARY, // U13 (#454): סיסמאות זמניות לכיתות ופתקים להדפסה
   '/secretary/on-behalf': SECRETARY, // R2 (#241): אישור בשם מרכזת, רק מה שהמרכזת התירה
   // ניהול המערכת
   '/admin': ADMIN,
   '/admin/settings': ADMIN,
+  '/admin/staff-import': ADMIN, // U14 (#455): ייבוא צוות מאקסל
   '/super/requests': ADMIN, // R1 (#201): אישור במקום מרכזת
   // E8 (#157): התנגשויות מהלוח המיובא (F12). מזכירות – הכול; מרכזת – שלה
   '/import-clashes': WORKERS,

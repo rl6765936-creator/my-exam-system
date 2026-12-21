@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from ..clock import now, today
 from ..config import settings
 from ..models import Channel, Delivery, EmailOutbox, Notification, Role, Student, StudentStatus, User
+from . import institution  # U16: שם הסמינר בחתימת המייל
 
 log = logging.getLogger("notify")
 
@@ -55,7 +56,7 @@ def render_email(title: str, body: str | None, link: str | None) -> str:
         f"<h2 style=\"margin:0 0 12px\">{html.escape(title)}</h2>"
         f"<p>{body_html}</p>"
         f'<p><a href="{html.escape(url)}">כניסה למערכת</a></p>'
-        "<p style=\"color:#777;font-size:13px\">מערכת ניהול מבחנים</p></div>"
+        f"<p style=\"color:#777;font-size:13px\">{html.escape(institution.signature())}</p></div>"
     )
 
 
@@ -64,7 +65,7 @@ def render_email_text(title: str, body: str | None, link: str | None) -> str:
     parts = [title]
     if body:
         parts += ["", body]
-    parts += ["", f"כניסה למערכת: {_email_url(link)}", "", settings.email_from_name]
+    parts += ["", f"כניסה למערכת: {_email_url(link)}", "", institution.signature()]
     return "\n".join(parts)
 
 
@@ -99,7 +100,7 @@ class SmtpEmail(EmailProvider):
         msg = EmailMessage()
         msg["Subject"] = subject
         name, addr = parseaddr(settings.smtp_from)
-        msg["From"] = formataddr((name or settings.email_from_name, addr))
+        msg["From"] = formataddr((name or institution.signature(), addr))
         msg["To"] = to
         msg.set_content(text)
         msg.add_alternative(html, subtype="html")

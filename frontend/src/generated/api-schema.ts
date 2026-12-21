@@ -58,6 +58,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/staff-import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff Preview
+         * @description העלאה ותצוגה מקדימה. שום משתמשת לא נוצרת ולא משתנה עד השמירה.
+         */
+        post: operations["staff_preview_api_admin_staff_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/staff-import/template.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Staff Template */
+        get: operations["staff_template_api_admin_staff_import_template_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/staff-import/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Staff Get */
+        get: operations["staff_get_api_admin_staff_import__iid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/staff-import/{iid}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Staff Cancel */
+        post: operations["staff_cancel_api_admin_staff_import__iid__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/staff-import/{iid}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff Commit
+         * @description שמירה בטרנזקציה אחת. ב-report: מונים, והסיסמאות הזמניות של החדשות – פעם אחת בלבד, להדפסה.
+         */
+        post: operations["staff_commit_api_admin_staff_import__iid__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/subjects": {
         parameters: {
             query?: never;
@@ -1656,6 +1747,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/institution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Institution Public */
+        get: operations["institution_public_api_institution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/makeup-requests/by-student": {
         parameters: {
             query?: never;
@@ -2688,6 +2796,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quick Search
+         * @description עד 8 תוצאות לכל סוג, רק מה שמותר למשתמשת לראות. פחות מ-2 תווים – תשובה ריקה.
+         */
+        get: operations["quick_search_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -2716,6 +2844,66 @@ export interface paths {
         /** Settings Update */
         put: operations["settings_update_api_settings__key__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/student-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Passwords
+         * @description יצירת סיסמאות זמניות לכל התלמידות שנבחרו. מחזירה את הפתקים להדפסה – פעם אחת בלבד.
+         */
+        post: operations["create_passwords_api_student_passwords_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/student-passwords/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Password Classes
+         * @description כיתות האם לבחירה, עם מספר התלמידות ומספר החשבונות הפעילים בכל כיתה.
+         */
+        get: operations["password_classes_api_student_passwords_classes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/student-passwords/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Passwords
+         * @description כמה סיסמאות ייווצרו, וכמה מהן יחליפו סיסמה קיימת. לא משנה כלום.
+         */
+        post: operations["preview_passwords_api_student_passwords_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3072,6 +3260,14 @@ export interface components {
              */
             file: string;
         };
+        /** Body_staff_preview_api_admin_staff_import_preview_post */
+        Body_staff_preview_api_admin_staff_import_preview_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_upload_event_file_api_events__eid__files_post */
         Body_upload_event_file_api_events__eid__files_post: {
             /**
@@ -3331,6 +3527,18 @@ export interface components {
              * @enum {string}
              */
             result: "passed" | "failed" | "no_show";
+        };
+        /** CreateIn */
+        CreateIn: {
+            /** Expected Count */
+            expected_count: number;
+            /** Home Class Ids */
+            home_class_ids?: number[];
+            /**
+             * Only Without Account
+             * @default false
+             */
+            only_without_account: boolean;
         };
         /** DateIn */
         DateIn: {
@@ -3645,6 +3853,11 @@ export interface components {
             /** Ids */
             ids: number[];
         };
+        /** InstitutionOut */
+        InstitutionOut: {
+            /** Name */
+            name: string;
+        };
         /** ListIn */
         ListIn: {
             /**
@@ -3881,6 +4094,38 @@ export interface components {
             /** Items */
             items: components["schemas"]["ResultItem"][];
         };
+        /** SearchItemOut */
+        SearchItemOut: {
+            /** Date */
+            date: string | null;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Link */
+            link: string;
+            /** National Id */
+            national_id: string | null;
+            /** Prefill */
+            prefill: string | null;
+            /** Sub */
+            sub: string | null;
+            /** Title */
+            title: string;
+        };
+        /** SearchOut */
+        SearchOut: {
+            /** Events */
+            events: components["schemas"]["SearchItemOut"][];
+            /** Groups */
+            groups: components["schemas"]["SearchItemOut"][];
+            /** Q */
+            q: string;
+            /** Students */
+            students: components["schemas"]["SearchItemOut"][];
+            /** Users */
+            users: components["schemas"]["SearchItemOut"][];
+        };
         /** SecretariesIn */
         SecretariesIn: {
             /**
@@ -3888,6 +4133,16 @@ export interface components {
              * @default []
              */
             secretary_ids: number[];
+        };
+        /** SelectionIn */
+        SelectionIn: {
+            /** Home Class Ids */
+            home_class_ids?: number[];
+            /**
+             * Only Without Account
+             * @default false
+             */
+            only_without_account: boolean;
         };
         /** SessionChangeIn */
         SessionChangeIn: {
@@ -4236,6 +4491,161 @@ export interface operations {
                 "application/json": components["schemas"]["ActiveIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    staff_preview_api_admin_staff_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_staff_preview_api_admin_staff_import_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    staff_template_api_admin_staff_import_template_xlsx_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    staff_get_api_admin_staff_import__iid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    staff_cancel_api_admin_staff_import__iid__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    staff_commit_api_admin_staff_import__iid__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -7282,6 +7692,35 @@ export interface operations {
             };
         };
     };
+    institution_public_api_institution_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     by_student_api_makeup_requests_by_student_get: {
         parameters: {
             query: {
@@ -9169,6 +9608,37 @@ export interface operations {
             };
         };
     };
+    quick_search_api_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     settings_list_api_settings_get: {
         parameters: {
             query?: never;
@@ -9210,6 +9680,101 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SettingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    create_passwords_api_student_passwords_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    password_classes_api_student_passwords_classes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preview_passwords_api_student_passwords_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
             };
         };
         responses: {

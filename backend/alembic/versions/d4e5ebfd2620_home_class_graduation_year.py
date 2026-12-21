@@ -1,7 +1,7 @@
 """שנת סיום לכיתת אם, ושם ייחודי לכל שנת סיום (U11, #452, החלטה 1620)
 
 Revision ID: d4e5ebfd2620
-Revises: b5e7c1a9d302
+Revises: d4c16a7e5b57
 """
 from typing import Sequence, Union
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'd4e5ebfd2620'
-down_revision: Union[str, Sequence[str], None] = 'b5e7c1a9d302'
+down_revision: Union[str, Sequence[str], None] = 'd4c16a7e5b57'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
