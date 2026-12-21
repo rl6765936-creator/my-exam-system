@@ -64,4 +64,14 @@ describe('האירועים שלי', () => {
     fireEvent.click(await screen.findByText('מבחן בלקויות למידה'))
     expect(screen.getByTestId('where').textContent).toBe('/events/7')
   })
+
+  it('אריחי המדדים נספרים מהרשימה, והסינון הפעיל מסומן', async () => {
+    renderPage([EVENT, { ...EVENT, id: 8, list_status: 'approved' }, { ...EVENT, id: 9, list_status: 'pending', date: '2020-01-01' }])
+    expect((await screen.findByTestId('tile-total')).textContent).toContain('3')
+    expect(screen.getByTestId('tile-pending').textContent).toContain('1')
+    expect(screen.getByTestId('tile-approved').textContent).toContain('1')
+    expect(screen.getByRole('button', { name: 'הכול' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /ממתינות לרשימת מי שלא עברה/ }))
+    expect(screen.getByRole('button', { name: /ממתינות לרשימת מי שלא עברה/ }).getAttribute('aria-pressed')).toBe('true')
+  })
 })
