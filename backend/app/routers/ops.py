@@ -45,7 +45,9 @@ IMPORT_ROLES = {"attendance": (Role.coordinator, Role.secretary), "quiz": (Role.
                 "viewing": (Role.coordinator, Role.secretary), "makeup_results": (Role.secretary,),
                 "board": (Role.secretary,), "students": (Role.secretary,),
                 "calendar": (Role.secretary,),  # כמו עריכת לוח המוסד (U15, #456)
-                "staff": (Role.super_role,)}  # U14: המסך והנקודות ב-routers/staff_import.py
+                "staff": (Role.super_role,),  # U14: המסך והנקודות ב-routers/staff_import.py
+                # U12 (#453): קליטת תלמידות ששומרת – כמו הוספת תלמידה ידנית (POST /students)
+                "student_roster": (Role.secretary,)}
 
 
 BAD_CONTEXT = "הקשר הייבוא לא תקין"

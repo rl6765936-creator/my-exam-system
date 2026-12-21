@@ -15,13 +15,19 @@ const KINDS: [string, string, string][] = [
   ['board', T.imports.kinds.board.label, T.imports.kinds.board.description],
   ['quiz', T.imports.kinds.quiz.label, T.imports.kinds.quiz.description],
   ['viewing', T.imports.kinds.viewing.label, T.imports.kinds.viewing.description],
+  ['student_roster', T.imports.kinds.student_roster.label, T.imports.kinds.student_roster.description],
   ['students', T.imports.kinds.students.label, T.imports.kinds.students.description],
 ]
+
+/** סוגים שרק המזכירות מייבאות (כמו IMPORT_ROLES בשרת) */
+const SECRETARY_ONLY = ['board', 'students', 'student_roster']
+/** סוגים שמקבלים גם CSV (extensions של התבנית בשרת) */
+const WITH_CSV = ['board', 'student_roster']
 
 export function Imports() {
   const { has, me } = useAuth()
   const act = useAct()
-  const kinds = KINDS.filter(([k]) => !['board', 'students'].includes(k) || has('secretary'))
+  const kinds = KINDS.filter(([k]) => !SECRETARY_ONLY.includes(k) || has('secretary'))
   const [kind, setKind] = useState(kinds[0][0])
   const [preview, setPreview] = useState<any>(null)
   const [report, setReport] = useState<any>(null)
@@ -33,10 +39,11 @@ export function Imports() {
       <Tabs value={kind} tabs={kinds.map(([k, l]) => [k, l])} onChange={(k) => { setKind(k); setPreview(null); setReport(null) }} />
       <div className="card stack-sm">
         <div className="muted">{KINDS.find((k) => k[0] === kind)![2]}</div>
+        {kind === 'student_roster' && <div className="note">{T.imports.roster.before}</div>}
         <div className="row wrap">
           <button className="btn sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, T.imports.templateFile(kind)))}>{T.imports.downloadTemplate}</button>
-          <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={kind === 'board' ? ['.xlsx', '.csv'] : ['.xlsx']}
-            label={T.imports.pick} hint={kind === 'board' ? T.importClashes.boardHint : T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
+          <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={WITH_CSV.includes(kind) ? ['.xlsx', '.csv'] : ['.xlsx']}
+            label={T.imports.pick} hint={kind === 'board' ? T.importClashes.boardHint : kind === 'student_roster' ? T.imports.roster.hint(MAX_UPLOAD_MB) : T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
             onUploaded={(p) => { setReport(null); setPreview(p) }} />
         </div>
       </div>
@@ -50,7 +57,14 @@ export function Imports() {
             <span className="tag">{T.imports.resultDuplicates} <b className="num">{report.duplicates}</b></span>
             <span className="tag bad">{T.imports.resultErrors} <b className="num">{report.errors}</b></span>
           </div>
-          {report.report && (report.report.length ? (
+          {report.report && !Array.isArray(report.report) && (
+            <div className="row wrap">
+              <span className="tag ok">{T.imports.roster.resultAdded} <b className="num">{report.report.added}</b></span>
+              <span className="tag mark">{T.imports.roster.resultUpdated} <b className="num">{report.report.updated}</b></span>
+              <span className="tag">{T.imports.roster.resultUnchanged} <b className="num">{report.report.unchanged}</b></span>
+            </div>
+          )}
+          {Array.isArray(report.report) && (report.report.length ? (
             <>
               <b>{T.importClashes.reportTitle}</b>
               <div className="muted">{T.importClashes.reportNote}</div>
