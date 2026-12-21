@@ -1046,6 +1046,65 @@
         "title": "CheckIn",
         "type": "object"
       },
+      "ClassMessageIn": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "call": {
+            "default": false,
+            "title": "Call",
+            "type": "boolean"
+          },
+          "call_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Text"
+          },
+          "email": {
+            "default": false,
+            "title": "Email",
+            "type": "boolean"
+          },
+          "student_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Student Ids",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetIn"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ClassMessageIn",
+        "type": "object"
+      },
       "CloseIn": {
         "description": "סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב\"אחר\", לא חובה בפטור ובעבודה חלופית). החלטה 304.",
         "properties": {
@@ -2445,6 +2504,26 @@
         "title": "ReasonIn",
         "type": "object"
       },
+      "RecipientsIn": {
+        "properties": {
+          "student_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Student Ids",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetIn"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "title": "RecipientsIn",
+        "type": "object"
+      },
       "RegisterIn": {
         "properties": {
           "request_id": {
@@ -3224,6 +3303,30 @@
           "name"
         ],
         "title": "SubjectIn",
+        "type": "object"
+      },
+      "TargetIn": {
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "group_type": {
+            "title": "Group Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_type"
+        ],
+        "title": "TargetIn",
         "type": "object"
       },
       "TransferIn": {
@@ -5149,6 +5252,209 @@
           }
         ],
         "summary": "Keep Clash"
+      }
+    },
+    "/api/class-messages": {
+      "get": {
+        "description": "ההודעות ששלחתי, מהחדשה לישנה, עם כמה ראו.",
+        "operationId": "my_class_messages_api_class_messages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Class Messages",
+        "tags": [
+          "class-messages"
+        ]
+      },
+      "post": {
+        "operationId": "send_class_message_api_class_messages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassMessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send Class Message",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
+    "/api/class-messages/options": {
+      "get": {
+        "description": "הקבוצות שאפשר לשלוח אליהן, עם מספר התלמידות, ואורך הצינתוק המרבי.",
+        "operationId": "class_message_options_api_class_messages_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Class Message Options",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
+    "/api/class-messages/preview": {
+      "post": {
+        "description": "\"ההודעה תישלח ל-47 תלמידות\": כמה תלמידות יקבלו, בלי כפילויות. בודקת הרשאה כמו השליחה, ולא שומרת כלום.",
+        "operationId": "class_message_preview_api_class_messages_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Class Message Preview",
+        "tags": [
+          "class-messages"
+        ]
+      }
+    },
+    "/api/class-messages/{mid}": {
+      "get": {
+        "description": "הודעה אחת: מי ראתה ומי עוד לא. השולחת, או מזכירה ותפקיד-על.",
+        "operationId": "class_message_detail_api_class_messages__mid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Class Message Detail",
+        "tags": [
+          "class-messages"
+        ]
       }
     },
     "/api/conflicts/check": {

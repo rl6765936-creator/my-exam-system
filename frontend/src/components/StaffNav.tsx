@@ -76,6 +76,7 @@ export default function StaffNav({ has, homeCount }: { has: (...roles: string[])
         </>
       )}
       <div className="nav-sec">{T.nav.sections.general}</div>
+      {has('coordinator', 'secretary', 'super_role') && L('/messages', T.classMessages.nav)}
       {has('coordinator', 'secretary', 'super_role') && L('/settings', T.nav.settings)}
       {L('/demo', T.nav.demo)}
     </>
