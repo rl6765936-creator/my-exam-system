@@ -79,3 +79,7 @@ app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_R
 from .routers import institution as _institution_router  # noqa: E402  U16 (#457): שם הסמינר למסך הכניסה
 
 app.include_router(_institution_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+from .routers import search as _search_router  # noqa: E402  U6 (#445): חיפוש מהיר בכל המערכת
+
+app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

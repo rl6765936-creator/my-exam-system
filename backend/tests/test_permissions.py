@@ -90,6 +90,7 @@ MATRIX = [
     # FIX32 (#284): GET /api/students/{id}/notes צריכה תלמידה עם חובה; נבדקת לכל תפקיד ב-test_student_notes_matrix
     # הגדרות מערכת: תפקיד-על – הכול; מזכירה – רק ההגדרות שהיא רשאית לשנות (FIX36, החלטה 1060)
     ("/api/settings", {SEC, SUPER, MGMT}),
+    ("/api/search?q=כהן", {COORD, KODESH, SEC, SUPER, MGMT}),  # U6 (#445): חיפוש מהיר. תחום לכל סוג – test_quick_search.py
 ]
 
 

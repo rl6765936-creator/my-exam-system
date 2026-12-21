@@ -1,0 +1,31 @@
+/* חיפוש מהיר (U6, #445): הכפתור בסרגל העליון והחלונית. פינות חדות, מסגרת דיו 2px וצל קשה, כמו בשאר המערכת */
+.qs-trigger {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px;
+  border: 2px solid var(--ink); background: var(--sheet); color: var(--ink-2); font: inherit; cursor: pointer;
+  box-shadow: var(--shadow-sm); min-width: 180px;
+}
+.qs-trigger:hover { background: var(--sheet-2); color: var(--ink); }
+.qs-trigger:focus-visible { outline: 3px solid var(--marker); outline-offset: 2px; }
+.qs-trigger-text { flex: 1; text-align: start; }
+.qs-trigger kbd, .qs-keys kbd {
+  font-family: var(--mono); font-size: 12px; border: 1.5px solid var(--ink-3); padding: 0 5px; background: var(--sheet-2);
+  direction: ltr;
+}
+.qs-modal { width: min(640px, 96vw); align-self: start; margin-top: 8vh; }
+.qs-input {
+  width: 100%; font: inherit; font-size: 18px; padding: 10px 12px; border: 2px solid var(--ink); background: #fff;
+}
+.qs-input:focus { outline: 3px solid var(--marker); outline-offset: 0; }
+.qs-status { margin: 8px 0; min-height: 1.4em; }
+.qs-list { max-height: 55vh; overflow: auto; }
+.qs-group + .qs-group { margin-top: 10px; }
+.qs-group-head {
+  font-family: var(--head); font-size: 14px; color: var(--ink-2); border-bottom: 2px solid var(--ink); padding: 2px 0; margin-bottom: 4px;
+}
+.qs-opt { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; cursor: pointer; border: 2px solid transparent; }
+.qs-opt.on { background: var(--marker-soft); border-color: var(--ink); }
+.qs-keys { margin: 10px 0 0; font-size: 13px; }
+@media (max-width: 700px) {
+  .qs-trigger { min-width: 0; }
+  .qs-trigger-text, .qs-trigger kbd { display: none; }
+}
