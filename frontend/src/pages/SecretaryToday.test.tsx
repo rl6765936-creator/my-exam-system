@@ -36,7 +36,7 @@ describe('מה מחכה לי היום', () => {
     expect(sections.map((s) => s.getAttribute('data-section'))).toEqual(['lists', 'makeup_days', 'overdue_requests'])
     const first = within(sections[0] as HTMLElement)
     expect(first.getByText('רשימות שמחכות להזנה')).toBeTruthy()
-    expect(sections[0].querySelector('.tag.ink')?.textContent).toBe('2')
+    expect(sections[0].querySelector('.st-chip')?.textContent).toBe('2')
     expect(sections[0].querySelector('a[data-all]')?.getAttribute('href')).toBe('/board')
     expect(sections[2].querySelector('a[data-all]')?.getAttribute('href')).toBe('/approvals')
   })
@@ -53,7 +53,7 @@ describe('מה מחכה לי היום', () => {
     const d = { ...DATA, sections: DATA.sections.map((s) => s.key === 'makeup_days' ? { ...s, count: 0, items: [] } : s) }
     const { container } = view(d)
     const sec = container.querySelector('[data-section="makeup_days"]')!
-    expect(sec.querySelector('.tag.ink')?.textContent).toBe('0')
+    expect(sec.querySelector('.st-chip')?.textContent).toBe('0')
     expect(sec.className).toContain('quiet')
   })
 

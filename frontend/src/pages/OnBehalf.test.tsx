@@ -35,15 +35,26 @@ describe('אישורים בשם מרכזת', () => {
 
   it('אישור זכאות ואישור שינוי יום שולחים approve=true בלבד, בלי כפתור דחייה', async () => {
     const fetchMock = setup(QUEUE)
-    expect(await screen.findByText('רחל לוי')).toBeTruthy()
+    expect(await screen.findByTestId('ob-item-e-7')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /דחייה|דחיית/ })).toBeNull()
-    const buttons = screen.getAllByRole('button', { name: X.approve })
-    expect(buttons).toHaveLength(2)
-    fireEvent.click(buttons[0])
+    // הנבחרת הראשונה: זכאות
+    fireEvent.click(screen.getByRole('button', { name: X.approve }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/makeup-requests/eligibility') && i?.method === 'POST')).toBe(true))
     const [, init] = fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')!
     expect(JSON.parse(String(init!.body))).toEqual({ ids: [7], approve: true })
-    fireEvent.click(screen.getAllByRole('button', { name: X.approve })[screen.getAllByRole('button', { name: X.approve }).length - 1])
+    // בחירת בקשת השינוי ואישורה
+    fireEvent.click(screen.getByTestId('ob-item-c-3'))
+    fireEvent.click(screen.getByRole('button', { name: X.approve }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/makeup-requests/changes/3/decide'))).toBe(true))
+  })
+
+  it('הסינון מציג רק זכאות או רק שינוי יום, ופירוט הבקשה מראה את הסיבה', async () => {
+    setup(QUEUE)
+    await screen.findByTestId('ob-item-e-7')
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(T.staffSecretary.onBehalf.filterChanges) }))
+    expect(screen.queryByTestId('ob-item-e-7')).toBeNull()
+    expect(screen.getByTestId('ob-item-c-3')).toBeTruthy()
+    expect(screen.getByText('חתונה')).toBeTruthy()
+    expect(screen.getByText('יום ב')).toBeTruthy()
   })
 })
