@@ -78,7 +78,7 @@ class TwilioVoiceProvider(VoiceProvider):
     TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER (פורמט E.164, למשל +15551234567).
     חשבון ניסיון (trial): מתקשר רק למספרים מאומתים, כ-75 דקות בסך הכול, ו-Twilio מקריאה בתחילת
     השיחה הודעת ניסיון. כל שגיאה של Twilio הופכת ל-VoiceError ברור, ו-place_call מסמן failed.
-    Twilio לא מתזמנת שיחה לעתיד ב-API הזה: השיחה יוצאת מיד, גם אם נמסר at.
+    Twilio לא מתזמנת שיחה לעתיד: התזמון אצלנו (place_call שומרת, deliver_due שולחת כשהזמן מגיע).
     """
 
     name = "twilio"
@@ -179,23 +179,64 @@ def place_call(db: Session, phone: str | None, text: str, ref: str | None = None
 
     p = provider()
     entry.provider = p.name
+    if at is not None and at > now():
+        # עתיד: רק נשמרת (scheduled, בלי provider_ref). deliver_due שולחת כשהזמן מגיע (אצלנו, לא אצל הספק)
+        entry.updated_at = now()
+        db.flush()
+        return SCHEDULED
+    _deliver(db, entry, p)
+    return entry.status
+
+
+def _deliver(db: Session, entry: CallLog, p: VoiceProvider) -> None:
+    """מוציאה שיחה דרך הספק: ניסיון ועוד ניסיון חוזר אחד. כישלון כפול: failed והתראה למזכירות."""
     for _ in range(MAX_ATTEMPTS):
         entry.attempts += 1
         try:
-            entry.provider_ref = p.schedule_call(phone, text, at)
+            entry.provider_ref = p.schedule_call(entry.phone, entry.text, None)
         except Exception as exc:  # כל כישלון של הספק נחשב ניסיון שנכשל
             entry.error = str(exc)[:500] or exc.__class__.__name__
             log.warning("call attempt %s failed (log id %s): %s", entry.attempts, entry.id, exc)
             continue
         entry.error = None
-        entry.status = p.get_status(entry.provider_ref) if at is None else SCHEDULED
+        entry.status = p.get_status(entry.provider_ref)
         break
     else:
         entry.status = FAILED
         _report_failure(db, entry)
     entry.updated_at = now()
     db.flush()
-    return entry.status
+
+
+def deliver_due(db: Session) -> dict:
+    """משימה מחזורית: שולחת שיחות שתוזמנו לעתיד והגיע זמנן (scheduled, בלי provider_ref, scheduled_at <= עכשיו).
+
+    בטוחה לשני Workers: כל שורה ננעלת (FOR UPDATE SKIP LOCKED) ונשלחת פעם אחת, כי אחרי השליחה יש לה
+    provider_ref או סטטוס failed ולכן היא כבר לא נבחרת. הספק נלקח מהשורה, לא מההגדרה הנוכחית.
+    """
+    out = {"sent": 0, "failed": 0}
+    ids = [r[0] for r in db.query(CallLog.id).filter(
+        CallLog.status == SCHEDULED, CallLog.provider_ref.is_(None), CallLog.attempts == 0,
+        CallLog.scheduled_at <= now()).order_by(CallLog.scheduled_at, CallLog.id).all()]
+    for call_id in ids:
+        entry = (db.query(CallLog).filter(CallLog.id == call_id, CallLog.status == SCHEDULED,
+                                          CallLog.provider_ref.is_(None), CallLog.attempts == 0)
+                 .with_for_update(skip_locked=True).one_or_none())
+        if entry is None:
+            continue  # נשלחה או ננעלה על ידי Worker אחר
+        cls = PROVIDERS.get(entry.provider or "")
+        try:
+            p = cls() if cls else provider()
+        except Exception as exc:
+            entry.attempts = MAX_ATTEMPTS
+            entry.error = str(exc)[:500]
+            entry.status = FAILED
+            _report_failure(db, entry)
+            out["failed"] += 1
+            continue
+        _deliver(db, entry, p)
+        out["failed" if entry.status == FAILED else "sent"] += 1
+    return out
 
 
 def refresh_status(db: Session, entry: CallLog) -> str:

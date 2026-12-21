@@ -9,6 +9,7 @@ from .services import importer
 from .services.approvals import tick as approvals_tick_run
 from .services import auto_sync
 from .services import makeup_requests
+from .services import voice as voice_provider
 from .services import voice_calls
 from .services.jobs import job
 from .services.graduates import run_semiannual
@@ -126,6 +127,12 @@ def voice_plan_tomorrow(db):
 def voice_dispatch(db):
     """שליחת צינתוקים שהגיע זמנם דרך ספק השיחות (§6, §5.7). אידמפוטנטית: שיחה שנשלחה לא נשלחת שוב."""
     return voice_calls.dispatch(db)
+
+
+@job("voice.deliver_due", every_minutes=1)
+def voice_deliver_due(db):
+    """שיחות שתוזמנו לעתיד (place_call עם at) ושהגיע זמנן: שליחה דרך הספק, פעם אחת לכל שיחה."""
+    return voice_provider.deliver_due(db)
 
 
 @job("postponements.expire_unhandled", daily_at=daily_jobs_time)
