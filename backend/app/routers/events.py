@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from ..clock import today
 from ..db import get_db
 from ..models import (
-    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventStatus, EventType, GroupType, History,
-    HomeClass, Note, Role, Specialization, Subject, User,
+    EVENT_DELETABLE, EXAM_TYPES, ApprovalRequest, Clash, Debt, Event, EventFile, EventParticipant, EventStatus, EventType,
+    GroupType, History, HomeClass, Note, Role, Specialization, Student, Subject, User,
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
@@ -202,8 +202,12 @@ def create_event(body: EventIn, user: User = Depends(require_roles(*WORKERS)), d
     return _create_or_check(db, user, body)
 
 
-def _get_event(db: Session, eid: int) -> Event:
-    e = db.query(Event).options(selectinload(Event.participants)).get(eid)
+def _get_event(db: Session, eid: int, with_students: bool = False) -> Event:
+    """with_students – גם התלמידות וכיתות האם של המשתתפות בשאילתה אחת (המסך המלא, FIX77, החלטה 1490)."""
+    part = selectinload(Event.participants)
+    if with_students:
+        part = part.selectinload(EventParticipant.student).selectinload(Student.home_class)
+    e = db.query(Event).options(part).get(eid)
     if e is None:
         raise HTTPException(404, "האירוע לא נמצא")
     return e
@@ -225,7 +229,7 @@ def _manage(db: Session, user: User, e: Event) -> User | None:
 
 @router.get("/events/{eid}")
 def get_event(eid: int, user: User = Depends(require_roles(*STAFF)), db: Session = Depends(get_db)):
-    e = _get_event(db, eid)
+    e = _get_event(db, eid, with_students=True)
     _visible(db, user, e)
     d = event_out(db, user, e)
     if d["full"]:
@@ -356,6 +360,21 @@ class DateIn(BaseModel):
     confirm_friday: bool = False  # FIX36: הזזה ליום שישי – רק באישור מפורש (החלטה 1060)
 
 
+def _kodesh_approvers(e: Event, kodesh: list[dict]) -> set[int]:
+    """מרכזות הקודש שצריכות לאשר הזזה רגילה (FIX69). מבחן חיצוני: אין בקשת אישור (הצעת 18.12 §6.1)."""
+    if e.type == EventType.external_exam or e.owner_id is None:
+        return set()
+    return chain.kodesh_approvers(kodesh, e.owner_id)
+
+
+def _kodesh_view(e: Event, a: dict, kodesh: list[dict]) -> dict:
+    """FIX69: מבחני הקודש ביום החדש, האם צריך בקשת אישור (גם בלי התנגשות של ממש), וממי."""
+    others = _kodesh_approvers(e, kodesh)
+    names = {k["coordinator"] or "" for k in kodesh if k["coordinator_id"] in others}
+    return {"kodesh_makeups": kodesh, "needs_request": bool(a["has_clash"] or others),
+            "needs_approval_from": sorted({*a["needs_approval_from"], *names})}
+
+
 @router.post("/events/{eid}/change-date/preview")
 def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
@@ -365,6 +384,9 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
     chains = chain.preview(db, e, body.date) if a["has_clash"] and chain.movable(e) else []
     explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
+    # FIX69: הזזה רגילה ליום של מבחן קודש – מי עוברת להשלמה, ומרכזת הקודש צריכה לאשר (החלטה 1390)
+    kodesh = chain.kodesh_for_move(db, e, body.date)
+    a.update(_kodesh_view(e, a, kodesh))
     return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
             "chain_explanation": explanation,
             "exceptional_day": svc.exceptional_day(db, e.type, body.date),
@@ -390,17 +412,23 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     findings = svc.check_event(db, e, on_date=body.date)
     requester = e.owner
+    # FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת (החלטות 834, 1390)
+    kodesh = chain.kodesh_for_move(db, e, body.date)
     # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
-    others = set() if e.type == EventType.external_exam else svc.approvers_needed(findings, requester)
+    others = (set() if e.type == EventType.external_exam
+              else svc.approvers_needed(findings, requester) | _kodesh_approvers(e, kodesh))
     if others:
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-            return {"saved": False, **a}
+            return {"saved": False, **a, **_kodesh_view(e, a, kodesh)}
         if exc:
             svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
-                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by)
+                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by,
+                                 approver_ids=others)
+        if kodesh:
+            chain.attach_single_move(db, req, e, body.date, kodesh)
         # FIX70 (#358): בקשה שנשלחה בשם המרכזת – המרכזת יודעת
         svc.notify_owner_of_change(db, e, requester, typed_by, "שלחה בקשת שינוי תאריך",
                                    f"{fmt_date(e.date)} ← {fmt_date(body.date)}. סיבה: {body.reason}")
@@ -410,7 +438,11 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
     approvals.record_self_approval(db, e, findings, requester, typed_by)
     if exc:
         svc.record_exceptional_day(db, e, body.date, requester, typed_by)
+    old_date = e.date
     svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
+    if kodesh:
+        db.flush()
+        chain.move_now_with_kodesh(db, e, old_date, kodesh, requester)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
 

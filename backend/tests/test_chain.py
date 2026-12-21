@@ -773,7 +773,10 @@ def test_student_returns_to_the_original_day_through_the_api(client, as_, db, no
     card = next(c for c in cards if c["id"] == debt.id)
     assert card["can_return_to_original"] is True
     # תלמידה אחרת לא יכולה לחזור במקומה, ומרכזת לא קוראת לנקודה הזו
-    other = db.query(User).filter(User.student_id.isnot(None), User.student_id != debt.student_id).first()
+    # תלמידה מהדמו (המזהה הנמוך ביותר), שהסיסמה שלה היא seed.PASSWORD. בלי order_by, first() החזירה בהרצה המלאה
+    # לפעמים משתמשת שבדיקה קודמת יצרה עם סיסמה אחרת, וההתחברות נכשלה ב-401 (FIX81)
+    other = (db.query(User).filter(User.student_id.isnot(None), User.student_id != debt.student_id)
+             .order_by(User.id).first())
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_(other.username)).status_code == 403
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original", headers=as_("miriam")).status_code == 403
     assert client.post(f"/api/me/makeups/{debt.id}/return-to-original").status_code == 401

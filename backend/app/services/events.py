@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -294,11 +295,12 @@ def approvers_needed(findings: list[engine.Finding], requester: User) -> set[int
 def create_request(db: Session, *, event: Event, kind: RequestKind, findings: list[engine.Finding],
                    requester: User, reason: str | None, urgent_flag: bool, old=None, new=None,
                    approver_ids: set[int] | None = None, target_date: date | None = None,
-                   typed_by: User | None = None) -> ApprovalRequest:
+                   typed_by: User | None = None, urgent_dates: Iterable[date] = ()) -> ApprovalRequest:
     from . import approvals
     return approvals.create_approval_request(db, event=event, kind=kind, findings=findings, requester=requester,
                                              reason=reason, urgent=urgent_flag, old=old, new=new,
-                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by)
+                                             approver_ids=approver_ids, target_date=target_date, typed_by=typed_by,
+                                             urgent_dates=urgent_dates)
 
 
 def can_decide(db: Session, user: User, d: ApprovalDecision) -> bool:
