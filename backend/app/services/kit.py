@@ -6,7 +6,7 @@ from pypdf import PdfReader
 
 from .files import read_file
 from .pdf import TableSection, merge_pdfs, table_pdf
-from .util import fmt_date, fmt_time
+from .util import fmt_date_heb, fmt_time, greg_date
 
 
 NO_TEACHER = "ללא מורה"
@@ -30,9 +30,11 @@ def signature_rows(examinees) -> list[list]:
 
 def build_kit(slot, examinees, forms: dict) -> bytes:
     """examinees: list of MakeupRequest (שובצו). forms: event_id -> MakeupForm."""
-    sub = f"מועד השלמה {fmt_date(slot.date)} בשעה {fmt_time(slot.time)}"
+    # עברי, ולידו הלועזי בגופן קטן (FIX80)
+    sub = f"מועד השלמה {fmt_date_heb(slot.date)} בשעה {fmt_time(slot.time)}"
+    small = greg_date(slot.date)
     sections = [TableSection("רשימת חתימות", ["#", "שם", "ת\"ז", "מקצוע", "מבחן", "מורה", "חתימה"],
-                             signature_rows(examinees), sub, [22, 95, 70, 75, 105, 80, 68])]
+                             signature_rows(examinees), sub, [22, 95, 70, 75, 105, 80, 68], subtitle_small=small)]
     by_teacher: dict[str, list] = {}
     for mr in examinees:
         by_teacher.setdefault(_teacher(mr), []).append(mr)
@@ -40,7 +42,7 @@ def build_kit(slot, examinees, forms: dict) -> bytes:
         rows = [[mr.debt.student.full_name, mr.debt.student.national_id, _subject(mr), mr.debt.event.title]
                 for mr in mrs]
         sections.append(TableSection(f"רשימת נבחנות – {teacher}", ["שם", "ת\"ז", "מקצוע", "מבחן"], rows, sub,
-                                     [150, 100, 110, 155]))
+                                     [150, 100, 110, 155], subtitle_small=small))
     if not forms:
         sections.append(TableSection("לא הועלו טפסים למבחנים במועד הזה", [], [], empty_text=""))
     # הטפסים של כל המבחנים: קבצי PDF מצורפים כמות שהם. טופס שאי אפשר לצרף (Word, קובץ שלא נמצא באחסון או PDF

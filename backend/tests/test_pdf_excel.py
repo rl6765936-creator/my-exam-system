@@ -101,9 +101,12 @@ def test_excel_numbers_dates_and_plain_text_untouched():
     from datetime import date
     ws = load_workbook(io.BytesIO(table_xlsx(["a", "b", "c", "d", "e"], [[-5, 3.5, date(2026, 12, 1), "אסתי", None]]))).active
     assert [c.value for c in ws[2]][:2] == [-5, 3.5]
-    assert ws["C2"].is_date and ws["C2"].value.date() == date(2026, 12, 1)
-    assert ws["D2"].value == "אסתי" and ws["D2"].quotePrefix is False
-    assert ws["E2"].value is None
+    # עמודת תאריך מתפצלת לעברי (טקסט) וללועזי (תאריך אמיתי), ולכן השאר זזות עמודה אחת שמאלה (FIX80)
+    assert [c.value for c in ws[1]] == ["a", "b", "c (עברי)", "c (לועזי)", "d", "e"]
+    assert ws["C2"].value == "כ״א כסלו תשפ״ז"
+    assert ws["D2"].is_date and ws["D2"].value.date() == date(2026, 12, 1)
+    assert ws["E2"].value == "אסתי" and ws["E2"].quotePrefix is False
+    assert ws["F2"].value is None
 
 
 # ---------------- נקודות קצה והרשאות לכל תפקיד ----------------

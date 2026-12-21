@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, download } from '../api'
 import { useAuth } from '../auth'
-import { short } from '../dates'
+import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
@@ -113,8 +113,8 @@ export function QuizRecords() {
             <option value="false">{Q.absent}</option>
           </select>
         </Field>}
-        <Field label={Q.filters.from}><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-        <Field label={Q.filters.to}><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+        <Field label={Q.filters.from}><DateInput value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label={Q.filters.to}><DateInput value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
       </div>
 
       {!records.data ? <Loading error={records.error} /> : !records.data.items.length ? <Empty>{Q.empty}</Empty> : (
@@ -132,7 +132,7 @@ export function QuizRecords() {
                   <td className="num faint">{maskNationalId(r.national_id)}</td>
                   <td>{r.item}</td>
                   <td>{r.subject}</td>
-                  <td className="num">{short(r.date)}</td>
+                  <td className="num"><HDate d={r.date} /></td>
                   <td>{r.result === 'fail' ? <span className="tag bad">{Q.failed}</span> : r.present ? <span className="tag ok">{Q.present}</span> : <span className="tag bad">{Q.absent}</span>}</td>
                   <td className="faint">{r.filename ?? Q.manual}</td>
                 </tr>

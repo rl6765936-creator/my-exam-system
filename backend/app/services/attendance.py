@@ -22,7 +22,7 @@ import math
 from typing import Any
 
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..clock import now, today
 from ..models import (
@@ -78,13 +78,16 @@ def _create_missing(db: Session, event: Event, student_ids: list[int], actor: Us
 
 def results_for(db: Session, event: Event) -> list[AttendanceResult]:
     """שורה לכל משתתפת (groups.participant_ids). מי שאין לה שורה – נוצרת "טרם הוזן"."""
+    # התלמידות נטענות יחד עם השורות, גם לשורות שנוצרו עכשיו – לא שאילתה לכל משתתפת (FIX77, החלטה 1490)
     pids = sorted(participant_ids(event))
-    rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id).all()}
+    rows = {r.student_id: r for r in db.query(AttendanceResult).filter_by(event_id=event.id)
+            .options(selectinload(AttendanceResult.student)).all()}
     missing = [sid for sid in pids if sid not in rows]
     if missing:
         _create_missing(db, event, missing)
         rows.update({r.student_id: r for r in db.query(AttendanceResult).filter(
-            AttendanceResult.event_id == event.id, AttendanceResult.student_id.in_(missing))})
+            AttendanceResult.event_id == event.id, AttendanceResult.student_id.in_(missing))
+            .options(selectinload(AttendanceResult.student))})
     return [rows[sid] for sid in pids]
 
 

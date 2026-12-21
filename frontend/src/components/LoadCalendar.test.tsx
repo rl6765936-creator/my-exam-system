@@ -35,24 +35,24 @@ describe('LoadCalendar', () => {
     const f = stubFetch(MAP)
     const pick = vi.fn()
     render(<LoadCalendar query={{ group: 'specialization:3', type: 'internal_exam' }} value="2027-03-15" onPick={pick} />)
-    const clash = await screen.findByRole('button', { name: /^14 –/ })
+    const clash = await screen.findByRole('button', { name: /\(14\) –/ })
     expect(String(f.mock.calls[0][0])).toContain('/conflicts/load-map?month=2027-03')
     expect(clash.className).toBe('l2 x-clash')
-    const sat = screen.getByRole('button', { name: /^13 –/ }) as HTMLButtonElement
+    const sat = screen.getByRole('button', { name: /\(13\) –/ }) as HTMLButtonElement
     expect(sat.disabled).toBe(true)
     expect(sat.title).toContain('שבת')
-    expect(screen.getByRole('button', { name: /^15 –/ }).className).toBe('l3 x-load sel')
+    expect(screen.getByRole('button', { name: /\(15\) –/ }).className).toBe('l3 x-load sel')
     for (const t of ['פנוי', 'קל', 'בינוני', 'כבד', 'שבת, חג או חופשה', 'התנגשות צפויה']) {
       expect(screen.getByText(t, { exact: false })).toBeTruthy()
     }
-    fireEvent.click(screen.getByRole('button', { name: /^12 –/ }))
+    fireEvent.click(screen.getByRole('button', { name: /\(12\) –/ }))
     expect(pick).toHaveBeenCalledWith('2027-03-12')
   })
 
   it('אירוע קיים: מבקש לפי event_id, ומדפדף בין חודשים', async () => {
     const f = stubFetch(MAP)
     render(<LoadCalendar query={{ eventId: 7 }} value="2027-03-15" onPick={() => {}} />)
-    await screen.findByRole('button', { name: /^14 –/ })
+    await screen.findByRole('button', { name: /\(14\) –/ })
     expect(String(f.mock.calls[0][0])).toContain('event_id=7')
     fireEvent.click(screen.getByRole('button', { name: 'החודש הבא' }))
     await vi.waitFor(() => expect(String(f.mock.calls.at(-1)![0])).toContain('month=2027-04'))

@@ -1,7 +1,7 @@
 // אישורים בשם מרכזת (R2, #241): מה שהמרכזות התירו למזכירה לאשר בשמן. רק אישור, בלי דחייה (ט61).
 // בקשות אישור על התנגשות: /approvals. בקשות דחייה: /postpone. כאן: זכאות להשלמה ושינוי או ביטול של יום השלמה.
 import { post } from '../api'
-import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead, useAct } from '../ui'
@@ -36,8 +36,8 @@ export default function OnBehalf() {
               <tbody>{data.eligibility.map((r) => (
                 <tr key={r.id}>
                   <td>{r.student}</td>
-                  <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}{short(r.event_date)}</div></td>
-                  <td>{r.slot ? short(r.slot.date) : ''}{r.request_reason && <div className="faint">{X.reason(r.request_reason)}</div>}</td>
+                  <td>{r.event}<div className="faint">{r.subject ? `${r.subject} · ` : ''}<HDate d={r.event_date} /></div></td>
+                  <td>{r.slot ? <HDate d={r.slot.date} /> : ''}{r.request_reason && <div className="faint">{X.reason(r.request_reason)}</div>}</td>
                   <td><button className="btn sm primary" onClick={() => approveEligibility(r.id)}>{X.approve}</button></td>
                 </tr>
               ))}</tbody>

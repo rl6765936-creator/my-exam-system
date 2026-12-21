@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { MONTHS, todayIso, WD_SHORT } from '../dates'
+import { hebDate, hebDay, todayIso, WD_SHORT } from '../dates'
+import { HPeriod } from './HDate'
 import { dayClass, dayTitle, hasParticipants, leadingBlanks, loadMapUrl, monthOf, shiftMonth, type LoadMap, type LoadQuery } from '../loadMap'
 import { T } from '../texts'
 
@@ -26,14 +27,13 @@ export default function LoadCalendar({ query, value, onPick }: { query: LoadQuer
     return () => { alive = false }
   }, [url]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [y, m] = month.split('-').map(Number)
   return (
     <div className="card" data-testid="load-calendar">
       <div className="row spread" style={{ marginBottom: 10 }}>
         <h3>{T.load.title}</h3>
         <div className="row">
           <button className="btn sm" aria-label={T.load.prev} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
-          <b style={{ minWidth: 110, textAlign: 'center' }}>{MONTHS[m - 1]} {y}</b>
+          <b style={{ minWidth: 110, textAlign: 'center' }}><HPeriod from={`${month}-01`} to={`${month}-01`} month /></b>
           <button className="btn sm" aria-label={T.load.next} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
         </div>
       </div>
@@ -43,9 +43,9 @@ export default function LoadCalendar({ query, value, onPick }: { query: LoadQuer
             {WD_SHORT.map((w) => <div key={w} className="hd">{w}</div>)}
             {Array.from({ length: leadingBlanks(month) }).map((_, i) => <div key={'e' + i} />)}
             {data.days.map((d) => (
-              <button key={d.date} type="button" disabled={!d.school_day} title={dayTitle(d)} aria-label={`${Number(d.date.slice(8))} – ${dayTitle(d)}`}
+              <button key={d.date} type="button" disabled={!d.school_day} title={dayTitle(d)} aria-label={`${hebDate(d.date)} (${Number(d.date.slice(8))}) – ${dayTitle(d)}`}
                 className={dayClass(d, value)} onClick={() => onPick(d.date)}>
-                {Number(d.date.slice(8))}{d.school_day && d.expected === 'clash' && <span aria-hidden> !</span>}
+                {hebDay(d.date)} <small className="greg">{Number(d.date.slice(8))}</small>{d.school_day && d.expected === 'clash' && <span aria-hidden> !</span>}
               </button>
             ))}
           </div>

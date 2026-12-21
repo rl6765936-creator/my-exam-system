@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { post } from '../../api'
 import { long, short } from '../../dates'
+import { HDate } from '../../components/HDate'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Empty, Field, Icon, Loading, Modal, PageHead, ReasonBox, useAct, useToast } from '../../ui'
@@ -65,17 +66,17 @@ export default function StudentMakeups() {
                 <div className="row spread top">
                   <div>
                     <h2 id={`duty-${c.id}`}>{c.subject}</h2>
-                    <div className="faint">{c.event} · {M.originalDate} {short(c.event_date)} · {M.reason}: {c.reason}</div>
+                    <div className="faint">{c.event} · {M.originalDate} <HDate d={c.event_date} /> · {M.reason}: {c.reason}</div>
                     <div className="faint">
                       {M.attempts}: <span className="num">{c.attempts}</span>
-                      {c.request_opened_at && <> · {M.openedAt} {short(c.request_opened_at.slice(0, 10))}</>}
+                      {c.request_opened_at && <> · {M.openedAt} <HDate d={c.request_opened_at.slice(0, 10)} /></>}
                     </div>
                   </div>
                   <span className={'stamp'} style={{ color: c.next_action === 'pick' || c.next_action === 'request' ? 'var(--brick)' : c.next_action === 'assigned' ? 'var(--green)' : 'var(--ink-2)' }}>{c.status_label}</span>
                 </div>
                 {c.slot && (
                   <div data-testid={`slot-${c.id}`} className={c.slot.pending ? 'faint' : undefined} style={{ fontSize: 19 }}>
-                    <Icon name="clock" /> <b>{long(c.slot.date)}</b> {M.atTime} <span className="num">{c.slot.time}</span>
+                    <Icon name="clock" /> <b><HDate d={c.slot.date} long /></b> {M.atTime} <span className="num">{c.slot.time}</span>
                     {c.slot.pending && <span className="tag" style={{ marginRight: 8 }}>{M.pendingNote}</span>}
                   </div>
                 )}
@@ -173,7 +174,7 @@ export function DayDialog({ card, mode, reasons, other, api, onClose }: {
           {data.map((s) => (
             <button key={s.id} type="button" className={'btn' + (slot === s.id ? ' primary' : '')} disabled={s.full || s.current}
               aria-pressed={slot === s.id} style={{ width: '100%', justifyContent: 'space-between' }} onClick={() => setSlot(s.id)}>
-              <span>{long(s.date)} · <span className="num">{s.time}</span></span>
+              <span><HDate d={s.date} long /> · <span className="num">{s.time}</span></span>
               {s.current ? <span className="tag">{M.currentDay}</span> : s.full && <span className="tag mark">{M.dayFull}</span>}
             </button>
           ))}

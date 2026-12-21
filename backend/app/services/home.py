@@ -145,21 +145,39 @@ def _eligibility(db: Session, user: User, ids: set[int], in_person: bool) -> lis
     if group:
         rows = [queue_row(db, mr, sd) for mr in group]
         oldest = min(datetime.fromisoformat(r["created_at"]) for r in rows)
-        days = [approval_deadline(db, mr.slot, sd) for mr in group if mr.slot is not None]
+        days = [approval_deadline(db, mr, sd) for mr in group if mr.slot is not None]
         due = (min(days) - timedelta(days=1)) if days else sd.add(oldest.date(),
                                                                   app_settings.get("makeups.eligibility_reminder_days", db))
         overdue = sum(1 for r in rows if r["overdue"])
+        one = len(rows) == 1
+        count = plural_he(len(rows), "בקשת השלמה אחת", "בקשות השלמה")
+        # FIX70 (#358, החלטה 1425): בסיכום היומי – שורה לכל בקשה עם שם התלמידה, המבחן, היום והסיבה. במסך הבית
+        # הפרטים מוצגים בטבלה (data.rows), ולכן הם לא נכנסים לשורת המשנה
+        detail = "; ".join(_eligibility_line(r) for r in rows)
         if in_person:
-            out.append(_item("eligibility_in_person", 0, f"{plural_he(len(rows), 'בקשת השלמה אחת', 'בקשות השלמה')} – התלמידות צריכות להגיע אלייך",
-                             ", ".join(r["student"] for r in rows), actions=["open"], data={"rows": rows},
+            out.append(_item("eligibility_in_person", 0,
+                             count + (" – התלמידה צריכה להגיע אלייך" if one else " – התלמידות צריכות להגיע אלייך"),
+                             ", ".join(r["student"] for r in rows), actions=["open"],
+                             data={"rows": rows, "digest_detail": detail},
                              due=datetime.combine(due, datetime.min.time()), created=oldest,
                              link="/coordinator/makeup-lookup"))
         else:
-            out.append(_item("eligibility", 0, plural_he(len(rows), "בקשת השלמה אחת", "בקשות השלמה"), None,
+            out.append(_item("eligibility", 0, count, None,
                              actions=["approve_all", "approve", "reject", "see_me"],
-                             due=datetime.combine(due, datetime.min.time()), data={"rows": rows}, created=oldest,
+                             due=datetime.combine(due, datetime.min.time()),
+                             data={"rows": rows, "digest_detail": detail}, created=oldest,
                              link="/coordinator/eligibility", tag=f"תזכורת: {plural_he(overdue, 'אחת ממתינה זמן רב', f'{overdue} ממתינות זמן רב')}" if overdue else None))
     return out
+
+
+def _eligibility_line(r: dict) -> str:
+    """שורה אחת בסיכום היומי לבקשת השלמה: "שם – מבחן, יום ההשלמה, סיבה"."""
+    parts = [r["event"]]
+    if r.get("slot"):
+        parts.append(fmt_date(date.fromisoformat(r["slot"]["date"])))
+    if r.get("request_reason"):
+        parts.append(f"סיבה: {r['request_reason']}")
+    return f"{r['student']} – {', '.join(parts)}"
 
 
 def p_makeup_changes(db: Session, user: User, ids: set[int]) -> list[dict]:
@@ -538,18 +556,21 @@ def _s_makeup_days(db: Session) -> list[dict]:
 
 def _s_overdue_requests(db: Session) -> list[dict]:
     """חלק 3: בקשות אישור שהמרכזת התירה למזכירה לאשר בשמה (R2, #241; #154, החלטה 505)."""
-    from .approvals import open_requests_loaded, secretary_allowed_for, secretary_may_approve
+    from .approvals import open_requests_loaded, secretary_allowed_for, secretary_votes
     out = []
     reqs = open_requests_loaded(db)  # FIX75 (החלטה 1470): הקולות, המאשרות וההגדרות שלהן נטענים יחד
     allowed = secretary_allowed_for(db, reqs)
     for r in reqs:
-        if not secretary_may_approve(db, r, allowed):
+        votes = secretary_votes(db, r, allowed)  # רק מרכזות שהתירו. בקשה של כמה מרכזות – גם כשרק חלקן התירו (ט890)
+        if not votes:
             continue
         waiting = [d.acting or d.approver for d in r.decisions if d.decision is None]
         names = [u.full_name for u in waiting if u is not None]
+        on_behalf = [v.approver.full_name for v in votes]
         out.append(_item("overdue_approval", r.id, f"{r.requester.full_name} מבקשת {REQ_KIND_LABEL[r.kind.value]}: {r.event.title}",
                          "ממתינה למענה של " + ", ".join(names) if names else None, urgent=r.urgent, due=r.due_at,
-                         link=f"/approvals/{r.id}", actions=["approve"], created=r.created_at))
+                         link=f"/approvals/{r.id}", actions=["approve"], created=r.created_at,
+                         data={"on_behalf_of": on_behalf}))
     return out
 
 

@@ -891,7 +891,7 @@ class MRStatus(str, enum.Enum):
     failed = "failed"  # לא עברה
     no_show = "no_show"  # לא הגיעה
     cancelled = "cancelled"  # בוטלה
-    expired = "expired"  # פגה: המרכזת לא אישרה עד יום לפני ההשלמה, והתלמידה לא באה (הצעה §6.3, החלטות 316, 1240)
+    expired = "expired"  # פגה: המרכזת לא אישרה עד יום לפני ההשלמה (דחופה – עד יום ההשלמה), והתלמידה לא באה (הצעה §6.3, החלטות 316, 1240, 1351)
 
 
 class MRResult(str, enum.Enum):
@@ -1057,6 +1057,9 @@ class MakeupRequest(Base):
     eligibility_note: Mapped[str | None] = mapped_column(Text)
     # הערת הדחייה מוצגת לתלמידה רק אם המרכזת בחרה בכך (FIX54, ט29; החלטה 1240)
     note_visible_to_student: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # הוגשה כשנשארו פחות מ-makeups.urgent_school_days ימי לימודים עד יום ההשלמה: אפשר לאשר עד יום ההשלמה עצמו
+    # (FIX65, ט110; החלטה 1351). רגילה – פגה יום לפני (makeups.expire_school_days_before)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     slot_id: Mapped[int | None] = mapped_column("session_id", ForeignKey("makeup_sessions.id"))
     placement_approved_by_id: Mapped[int | None] = mapped_column("placement_approved_by", ForeignKey("users.id"))
     placement_approved_at: Mapped[datetime | None] = mapped_column(DateTime)

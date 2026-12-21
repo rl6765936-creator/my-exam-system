@@ -9,7 +9,8 @@
 - awaiting_eligibility = ממתינה לאישור המרכזת, עם יום וסיבה. מוצגת אצל התלמידה באפור, ולא ברשימת היום.
 - placed = שובצה. awaiting_session_choice = אושרה (או לא צריכה אישור), אבל אין לה יום.
 - expired = המרכזת לא אישרה עד יום לפני ההשלמה (`makeups.expire_school_days_before`): התלמידה לא באה
-  (`expire_pending`, משימה יומית; FIX54, החלטה 1240).
+  (`expire_pending`, משימה יומית; FIX54, החלטה 1240). בקשה דחופה (`urgent`) – רק ביום ההשלמה עצמו (FIX65,
+  החלטה 1351).
 
 אישור נדרש רק כשהעילה "נעדרה" (החלטה 312). "לא עברה" משובצת אוטומטית ליום הבא בתור (`auto_place`, מאזין
 ל-`bus.DutyCreated`), ו"דחייה מאושרת" כבר אושרה – בשתיהן בחירת יום והחלפת יום הן מיידיות.
@@ -30,7 +31,7 @@ from ..models import (
 )
 from ..security import bad, substitute_chain
 from . import app_settings, bus, coordinator_prefs
-from .history import record
+from .history import already_handled, handled_by_name, record
 from .makeup import (
     active_request, cancel_calls_for, day_is_full, default_call_pref, schedule_call, set_debt_status, set_mr_status,
     slot_matches, slots_for, subject_coordinator,
@@ -120,11 +121,21 @@ def is_urgent(db: Session, slot: MakeupSlot | None, sd: SchoolDays | None = None
     return (sd or SchoolDays(db)).between(today(), slot.date) < app_settings.get("makeups.urgent_school_days", db)
 
 
-def approval_deadline(db: Session, slot: MakeupSlot, sd: SchoolDays | None = None) -> date:
-    """היום שבו בקשה שלא אושרה פגה, ומתחילתו כבר אי אפשר לאשר: `makeups.expire_school_days_before` ימי לימודים
-    לפני יום ההשלמה ("פגה יום לפני ההשלמה", ט31; החלטה 1240). 0 = יום ההשלמה עצמו (כמו לפני FIX54)."""
-    n = app_settings.get("makeups.expire_school_days_before", db)
+def approval_deadline(db: Session, mr: MakeupRequest, sd: SchoolDays | None = None) -> date:
+    """היום שבו בקשה שלא אושרה פגה, ומתחילתו כבר אי אפשר לאשר.
+    בקשה רגילה: `makeups.expire_school_days_before` ימי לימודים לפני יום ההשלמה ("פגה יום לפני ההשלמה", ט31;
+    החלטה 1240). 0 = יום ההשלמה עצמו. בקשה דחופה (`mr.urgent`): יום ההשלמה עצמו, כך שאפשר לאשר אותה עד אז
+    (תשובות המרכזות 20.12, ט110; החלטה 1351, כמו החלטה 316)."""
+    assert mr.slot is not None
+    slot = mr.slot
+    n = 0 if mr.urgent else app_settings.get("makeups.expire_school_days_before", db)
     return (sd or SchoolDays(db)).add(slot.date, -n) if n else slot.date
+
+
+def _mark_urgent(db: Session, mr: MakeupRequest) -> None:
+    """דחופה או רגילה נקבע כשהתלמידה בוחרת את היום (בהגשה או בהחלפת יום בבקשה הממתינה), ולא משתנה עם הזמן:
+    אחרת כל בקשה הייתה נהיית דחופה ביום שלפני ההשלמה, ואף בקשה לא הייתה פגה יום לפני (ט110, החלטה 1351)."""
+    mr.urgent = is_urgent(db, mr.slot)
 
 
 def _notify_approvers(db: Session, mr: MakeupRequest, title: str) -> None:
@@ -190,6 +201,7 @@ def request_makeup(db: Session, debt: Debt, slot: MakeupSlot | None, reason: str
     if needs_approval(debt):
         mr = _new_request(db, debt, MRStatus.awaiting_eligibility, actor, slot=slot, reason=text, action=action)
         db.refresh(mr, ["slot"])
+        _mark_urgent(db, mr)
         _notify_approvers(db, mr, f"בקשת השלמה: {student.full_name}")
     else:
         mr = _new_request(db, debt, MRStatus.awaiting_session_choice, actor, reason=text, action=action)
@@ -226,6 +238,7 @@ def pick(db: Session, mr: MakeupRequest, slot: MakeupSlot | None, actor: User) -
         mr.slot_id = slot.id
         db.flush()
         db.refresh(mr, ["slot"])
+        _mark_urgent(db, mr)
         record(db, "makeup_request", mr.id, "התלמידה החליפה יום בבקשה הממתינה", actor=actor,
                old={"session_id": old.id if old else None}, new={"session_id": slot.id})
         _notify_approvers(db, mr, f"בקשת השלמה – יום אחר: {debt.student.full_name}")
@@ -297,10 +310,13 @@ def withdraw(db: Session, mr: MakeupRequest, actor: User, reason: str | None) ->
         db.add(cr)
         db.flush()
         record(db, "makeup_request", mr.id, "בקשה לביטול השיבוץ", actor=actor, reason=text)
+        urgent = is_urgent(db, mr.slot)
         for coord in approvers(db, debt):
-            # בפעמון בלבד: בסיכום היומי הבקשה מופיעה פעם אחת, דרך הספק makeup_change (החלטות 205, 1160)
+            # לא דחופה: בפעמון בלבד. בסיכום היומי היא מופיעה פעם אחת, דרך הספק makeup_change (החלטות 205, 1160).
+            # דחופה (`is_urgent`): גם במייל מיד, כמו בבקשה להחליף יום (FIX70, #358, החלטה 1424)
             notify(db, coord, "makeup_change_new", f"בקשה לביטול שיבוץ להשלמה: {debt.student.full_name}",
-                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/", channels=("in_app",))
+                   body=f"{debt.event.title} · {_when(mr.slot)} · {text}", link="/",
+                   channels=("in_app", "email") if urgent else ("in_app",), urgent=urgent)
         return {"result": "change_requested"}
     _cancel_placed(db, mr, actor, (reason or "").strip() or "התלמידה ביטלה את השיבוץ")
     return {"result": "cancelled"}
@@ -315,6 +331,24 @@ def _cancel_placed(db: Session, mr: MakeupRequest, actor: User | None, why: str,
 
 
 # ---------------- אישור המרכזת ----------------
+
+def eligibility_handled_message(db: Session, mr: MakeupRequest) -> str:
+    """בקשת השלמה שכבר לא ממתינה לאישור: מי אישרה או דחתה (FIX70, החלטה 1421). בלי החלטה (התלמידה ביטלה,
+    פגה) – בלי שם."""
+    if mr.eligibility_by_id is None:
+        return already_handled(None)
+    label = "לא אושרה" if mr.status == MRStatus.eligibility_rejected else "אושרה"
+    return already_handled(handled_by_name(db, mr.eligibility_by_id, "makeup_request", mr.id), label)
+
+
+CHANGE_STATUS_LABEL = {"approved": "אושרה", "rejected": "נדחתה", "cancelled": "התלמידה ביטלה", "expired": "פגה"}
+
+
+def change_handled_message(db: Session, cr: SlotChangeRequest) -> str:
+    """בקשה להחליף או לבטל יום שכבר טופלה: מי החליטה (FIX70, החלטה 1421)."""
+    return already_handled(handled_by_name(db, cr.decided_by_id, "makeup_request", cr.request_id),
+                           CHANGE_STATUS_LABEL.get(cr.status))
+
 
 def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, note: str | None, *,
            private: bool = False, show_note: bool = False, typed_by: User | None = None) -> None:
@@ -331,9 +365,10 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
             bad("דחייה – בקשה אחת בכל פעם")
     for mr in mrs:
         if mr.status != MRStatus.awaiting_eligibility:
-            raise HTTPException(409, "הבקשה כבר טופלה")
-        if approve and mr.slot is not None and approval_deadline(db, mr.slot) <= today():
-            raise HTTPException(409, "עבר המועד לאישור (יום לפני ההשלמה). התלמידה צריכה לבחור יום אחר")
+            raise HTTPException(409, eligibility_handled_message(db, mr))
+        if approve and mr.slot is not None and approval_deadline(db, mr) <= today():
+            when = "יום ההשלמה הגיע" if mr.urgent else "עבר המועד לאישור (יום לפני ההשלמה)"
+            raise HTTPException(409, f"{when}. התלמידה צריכה לבחור יום אחר")
     for mr in mrs:
         mr.eligibility_by_id = actor.id
         mr.eligibility_at = now()
@@ -369,7 +404,7 @@ def decide(db: Session, mrs: list[MakeupRequest], actor: User, approve: bool, no
 def see_me(db: Session, mr: MakeupRequest, actor: User) -> None:
     """"תגשי אליי": הבקשה נשארת ממתינה (ובאפור), והתלמידה מתבקשת להגיע למרכזת (החלטה 314)."""
     if mr.status != MRStatus.awaiting_eligibility:
-        raise HTTPException(409, "הבקשה כבר טופלה")
+        raise HTTPException(409, eligibility_handled_message(db, mr))
     if mr.see_me_at is not None:
         bad("כבר ביקשת שהתלמידה תגיע אלייך")
     mr.see_me_at = now()
@@ -383,7 +418,7 @@ def decide_change(db: Session, cr: SlotChangeRequest, actor: User, approve: bool
     """החלפת יום או ביטול של שיבוץ מאושר. באישור: המקום הקודם משתחרר. בדחייה: השיבוץ נשאר.
     typed_by: מזכירה שאישרה בשם המרכזת `actor` (R2, #241)."""
     if cr.status != "pending":
-        raise HTTPException(409, "הבקשה כבר טופלה")
+        raise HTTPException(409, change_handled_message(db, cr))
     mr = cr.request
     if mr.status != MRStatus.placed:
         raise HTTPException(409, "השיבוץ כבר לא בתוקף, ואין מה לאשר")  # למשל: כבר הוזנה תוצאה (FIX5)
@@ -428,7 +463,7 @@ def changes_for_secretary(db: Session) -> list[dict]:
 
 def expire_pending(db: Session) -> dict:
     """המשימה makeups.expire_requests: בקשה שלא אושרה עד יום לפני ההשלמה (`approval_deadline`) – פגה,
-    והתלמידה לא באה (הצעה §6.3; FIX54, ט31). החובה חוזרת ל"פתוחה", והתלמידה צריכה לבחור יום חדש.
+    והתלמידה לא באה (הצעה §6.3; FIX54, ט31). בקשה דחופה – ביום ההשלמה עצמו (ט110, החלטה 1351). החובה חוזרת ל"פתוחה", והתלמידה צריכה לבחור יום חדש.
     בקשת החלפה שלא אושרה – פגה ביום החדש, והשיבוץ הקודם נשאר (לא השתנה). אידמפוטנטית: רק בקשות שעדיין ממתינות."""
     expired = changes = 0
     sd = SchoolDays(db)
@@ -439,9 +474,10 @@ def expire_pending(db: Session) -> dict:
             .filter(MakeupRequest.status == MRStatus.awaiting_eligibility, MakeupSlot.date <= horizon).all())
     for mr in rows:
         assert mr.slot is not None
-        if approval_deadline(db, mr.slot, sd) > today():
+        if approval_deadline(db, mr, sd) > today():
             continue
-        set_mr_status(db, mr, MRStatus.expired, None, "המרכזת לא אישרה עד יום לפני ההשלמה")
+        set_mr_status(db, mr, MRStatus.expired, None,
+                      "המרכזת לא אישרה עד יום ההשלמה" if mr.urgent else "המרכזת לא אישרה עד יום לפני ההשלמה")
         mark_handled(db, "makeup_request", mr.id, None, kind="eligibility_reminder")  # החלטה 970
         if mr.debt.status == DebtStatus.in_progress:
             set_debt_status(db, mr.debt, DebtStatus.open, None)
