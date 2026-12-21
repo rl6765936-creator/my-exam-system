@@ -32,15 +32,15 @@ export function PrefInput({ it, v, set }: { it: PrefItem; v: any; set: (x: any) 
   if (it.kind === 'weekday_times')
     return (
       <div className="stack-sm">
-        <div className="faint">{M.defaultTime(it.default)}</div>
+        <small className="st-help">{M.defaultTime(it.default)}</small>
         {(it.weekdays ?? []).map((d) => (
           <div className="row" key={d.value}>
             <label htmlFor={`${id}-${d.value}`} style={{ width: 70 }}>{d.label}</label>
-            <input id={`${id}-${d.value}`} type="time" value={v?.[d.value] ?? ''}
+            <input id={`${id}-${d.value}`} type="time" value={v?.[d.value] ?? ''} title={M.defaultTime(it.default)}
               onChange={(e) => set({ ...v, [d.value]: e.target.value })} />
             {v?.[d.value] ? (
               <button type="button" className="st-btn st-btn-sm" onClick={() => { const n = { ...v }; delete n[d.value]; set(n) }}>{M.useDefault}</button>
-            ) : <span className="faint">{it.default}</span>}
+            ) : null}
           </div>
         ))}
       </div>
