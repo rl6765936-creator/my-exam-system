@@ -12,7 +12,7 @@ import { T } from './texts'
 import { Icon, ToastProvider } from './ui'
 import { useIdleLogout } from './idle'
 import { useRestDay } from './restDay'
-import { STUDENT_NAV } from './studentNav'
+import { STUDENT_NAV, useMakeupsWaiting } from './studentNav'
 import { staffTitle } from './staffTitles'
 import Login from './pages/Login'
 import ChangePassword from './pages/auth/ChangePassword'
@@ -154,11 +154,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const isStudent = has('student')
   useIdleLogout(me?.idle_logout_minutes, logout)
   const count = useApi<{ count: number }>(has('coordinator') ? '/home/count' : null, { every: 120000 })
+  const waiting = useMakeupsWaiting(isStudent)
   const loc = useLocation()
   const mainRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
   useEffect(() => {
     count.reload()
+    if (isStudent) waiting.reload()
     window.scrollTo(0, 0)
     // נגישות: כותרת הדפדפן לפי המסך, ובמעבר מסך הפוקוס עובר לתוכן (לא בטעינה הראשונה: קישור הדילוג נשאר ראשון)
     const page = STUDENT_NAV.find((n) => n.to === loc.pathname)?.label ?? staffTitle(loc.pathname)
@@ -179,14 +181,21 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="student-ui d-shell">
         <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
         <aside className="d-side no-print">
+          <TopBar student />
           <div className="d-brand">
-            <b>{T.app.brand}</b>
+            <b>{T.app.studentBrand}</b>
             <span>{T.app.studentTagline}</span>
           </div>
           <nav className="d-sidenav" aria-label={T.app.mainNav}>
             {STUDENT_NAV.map((n) => (
-              <NavLink key={n.to} to={n.to} end={n.to === '/me'} className={({ isActive }) => 'd-nav' + (isActive ? ' d-nav-on' : '')}>
+              <NavLink key={n.to} to={n.to} end={n.to === '/me'} className={({ isActive }) => 'd-nav' + (isActive ? ' d-nav-on' : '')} aria-describedby={n.to === '/me/makeups' && waiting.count > 0 ? 'd-makeups-waiting' : undefined}>
                 <span>{n.label}</span>
+                {n.to === '/me/makeups' && waiting.count > 0 && (
+                  <>
+                    <span className="d-badge" aria-hidden="true">{waiting.count}</span>
+                    <span id="d-makeups-waiting" className="sr-only">{T.nav.student.makeupsWaiting(waiting.count)}</span>
+                  </>
+                )}
               </NavLink>
             ))}
           </nav>
@@ -200,7 +209,6 @@ export function Shell({ children }: { children: ReactNode }) {
         </aside>
         <main className="d-main d-paper" id="main" tabIndex={-1} ref={mainRef}>
           <div className="d-margin-line" aria-hidden="true" />
-          <TopBar student />
           {children}
         </main>
       </div>
@@ -302,7 +310,7 @@ function Bell() {
   return (
     // Escape סוגר את הרשימה ומחזיר את הפוקוס לפעמון (FIX72)
     <div className="bell" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); bellRef.current?.focus() } }}>
-      <button ref={bellRef} className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" aria-label={T.app.notifications}><Icon name="bell" /> {T.app.notifications}</button>
+      <button ref={bellRef} className="btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" aria-label={T.app.notifications}><Icon name="bell" /> <span className="bell-label">{T.app.notifications}</span></button>
       {!!data?.unread && <span className="dot" role="img" aria-label={T.app.unreadCount(data.unread)}>{data.unread}</span>}
       {open && (
         <div className="pop" role="dialog" aria-label={T.app.notifications}>

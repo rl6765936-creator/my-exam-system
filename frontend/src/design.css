@@ -146,8 +146,13 @@ textarea.d-field { height: auto; min-height: var(--d-field-h); padding: 10px 14p
 .student-ui { font-family: var(--d-font); color: var(--d-ink); background: var(--d-bg); }
 .student-ui h1, .student-ui h2, .student-ui h3, .student-ui h4 { font-family: inherit; color: inherit; }
 .student-ui a { color: var(--d-blue); }
+.student-ui .d-h1 { font-family: var(--d-serif); color: var(--d-ink); }
+.student-ui .d-btn, .student-ui .d-btn:hover { color: var(--d-paper); }
+.student-ui .d-btn-yellow, .student-ui .d-btn-yellow:hover, .student-ui .d-btn-ghost, .student-ui .d-btn-ghost:hover { color: var(--d-ink); }
+.student-ui a.d-nav, .student-ui a.d-nav:hover { color: var(--d-text-2); text-decoration: none; }
+.student-ui a.d-nav-on, .student-ui a.d-nav-on:hover, .student-ui a.d-nav.active { color: var(--d-ink); }
 .d-shell { display: flex; min-height: 100vh; box-sizing: border-box; }
-.d-side { width: var(--d-side-w); flex: none; box-sizing: border-box; padding: 32px 18px 24px; display: flex; flex-direction: column; gap: 4px; }
+.d-side { line-height: normal; position: relative; width: var(--d-side-w); flex: none; box-sizing: border-box; padding: 32px 18px 24px; display: flex; flex-direction: column; gap: 4px; }
 .d-brand { padding: 0 16px 26px; }
 .d-brand b { display: block; font-family: var(--d-serif); font-size: 26px; font-weight: 700; color: var(--d-ink); }
 .d-brand span { display: block; font-size: 14px; color: var(--d-text-3); }
@@ -155,7 +160,15 @@ textarea.d-field { height: auto; min-height: var(--d-field-h); padding: 10px 14p
 .d-user { margin-top: auto; padding: 16px; border-top: 1px solid var(--d-line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .d-user-name { font-size: 15px; font-weight: 500; }
 .d-user-sub { font-size: 13px; color: var(--d-text-3); }
+.d-user .d-link { flex: none; }
 .d-main { flex: 1; min-width: 0; position: relative; margin: 18px 0 18px 18px; border: 1px solid var(--d-line); border-radius: var(--d-r); box-sizing: border-box; padding: 28px 88px 24px 32px; }
 .d-main:focus, .d-main:focus-visible { outline: none; }
-.d-topbar { position: absolute; top: 12px; left: 16px; z-index: 5; }
-.d-topbar .bell .btn { min-height: var(--d-touch); }
+/* פעמון ההתראות: אין בדמות, לכן קטן ושקט (אייקון בלבד, בלי מסגרת) בפינה השמאלית העליונה של הסרגל, בגובה כותרת המותג, מחוץ לנייר */
+.d-topbar { position: absolute; top: 28px; left: 18px; z-index: 5; }
+.d-topbar .bell > .btn { box-sizing: border-box; width: var(--d-touch); min-height: var(--d-touch); padding: 0; justify-content: center; border: 0; border-radius: var(--d-r); background: transparent; box-shadow: none; color: var(--d-muted); font-size: 16px; }
+.d-topbar .bell > .btn:hover { background: var(--d-hover); color: var(--d-ink); }
+.d-topbar .bell > .btn:active { transform: none; }
+.d-topbar .bell > .btn:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+.d-topbar .bell-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.d-topbar .bell .dot { top: 4px; left: 4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border: 0; border-radius: var(--d-r-pill); background: var(--d-red); color: var(--d-white); font-family: var(--d-font); font-size: 11px; line-height: 1; pointer-events: none; }
+.d-topbar .bell .pop { left: auto; right: 0; top: 48px; }
