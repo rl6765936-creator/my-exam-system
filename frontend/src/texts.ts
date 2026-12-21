@@ -739,6 +739,7 @@ export const T = {
     save: 'שמירה',
     saved: 'ההגדרות נשמרו',
     reset: 'ביטול השינויים',
+    saveHint: 'השינויים נשמרים בלחיצה על שמירה',
     defaultTime: (t: string) => `ברירת מחדל: ${t}`,
     useDefault: 'כמו ברירת המחדל',
     on: 'דלוק',

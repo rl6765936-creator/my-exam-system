@@ -32,7 +32,7 @@ describe('OldDebts', () => {
     expect(within(screen.getByTestId('tile-total')).getByText('3')).toBeTruthy()
     expect(within(screen.getByTestId('tile-students')).getByText('2')).toBeTruthy()
     expect(within(screen.getByTestId('tile-subjects')).getByText('2')).toBeTruthy()
-    expect(screen.getAllByRole('row')).toHaveLength(4)
+    expect(screen.getAllByText(/שנה א/)).toHaveLength(3)
   })
 
   it('בלי חובות: מצב ריק ואפס באריחים', async () => {
@@ -40,6 +40,6 @@ describe('OldDebts', () => {
     await waitFor(() => expect(screen.getByTestId('tile-total')).toBeTruthy())
     expect(within(screen.getByTestId('tile-total')).getByText('0')).toBeTruthy()
     expect(screen.getByText('הכול מטופל')).toBeTruthy()
-    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByText(/שנה א/)).toBeNull()
   })
 })

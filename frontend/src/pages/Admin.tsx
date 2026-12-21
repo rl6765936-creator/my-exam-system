@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { post, put } from '../api'
-import { Chip, StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+import { useNavigate } from 'react-router-dom'
+import { Chip, StaffEmpty, StaffHead, StaffPanel, StaffRow, usePaged } from '../components/StaffUI'
 import { useApi } from '../hooks'
 import { Field, Loading, Modal, useAct } from '../ui'
 import { T } from '../texts'
@@ -8,10 +9,10 @@ import '../design-staff-admin.css'
 
 const ROLES: [string, string][] = [['coordinator', T.admin.roleCoordinator], ['secretary', T.admin.roleSecretary], ['super_role', T.admin.roleSuper]]
 const X = T.staffAdmin
-const pct = (n: number, of: number) => (of ? (n / of) * 100 : 0)
 
 export default function Admin() {
   const [tab, setTab] = useState<'users' | 'subjects' | 'specs'>('users')
+  const nav = useNavigate()
   const users = useApi<any[]>('/admin/users')
   const base = useApi<any>('/basedata')
   const [edit, setEdit] = useState<any>(null)
@@ -26,100 +27,86 @@ export default function Admin() {
     const ok = active ? (fem ? T.admin.restoredFem : T.admin.restored) : (fem ? T.admin.retiredFem : T.admin.retired)
     if (await act(() => post(`/admin/${kind}/${id}/active`, { active }), ok)) base.reload()
   }
+  const listAll: any[] = !users.data || !base.data ? [] : tab === 'users' ? users.data : tab === 'subjects' ? base.data.subjects : base.data.specializations
+  const { pageItems, pager } = usePaged(listAll, 8, tab)
   if (!users.data || !base.data) return <Loading error={users.error || base.error} />
-  const activeUsers = users.data.filter((u) => u.active)
-  const coordinators = activeUsers.filter((u) => u.roles.includes('coordinator')).length
-  const activeSubjects = base.data.subjects.filter((s: any) => s.active !== false)
-  const noCoord = activeSubjects.filter((s: any) => !s.coordinator_id && !s.coordinator).length
+  const subjects: any[] = base.data.subjects
+  const specList: any[] = base.data.specializations
+  const active = (x: any) => x.active !== false
+  const initial = (n: string) => (n || '?').trim()[0]
+  const specName = (id: number) => specList.find((x: any) => x.id === id)?.name
+  const rowFor = (x: any, i: number) => {
+    if (tab === 'users') {
+      return (
+        <StaffRow key={x.id} name={x.full_name} avatar={initial(x.full_name)} avatarIdx={i}
+          sub={[x.roles.map((r: string) => ROLES.find((q) => q[0] === r)?.[1] || r).join(', '), x.perms.includes('kodesh') ? T.admin.kodeshPerm : '', x.subjects.join(', '), assignmentText(x, users.data!)].filter(Boolean).join(' · ')}
+          chips={<Chip tone={x.active ? 'green' : 'gray'}>{x.active ? T.admin.active : T.admin.inactive}</Chip>}
+          action={<span className="st-row-actions">
+            {x.active && <button className="st-link st-link-muted" onClick={async () => { if (await act(() => post(`/admin/users/${x.id}/deactivate`), T.admin.deactivated)) users.reload() }}>{T.admin.deactivate}</button>}
+            <button className="st-btn st-btn-sm" aria-label={`${T.admin.edit} ${x.full_name}`} onClick={() => setEdit(x)}>{T.admin.edit}</button>
+          </span>} />
+      )
+    }
+    if (tab === 'subjects') {
+      return (
+        <StaffRow key={x.id} name={x.name} avatar={initial(x.name)} avatarIdx={i}
+          sub={[specName(x.specialization_id) || '', x.coordinator || ''].filter(Boolean).join(' · ')}
+          chips={<>{x.is_kodesh && <Chip>{T.admin.kodesh}</Chip>}{!x.coordinator && <Chip tone="red">{T.admin.noCoordinator}</Chip>}{!active(x) && <Chip tone="gray">{T.admin.retired}</Chip>}</>}
+          action={<span className="st-row-actions">
+            <button className="st-link st-link-muted" title={T.admin.retireNote} onClick={() => setActive('subjects', x.id, !active(x), false)}>{!active(x) ? T.admin.restore : T.admin.retire}</button>
+            <button className="st-btn st-btn-sm" onClick={() => setTransfer(x)}>{x.coordinator_id ? T.admin.transferTo : T.admin.assignCoordinator}</button>
+            <button className="st-btn st-btn-sm" onClick={() => setEditSub({ id: x.id, name: x.name, specialization_id: x.specialization_id ?? '', is_kodesh: !!x.is_kodesh })}>{T.admin.edit}</button>
+          </span>} />
+      )
+    }
+    return (
+      <StaffRow key={x.id} name={x.name} avatar={<span className="sa-swatch" style={{ background: x.color }} />} avatarIdx={i}
+        sub={<span className="sa-hex">{x.color}</span>}
+        chips={!active(x) ? <Chip tone="gray">{T.admin.retiredFem}</Chip> : undefined}
+        action={<span className="st-row-actions">
+          <button className="st-link st-link-muted" title={T.admin.retireNote} onClick={() => setActive('specializations', x.id, !active(x), true)}>{!active(x) ? T.admin.restore : T.admin.retire}</button>
+          <button className="st-btn st-btn-sm" onClick={() => setEditSpec({ id: x.id, name: x.name, color: x.color || '#2f7d6d' })}>{T.admin.edit}</button>
+        </span>} />
+    )
+  }
   return (
     <div className="sa-page">
       <StaffHead title={T.admin.title} sub={T.admin.sub}>
         {tab === 'users' && <button className="st-btn st-btn-primary" onClick={() => setEdit({ roles: ['coordinator'], perms: [], specialization_ids: [] })}>{T.admin.newUser}</button>}
       </StaffHead>
-      <StatTiles tiles={[
-        { key: 'users', value: activeUsers.length, label: X.tileUsers, pct: pct(activeUsers.length, users.data.length) },
-        { key: 'coordinators', value: coordinators, label: X.tileCoordinators, pct: pct(coordinators, activeUsers.length), color: 'var(--st-dot-green)' },
-        { key: 'subjects', value: activeSubjects.length, label: X.tileSubjects, pct: pct(activeSubjects.length, base.data.subjects.length) },
-        { key: 'no-coordinator', value: noCoord, label: X.tileNoCoordinator, pct: pct(noCoord, activeSubjects.length), color: noCoord ? 'var(--d-red)' : 'var(--st-dot-green)' },
-      ]} />
-      <div className="sa-filters" role="group" aria-label={X.sections}>
-        {([['users', T.admin.tabUsers], ['subjects', T.admin.tabSubjects], ['specs', T.admin.tabSpecs]] as ['users' | 'subjects' | 'specs', string][]).map(([k, l]) => (
-          <button key={k} type="button" className={'st-filter' + (k === tab ? ' st-filter-on' : '')} aria-pressed={k === tab} onClick={() => setTab(k)}>{l}</button>
-        ))}
-      </div>
-      {tab === 'users' && (users.data.length === 0 ? <StaffEmpty title={X.emptyUsers}>{X.emptyUsersBody}</StaffEmpty> : (
-        <div className="st-table-wrap">
-          <table className="st-table">
-            <thead><tr><th>{T.admin.colName}</th><th>{T.admin.colUser}</th><th>{T.admin.colRoles}</th><th>{T.admin.colSubjects}</th><th>{T.admin.colSecretaries}</th><th>{T.admin.colState}</th><th><span className="sr-only">{T.admin.edit}</span></th></tr></thead>
-            <tbody>{users.data.map((u) => (
-              <tr key={u.id} className={!u.active ? 'dimmed' : undefined}>
-                <td><span className="sa-name">{u.full_name}</span><span className="sa-name-sub st-num">{u.phone}</span></td>
-                <td className="st-num">{u.username}</td>
-                <td><div className="sa-chips">{u.roles.map((r: string) => <Chip key={r}>{ROLES.find((x) => x[0] === r)?.[1] || r}</Chip>)}{u.perms.includes('kodesh') && <Chip tone="yellow">{T.admin.kodeshPerm}</Chip>}</div></td>
-                <td className="faint">{u.subjects.join(', ')}</td>
-                <td className="faint" data-col="secretaries">{assignmentText(u, users.data!)}</td>
-                <td><Chip tone={u.active ? 'green' : 'gray'}>{u.active ? T.admin.active : T.admin.inactive}</Chip></td>
-                <td className="st-cell-actions">
-                  <button className="st-btn st-btn-sm" onClick={() => setEdit(u)}>{T.admin.edit}</button>{' '}
-                  {u.active && <button className="st-link st-link-muted" onClick={async () => { if (await act(() => post(`/admin/users/${u.id}/deactivate`), T.admin.deactivated)) users.reload() }}>{T.admin.deactivate}</button>}
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-      ))}
+      <StaffPanel label={X.sections} activeTab={tab} pager={pager}
+        onTab={(k) => { if (k === 'system') nav('/admin/settings'); else setTab(k as typeof tab) }}
+        tabs={[
+          { key: 'users', label: T.admin.tabUsers, count: users.data.length },
+          { key: 'subjects', label: T.admin.tabSubjects, count: subjects.length },
+          { key: 'specs', label: T.admin.tabSpecs, count: specList.length },
+          { key: 'system', label: T.nav.admin.systemSettings },
+        ]}
+        empty={<StaffEmpty title={X.emptyUsers}>{X.emptyUsersBody}</StaffEmpty>}>
+        {pageItems.length ? pageItems.map(rowFor) : undefined}
+      </StaffPanel>
       {tab === 'subjects' && (
-        <>
-          <div className="st-table-wrap">
-            <table className="st-table">
-              <thead><tr><th>{T.admin.colSubject}</th><th>{T.admin.colSpec}</th><th>{T.admin.colCoordinator}</th><th><span className="sr-only">{T.admin.edit}</span></th></tr></thead>
-              <tbody>{base.data.subjects.map((s: any) => (
-                <tr key={s.id} className={s.active === false ? 'dimmed' : undefined}>
-                  <td><span className="sa-name">{s.name}</span>{s.is_kodesh && <> <Chip>{T.admin.kodesh}</Chip></>}{s.active === false && <> <Chip tone="gray">{T.admin.retired}</Chip></>}</td>
-                  <td>{base.data.specializations.find((x: any) => x.id === s.specialization_id)?.name || '—'}</td>
-                  <td>{s.coordinator || <Chip tone="red">{T.admin.noCoordinator}</Chip>}</td>
-                  <td className="st-cell-actions">
-                    <button className="st-btn st-btn-sm" onClick={() => setTransfer(s)}>{s.coordinator_id ? T.admin.transferTo : T.admin.assignCoordinator}</button>{' '}
-                    <button className="st-btn st-btn-sm" onClick={() => setEditSub({ id: s.id, name: s.name, specialization_id: s.specialization_id ?? '', is_kodesh: !!s.is_kodesh })}>{T.admin.edit}</button>{' '}
-                    <button className="st-link st-link-muted" title={T.admin.retireNote} onClick={() => setActive('subjects', s.id, s.active === false, false)}>{s.active === false ? T.admin.restore : T.admin.retire}</button>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table>
+        <section className="st-card sa-add" aria-labelledby="sa-new-subject">
+          <h2 className="sa-add-title" id="sa-new-subject">{T.admin.newSubject.replace(/:$/, '')}</h2>
+          <p className="sa-add-hint">{X.addSubjectHint}</p>
+          <div className="sa-add-row">
+            <div className="st-field"><input className="st-input" type="text" aria-label={T.admin.subjectName} placeholder={T.admin.name} value={newSub.name} onChange={(e) => setNewSub({ ...newSub, name: e.target.value })} /></div>
+            <div className="st-field"><select className="st-input" aria-label={T.admin.colSpec} value={newSub.specialization_id} onChange={(e) => setNewSub({ ...newSub, specialization_id: e.target.value })}><option value="">{T.admin.noSpec}</option>{specList.filter((x: any) => x.active !== false).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+            <label className="check"><input type="checkbox" checked={newSub.is_kodesh} onChange={(e) => setNewSub({ ...newSub, is_kodesh: e.target.checked })} /> {T.admin.kodeshSubject}</label>
+            <button className="st-btn st-btn-primary" disabled={!newSub.name.trim()} onClick={async () => { if (await act(() => post('/admin/subjects', { ...newSub, specialization_id: newSub.specialization_id ? Number(newSub.specialization_id) : null }), T.admin.added)) { setNewSub({ name: '', specialization_id: '', is_kodesh: false }); base.reload() } }}>{T.admin.add}</button>
           </div>
-          <section className="st-card sa-add" aria-labelledby="sa-new-subject">
-            <h2 className="sa-add-title" id="sa-new-subject">{T.admin.newSubject.replace(/:$/, '')}</h2>
-            <p className="sa-add-hint">{X.addSubjectHint}</p>
-            <div className="sa-add-row">
-              <div className="st-field"><input className="st-input" type="text" aria-label={T.admin.subjectName} placeholder={T.admin.name} value={newSub.name} onChange={(e) => setNewSub({ ...newSub, name: e.target.value })} /></div>
-              <div className="st-field"><select className="st-input" aria-label={T.admin.colSpec} value={newSub.specialization_id} onChange={(e) => setNewSub({ ...newSub, specialization_id: e.target.value })}><option value="">{T.admin.noSpec}</option>{base.data.specializations.filter((x: any) => x.active !== false).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-              <label className="check"><input type="checkbox" checked={newSub.is_kodesh} onChange={(e) => setNewSub({ ...newSub, is_kodesh: e.target.checked })} /> {T.admin.kodeshSubject}</label>
-              <button className="st-btn st-btn-primary" disabled={!newSub.name.trim()} onClick={async () => { if (await act(() => post('/admin/subjects', { ...newSub, specialization_id: newSub.specialization_id ? Number(newSub.specialization_id) : null }), T.admin.added)) { setNewSub({ name: '', specialization_id: '', is_kodesh: false }); base.reload() } }}>{T.admin.add}</button>
-            </div>
-          </section>
-        </>
+        </section>
       )}
       {tab === 'specs' && (
-        <>
-          <div className="sa-spec-grid">
-            {base.data.specializations.map((s: any) => (
-              <div key={s.id} className={'st-card sa-spec' + (s.active === false ? ' dimmed' : '')} style={{ borderRightColor: s.color }}>
-                <b>{s.name}{s.active === false && <> <Chip tone="gray">{T.admin.retiredFem}</Chip></>}</b><span className="sa-hex">{s.color}</span>
-                <button className="st-btn st-btn-sm" onClick={() => setEditSpec({ id: s.id, name: s.name, color: s.color || '#2f7d6d' })}>{T.admin.edit}</button>
-                <button className="st-link st-link-muted" title={T.admin.retireNote} onClick={() => setActive('specializations', s.id, s.active === false, true)}>{s.active === false ? T.admin.restore : T.admin.retire}</button>
-              </div>
-            ))}
+        <section className="st-card sa-add" aria-labelledby="sa-new-spec">
+          <h2 className="sa-add-title" id="sa-new-spec">{T.admin.newSpec.replace(/:$/, '')}</h2>
+          <p className="sa-add-hint">{X.addSpecHint}</p>
+          <div className="sa-add-row">
+            <div className="st-field"><input className="st-input" type="text" aria-label={T.admin.specName} placeholder={T.admin.name} value={newSpec.name} onChange={(e) => setNewSpec({ ...newSpec, name: e.target.value })} /></div>
+            <input type="color" aria-label={T.admin.specColor} value={newSpec.color} onChange={(e) => setNewSpec({ ...newSpec, color: e.target.value })} />
+            <button className="st-btn st-btn-primary" disabled={!newSpec.name.trim()} onClick={async () => { if (await act(() => post('/admin/specializations', newSpec), T.admin.addedFem)) { setNewSpec({ name: '', color: '#2f7d6d' }); base.reload() } }}>{T.admin.add}</button>
           </div>
-          <section className="st-card sa-add" aria-labelledby="sa-new-spec">
-            <h2 className="sa-add-title" id="sa-new-spec">{T.admin.newSpec.replace(/:$/, '')}</h2>
-            <p className="sa-add-hint">{X.addSpecHint}</p>
-            <div className="sa-add-row">
-              <div className="st-field"><input className="st-input" type="text" aria-label={T.admin.specName} placeholder={T.admin.name} value={newSpec.name} onChange={(e) => setNewSpec({ ...newSpec, name: e.target.value })} /></div>
-              <input type="color" aria-label={T.admin.specColor} value={newSpec.color} onChange={(e) => setNewSpec({ ...newSpec, color: e.target.value })} />
-              <button className="st-btn st-btn-primary" disabled={!newSpec.name.trim()} onClick={async () => { if (await act(() => post('/admin/specializations', newSpec), T.admin.addedFem)) { setNewSpec({ name: '', color: '#2f7d6d' }); base.reload() } }}>{T.admin.add}</button>
-            </div>
-          </section>
-        </>
+        </section>
       )}
       {edit && <UserForm u={edit} secretaries={users.data.filter((x) => x.roles.includes('secretary') && x.active && x.id !== edit.id)} specs={base.data.specializations.filter((s: any) => s.active !== false || (edit.specialization_ids || []).includes(s.id))} onClose={() => { setEdit(null); users.reload() }} />}
       {editSub && (

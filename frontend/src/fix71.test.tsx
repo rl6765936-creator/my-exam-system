@@ -48,9 +48,9 @@ describe('מקצועות במסך הניהול', () => {
   it('עריכת מקצוע שולחת שם, התמחות וקודש', async () => {
     const f = stubFetch((url) => (url.includes('/basedata') ? json(BASE) : url.includes('/admin/users') ? json([]) : json({ ok: true })))
     wrap(<Admin />)
-    fireEvent.click(await screen.findByRole('button', { name: T.admin.tabSubjects }))
-    const row = (await screen.findByText('דידקטיקה')).closest('tr')!
-    fireEvent.click(row.querySelector('button:nth-of-type(2)')!)
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(T.admin.tabSubjects) }))
+    const row = (await screen.findByText('דידקטיקה')).closest('.st-row')!
+    fireEvent.click([...row.querySelectorAll('button')].find((b) => b.textContent === T.admin.edit)!)
     const name = await screen.findByDisplayValue('דידקטיקה')
     fireEvent.change(name, { target: { value: 'דידקטיקה מתוקנת' } })
     fireEvent.click(screen.getAllByLabelText(T.admin.kodeshSubject).at(-1)!)
@@ -63,8 +63,8 @@ describe('מקצועות במסך הניהול', () => {
   it('הורדה מהבחירה והחזרה, ומקצוע שהורד מסומן', async () => {
     const f = stubFetch((url) => (url.includes('/basedata') ? json(BASE) : url.includes('/admin/users') ? json([]) : json({ ok: true })))
     wrap(<Admin />)
-    fireEvent.click(await screen.findByRole('button', { name: T.admin.tabSubjects }))
-    const old = (await screen.findByText('צילום ישן')).closest('tr')!
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(T.admin.tabSubjects) }))
+    const old = (await screen.findByText('צילום ישן')).closest('.st-row')!
     expect(old.textContent).toContain(T.admin.retired)
     fireEvent.click(screen.getByRole('button', { name: T.admin.restore }))
     fireEvent.click(screen.getByRole('button', { name: T.admin.retire }))
@@ -79,7 +79,7 @@ describe('מקצועות במסך הניהול', () => {
     stubFetch((url) => (url.includes('/basedata') ? json(BASE) : url.includes('/admin/users') ? json([])
       : json({ code: 'bad_request', message_he: msg, details: null }, 400)))
     wrap(<Admin />)
-    fireEvent.click(await screen.findByRole('button', { name: T.admin.tabSubjects }))
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(T.admin.tabSubjects) }))
     fireEvent.click(await screen.findByRole('button', { name: T.admin.retire }))
     expect(await screen.findByText(msg)).toBeTruthy()
   })
@@ -87,13 +87,13 @@ describe('מקצועות במסך הניהול', () => {
   it('התמחות: עריכה, וברשימת המקצוע החדש רק התמחויות פעילות', async () => {
     const f = stubFetch((url) => (url.includes('/basedata') ? json(BASE) : url.includes('/admin/users') ? json([]) : json({ ok: true })))
     wrap(<Admin />)
-    fireEvent.click(await screen.findByRole('button', { name: T.admin.tabSubjects }))
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(T.admin.tabSubjects) }))
     await screen.findByText('דידקטיקה')
     const newSpecSelect = screen.getAllByRole('combobox').at(-1) as HTMLSelectElement
     expect([...newSpecSelect.options].map((o) => o.text)).toEqual([T.admin.noSpec, 'חינוך מיוחד'])
-    fireEvent.click(screen.getByRole('button', { name: T.admin.tabSpecs }))
-    const card = (await screen.findByText('חינוך מיוחד')).closest('.st-card')!
-    fireEvent.click(card.querySelector('button')!)
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(T.admin.tabSpecs) }))
+    const card = (await screen.findByText('חינוך מיוחד')).closest('.st-row')!
+    fireEvent.click([...card.querySelectorAll('button')].find((b) => b.textContent === T.admin.edit)!)
     fireEvent.change(await screen.findByDisplayValue('חינוך מיוחד'), { target: { value: 'חינוך מיוחד א' } })
     fireEvent.click(screen.getByRole('button', { name: T.admin.save }))
     await waitFor(() => expect(f.mock.calls.some(([u, i]) => String(u).endsWith('/admin/specializations/1') && i?.method === 'PUT'

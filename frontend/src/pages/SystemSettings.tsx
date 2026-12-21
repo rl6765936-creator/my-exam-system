@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { put } from '../api'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
-import { StaffHead } from '../components/StaffUI'
+import { StaffHead, StaffPanel, usePaged } from '../components/StaffUI'
 import { Loading, Seg, useAct } from '../ui'
 import { T } from '../texts'
 import '../design-staff-admin.css'
@@ -111,31 +111,21 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
 
 export default function SystemSettings() {
   const { data, error, reload } = useApi<Item[]>('/settings')
+  const [group, setGroup] = useState('')
+  const groups = [...new Set((data ?? []).map((x) => x.group))]
+  const cur = groups.includes(group) ? group : groups[0]
+  const rows = (data ?? []).filter((x) => x.group === cur)
+  const { pageItems, pager } = usePaged(rows, 8, cur)
   if (!data) return <Loading error={error} />
-  const groups = [...new Set(data.map((x) => x.group))]
-  const gid = (i: number) => `sa-group-${i}`
-  const jump = (e: React.MouseEvent, i: number) => {
-    e.preventDefault()
-    document.getElementById(gid(i))?.scrollIntoView({ block: 'start' })
-  }
   return (
     <div className="sa-page">
       <StaffHead title={T.systemSettings.title} sub={T.systemSettings.sub} />
-      <nav className="sa-filters sa-index" aria-label={T.staffAdmin.groupsLabel}>
-        {groups.map((g, i) => <a key={g} href={`#${gid(i)}`} className="st-filter" onClick={(e) => jump(e, i)}>{g}</a>)}
-      </nav>
-      {groups.map((g, i) => {
-        const rows = data.filter((x) => x.group === g)
-        return (
-          <section className="st-card sa-group" key={g} id={gid(i)} aria-labelledby={`${gid(i)}-h`}>
-            <div className="sa-group-h"><h2 id={`${gid(i)}-h`}>{g}</h2><span>{T.staffAdmin.rowsCount(rows.length)}</span></div>
-            <table className="st-table">
-              <thead><tr><th>{T.systemSettings.colSetting}</th><th style={{ width: 300 }}>{T.systemSettings.colValue}</th><th style={{ width: 170 }}>{T.systemSettings.colChanged}</th><th style={{ width: 150 }}><span className="sr-only">{T.systemSettings.save}</span></th></tr></thead>
-              <tbody>{rows.map((it) => <Editor key={it.key} it={it} onSaved={reload} />)}</tbody>
-            </table>
-          </section>
-        )
-      })}
+      <StaffPanel label={T.staffAdmin.groupsLabel} tabs={groups.map((g) => ({ key: g, label: g, count: data.filter((x) => x.group === g).length }))} activeTab={cur} onTab={setGroup} pager={pager}>
+        <table className="st-table sa-set-table">
+          <thead><tr><th>{T.systemSettings.colSetting}</th><th style={{ width: 200 }}>{T.systemSettings.colValue}</th><th style={{ width: 110 }}>{T.systemSettings.colChanged}</th><th style={{ width: 96 }}><span className="sr-only">{T.systemSettings.save}</span></th></tr></thead>
+          <tbody>{pageItems.map((it) => <Editor key={it.key} it={it} onSaved={reload} />)}</tbody>
+        </table>
+      </StaffPanel>
     </div>
   )
 }

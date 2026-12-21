@@ -52,7 +52,7 @@
 .sa-page .seg button { border: 0; border-left: 1px solid var(--d-line-strong); background: var(--d-white); min-height: 36px; padding: 0 16px; font: inherit; font-size: 14px; color: var(--d-text-2); cursor: pointer; }
 .sa-page .seg button:last-child { border-left: 0; }
 .sa-page .seg button:hover { background: var(--d-hover-2); }
-.sa-page .seg button.on, .sa-page .seg button.on:hover { background: var(--d-ink); color: #fff; }
+.sa-page .seg button.on, .sa-page .seg button.on:hover { background: var(--st-sel-bg); color: #1F4DB5; font-weight: 600; }
 .sa-page .seg button:focus-visible { outline: 2px solid var(--d-blue); outline-offset: -3px; }
 
 /* ---------- הגדרות אישיות: קטעים עם שורות תווית ובקרה ---------- */
@@ -112,6 +112,31 @@
 .sa-auth-sheet .d-btn:focus-visible, .sa-auth-sheet .d-link:focus-visible, .sa-auth-links a:focus-visible { outline: 2px solid var(--d-blue); outline-offset: 2px; }
 
 /* הגדרות אישיות: הסרגל הדביק נשאר בתחתית המסך גם כשהתוכן קצר */
-.st-content:has(> .sa-settings) { display: flex; flex-direction: column; min-height: calc(100vh - 38px); box-sizing: border-box; }
-.st-content > .sa-settings { flex: 1; display: flex; flex-direction: column; }
-.sa-settings .sa-sticky-bottom { margin-top: auto; }
+
+
+
+
+/* ---------- v6: מלבן עם לשוניות צדיות (ניהול, הגדרות, הגדרות מערכת, דוחות) ---------- */
+.sa-page .st-panel .st-row-actions { display: inline-flex; align-items: center; gap: 12px; flex: none; }
+.sa-swatch { display: block; width: 22px; height: 22px; border-radius: 50%; }
+.sa-page .st-row .st-av:has(.sa-swatch) { background: var(--d-white); border: 1px solid var(--st-row-line); }
+.sa-hex { direction: ltr; unicode-bidi: embed; }
+.sa-set-body { padding: 0 24px; }
+.sa-set-body .sa-row:first-child { border-top: 0; }
+.sa-set-body .sa-row { padding: 18px 0; }
+.sa-settings .sa-set-body { min-height: 300px; }
+.sa-settings .st-panel-content { display: flex; flex-direction: column; }
+.sa-settings .st-panel-content .sa-set-body { flex: 1; }
+.sa-settings .sa-sticky-bottom { position: static; margin: 0; padding: 14px 24px; box-shadow: none; background: var(--d-white); border-top: 1px solid var(--st-row-line); }
+.sa-set-table th { background: transparent; }
+.sa-set-table td { vertical-align: top; padding: 14px 12px; }
+.sa-set-table tr.sa-dirty td { background: var(--st-hot-bg); }
+.sa-set-table textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit; font-size: 15px; }
+.sa-set-table input[type=number], .sa-set-table input[type=time], .sa-set-table input[type=text] { height: 38px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 15px; }
+.sa-set-table .sa-set-name { display: block; font-weight: 700; font-size: 16px; }
+.sa-set-table .sa-set-meta { display: block; font-size: 13px; color: var(--d-text-3); margin-top: 2px; }
+.sa-set-table { width: 100%; table-layout: fixed; }
+.sa-set-table td:first-child, .sa-set-table th:first-child { width: auto; }
+.sa-page .st-row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-page .st-row-main { overflow: hidden; }
+.sa-page .st-row { padding-block: 10px; }
