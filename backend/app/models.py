@@ -180,6 +180,15 @@ class Availability(Base):
     substitute: Mapped[User] = relationship(foreign_keys=[substitute_id])
 
 
+class SecretaryCoordinator(Base):
+    """שיוך מזכירה למרכזת (U5, #412): רבים-לרבים. מזכירה רואה את כל המוסד, אבל פועלת בשם מרכזת
+    (אירועים, רשימות, אישור בשמה) רק על המרכזות ששויכו אליה. מרכזת בלי שורה כאן – עובדת לבד."""
+    __tablename__ = "secretary_coordinators"
+    secretary_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    coordinator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True,
+                                                index=True)
+
+
 # ---------------- משותף: היסטוריה, התראות, קבצים, ייבוא ----------------
 
 class History(Base):
@@ -641,11 +650,21 @@ class ApprovalRequest(Base):
     reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
     close_reason: Mapped[str | None] = mapped_column(Text)
-    # FIX53 (#316): מי שהקלידה את הבקשה בשם המבקשת (מזכירה, מחליפה). None – המבקשת עצמה (החלטה 1221)
+    # FIX53 (#316): מי שהקלידה את הבקשה בשם אחרת (מזכירה, מחליפה). None – מי ששלחה פעלה בעצמה (החלטה 1221)
     typed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # #260: בשם מי נשלחה בפועל, כשזו לא המבקשת (בעלת האירוע) – שותפה לקודש או מרכזת שהמקצוע הועבר אליה
+    # (security.acting_for, החלטה 1580). None – המבקשת עצמה
+    sent_actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     event: Mapped[Event] = relationship()
     requester: Mapped[User] = relationship(foreign_keys=[requester_id])
+    typed_by: Mapped[User | None] = relationship(foreign_keys=[typed_by_id])
+    sent_actor: Mapped[User | None] = relationship(foreign_keys=[sent_actor_id])
     decisions: Mapped[list["ApprovalDecision"]] = relationship(back_populates="request", cascade="all, delete-orphan")
+
+    @property
+    def actor(self) -> User:
+        """בשם מי נרשם השינוי בהיסטוריה. המבקשת (בעלת האירוע) קובעת רק מי מאשרת ומי מקבלת את התשובה."""
+        return self.sent_actor or self.requester
 
 
 class ApprovalDecision(Base):

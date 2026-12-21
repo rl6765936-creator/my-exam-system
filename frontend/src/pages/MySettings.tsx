@@ -73,6 +73,47 @@ export function PrefInput({ it, v, set }: { it: PrefItem; v: any; set: (x: any) 
   )
 }
 
+type SecretariesData = { secretary_ids: number[]; options: { id: number; full_name: string }[] }
+
+/** המזכירות שלי (U5, #412): מי פועלת בשמי. בלי סימון – המרכזת עושה את העבודה בעצמה. */
+export function MySecretaries() {
+  const act = useAct()
+  const { data, setData } = useApi<SecretariesData>('/me/secretaries')
+  const [chosen, setChosen] = useState<number[]>([])
+  useEffect(() => {
+    if (data) setChosen(data.secretary_ids)
+  }, [data])
+  if (!data) return null
+  const changed = JSON.stringify([...chosen].sort()) !== JSON.stringify([...data.secretary_ids].sort())
+  const save = async () => {
+    const res = await act(() => put<SecretariesData>('/me/secretaries', { secretary_ids: chosen }), M.secretariesSaved)
+    if (res) setData(res)
+  }
+  return (
+    <div className="card stack" data-section="secretaries">
+      <h2>{M.secretariesTitle}</h2>
+      <p className="faint">{M.secretariesHelp}</p>
+      {data.options.length === 0 ? <span className="faint">{M.noSecretaries}</span> : (
+        <div className="stack-sm" role="group" aria-label={M.secretariesTitle}>
+          {data.options.map((o) => (
+            <label key={o.id} className="row">
+              <input type="checkbox" checked={chosen.includes(o.id)}
+                onChange={(e) => setChosen(e.target.checked ? [...chosen, o.id] : chosen.filter((x) => x !== o.id))} />
+              <span>{o.full_name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {changed && (
+        <div className="row">
+          <button className="btn primary" onClick={save}>{M.secretariesSave}</button>
+          <button className="btn ghost" onClick={() => setChosen(data.secretary_ids)}>{M.reset}</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function MySettings() {
   const act = useAct()
   const { data, error, setData } = useApi<PrefItem[]>('/me/coordinator-settings')
@@ -121,6 +162,7 @@ export default function MySettings() {
           <button className="btn ghost" onClick={() => setValues(Object.fromEntries(data.map((x) => [x.key, x.value])))}>{M.reset}</button>
         )}
       </div>
+      <MySecretaries />
     </div>
   )
 }

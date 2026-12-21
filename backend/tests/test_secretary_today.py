@@ -78,7 +78,7 @@ def test_home_count_matches_total(client, as_):
 
 
 def test_empty_screen_flag(client, as_, monkeypatch):
-    monkeypatch.setattr(hm, "SECRETARY_SECTIONS", [(k, k, "/x", lambda db: []) for k in SECTIONS])
+    monkeypatch.setattr(hm, "SECRETARY_SECTIONS", [(k, k, "/x", lambda db, mine: []) for k in SECTIONS])
     body = _get(client, as_)
     assert body["empty"] is True and body["total"] == 0
     assert [s["count"] for s in body["sections"]] == [0, 0, 0]

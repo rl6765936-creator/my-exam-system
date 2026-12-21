@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from ..config import settings
 from ..services import app_settings, approvals, auth_security, catalog, coordinator_prefs
+from ..services import secretary_assignment
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -30,7 +31,7 @@ from ..services.input_rules import (
     FirstName, FullName, GraduationYear, LastName, StudentEmail, StudentPhone, UserEmail, UserPerms, UserPhone,
     UserRoles, Username,
 )
-from ..services.util import hebrew_year_name, normalize_national_id, valid_national_id
+from ..services.util import hebrew_year_name, normalize_national_id, plural_he, valid_national_id
 
 router = APIRouter()
 
@@ -236,7 +237,7 @@ def save_my_coordinator_settings(body: CoordinatorPrefsIn, user: User = Depends(
         coordinator_prefs.set_values(db, user, body.values, actor=user)
     except coordinator_prefs.PrefError as exc:
         db.rollback()
-        raise HTTPException(422, str(exc))
+        bad(str(exc))
     db.commit()
     return coordinator_prefs.listing(db, user)
 
@@ -249,9 +250,29 @@ def complete_my_onboarding(body: CoordinatorPrefsIn, user: User = Depends(requir
         coordinator_prefs.complete_setup(db, user, body.values)
     except coordinator_prefs.PrefError as exc:
         db.rollback()
-        raise HTTPException(422, str(exc))
+        bad(str(exc))
     db.commit()
     return coordinator_prefs.listing(db, user)
+
+
+# ---------------- המזכירות של המרכזת (U5, #412) ----------------
+
+class SecretariesIn(BaseModel):
+    secretary_ids: list[int] = []  # ריק = בלי מזכירה: המרכזת עושה את העבודה בעצמה
+
+
+@router.get("/me/secretaries")
+def my_secretaries(user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    """המזכירות שפועלות בשמי, ומי אפשר לבחור. כל מרכזת – רק שלה (בלי מזהה בכתובת)."""
+    return secretary_assignment.view(db, user)
+
+
+@router.put("/me/secretaries")
+def save_my_secretaries(body: SecretariesIn, user: User = Depends(require_roles(Role.coordinator)),
+                        db: Session = Depends(get_db)):
+    secretary_assignment.set_secretaries(db, user, body.secretary_ids, actor=user)
+    db.commit()
+    return secretary_assignment.view(db, user)
 
 
 # ---------------- זמינות ומחליפה (072) ----------------
@@ -557,10 +578,14 @@ def settings_update(key: str, body: SettingIn, user: User = Depends(SETTINGS_EDI
 @router.get("/admin/users")
 def admin_users(user: User = Depends(SUPER), db: Session = Depends(get_db)):
     out = []
+    by_coord, by_sec = secretary_assignment.assignment_map(db)
     for u in db.query(User).order_by(User.full_name).all():
         if u.has(Role.student):
             continue
         d = user_out(u)
+        # שיוך מזכירות למרכזות (U5, #412): למרכזת – המזכירות שלה; למזכירה – המרכזות שלה
+        d["secretary_ids"] = by_coord.get(u.id, [])
+        d["coordinator_ids"] = by_sec.get(u.id, [])
         d["subjects"] = [s.name for s in db.query(Subject).filter(Subject.coordinator_id == u.id).all()]
         d["specialization_ids"] = [s.id for s in u.specializations]
         out.append(d)
@@ -664,6 +689,17 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
         _notify_substitute_gone(db, u, "כבר לא מרכזת")
     db.commit()
     return user_out(u)
+
+
+@router.put("/admin/users/{uid}/secretaries")
+def admin_set_secretaries(uid: int, body: SecretariesIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    """תפקיד-על משייכת מזכירות למרכזת (U5, #412). רשימה ריקה = בלי מזכירה."""
+    u = db.get(User, uid)
+    if u is None:
+        raise HTTPException(404, "לא נמצא")
+    secretary_assignment.set_secretaries(db, u, body.secretary_ids, actor=user)
+    db.commit()
+    return secretary_assignment.view(db, u)
 
 
 @router.post("/admin/users/{uid}/deactivate")
@@ -793,8 +829,9 @@ def transfer_subject(sid: int, body: TransferIn, user: User = Depends(SUPER), db
     pending_pp = db.query(PostponeRequest).join(Event).filter(Event.subject_id == sid, PostponeRequest.status == "pending").count()
     record(db, "subject", sid, "העברת מקצוע", actor=user, old={"coordinator_id": frm_id}, new={"coordinator_id": to.id})
     notify(db, to, "subject_transfer", f"המקצוע {subj.name} הועבר אלייך",
-           body=f"{len(moved)} אירועים, {debts} חובות פתוחות, {pending_pp} בקשות דחייה ממתינות, "
-                f"{approvals_moved} בקשות אישור ממתינות", link="/",
+           body=f"{plural_he(len(moved), 'אירוע אחד', 'אירועים')}, {plural_he(debts, 'חוב פתוח אחד', 'חובות פתוחים')}, "
+                f"{plural_he(pending_pp, 'בקשת דחייה אחת ממתינה', 'בקשות דחייה ממתינות')}, "
+                f"{plural_he(approvals_moved, 'בקשת אישור אחת ממתינה', 'בקשות אישור ממתינות')}", link="/",
            channels=("in_app", "digest"))
     if frm_id:
         notify(db, db.get(User, frm_id), "subject_transfer", f"המקצוע {subj.name} הועבר ל{to.full_name}",

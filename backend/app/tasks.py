@@ -11,6 +11,7 @@ from .services import auto_sync
 from .services import makeup_requests
 from .services import voice_calls
 from .services.jobs import job
+from .services.graduates import run_semiannual
 from .services.lifecycle import run_daily
 from .services.school_calendar import rebuild_school_days
 
@@ -33,6 +34,13 @@ def lifecycle_daily(db):
     """המשימות היומיות של אב הטיפוס: צינתוקים, בוגרות. שאר המשימות היומיות (טופס חסר, תזכורות זכאות, רשימות
     שלא אושרו) הן משימות נפרדות לפי §6."""
     return run_daily(db)
+
+
+@job("graduates.semiannual", daily_at=daily_jobs_time)
+def graduates_semiannual(db):
+    """תזכורת חצי-שנתית לבוגרות (§6, עסקי §7.1.9 #4): בתאריכי `graduates.reminder_dates` – שבוע לפני הרשימה
+    מגיעה למזכירות, ובתאריך נשלחת בכל הערוצים. רצה כל יום ופועלת רק סביב התאריכים; אידמפוטנטית."""
+    return run_semiannual(db)
 
 
 @job("calendar.recompute", daily_at=daily_jobs_time)

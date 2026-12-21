@@ -54,6 +54,8 @@ def test_real_tasks_registered_with_spec_schedule():
     assert r["approvals.tick"].every_minutes == settings.approvals_tick_minutes == 5
     # השעה מגיעה מההגדרה jobs.daily_time (טבלת settings, ברירת מחדל 07:00; החלטה 566)
     assert r["lifecycle.daily"].daily_time == time(7, 0)
+    # התזכורת החצי-שנתית לבוגרות היא משימה נפרדת (§6, #413), לא חלק מ-lifecycle.daily
+    assert r["graduates.semiannual"].daily_time == time(7, 0)
     # הסיכום בודק כל כמה דקות למי הגיעה השעה שלה (U2, החלטה 565)
     assert r["digest.daily"].every_minutes == settings.digest_tick_minutes
 
@@ -241,18 +243,21 @@ def test_demo_run_daily_permissions(client, as_):
 def test_demo_run_daily_goes_through_jobs(client, as_, db, monkeypatch, username):
     monkeypatch.setattr(jobs, "_registry", {})
     jobs.job("lifecycle.daily", daily_at=time(7, 0))(lambda db: {"approvals": {"expired": 0}})
+    jobs.job("graduates.semiannual", daily_at=time(7, 0))(lambda db: {"prepared": None, "sent": 0})
     jobs.job("digest.daily", every_minutes=5)(lambda db, force=False: {"sent": 4 if force else 0})
-    before = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).count()
+    names = ["lifecycle.daily", "graduates.semiannual", "digest.daily"]
+    before = db.query(JobRun).filter(JobRun.name.in_(names)).count()
     r = client.post("/api/demo/run-daily", headers=as_(username))
     assert r.status_code == 200, r.text
     assert r.json() == {"approvals": {"expired": 0}, "digest": 4}
-    runs = db.query(JobRun).filter(JobRun.name.in_(["lifecycle.daily", "digest.daily"])).order_by(JobRun.id).all()
-    assert len(runs) == before + 2 and {x.trigger for x in runs[-2:]} == {"manual"}
+    runs = db.query(JobRun).filter(JobRun.name.in_(names)).order_by(JobRun.id).all()
+    assert len(runs) == before + 3 and {x.trigger for x in runs[-3:]} == {"manual"}
 
 
 def test_demo_run_daily_failure_is_reported(client, as_, monkeypatch):
     monkeypatch.setattr(jobs, "_registry", {})
     jobs.job("lifecycle.daily")(lambda db: 1 / 0)
+    jobs.job("graduates.semiannual")(lambda db: {})
     jobs.job("digest.daily")(lambda db, force=False: {"sent": 0})
     r = client.post("/api/demo/run-daily", headers=as_("miriam"))
     assert r.status_code == 500 and "נכשלה" in r.json()["detail"]

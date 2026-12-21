@@ -571,7 +571,7 @@ def test_back_from_absence_counts_only_decisions_of_this_absence(client, as_, db
     last = _last_notification_id(db)
     approvals.set_availability(db, miriam, None, None)  # חזרה ראשונה: החלטה אחת
     db.commit()
-    assert _back_notices(db, miriam, last) == ["בזמן שלא היית המחליפה החליטה ב-1 עניינים"]
+    assert _back_notices(db, miriam, last) == ["בזמן שלא היית המחליפה החליטה בעניין אחד"]
     # היעדרות שנייה, עם אותה מחליפה, שבה המחליפה לא החליטה בכלום
     approvals.set_availability(db, miriam, until, dvora.id)
     db.commit()
@@ -617,7 +617,7 @@ def test_extending_absence_keeps_counting_from_its_start(client, as_, db, no_ava
     last = _last_notification_id(db)
     approvals.set_availability(db, miriam, None, None)
     db.commit()
-    assert _back_notices(db, miriam, last) == ["בזמן שלא היית המחליפה החליטה ב-1 עניינים"]
+    assert _back_notices(db, miriam, last) == ["בזמן שלא היית המחליפה החליטה בעניין אחד"]
 
 
 # ======================= [076] עריכה ומחיקה לפני הפרסום =======================

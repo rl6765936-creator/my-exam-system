@@ -8,6 +8,12 @@ export const T = {
     empty: 'אין משימות להיום',
     all: 'לרשימה המלאה',
     nothing: 'אין כרגע',
+    // שיוך מזכירות למרכזות (U5, #412): קודם של המרכזות שלי, ואפשרות לסנן
+    onlyMine: 'רק שלי',
+    allItems: 'הכול',
+    filterLabel: 'מה להציג',
+    notMine: 'מרכזת אחרת',
+    mineCount: (n: number) => `${n} של המרכזות שלי`,
   },
   app: {
     brand: 'לוח מבחנים',
@@ -594,6 +600,7 @@ export const T = {
   },
   // נוכחות ותוצאות של המבחן המקורי (Issue #144: 019–021, 056)
   attendance: {
+    notAssigned: 'האירוע שייך למרכזת שאינה משויכת אלייך. אפשר לצפות, אבל לא להזין',
     status: {
       not_entered: 'טרם הוזן', present: 'נכחה', absent: 'נעדרה', passed: 'עברה', failed: 'לא עברה',
       postponed: 'נדחה באישור',
@@ -734,6 +741,12 @@ export const T = {
     notSet: 'לא צוין',
     chars: (n: number, max: number) => `${n} / ${max} תווים`,
     inPersonHint: 'תלמידה שמבקשת השלמה תתבקש לגשת אלייך. אפשר יהיה לקבוע פגישה דרך המערכת',
+    // המזכירות שלי (U5, #412)
+    secretariesTitle: 'המזכירות שלי',
+    secretariesHelp: 'המזכירות שתסמני יוכלו לפעול בשמך: ליצור ולשנות את האירועים שלך, להזין רשימות ותוצאות, ולאשר בשמך את מה שהתרת. כל המזכירות רואות את הלוח בכל מקרה. בלי סימון – את עושה את העבודה בעצמך.',
+    noSecretaries: 'אין במערכת מזכירות לבחירה',
+    secretariesSaved: 'המזכירות עודכנו',
+    secretariesSave: 'שמירת המזכירות',
   },
   // כניסה ראשונה של מרכזת: מי רשאית לאשר בשמה (R2, #241)
   coordinatorSetup: {
@@ -1030,6 +1043,27 @@ export const T = {
     fullBoard: 'ללוח המלא',
     countersTitle: 'תמונת מצב',
     noTasks: 'אין כרגע משימות שמחכות לך',
+    // לוח המחוונים במסך הבית
+    welcome: (name?: string) => (name ? `ברוכה הבאה, ${name}` : 'ברוכה הבאה'),
+    waitingPrefix: 'מחכים לטיפולך',
+    waitingItems: 'פריטים',
+    waitingOfThem: ', מתוכם',
+    waitingUrgent: 'דחופים',
+    nothingWaiting: 'אין כרגע פריטים שמחכים לטיפולך.',
+    quickTitle: 'פעולות מהירות',
+    quickNewEvent: 'קביעת מבחן חדש',
+    quickApprovals: 'בקשות אישור',
+    quickMakeup: 'מועדי השלמה',
+    quickBoard: 'לוח מרכזי',
+    openAllActions: 'לטיפול בכל הבקשות',
+    hideAllActions: 'הסתרה',
+    upcomingTitle: 'האירועים הקרובים',
+    noUpcoming: 'אין אירועים בימים הקרובים',
+    toFullBoard: 'ללוח המלא ←',
+    statusUrgent: (n: number) => `${n} פריטים דחופים`,
+    statusUrgentHint: 'כדאי לטפל בהם היום.',
+    statusOk: 'הכול מסודר',
+    statusOkHint: 'אין פריטים דחופים שמחכים לך.',
     filter: 'סינון:',
     all: 'הכול',
     showAll: (n: number) => `הצג הכול (${n})`,
@@ -1135,6 +1169,12 @@ export const T = {
     roles: 'תפקידים',
     kodeshPermLong: 'הרשאה לאירועי כיתות אם וכל המוסד',
     specs: 'התמחויות באחריותה',
+    // שיוך מזכירות למרכזות (U5, #412)
+    secretaries: 'המזכירות שלה (פועלות בשמה)',
+    secretariesNone: 'בלי סימון – המרכזת עושה את העבודה בעצמה',
+    colSecretaries: 'מזכירות',
+    noSecretary: 'בלי מזכירה',
+    servesAll: 'כל המרכזות',
     saved: 'נשמר',
     save: 'שמירה',
     // עריכה והורדה מהבחירה של מקצועות והתמחויות (FIX71, החלטה 1431)

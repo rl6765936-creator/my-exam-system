@@ -209,14 +209,19 @@ def eligibility_queue(db: Session, subject_ids: set[int], owner_ids: set[int]) -
             .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
 
 
-def eligibility_queue_for_secretary(db: Session) -> list[MakeupRequest]:
-    """בקשות שממתינות לזכאות ושמרכזת המקצוע התירה למזכירות לאשר בשמה (R2, #241)."""
+def eligibility_queue_for_secretary(db: Session, secretary: User | None = None) -> list[MakeupRequest]:
+    """בקשות שממתינות לזכאות ושמרכזת המקצוע התירה למזכירות לאשר בשמה (R2, #241).
+    secretary – רק של מרכזות ששויכו אליה (U5, #412)."""
+    from ..security import secretary_serves, served_coordinator_ids
+    served = served_coordinator_ids(db, secretary) if secretary is not None else None
     rows = (db.query(MakeupRequest).filter(MakeupRequest.status == MRStatus.awaiting_eligibility)
             .order_by(MakeupRequest.created_at, MakeupRequest.id).all())
     out = []
     for mr in rows:
         coord = subject_coordinator(db, mr.debt)
-        if coord is not None and secretary_allowed(db, coord, SECRETARY_ELIGIBILITY):
+        if coord is None or (secretary is not None and not secretary_serves(db, secretary, coord.id, served)):
+            continue
+        if secretary_allowed(db, coord, SECRETARY_ELIGIBILITY):
             out.append(mr)
     return out
 

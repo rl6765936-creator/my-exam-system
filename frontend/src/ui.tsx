@@ -196,9 +196,18 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>
 }
 
+/** איור לכותרת העמוד לפי סוג העמוד (לוחות ותאריכים, אישורים והגדרות, ושאר העמודים). */
+function pageArt(path: string): string {
+  if (/board|calendar|events|year|slots|makeup-sessions|quiz/.test(path)) return 'calendar'
+  if (/approv|request|postpone|eligib|debts|clash|import|admin|settings/.test(path)) return 'checklist'
+  return 'books'
+}
+
 export function PageHead({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+  // הנתיב נקרא מכתובת הדפדפן ולא מ-useLocation, כדי שהרכיב יעבוד גם מחוץ לנתב (למשל בבדיקות)
+  const path = typeof window === 'undefined' ? '' : window.location.pathname
   return (
-    <div className="page-head">
+    <div className="page-head" data-art={pageArt(path)}>
       <div>
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
