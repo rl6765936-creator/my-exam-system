@@ -10,7 +10,9 @@ import { BEFORE_PUBLISH, eventStatusTag } from '../eventStatus'
 import { askExceptionalDay, needsExceptionalConfirm } from '../exceptionalDay'
 import { durationText, moveRulesText } from '../eventForm'
 import { useApi } from '../hooks'
-import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, PageHead, Phone, ReasonBox, Tabs, TypeTag, useAct, useOnce, useToast } from '../ui'
+import { EXAM_TYPES, Empty, Field, Icon, Loading, Modal, Phone, ReasonBox, TypeTag, useAct, useOnce, useToast } from '../ui'
+import '../design-staff-events.css'
+import { StaffHead } from '../components/StaffUI'
 import { Alternatives, ClashPanel, FindingList, type Analysis } from '../components/ClashPanel'
 import ChainOptions from '../components/ChainOptions'
 import { type ChainOption, type KodeshMakeup, kodeshNote } from '../chain'
@@ -53,9 +55,9 @@ export default function EventPage() {
 
   return (
     <div>
-      <PageHead
-        title={<span className="row" style={{ gap: 12 }}>{e.title}</span>}
-        sub={<span className="row wrap" style={{ gap: 8 }}>
+      <StaffHead
+        title={e.title}
+        sub={<span className="se-meta">
           <TypeTag type={e.type} label={e.type_label} />
           <span className={eventStatusTag(e.status)}>{e.status_label}</span>
           {e.moved && <span className="tag"><Icon name="moved" /> {T.eventPage.moved}</span>}
@@ -66,20 +68,20 @@ export default function EventPage() {
       >
         {e.can_manage && before && (
           <>
-            <Link className="btn" to={`/events/${e.id}/edit`}>{T.eventPage.edit}</Link>
-            {e.status !== 'pending_approval' && <button className="btn primary" onClick={() => setModal('publish')}>{T.eventPage.publish}</button>}
-            <button className="btn" onClick={async () => { if (await act(() => del(`/events/${e.id}`), T.eventPage.removed)) nav('/') }}>{T.eventPage.remove}</button>
+            <Link className="st-btn" to={`/events/${e.id}/edit`}>{T.eventPage.edit}</Link>
+            {e.status !== 'pending_approval' && <button className="st-btn st-btn-primary" onClick={() => setModal('publish')}>{T.eventPage.publish}</button>}
+            <button className="st-btn" onClick={async () => { if (await act(() => del(`/events/${e.id}`), T.eventPage.removed)) nav('/') }}>{T.eventPage.remove}</button>
           </>
         )}
         {e.can_manage && published && (
           <>
-            <button className="btn" onClick={() => setModal('details')}>{T.eventPage.fixDetails}</button>
+            <button className="st-btn" onClick={() => setModal('details')}>{T.eventPage.fixDetails}</button>
             {/* גם במבחן "קבוע": המרכזת מזיזה אותו בעצמה, "קבוע" רק מוציא אותו משרשרת ההחלפות (שאלה 2, החלטה 1432) */}
-            {e.date >= todayIso() && <button className="btn mark" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
-            <button className="btn danger" onClick={() => setModal('cancel')}>{T.eventPage.cancelEvent}</button>
+            {e.date >= todayIso() && <button className="st-btn st-btn-yellow" onClick={() => setModal('date')}>{isExternal(e) ? T.eventPage.externalMoved : T.eventPage.changeDate}</button>}
+            <button className="st-btn st-btn-danger" onClick={() => setModal('cancel')}>{T.eventPage.cancelEvent}</button>
           </>
         )}
-      </PageHead>
+      </StaffHead>
 
       {e.needs_attention && <div className="banner"><Icon name="exception" /> {e.needs_attention}</div>}
       {e.status === 'draft' && e.can_manage && sp.get('draft_saved') && (
@@ -91,7 +93,12 @@ export default function EventPage() {
           </span>
         </div>
       )}
-      <Tabs value={current} tabs={tabs} onChange={(t) => { setTab(t); setSp({ tab: t }) }} />
+      <div className="se-bar se-bar-line" role="group" aria-label={T.stEvents.sectionsLabel}>
+        {tabs.map(([k, l]) => (
+          <button key={k} type="button" className={'st-filter' + (k === current ? ' st-filter-on' : '')} aria-pressed={k === current}
+            onClick={() => { setTab(k); setSp({ tab: k }) }}>{l}</button>
+        ))}
+      </div>
 
       {current === 'details' && <Details e={e} reload={reload} />}
       {current === 'students' && <Students e={e} reload={reload} />}
@@ -109,18 +116,13 @@ export default function EventPage() {
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   if (v === null || v === undefined || v === '') return null
-  return (
-    <div className="row top" style={{ padding: '6px 0', borderBottom: '1px solid var(--rule)' }}>
-      <span style={{ width: 190, fontWeight: 600, fontSize: 16 }}>{k}</span>
-      <span className="grow">{v}</span>
-    </div>
-  )
+  return <><dt>{k}</dt><dd>{v}</dd></>
 }
 
 function Details({ e }: { e: any; reload: () => void }) {
   return (
-    <div className="grid2" style={{ alignItems: 'start' }}>
-      <div className="card">
+    <div className="se-cols">
+      <div className="st-card"><dl className="se-dl">
         <Row k={T.eventPage.date} v={<HDate d={e.date} long />} />
         <Row k={T.eventPage.time} v={<span className="num">{e.time}</span>} />
         <Row k={T.eventPage.subject} v={e.subject} />
@@ -140,15 +142,16 @@ function Details({ e }: { e: any; reload: () => void }) {
             <Row k={T.eventPage.moveRules} v={moveRulesText(e)} />
           </>
         )}
-        {!e.full && <div className="faint" style={{ marginTop: 10 }}>{T.eventPage.otherCoordinator}</div>}
+      </dl>
+        {!e.full && <div className="st-sub" style={{ marginTop: 14 }}>{T.eventPage.otherCoordinator}</div>}
       </div>
       {e.full && (
-        <div className="stack">
+        <div className="se-side">
           <h3>{T.eventPage.requestsTitle}</h3>
           {!e.requests?.length && <Empty>{T.eventPage.noRequests}</Empty>}
           {e.requests?.map((r: any) => (
-            <div key={r.id} className="card flat">
-              <div className="row spread">
+            <div key={r.id} className="se-req">
+              <div className="se-req-head">
                 <b>{(T.eventPage.requestKinds as Record<string, string>)[r.kind]}{r.new_value?.date ? T.eventPage.requestTo(short(r.new_value.date)) : ''}</b>
                 <span className={'tag ' + (r.status === 'approved' ? 'ok' : r.status === 'pending' ? 'mark' : 'bad')}>
                   {(T.eventPage.requestStatuses as Record<string, string>)[r.status] || r.status}
@@ -157,7 +160,7 @@ function Details({ e }: { e: any; reload: () => void }) {
               {r.reason && <div className="faint">{T.eventPage.reason} {r.reason}</div>}
               <Link to={`/approvals/${r.id}`}>{T.eventPage.toRequest}</Link>
               {r.approvers.map((a: any) => (
-                <div key={a.name} className="row" style={{ fontSize: 16 }}>
+                <div key={a.name} className="se-approver">
                   <span>{a.name}{a.substitute ? T.eventPage.substitute(a.substitute) : ''}:</span>
                   <b>{a.decision === 'approved' ? T.eventPage.approved : a.decision === 'rejected' ? T.eventPage.rejected : T.eventPage.waiting}</b>
                   {a.note && <span className="faint">"{a.note}"</span>}
@@ -203,8 +206,8 @@ function Students({ e, reload }: { e: any; reload: () => void }) {
       {remove.length > 0 && (
         <ReasonBox label={T.eventPage.changeReason} sendText={T.eventPage.removeFromList} onCancel={() => setRemove([])} onSend={(t) => send([], remove, t)} />
       )}
-      <div className="t-wrap">
-        <table className="t">
+      <div>
+        <table className="st-table">
           <thead><tr>{canChange && <th><span className="sr-only">{T.eventPage.removeFromList}</span></th>}<th>{T.eventPage.colName}</th><th>{T.eventPage.colId}</th><th>{T.eventPage.colHomeClass}</th><th>{T.eventPage.colState}</th>{has('secretary') && e.postponable && <th><span className="sr-only">{T.eventPage.postponeTitle}</span></th>}</tr></thead>
           <tbody>
             {e.participants.map((p: any) => (
@@ -278,10 +281,10 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
   const form = useApi<any>(EXAM_TYPES.includes(e.type) && e.full ? `/events/${e.id}/makeup-form` : null)
   const [note, setNote] = useState('')
   return (
-    <div className="grid2" style={{ alignItems: 'start' }}>
+    <div className="se-cols">
       {e.full && (
-        <div className="stack">
-          <div className="card">
+        <div className="se-stack">
+          <div className="se-box">
             <h3>{T.eventPage.attachments}</h3>
             {!e.files.length && <div className="faint">{T.eventPage.noFiles}</div>}
             {e.files.map((f: any) => (
@@ -293,7 +296,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
             {e.can_manage && <div style={{ marginTop: 10 }}><FileUpload path={`/events/${e.id}/files`} onUploaded={reload} /></div>}
           </div>
           {EXAM_TYPES.includes(e.type) && (
-            <div className="card">
+            <div className="se-box">
               <h3>{T.eventPage.makeupForm}</h3>
               <p className="faint" style={{ marginTop: 0 }}>{T.eventPage.makeupFormHint}</p>
               {form.data ? (
@@ -305,7 +308,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
           )}
         </div>
       )}
-      <div className="card stack-sm">
+      <div className="se-box stack-sm">
         <h3>{T.eventPage.superNotes}</h3>
         {!e.notes?.length && <div className="faint">{T.eventPage.noNotes}</div>}
         {e.notes?.map((n: any, i: number) => (
@@ -314,7 +317,7 @@ function Files({ e, reload }: { e: any; reload: () => void }) {
         {has('super_role') && (
           <div className="stack-sm">
             <textarea aria-label={T.eventPage.notePlaceholder} placeholder={T.eventPage.notePlaceholder} value={note} onChange={(x) => setNote(x.target.value)} />
-            <button className="btn primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), T.eventPage.noteSaved)) { setNote(''); reload() } }}>{T.eventPage.saveNote}</button>
+            <button className="st-btn st-btn-primary" disabled={!note.trim()} onClick={async () => { if (await act(() => post(`/events/${e.id}/notes`, { text: note }), T.eventPage.noteSaved)) { setNote(''); reload() } }}>{T.eventPage.saveNote}</button>
           </div>
         )}
       </div>
