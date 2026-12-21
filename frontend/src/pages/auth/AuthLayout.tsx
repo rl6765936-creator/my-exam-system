@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react'
+import { T } from '../../texts'
+import '../../design-staff-admin.css'
 
-/** מסגרת למסכי התחברות ואיפוס (מחוץ למעטפת המערכת). */
+/** מסגרת למסכי התחברות ואיפוס (מחוץ למעטפת המערכת): אותה שפה כמו מסך הכניסה, דף לבן על רקע חם. */
 export default function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="login">
-      <div className="login-form" style={{ margin: '0 auto' }}>
-        <div className="card stack">
-          <h2>{title}</h2>
-          {children}
-        </div>
+    <div className="sa-auth">
+      <div className="sa-auth-sheet">
+        <div className="sa-auth-eyebrow">{T.staffAdmin.authBrand}</div>
+        <h1>{title}</h1>
+        {children}
       </div>
     </div>
   )

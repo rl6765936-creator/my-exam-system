@@ -32,8 +32,8 @@ export default function ChangePassword() {
 
   return (
     <AuthLayout title={T.auth.changeTitle}>
-      <div className="note">{T.auth.changeForcedNote}</div>
-      <form className="stack" onSubmit={submit}>
+      <div className="sa-auth-note">{T.auth.changeForcedNote}</div>
+      <form onSubmit={submit}>
         <Field label={T.auth.currentPassword}>
           <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" autoFocus />
         </Field>
@@ -43,10 +43,10 @@ export default function ChangePassword() {
         <Field label={T.auth.repeatPassword}>
           <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
         </Field>
-        {err && <div className="note bad row top" role="alert"><Icon name="lock" /> <span>{err}</span></div>}
-        <button className="btn primary big" disabled={busy || !current || !next || !again}>{T.auth.save}</button>
+        {err && <div className="sa-auth-note sa-auth-note-red" role="alert"><Icon name="lock" /> <span>{err}</span></div>}
+        <button className="d-btn" disabled={busy || !current || !next || !again}>{T.auth.save}</button>
       </form>
-      <button type="button" className="btn ghost" onClick={logout}>{T.app.logout}</button>
+      <button type="button" className="d-link" onClick={logout}>{T.app.logout}</button>
     </AuthLayout>
   )
 }
