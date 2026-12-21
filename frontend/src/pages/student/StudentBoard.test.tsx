@@ -243,8 +243,8 @@ describe('מרקר לכל סוג ומקרא (090)', () => {
 describe('סינון "הצגה" (091)', () => {
   it('אפשרות לכל שיוך בתפריט ההצגה', () => {
     renderCalendar()
-    fireEvent.click(screen.getByRole('button', { name: /^הצגה: הכול/ }))
-    expect(screen.getAllByRole('menuitemradio').map((t) => t.textContent)).toEqual(['הכול', 'כיתה 1', 'חינוך מיוחד'])
+    fireEvent.click(screen.getByRole('button', { name: /^הצגה: כל הלוח שלי/ }))
+    expect(screen.getAllByRole('menuitemradio').map((t) => t.textContent)).toEqual(['כל הלוח שלי', 'כיתה 1', 'חינוך מיוחד'])
   })
 
   it('סינון נכון בכל שיוך; חג ומועד השלמה כללי בכולם', () => {
@@ -327,6 +327,15 @@ describe('מסך הבית של התלמידה', () => {
     expect(screen.getByRole('link', { name: 'ההשלמות שלי' })).toBeTruthy()
   })
 
+  it('השלמה ממתינה לא נספרת ב"חדשים בלוח" ולא מוצגת', async () => {
+    const pend = ev({ id: 'mk-9', kind: 'makeup_mine', type: 'makeup', title: 'השלמה ממתינה', pending: true, is_new: true })
+    renderHome(() => ({ ...BOARD, items: [...ITEMS, pend] }))
+    await screen.findByTestId('week')
+    expect(document.body.textContent).not.toContain('חדשים בלוח')
+    expect(document.body.textContent).not.toContain('אירוע חדש אחד בלוח')
+    expect(screen.queryByText('השלמה ממתינה')).toBeNull()
+  })
+
   it('חובות פתוחות מוצגות כקישור עם המספר', async () => {
     renderHome((u) => (u.includes('/me/duties') ? { cards: [{ id: 1 }, { id: 2 }] } : BOARD))
     const line = await screen.findByTestId('duties-line')
@@ -399,9 +408,20 @@ describe('תגיות "חדש" ו"הוזז" (S2 #168)', () => {
     expect(week.textContent).not.toMatch(/במקור|קודם|היה/)
   })
 
-  it('אירוע ממתין מסומן בתגית "ממתין לאישור"', () => {
-    renderCalendar([ev({ id: 13, kind: 'makeup_mine', type: 'makeup', title: 'השלמה ממתינה', pending: true })])
-    expect(within(screen.getByTestId('week')).getByText('ממתין לאישור המרכזת')).toBeTruthy()
+  it('השלמה שממתינה לאישור המרכזת לא מופיעה בלוח (שבוע, חודש, הדפסה), ואחרי האישור היא מופיעה', async () => {
+    const pend = ev({ id: 'mk-13', kind: 'makeup_mine', type: 'makeup', type_label: 'מבחן השלמה', title: 'השלמה ממתינה', pending: true })
+    const { rerender } = render(<StudentCalendar items={[pend]} tabs={TABS} year={YEAR} today={TODAY} onOpen={vi.fn()} />)
+    const again = (items: BoardItem[]) => rerender(<StudentCalendar items={items} tabs={TABS} year={YEAR} today={TODAY} onOpen={vi.fn()} />)
+    expect(screen.queryByText('השלמה ממתינה')).toBeNull()
+    expect(document.body.textContent).not.toContain('ממתין לאישור')
+    fireEvent.click(screen.getByRole('tab', { name: 'חודש' }))
+    expect(screen.queryByText(/השלמה ממתינה/)).toBeNull()
+    window.print = vi.fn(() => { expect(screen.queryByTestId('print-all')!.textContent).not.toContain('השלמה ממתינה') })
+    fireEvent.click(screen.getByRole('button', { name: /הדפסה/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /הלוח הכללי/ }))
+    await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1))
+    again([{ ...pend, pending: false }])
+    expect(screen.getByText(/השלמה ממתינה/)).toBeTruthy()
   })
 
   it('בחלונית הפרטים של אירוע שהוזז יש "הוזז" ולא תאריך קודם', () => {

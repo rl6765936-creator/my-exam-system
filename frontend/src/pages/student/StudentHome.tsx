@@ -5,7 +5,7 @@ import { todayIso } from '../../dates'
 import { useApi } from '../../hooks'
 import { T } from '../../texts'
 import { Loading, Modal } from '../../ui'
-import type { BoardData, BoardItem } from './board'
+import { boardVisible, type BoardData, type BoardItem } from './board'
 import { PostponeBox, type PostponeState } from './PostponeBox'
 import { EventDetails, StudentCalendar } from './StudentBoard'
 import { SubjectMessagesButton } from './SubjectMessages'
@@ -26,7 +26,7 @@ export default function StudentHome() {
   const t = todayIso()
   // אירוע נפתח לפי הכתובת (גם מקישור בהתראה); חג ומועד השלמה – מהנתונים שכבר בלוח
   const open = (it: BoardItem) => (it.kind === 'event' ? setSp({ event: String(it.id) }) : setLocal(it))
-  const newCount = data.items.filter((i) => i.is_new).length
+  const newCount = boardVisible(data.items).filter((i) => i.is_new).length
 
   return (
     <div className="stack d-board">

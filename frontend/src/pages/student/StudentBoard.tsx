@@ -9,7 +9,7 @@ import '../../design-board.css'
 import '../../design-board-v5.css'
 import { EV_TYPES, Icon } from '../../ui'
 import {
-  type BoardData, type BoardItem, type BoardTab, byTime, canNext, canPrev, clampToYear, gregMonths, gregRange, inTab,
+  type BoardData, type BoardItem, type BoardTab, boardVisible, byTime, canNext, canPrev, clampToYear, gregMonths, gregRange, inTab,
   itemIcon, markOf, move, onDay, type View, viewDays, viewRange, type Year,
 } from './board'
 
@@ -26,7 +26,6 @@ function Flags({ it, showSpec }: { it: BoardItem; showSpec?: boolean }) {
       {showSpec && it.specialization && <span className="v5-tag" data-testid="spec-tag">{it.specialization}</span>}
       {it.is_new && <span className="v5-tag v5-new" data-tag="new">{B.tagNew}</span>}
       {it.moved && <span className="v5-tag v5-moved" data-tag="moved">{B.tagMoved}</span>}
-      {it.pending && <span className="v5-tag v5-pend" data-tag="pending">{T.makeups.pendingNote}</span>}
     </>
   )
 }
@@ -45,7 +44,7 @@ export function BoardLine({ it, onOpen, showSpec }: { it: BoardItem; onOpen: (it
     )
   }
   return (
-    <button className="v5-line" onClick={() => onOpen(it)} data-kind={it.kind} data-type={it.type} data-pending={it.pending ? 'true' : undefined}>
+    <button className="v5-line" onClick={() => onOpen(it)} data-kind={it.kind} data-type={it.type}>
       <span className="v5-tm">{it.time}</span>
       <span className={'v5-nm mkr-' + mark}>{it.title}</span>
       {/* בהדפסה: מילת הסוג, כדי שהלוח יהיה קריא גם בשחור-לבן */}
@@ -61,7 +60,7 @@ function MonthChip({ it, onOpen }: { it: BoardItem; onOpen: (it: BoardItem) => v
   const text = it.kind === 'holiday' ? it.title : it.kind === 'makeup_general' ? `${B.generalMakeup} ${it.time}` : `${it.time} ${it.title}`
   return (
     <button className={'v5-chip' + (it.kind === 'holiday' ? ' v5-hol' : '')} title={it.title} onClick={() => onOpen(it)}
-      data-kind={it.kind} data-type={it.type} data-pending={it.pending ? 'true' : undefined}>
+      data-kind={it.kind} data-type={it.type}>
       <span className={'v5-nm mkr-' + mark}>{text}</span>
       <span className="print-only small-tag"> ({it.type_label})</span>
       {it.is_new && <span className="v5-tag v5-new" data-tag="new">{B.tagNew}</span>}
@@ -83,6 +82,15 @@ function DayRow({ d, today, items, onOpen, showSpec }: { d: string; today: strin
           : <div className="v5-none">{B.noEventsToday}</div>}
       </div>
     </div>
+  )
+}
+
+/** חץ קבוע (SVG), לא תלוי בכיוון הטקסט: הקודם מימין מצביע ימינה, הבא משמאל מצביע שמאלה. */
+function Chevron({ dir }: { dir: 'left' | 'right' }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d={dir === 'right' ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} />
+    </svg>
   )
 }
 
@@ -114,13 +122,14 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen, dut
   const filter = useMenu()
   const print = useMenu()
   const panelId = useId()
-  const shown = items.filter((i) => inTab(i, tab))
+  const shown = boardVisible(items).filter((i) => inTab(i, tab))
   const days = viewDays(view, anchor)
   const [from, to] = viewRange(view, anchor)
   const hebMonth = hebParts(anchor).month
   const showSpec = tab === 'all'
   const maxChips = printing?.mode === 'month' ? Infinity : MAX_CHIPS
-  const tabLabel = tabs.find((x) => x.key === tab)?.label ?? tabs[0]?.label
+  const labelOf = (x?: BoardTab) => (!x || x.key === 'all' ? B.filterAll : x.label)
+  const tabLabel = labelOf(tabs.find((x) => x.key === tab) ?? tabs[0])
   const hebTitle = view === 'week' ? hebRange(from, to) : hebMonthTitle(from)
   const gregTitle = view === 'week' ? gregRange(from, to) : gregMonths(from, to)
   const dayLabel = (d: string) => `${dayName(d)} ${short(d)}`
@@ -242,11 +251,11 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen, dut
             ))}
           </div>
           <div className="v5-rng">
-            <button className="v5-ar" aria-label={B.prev} disabled={!canPrev(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, -1, year))}>›</button>
+            <button className="v5-ar" aria-label={B.prev} disabled={!canPrev(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, -1, year))}><Chevron dir="right" /></button>
             <div className="v5-t" data-testid="period" aria-live="polite">
               <span className="v5-t-main">{hebTitle}</span>{' '}<small>{gregTitle}</small>
             </div>
-            <button className="v5-ar" aria-label={B.next} disabled={!canNext(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, 1, year))}>‹</button>
+            <button className="v5-ar" aria-label={B.next} disabled={!canNext(view, anchor, year)} onClick={() => setAnchor(move(view, anchor, 1, year))}><Chevron dir="left" /></button>
             <button className="v5-today" onClick={() => setAnchor(clampToYear(today, year))}>{B.today}</button>
           </div>
           <div className="v5-acts">
@@ -255,11 +264,14 @@ export function StudentCalendar({ items, tabs, year, today, student, onOpen, dut
                 {B.filterLabel}: {tabLabel} <span aria-hidden="true">▾</span>
               </button>
               {filter.open && (
-                <div className="v5-menu" role="menu" aria-label={B.filterMenu}>
-                  {tabs.map((x) => (
-                    <button key={x.key} role="menuitemradio" aria-checked={tab === x.key} className={tab === x.key ? 'hl' : ''}
-                      onClick={() => { setTab(x.key); filter.setOpen(false) }}>{x.label}</button>
-                  ))}
+                <div className="v5-menu v5-filter-menu">
+                  <p className="v5-menu-hint" id={`${panelId}-fh`}>{B.filterHint}</p>
+                  <div role="menu" aria-label={B.filterMenu} aria-describedby={`${panelId}-fh`} className="v5-menu-items">
+                    {tabs.map((x) => (
+                      <button key={x.key} role="menuitemradio" aria-checked={tab === x.key} className={tab === x.key ? 'hl' : ''}
+                        onClick={() => { setTab(x.key); filter.setOpen(false) }}>{labelOf(x)}</button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

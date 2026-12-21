@@ -181,6 +181,8 @@ export const T = {
       viewLabel: 'תצוגת הלוח',
       filterLabel: 'הצגה',
       filterMenu: 'סינון הלוח',
+      filterAll: 'כל הלוח שלי',
+      filterHint: 'הלוח שלך כולל את כל מה שרלוונטי לך: הכיתה וההתמחויות שלך. אפשר לצמצם לפי כיתה או התמחות:',
       printMenu: 'אפשרויות הדפסה',
       printWeekShown: 'הדפסת השבוע המוצג',
       printWeekNow: 'הדפסת השבוע הנוכחי',

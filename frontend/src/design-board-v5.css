@@ -42,7 +42,6 @@
 .mkr-sub { background: linear-gradient(transparent 38%, #DCC6F3 38%); }
 .mkr-act { background: linear-gradient(transparent 38%, #D3DBEA 38%); }
 .mkr-gen { background: linear-gradient(transparent 38%, #fff 38%); border-bottom: 2px dashed #9AA2B3; }
-.v5 [data-pending] .v5-nm { border-bottom: 2px dashed #9AA2B3; }
 
 /* ---------- שבוע: רשימה על קווי מחברת ---------- */
 .v5-list { margin-top: 6px; }
@@ -64,7 +63,6 @@
 .v5-tag { font-size: 12px; line-height: 1.5; color: var(--d-text-3); background: #F1EFE8; border-radius: 4px; padding: 1px 8px; white-space: nowrap; }
 .v5-tag.v5-new { background: var(--d-yellow); color: var(--d-ink); font-weight: 500; }
 .v5-tag.v5-moved { background: #C8301D; color: var(--d-white); font-weight: 500; }
-.v5-tag.v5-pend { background: var(--d-white); border: 1px dashed var(--d-muted); color: var(--d-text-2); }
 
 /* ---------- חודש: בלי מסגרות, רק קווים ---------- */
 .v5-mh, .v5-mg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
@@ -128,3 +126,9 @@
 /* ריווח: דף הלוח צמוד לכותרת (והמקום של הודעות המרכזות ריק כשאין הודעות) */
 .d-board > section.stack-sm.v5 { margin-top: 0; }
 .d-board > .v5-msgs:empty { display: none; }
+
+/* חצי הניווט: SVG קבוע; הודעת ההסבר בתפריט ההצגה */
+.v5-ar svg { display: block; }
+.v5-filter-menu { min-width: 300px; max-width: 340px; white-space: normal; }
+.v5-menu-hint { margin: 4px 8px 6px; font-size: 13px; line-height: 1.5; color: var(--d-text-3); }
+.v5-menu-items { display: flex; flex-direction: column; }

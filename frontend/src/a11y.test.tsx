@@ -227,7 +227,7 @@ describe('מקלדת ופוקוס', () => {
   it('לוח: סינון נבחר, והחלפת תצוגה עם לשוניות שבוע/חודש', async () => {
     mount(<StudentHome />)
     await screen.findByTestId('week')
-    expect(screen.getByRole('button', { name: 'הצגה: הכול' }).getAttribute('aria-haspopup')).toBe('menu')
+    expect(screen.getByRole('button', { name: 'הצגה: כל הלוח שלי' }).getAttribute('aria-haspopup')).toBe('menu')
     expect(screen.getByRole('tab', { name: 'שבוע' }).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('tab', { name: 'חודש' }))
     expect(screen.getByRole('tab', { name: 'חודש' }).getAttribute('aria-selected')).toBe('true')

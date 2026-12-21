@@ -87,3 +87,6 @@ export function gregMonths(from: string, to: string): string {
   const y = `${MONTHS[b.getMonth()]} ${b.getFullYear()}`
   return x === y ? x : `${x} – ${y}`
 }
+
+/** מה שמופיע בלוח: אירוע או השלמה שממתינים לאישור המרכזת לא מוצגים בלוח כלל (רק ב"הבקשות שלי" וב"ההשלמות שלי"), עד שהמרכזת מאשרת. */
+export const boardVisible = (items: BoardItem[]) => items.filter((i) => !i.pending)
