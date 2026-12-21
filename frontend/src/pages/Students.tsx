@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
-import { Empty, Field, Loading, Modal, PageHead, useAct } from '../ui'
+import { Field, Loading, Modal, useAct } from '../ui'
+import { Chip, DefList, StaffEmpty } from '../components/StaffUI'
+import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
 import { OpenRequestModal } from '../components/OpenRequestModal'
@@ -12,44 +14,72 @@ export default function Students() {
   const base = useApi<any>('/basedata')
   const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}${hc ? `&home_class_id=${hc}` : ''}`)
   const [edit, setEdit] = useState<any>(null)
+  const [selId, setSelId] = useState<number | null>(null)
   const [onBehalf, setOnBehalf] = useState<{ id: number; name: string } | null>(null)
   const [temp, setTemp] = useState<{ name: string; password: string; login: string } | null>(null)
   const act = useAct()
+  const X = T.staffStudents
   // איפוס סיסמה לתלמידה (משימה 107): הסיסמה הזמנית מוצגת פעם אחת בלבד
   const resetPassword = async (s: any) => {
     if (!window.confirm(T.auth.resetStudentConfirm(s.full_name))) return
     const r = await act(() => post<{ temp_password: string; login: string }>(`/students/${s.id}/reset-password`))
     if (r) setTemp({ name: s.full_name, password: r.temp_password, login: r.login })
   }
+  const sel = data?.find((s) => s.id === selId) ?? data?.[0] ?? null
   return (
-    <div>
-      <PageHead title={T.students.title} sub={T.students.sub}>
-        <button className="btn primary" onClick={() => setEdit({})}>{T.students.newStudent}</button>
-      </PageHead>
-      <div className="row wrap" style={{ marginBottom: 14 }}>
-        <input type="search" placeholder={T.students.search} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={hc} onChange={(e) => setHc(e.target.value)}><option value="">{T.students.allClasses}</option>{base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <span className="faint">{data?.length ?? ''} {T.students.count}</span>
-      </div>
-      {!data ? <Loading error={error} /> : !data.length ? <Empty>{T.students.empty}</Empty> : (
-        <div className="t-wrap">
-          <table className="t">
-            <thead><tr><th>{T.students.colName}</th><th>{T.students.colId}</th><th>{T.students.colHomeClass}</th><th>{T.students.colSpecs}</th><th>{T.students.colPhone}</th><th>{T.students.colState}</th><th /></tr></thead>
-            <tbody>{data.map((s) => (
-              <tr key={s.id}>
-                <td><b>{s.full_name}</b></td><td className="num">{maskNationalId(s.national_id)}</td><td>{s.home_class}</td>
-                <td>{s.specializations.map((x: any) => x.name).join(', ')}</td><td className="num">{s.phone}</td>
-                <td>{s.status === 'graduate' ? <span className="tag mark">{T.students.graduate}</span> : ''}</td>
-                <td className="row">
-                  <button className="btn sm" onClick={() => setEdit(s)}>{T.students.edit}</button>
-                  {s.status !== 'graduate' && <button className="btn sm" onClick={() => resetPassword(s)}>{T.auth.resetStudent}</button>}
-                  <button className="btn sm" onClick={() => setOnBehalf({ id: s.id, name: s.full_name })}>{T.makeups.onBehalf}</button>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
+    <div className="st-split sx-split">
+      <section className="st-list" aria-label={X.listLabel}>
+        <div className="st-list-head">
+          <h1>{T.students.title}</h1>
+          <p className="st-sub">{T.students.sub}</p>
+          <button type="button" className="st-btn st-btn-primary sx-new" onClick={() => setEdit({})}>{T.students.newStudent}</button>
         </div>
-      )}
+        <div className="sx-search">
+          <input type="search" className="st-input" aria-label={T.students.search} placeholder={T.students.search} value={q} onChange={(e) => setQ(e.target.value)} />
+          <select className="st-input" aria-label={T.students.homeClass} value={hc} onChange={(e) => setHc(e.target.value)}>
+            <option value="">{T.students.allClasses}</option>
+            {base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        {!data ? <Loading error={error} /> : !data.length ? null : (
+          <ul className="st-items">
+            {data.map((s) => (
+              <li key={s.id}>
+                <button type="button" className={'st-item' + (sel?.id === s.id ? ' st-item-on' : '')} aria-current={sel?.id === s.id ? 'true' : undefined} data-testid={`stu-item-${s.id}`} onClick={() => setSelId(s.id)}>
+                  <span>
+                    <span className="st-item-name">{s.full_name}</span>
+                    <span className="st-item-sub">{s.home_class || X.noClass} · <span className="sx-id">{maskNationalId(s.national_id)}</span></span>
+                    {s.status === 'graduate' && <span className="st-item-chips"><Chip tone="yellow">{T.students.graduate}</Chip></span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="st-list-foot">{data ? `${data.length} ${T.students.count}` : ''}</p>
+      </section>
+      <section className="st-detail" aria-live="polite">
+        {sel ? (
+          <>
+            <h2 className="st-detail-title">{sel.full_name}</h2>
+            <div className="st-detail-sub">{sel.status === 'graduate' ? T.students.graduate : X.active}</div>
+            <DefList rows={[
+              [T.students.colId, <span className="sx-id">{maskNationalId(sel.national_id)}</span>],
+              [T.students.colHomeClass, sel.home_class],
+              [T.students.colSpecs, sel.specializations.length ? sel.specializations.map((x: any) => x.name).join(', ') : X.noSpecs],
+              [T.students.colPhone, sel.phone ? <span className="st-num" dir="ltr">{sel.phone}</span> : null],
+              [T.students.email, sel.email ? <span dir="ltr">{sel.email}</span> : null],
+              [T.students.graduationYear, sel.graduation_year ? <span className="st-num">{sel.graduation_year}</span> : null],
+              [T.students.colState, sel.status === 'graduate' ? <Chip tone="yellow">{T.students.graduate}</Chip> : null],
+            ]} />
+            <div className="st-actions">
+              <button type="button" className="st-btn st-btn-primary" onClick={() => setEdit(sel)}>{T.students.edit}</button>
+              {sel.status !== 'graduate' && <button type="button" className="st-btn" onClick={() => resetPassword(sel)}>{T.auth.resetStudent}</button>}
+              <button type="button" className="st-btn" onClick={() => setOnBehalf({ id: sel.id, name: sel.full_name })}>{T.makeups.onBehalf}</button>
+            </div>
+          </>
+        ) : data ? <StaffEmpty title={data.length ? X.pickOne : T.students.empty}>{data.length ? X.pickOneBody : null}</StaffEmpty> : null}
+      </section>
       {temp && (
         <Modal title={T.auth.resetStudentTitle(temp.name)} onClose={() => setTemp(null)}>
           <div className="stack">

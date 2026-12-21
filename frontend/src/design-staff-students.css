@@ -1,0 +1,39 @@
+/* ==========================================================================
+   design-staff-students.css - תוספות של קבוצת STAFF-students (תלמידות, בוגרות, ייבוא, התנגשויות, חובות).
+   כיתות עם הקידומת sx-. לא נוגע בכיתות של design-staff.css.
+   ========================================================================== */
+
+/* תלמידות: הרשימה גוללת בתוך עצמה והפירוט נשאר במקומו */
+.sx-split { height: calc(100vh - 38px); min-height: 560px; }
+.sx-split .st-detail { overflow-y: auto; }
+.sx-search { display: flex; flex-direction: column; gap: 8px; padding: 0 28px 14px; }
+.sx-search .st-input { height: 38px; }
+.sx-new { margin-top: 12px; }
+.sx-row-extra { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+/* עמודים ברוחב מלא: שורת סינון מעל הטבלה */
+.sx-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.sx-bar .st-input { width: 260px; }
+.sx-bar select.st-input { width: 200px; }
+.sx-count { color: var(--d-text-3); font-size: 14px; }
+.sx-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--d-text-2); }
+.st-filters.sx-filters { padding: 0; margin-bottom: 18px; }
+.sx-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sx-tiles.sx-tiles-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sx-table-wrap { border: 1px solid #E1E7F1; border-radius: 8px; overflow: hidden; }
+.sx-table-wrap .st-table th { background: #F9FBFE; }
+.sx-table-wrap .st-table td { vertical-align: top; }
+.sx-sub { display: block; font-size: 13px; color: var(--d-text-3); margin-top: 2px; }
+.sx-card-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sx-card-row .sx-grow { flex: 1; }
+.sx-hint { margin: 0 0 14px; font-size: 14px; color: var(--d-text-3); }
+.sx-stack { display: flex; flex-direction: column; gap: 16px; }
+.sx-reminder { margin-bottom: 14px; }
+.sx-reminder h3 { margin: 0; font-size: 18px; }
+.sx-recipient { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 15px; }
+.sx-raw div { font-size: 14px; }
+.sx-pick { display: flex; width: 100%; justify-content: flex-start; gap: 10px; }
+.sx-empty-box { border: 1px dashed var(--d-line-strong); border-radius: 8px; padding: 28px 20px; text-align: center; color: var(--d-text-3); }
+/* ת"ז מוסתרת (*****1234): תמיד משמאל לימין, כדי שהכוכביות לא יקפצו לצד השני בשורה עברית */
+.sx-id { direction: ltr; unicode-bidi: isolate; display: inline-block; font-variant-numeric: tabular-nums; }
+.sx-nowrap { white-space: nowrap; }
