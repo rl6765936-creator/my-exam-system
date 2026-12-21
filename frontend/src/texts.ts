@@ -17,6 +17,7 @@ export const T = {
   },
   app: {
     brand: 'לוח מבחנים',
+    studentBrand: 'מבחנים',
     tagline: 'מערכת ניהול מבחנים והשלמות',
     studentTagline: 'אזור התלמידה',
     loading: 'טוען…',
@@ -48,6 +49,7 @@ export const T = {
       makeups: 'ההשלמות שלי',
       requests: 'הבקשות שלי',
       results: 'התוצאות שלי',
+      makeupsWaiting: (n: number) => `${n} ממתינות לפעולה שלך`,
     },
     home: 'מסך הבית',
     board: 'לוח מרכזי',
