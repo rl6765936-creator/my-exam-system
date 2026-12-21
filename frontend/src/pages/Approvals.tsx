@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { post } from '../api'
 import { useAuth } from '../auth'
-import { dateTime, long, short } from '../dates'
+import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { ChainSummary } from '../components/ChainOptions'
 import { type ChainRequestView, type KodeshMakeup, kodeshNote } from '../chain'
@@ -66,8 +67,8 @@ export function ApprovalPage() {
         sub={<span className="row wrap" style={{ gap: 8 }}>
           <span className={statusTag(r)}>{r.status_label}</span>
           <span>{T.approvals.requester} {r.requester.name}</span>
-          <span>· {T.approvals.target} {long(r.target_date)}</span>
-          {r.status === 'pending' && <span>· {T.approvals.due} {dateTime(r.due_at)}</span>}
+          <span>· {T.approvals.target} <HDate d={r.target_date} long /></span>
+          {r.status === 'pending' && <span>· {T.approvals.due} <HDate at={r.due_at} /></span>}
         </span>}
       >
         <Link className="btn" to={`/events/${r.event.id}`}>{T.approvals.toEvent}</Link>
@@ -93,7 +94,7 @@ export function ApprovalPage() {
         <div className="card stack-sm">
           <h3>{T.approvals.clashes}</h3>
           {r.clashes.map((c) => (
-            <div key={c.event_id}>{c.title} · {short(c.date)} · {c.owner_name} · {c.subkind_label} · {c.count} {T.approvals.students}</div>
+            <div key={c.event_id}>{c.title} · <HDate d={c.date} /> · {c.owner_name} · {c.subkind_label} · {c.count} {T.approvals.students}</div>
           ))}
         </div>
       )}
@@ -112,10 +113,10 @@ export function ApprovalPage() {
 function RequestRow({ r }: { r: ApprovalRequestView }) {
   return (
     <div className="card flat row spread wrap">
-      <span><Link to={`/approvals/${r.id}`}><b>{r.kind_label}: {r.event.title}</b></Link> · {short(r.target_date)} · {r.requester.name}</span>
+      <span><Link to={`/approvals/${r.id}`}><b>{r.kind_label}: {r.event.title}</b></Link> · <HDate d={r.target_date} /> · {r.requester.name}</span>
       <span className="row" style={{ gap: 8 }}>
         <span className={statusTag(r)}>{r.status_label}</span>
-        {r.status === 'pending' && <span className="faint">{T.approvals.due} {dateTime(r.due_at)}</span>}
+        {r.status === 'pending' && <span className="faint">{T.approvals.due} <HDate at={r.due_at} /></span>}
       </span>
     </div>
   )

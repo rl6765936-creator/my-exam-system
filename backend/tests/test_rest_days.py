@@ -81,6 +81,9 @@ def test_api_closed_on_shabbat(client):
     assert body["code"] == "rest_day"
     assert body["details"]["reopens_at"] == at(SAT, 21, 0).isoformat()
     assert "שבת" in body["message_he"]
+    # תאריך עברי, ואחריו הלועזי בסוגריים (FIX80)
+    from app.services.util import greg_date, heb_date
+    assert f"{heb_date(SAT)} בשעה 21:00 ({greg_date(SAT)})" in body["message_he"]
 
 
 def test_health_not_blocked_and_weekday_open(client):

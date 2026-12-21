@@ -1,4 +1,5 @@
-import { dayName, short } from '../dates'
+import { dayName } from '../dates'
+import { HDate } from './HDate'
 import { T } from '../texts'
 import { Icon } from '../ui'
 
@@ -23,7 +24,7 @@ export function FindingList({ findings }: { findings: Finding[] }) {
         <div key={i} className={'note ' + (x.kind === 'clash' ? 'bad' : '')} style={{ padding: '8px 12px' }} data-testid="finding">
           <div className="row spread top">
             <b>{x.kind === 'clash' ? x.subkind_label : T.clash.loadDay}{x.title ? `: ${x.title}` : ''}</b>
-            {x.date && <span className="num">{dayName(x.date)} {short(x.date)}</span>}
+            {x.date && <span className="num">{dayName(x.date)} <HDate d={x.date} /></span>}
           </div>
           <div className="faint" style={{ color: 'var(--ink-2)' }}>
             {x.group && <>{x.group} · </>}<span className="num">{x.count}</span> {T.clash.shared}
@@ -46,7 +47,7 @@ export function Alternatives({ a, onPick }: { a: Analysis; onPick: (d: string) =
       <div className="row wrap" style={{ marginTop: 6 }}>
         {a.alternatives.map((x) => (
           <button key={x.date} type="button" className="btn sm" onClick={() => onPick(x.date)}>
-            {dayName(x.date)} {short(x.date)} <span className={`tag ${x.level ? 'mark' : 'ok'}`}>{T.load.legendLevels[x.level]}</span>
+            {dayName(x.date)} <HDate d={x.date} /> <span className={`tag ${x.level ? 'mark' : 'ok'}`}>{T.load.legendLevels[x.level]}</span>
           </button>
         ))}
       </div>

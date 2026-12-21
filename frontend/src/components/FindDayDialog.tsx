@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import { errorText, post } from '../api'
-import { long } from '../dates'
+import { hebDate, long } from '../dates'
 import { T } from '../texts'
 import { Field, Modal, Seg } from '../ui'
+import { DateInput, HDate, HPeriod } from './HDate'
 
 /**
  * "מצאי לי יום" בטופס יצירת המבחן, בלי בינה מלאכותית (U4, Issue #409; החלטות 1542–1546).
@@ -38,11 +39,6 @@ export type FindDayResult = {
 const PERIODS = Object.keys(T.findDay.periods) as Period[]
 const PARTS = Object.keys(T.findDay.parts) as Part[]
 const WEEKDAYS = Object.keys(T.findDay.weekdays) as Weekday[]
-
-/** התאריך בכרטיס. */
-function DayText({ d }: { d: string }) {
-  return <>{long(d)}</>
-}
 
 export function FindDayDialog({ form, onPick, onClose }: {
   form: FindDayForm
@@ -98,8 +94,8 @@ export function FindDayDialog({ form, onPick, onClose }: {
         </Field>
         {period === 'custom' && (
           <div className="row wrap">
-            <Field label={F.from}><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-            <Field label={F.to}><input type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} /></Field>
+            <Field label={F.from}><DateInput value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+            <Field label={F.to}><DateInput value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} /></Field>
           </div>
         )}
         <Field label={F.skip} as="group">
@@ -128,7 +124,7 @@ export function FindDayDialog({ form, onPick, onClose }: {
               <b>{F.none}</b>
               {result.next_period ? (
                 <div className="row wrap" style={{ marginTop: 6 }}>
-                  <span>{F.nextPeriod} <DayText d={result.next_period.start} /> – <DayText d={result.next_period.end} /></span>
+                  <span>{F.nextPeriod} <HPeriod from={result.next_period.start} to={result.next_period.end} /></span>
                   <button type="button" className="btn sm" disabled={busy}
                     onClick={() => result.next_period && search({ start: result.next_period.start, end: result.next_period.end })}>
                     {F.searchNext}
@@ -143,8 +139,8 @@ export function FindDayDialog({ form, onPick, onClose }: {
           <ul className="stack-sm" aria-label={F.results} style={{ listStyle: 'none', padding: 0, margin: 0 }}>
             {result.days.map((d) => (
               <li key={d.date} className="card" data-testid="find-day-card">
-                <article aria-label={long(d.date)}>
-                  <h3 style={{ margin: 0 }}><DayText d={d.date} />{result.time && <span className="faint"> · {F.atTime(result.time)}</span>}</h3>
+                <article aria-label={`${hebDate(d.date, true)}, ${long(d.date)}`}>
+                  <h3 style={{ margin: 0 }}><HDate d={d.date} long />{result.time && <span className="faint"> · {F.atTime(result.time)}</span>}</h3>
                   <div className="row wrap" style={{ marginTop: 4 }}>
                     <span className="tag ok">{F.noClash}</span>
                     <span className="tag">{F.level[d.level] ?? F.level[3]}</span>
@@ -154,7 +150,7 @@ export function FindDayDialog({ form, onPick, onClose }: {
                     {d.events > 0 && <li>{F.events(d.events)}</li>}
                     {d.week_exams > 0 && <li>{F.weekExams(d.week_exams)}</li>}
                   </ul>
-                  <button type="button" className="btn primary sm" aria-label={F.pickAria(long(d.date))}
+                  <button type="button" className="btn primary sm" aria-label={F.pickAria(`${hebDate(d.date, true)}, ${long(d.date)}`)}
                     onClick={() => onPick(d.date, result.time)}>{F.pick}</button>
                 </article>
               </li>

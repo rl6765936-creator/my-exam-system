@@ -1,7 +1,7 @@
 // לשונית "היסטוריה" בדף האירוע (E6, #155; עסקי §8.6): כל השינויים לפי זמן, עם מי, מתי, קודם וחדש, סיבה,
 // מאשרת ומי הקלידה. השדות מגיעים מהשרת כבר בעברית קריאה (changes, services/history_view.py).
 import { Fragment } from 'react'
-import { dateTime } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Empty, Loading } from '../ui'
 import { T } from '../texts'
@@ -34,7 +34,7 @@ export function History({ id, path, entity = 'event' }: { id: number; path?: str
                   <tr key={`${h.id}-${i}`} data-testid="history-row">
                     {i === 0 && (
                       <>
-                        <td rowSpan={changes.length} className="num" style={{ whiteSpace: 'nowrap', verticalAlign: 'top' }}>{dateTime(h.at)}</td>
+                        <td rowSpan={changes.length} className="num" style={{ whiteSpace: 'nowrap', verticalAlign: 'top' }}><HDate at={h.at} /></td>
                         <td rowSpan={changes.length} style={{ verticalAlign: 'top' }}><b>{h.action}</b></td>
                         <td rowSpan={changes.length} style={{ verticalAlign: 'top' }}>
                           {h.actor}

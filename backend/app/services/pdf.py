@@ -26,6 +26,7 @@ PAGE_W, PAGE_H = A4
 MARGIN = 40
 TITLE_SIZE = 16
 TEXT_SIZE = 11
+SMALL_SIZE = 8
 ROW_H = 26
 
 
@@ -61,6 +62,7 @@ class TableSection:
     subtitle: str = ""
     widths: Sequence[float] | None = None
     empty_text: str = "אין נתונים להצגה"
+    subtitle_small: str = ""  # מצויר משמאל לכותרת המשנה בגופן קטן, למשל התאריך הלועזי (FIX80)
 
     def column_widths(self) -> list[float]:
         usable = PAGE_W - 2 * MARGIN
@@ -84,6 +86,13 @@ def _draw_section(c: canvas.Canvas, sec: TableSection) -> None:
             if sec.subtitle:
                 c.setFont(FONT_NAME, TEXT_SIZE)
                 c.drawRightString(right, y, rtl(sec.subtitle))
+                if sec.subtitle_small:
+                    width = pdfmetrics.stringWidth(rtl(sec.subtitle), FONT_NAME, TEXT_SIZE)
+                    c.setFont(FONT_NAME, SMALL_SIZE)
+                    c.setFillGray(0.4)
+                    c.drawRightString(right - width - 6, y, rtl(sec.subtitle_small))
+                    c.setFillGray(0)
+                    c.setFont(FONT_NAME, TEXT_SIZE)
                 y -= 8
             y -= 22
         c.setFont(FONT_NAME, TEXT_SIZE)

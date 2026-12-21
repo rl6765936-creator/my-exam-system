@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, datetime, time
 
 
 
@@ -47,10 +47,110 @@ PERM_LABEL = {"kodesh": "כיתות אם וכל המוסד"}
 CALL_PREF_LABEL = {"2_days": "יומיים לפני", "1_day": "יום לפני", "morning": "בבוקר המבחן", "none": "בלי תזכורת"}
 
 
-def fmt_date(d: date | None) -> str:
+# ---------------- תאריך עברי (FIX80, החלטה 1520) ----------------
+# המרה לפי האלגוריתם המקובל (מולד תשרי ודחיות ראש השנה), בלי תלות חיצונית.
+# date.toordinal() הוא מספר הימים מ-1.1.1 לספירה, וממנו מחשבים.
+
+_HEB_EPOCH = -1373427  # א׳ תשרי שנה 1, באותה ספירת ימים של toordinal
+_LETTERS = [(400, "ת"), (300, "ש"), (200, "ר"), (100, "ק"), (90, "צ"), (80, "פ"), (70, "ע"), (60, "ס"), (50, "נ"),
+            (40, "מ"), (30, "ל"), (20, "כ"), (10, "י"), (9, "ט"), (8, "ח"), (7, "ז"), (6, "ו"), (5, "ה"), (4, "ד"),
+            (3, "ג"), (2, "ב"), (1, "א")]
+
+
+def gematria(n: int) -> str:
+    """מספר באותיות, עם גרש או גרשיים: 1 ← א׳, 15 ← ט״ו, 5787 ← תשפ״ז (בלי האלפים)."""
+    n %= 1000
+    out = ""
+    for value, letter in _LETTERS:
+        if value < 100 and n % 100 in (15, 16):  # ט״ו, ט״ז ולא י״ה, י״ו
+            out += "ט" + ("ו" if n % 100 == 15 else "ז")
+            break
+        while n >= value:
+            out += letter
+            n -= value
+    return out + "׳" if len(out) == 1 else out[:-1] + "״" + out[-1]
+
+
+def _elapsed_days(year: int) -> int:
+    """ימים מתחילת הספירה העברית עד מולד תשרי של השנה, אחרי דחיית מולד זקן ולא אד"ו ראש."""
+    months = (235 * year - 234) // 19
+    parts = 12084 + 13753 * months
+    day = months * 29 + parts // 25920
+    return day + 1 if (3 * (day + 1)) % 7 < 3 else day
+
+
+def _year_delay(year: int) -> int:
+    """דחיות גט"ד ובטו"תקפט: שנה לא יכולה להיות באורך 356 או 382 ימים."""
+    ny0, ny1, ny2 = _elapsed_days(year - 1), _elapsed_days(year), _elapsed_days(year + 1)
+    if ny2 - ny1 == 356:
+        return 2
+    return 1 if ny1 - ny0 == 382 else 0
+
+
+def _new_year(year: int) -> int:
+    return _HEB_EPOCH + _elapsed_days(year) + _year_delay(year)
+
+
+def _is_leap(year: int) -> bool:
+    return (7 * year + 1) % 19 < 7
+
+
+def _months(year: int) -> list[tuple[str, int]]:
+    """חודשי השנה מתשרי, עם מספר הימים. חשוון וכסלו לפי אורך השנה (חסרה, כסדרה או שלמה)."""
+    length = _new_year(year + 1) - _new_year(year)
+    heshvan = 30 if length % 10 == 5 else 29
+    kislev = 29 if length % 10 == 3 else 30
+    adar = [("אדר א׳", 30), ("אדר ב׳", 29)] if _is_leap(year) else [("אדר", 29)]
+    return [("תשרי", 30), ("חשוון", heshvan), ("כסלו", kislev), ("טבת", 29), ("שבט", 30), *adar,
+            ("ניסן", 30), ("אייר", 29), ("סיוון", 30), ("תמוז", 29), ("אב", 30), ("אלול", 29)]
+
+
+def hebrew_ymd(d: date) -> tuple[int, str, int]:
+    """(שנה, שם החודש, יום בחודש). למשל 20.12.2026 ← (5787, "טבת", 10)."""
+    fixed = d.toordinal()
+    year = (fixed - _HEB_EPOCH) * 98496 // 35975351 + 1  # אורך שנה ממוצע; מתקנים בשתי הלולאות
+    while _new_year(year + 1) <= fixed:
+        year += 1
+    while _new_year(year) > fixed:
+        year -= 1
+    day = fixed - _new_year(year)
+    for name, days in _months(year):
+        if day < days:
+            return year, name, day + 1
+        day -= days
+    raise AssertionError(d)  # לא אמור לקרות: סכום החודשים הוא אורך השנה
+
+
+def heb_date(d: date, with_year: bool = True) -> str:
+    """"י׳ טבת תשפ״ז". בלי שנה כשההקשר ברור: "י׳ טבת"."""
+    year, month, day = hebrew_ymd(d)
+    return f"{gematria(day)} {month} {gematria(year)}" if with_year else f"{gematria(day)} {month}"
+
+
+def greg_date(d: date) -> str:
+    """הלועזי הקצר שמוצג ליד העברי: "20.12.26"."""
+    return f"{d.day}.{d.month}.{d.year % 100:02d}"
+
+
+def fmt_date_heb(d: date | None) -> str:
+    """עברי בלבד, עם יום בשבוע. לשיחה הקולית (צינתוק), שבה אין טעם להקריא גם לועזי."""
     if d is None:
         return ""
-    return f"יום {WEEKDAYS[d.weekday()]}, {d.day}.{d.month}.{d.year}"
+    return f"יום {WEEKDAYS[d.weekday()]}, {heb_date(d)}"
+
+
+def fmt_date(d: date | None) -> str:
+    """תאריך בטקסט שהשרת שולח (התראות, מיילים, היסטוריה, שגיאות): עברי, ואחריו הלועזי בסוגריים."""
+    if d is None:
+        return ""
+    return f"{fmt_date_heb(d)} ({greg_date(d)})"
+
+
+def fmt_datetime(t: datetime | None) -> str:
+    """"י׳ טבת תשפ״ז 14:05 (20.12.26)"."""
+    if t is None:
+        return ""
+    return f"{heb_date(t.date())} {t:%H:%M} ({greg_date(t.date())})"
 
 
 def fmt_time(t: time | None) -> str:

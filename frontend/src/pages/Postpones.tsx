@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { post } from '../api'
-import { short } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
 import { Empty, Loading, PageHead, ReasonBox, useAct, useOnce } from '../ui'
@@ -29,7 +29,7 @@ export default function Postpones() {
             <tbody>{data.map((r) => (
               <tr key={r.id}>
                 <td>{r.student}{r.urgent && r.status === 'pending' && <div><span className="tag bad">{X.urgent}</span></div>}{r.by_secretary && <div className="faint">{X.byStaff}</div>}</td>
-                <td><Link to={`/events/${r.event_id}`}>{r.event}</Link><div className="faint num">{short(r.event_date)}</div></td>
+                <td><Link to={`/events/${r.event_id}`}>{r.event}</Link><div className="faint num"><HDate d={r.event_date} /></div></td>
                 <td>{r.reason}{r.reason_text && <div className="faint">{r.reason_text}</div>}</td>
                 <td><span className={'tag ' + (r.status === 'approved' ? 'ok' : r.status === 'pending' ? 'mark' : '')}>{r.status_label || r.status}</span>{r.decision_note && <div className="faint">{r.decision_note}</div>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.status === 'pending' && r.can_decide === false && (

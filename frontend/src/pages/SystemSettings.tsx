@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { put } from '../api'
-import { dateTime } from '../dates'
+import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { Loading, PageHead, Seg, useAct } from '../ui'
 import { T } from '../texts'
@@ -98,7 +98,7 @@ export function Editor({ it, onSaved }: { it: Item; onSaved: () => void }) {
         {it.kind === 'day_month_list' && <div className="faint">{T.systemSettings.dayMonthHint}</div>}
       </td>
       <td>{input}</td>
-      <td className="faint">{it.updated_at ? <>{it.updated_by}<br /><span className="num">{dateTime(it.updated_at)}</span></> : T.systemSettings.notChanged}</td>
+      <td className="faint">{it.updated_at ? <>{it.updated_by}<br /><span className="num"><HDate at={it.updated_at} /></span></> : T.systemSettings.notChanged}</td>
       <td style={{ whiteSpace: 'nowrap' }}>
         <button className="btn sm primary" disabled={!dirty} onClick={save}>{T.systemSettings.save}</button>{' '}
         {dirty && <button className="btn sm ghost" onClick={() => { setV(it.value); setText(it.kind === 'str_list' ? it.value.join('\n') : it.kind === 'day_month_list' ? dayMonthText(it.value) : '') }}>{T.systemSettings.cancel}</button>}
