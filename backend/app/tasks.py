@@ -143,6 +143,14 @@ def voice_deliver_due(db):
     return voice_provider.deliver_due(db)
 
 
+@job("class_messages.dispatch_calls", every_minutes=settings.voice_dispatch_minutes)
+def class_messages_dispatch_calls(db):
+    """צינתוקים של הודעות לכיתה (U10, #449): יוצאים רק בחלון השעות המותר ולא בשבת וחג, כמו שאר הצינתוקים.
+    אידמפוטנטית: נמענת שהצינתוק שלה יצא או נכשל לא מטופלת שוב."""
+    from .services.class_messages import dispatch_calls
+    return dispatch_calls(db)
+
+
 @job("postponements.expire_unhandled", daily_at=daily_jobs_time)
 def postponements_expire_unhandled(db):
     """בקשת דחייה שהמרכזת לא טיפלה בה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו (P1, ממצא F2).

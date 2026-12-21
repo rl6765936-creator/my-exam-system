@@ -77,6 +77,10 @@ from .routers import super_role as _super_router  # noqa: E402  R1 (#201): תפ�
 app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 
+# הודעה לכל הכיתה (U10, #449)
+from .routers import class_messages as _class_messages_router  # noqa: E402
+
+app.include_router(_class_messages_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 from .routers import home_classes as _home_classes_router  # noqa: E402  U11 (#452): ניהול כיתות אם
 
 app.include_router(_home_classes_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
