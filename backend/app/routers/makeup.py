@@ -18,6 +18,7 @@ from ..services import makeup as mk
 from ..services import makeup_placement as placement
 from ..services import graduates as grads
 from ..services.graduates import make_graduates, remaining_debts, suggested_graduates, send_grad_reminder
+from ..services.input_rules import StudentEmail, StudentPhone
 from ..services.notify import notify
 from ..services.util import (
     DEBT_REASON_LABEL, DEBT_STATUS_LABEL, GRAD_STATUS_LABEL, MR_STATUS_LABEL, fmt_time,
@@ -177,8 +178,8 @@ def grads_transition(body: IdsIn, user: User = Depends(SEC), db: Session = Depen
 
 class GraduateIn(BaseModel):
     """עריכה חלקית: רק השדות שנשלחו משתנים (עסקי §7.1.9 #2, טכנולוגי §10: PATCH /graduates/{id})."""
-    phone: str | None = None
-    email: str | None = None
+    phone: StudentPhone = None
+    email: StudentEmail = None
     stop_reminders: bool | None = None
 
 

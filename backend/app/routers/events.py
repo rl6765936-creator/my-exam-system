@@ -358,6 +358,21 @@ class DateIn(BaseModel):
     confirm_friday: bool = False  # FIX36: הזזה ליום שישי – רק באישור מפורש (החלטה 1060)
 
 
+def _kodesh_approvers(e: Event, kodesh: list[dict]) -> set[int]:
+    """מרכזות הקודש שצריכות לאשר הזזה רגילה (FIX69). מבחן חיצוני: אין בקשת אישור (הצעת 18.12 §6.1)."""
+    if e.type == EventType.external_exam or e.owner_id is None:
+        return set()
+    return chain.kodesh_approvers(kodesh, e.owner_id)
+
+
+def _kodesh_view(e: Event, a: dict, kodesh: list[dict]) -> dict:
+    """FIX69: מבחני הקודש ביום החדש, האם צריך בקשת אישור (גם בלי התנגשות של ממש), וממי."""
+    others = _kodesh_approvers(e, kodesh)
+    names = {k["coordinator"] or "" for k in kodesh if k["coordinator_id"] in others}
+    return {"kodesh_makeups": kodesh, "needs_request": bool(a["has_clash"] or others),
+            "needs_approval_from": sorted({*a["needs_approval_from"], *names})}
+
+
 @router.post("/events/{eid}/change-date/preview")
 def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_roles(*WORKERS)), db: Session = Depends(get_db)):
     e = _get_event(db, eid)
@@ -367,6 +382,9 @@ def change_date_preview(eid: int, body: DateIn, user: User = Depends(require_rol
     a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
     chains = chain.preview(db, e, body.date) if a["has_clash"] and chain.movable(e) else []
     explanation = chain.explain_none(db, e, body.date) if a["has_clash"] and not chains else None
+    # FIX69: הזזה רגילה ליום של מבחן קודש – מי עוברת להשלמה, ומרכזת הקודש צריכה לאשר (החלטה 1390)
+    kodesh = chain.kodesh_for_move(db, e, body.date)
+    a.update(_kodesh_view(e, a, kodesh))
     return {**imp, **a, "chains": chains, "chain_ceiling": app_settings.get("chain.max_swaps", db),
             "chain_explanation": explanation,
             "exceptional_day": svc.exceptional_day(db, e.type, body.date),
@@ -392,24 +410,34 @@ def change_date(eid: int, body: DateIn, user: User = Depends(require_roles(*WORK
         return {"saved": False, "status": "exceptional_day", "exceptional_day": exc}
     findings = svc.check_event(db, e, on_date=body.date)
     requester = e.owner
+    # FIX69: מבחן קודש באותו יום – התלמידות המשותפות עוברות להשלמה שלו, כמו בשרשרת (החלטות 834, 1390)
+    kodesh = chain.kodesh_for_move(db, e, body.date)
     # מבחן חיצוני שהגוף החיצוני הזיז: אין למי לחסום, ולכן אין בקשת אישור. המרכזות של מבחנים שנפגעים מקבלות הודעה
-    others = set() if e.type == EventType.external_exam else svc.approvers_needed(findings, requester)
+    others = (set() if e.type == EventType.external_exam
+              else svc.approvers_needed(findings, requester) | _kodesh_approvers(e, kodesh))
     if others:
         if not body.send_request:
             a = _analysis(db, user, e, findings, on_date=body.date, allowed=svc.date_rules_checker(db, e))
-            return {"saved": False, **a}
+            return {"saved": False, **a, **_kodesh_view(e, a, kodesh)}
         if exc:
             svc.record_exceptional_day(db, e, body.date, requester, typed_by)
         req = svc.create_request(db, event=e, kind=svc.RequestKind.date, findings=findings, requester=requester,
                                  reason=body.reason, urgent_flag=body.urgent, old={"date": e.date.isoformat()},
-                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by)
+                                 new={"date": body.date.isoformat()}, target_date=body.date, typed_by=typed_by,
+                                 approver_ids=others)
+        if kodesh:
+            chain.attach_single_move(db, req, e, body.date, kodesh)
         db.commit()
         return {"saved": True, "status": "pending", "request_id": req.id}
     # FIX23 (#264): התנגשות עם מבחן שלה – מאשרת במקום ונרשם בהיסטוריה, כמו ביצירה ובפרסום (עסקי §8.2 #8, החלטה 506)
     approvals.record_self_approval(db, e, findings, requester, typed_by)
     if exc:
         svc.record_exceptional_day(db, e, body.date, requester, typed_by)
+    old_date = e.date
     svc.apply_date_change(db, e, body.date, body.reason, requester, typed_by=typed_by)
+    if kodesh:
+        db.flush()
+        chain.move_now_with_kodesh(db, e, old_date, kodesh, requester)
     db.commit()
     return {"saved": True, "status": "published", "event": event_out(db, user, e)}
 
