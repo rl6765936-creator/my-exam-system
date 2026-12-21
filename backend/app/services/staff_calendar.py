@@ -14,10 +14,12 @@ from datetime import date
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import (
-    Event, EventStatus, GroupType, HomeClass, InstitutionDay, MakeupSlot, MRStatus, Role, SlotStatus, Specialization,
-    Student, StudentStatus, User,
+    ApprovalRequest, Event, EventStatus, GroupType, HomeClass, InstitutionDay, MakeupSlot, MRStatus, Role, SlotStatus, Specialization,
+    RequestStatus, Student, StudentStatus, User,
 )
-from ..security import allowed_groups, bad, has_role, is_kodesh, my_specialization_ids, scope_filter
+from ..security import (
+    allowed_groups, bad, can_manage_event, has_role, is_kodesh, manage_scope, my_specialization_ids, scope_filter,
+)
 from . import clash as engine
 from .groups import group_students, participant_ids
 from .makeup import slot_examinees
@@ -92,7 +94,20 @@ def _group_names(db: Session) -> tuple[dict[int, str], dict[int, Specialization]
     return homes, specs
 
 
-def _event_item(e: Event, homes: dict[int, str], specs: dict[int, Specialization]) -> dict:
+def _movable_ids(db: Session, user: User, events: list[Event]) -> set[int]:
+    """U7 (#446): אילו אירועים המשתמשת יכולה לגרור בלוח ליום אחר. אותם תנאים של שינוי תאריך
+    (`POST /events/{id}/change-date`): אירוע שפורסם, שהיא רשאית לנהל (`can_manage_event`), ובלי בקשת אישור
+    פתוחה שנועלת אותו. רק סימון לתצוגה – השרת בודק שוב בשינוי עצמו."""
+    published = [e for e in events if e.status == EventStatus.published]
+    if not published:
+        return set()
+    locked = {eid for (eid,) in db.query(ApprovalRequest.event_id).filter(
+        ApprovalRequest.event_id.in_([e.id for e in published]), ApprovalRequest.status == RequestStatus.pending)}
+    scope = manage_scope(db, user)
+    return {e.id for e in published if e.id not in locked and can_manage_event(db, user, e, scope)}
+
+
+def _event_item(e: Event, homes: dict[int, str], specs: dict[int, Specialization], can_move: bool = False) -> dict:
     """פרטי תכנון בלבד (בלי הערות פנימיות, קבצים ושמות תלמידות – הם בדף האירוע, לפי full_event_view)."""
     color = None
     if e.group_type == GroupType.institution:
@@ -111,6 +126,7 @@ def _event_item(e: Event, homes: dict[int, str], specs: dict[int, Specialization
         "students_count": len(participant_ids(e)), "partial_class": e.partial_class,
         "owner": {"id": e.owner.id, "name": e.owner.full_name},
         "moved": e.moved, "fixed": e.fixed, "blocked_before": e.blocked_before, "blocked_after": e.blocked_after,
+        "can_move": can_move,
     }
 
 
@@ -147,7 +163,9 @@ def central(db: Session, user: User, start: date, end: date, f: Filters, with_lo
     if f.group_type and f.group_type not in {g.value for g in GroupType}:
         bad("סוג קבוצה לא מוכר")
     homes, specs = _group_names(db)
-    events = [_event_item(e, homes, specs) for e in _scoped_events(db, user, start, end, f)]
+    scoped = _scoped_events(db, user, start, end, f)
+    movable = _movable_ids(db, user, scoped)
+    events = [_event_item(e, homes, specs, e.id in movable) for e in scoped]
     holidays = [{"date": d.date.isoformat(), "name": d.name, "type": d.type.value}
                 for d in db.query(InstitutionDay).filter(InstitutionDay.date.between(start, end))
                 .order_by(InstitutionDay.date).all()]

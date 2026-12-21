@@ -406,6 +406,11 @@
             "title": "Blocked Before",
             "type": "integer"
           },
+          "can_move": {
+            "default": false,
+            "title": "Can Move",
+            "type": "boolean"
+          },
           "color": {
             "anyOf": [
               {
@@ -2401,6 +2406,127 @@
           "items"
         ],
         "title": "ResultsIn",
+        "type": "object"
+      },
+      "SearchItemOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "national_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "National Id"
+          },
+          "prefill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefill"
+          },
+          "sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "sub",
+          "link",
+          "prefill",
+          "national_id",
+          "date"
+        ],
+        "title": "SearchItemOut",
+        "type": "object"
+      },
+      "SearchOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "q": {
+            "title": "Q",
+            "type": "string"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Students",
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItemOut"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "q",
+          "students",
+          "events",
+          "groups",
+          "users"
+        ],
+        "title": "SearchOut",
         "type": "object"
       },
       "SecretariesIn": {
@@ -10425,6 +10551,52 @@
           }
         ],
         "summary": "School Days"
+      }
+    },
+    "/api/search": {
+      "get": {
+        "description": "עד 8 תוצאות לכל סוג, רק מה שמותר למשתמשת לראות. פחות מ-2 תווים – תשובה ריקה.",
+        "operationId": "quick_search_api_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Quick Search"
       }
     },
     "/api/settings": {

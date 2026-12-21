@@ -44,6 +44,7 @@ class CentralEventOut(BaseModel):
     fixed: bool
     blocked_before: int
     blocked_after: int
+    can_move: bool = False  # U7 (#446): אפשר לגרור ליום אחר (פורסם, בתחום שלה, בלי בקשה פתוחה)
 
 
 class CentralSessionOut(BaseModel):
