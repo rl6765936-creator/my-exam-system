@@ -139,16 +139,53 @@ def test_conflict_secretary_approves_immediately_when_allowed_on_behalf_only_app
                                     ref_id=req.id).count() == 1
 
 
-def test_conflict_with_two_coordinators_needs_both_to_allow(client, as_, db, no_availability):
+def test_conflict_with_two_coordinators_secretary_approves_only_for_who_allowed(client, as_, db, no_availability):
+    """ט890 (תשובות המרכזות 20.12; החלטה 1350): המזכירה מאשרת בשם מי שהתירה, והשאר מאשרות בעצמן."""
+    sun = _sd_free_week(db)
+    with clock.frozen(datetime.combine(sun, time(8, 0))):
+        req, eid = _request(client, as_, db, _day(db), others=("miriam", "esther"))
+    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
+                       json={"decision": "approved"}).status_code == 403  # אף אחת לא התירה
+    _allow(client, as_, "miriam", ["conflict"])
+    out = client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()
+    assert out["can_vote"] and out["approve_only"]
+    assert out["secretary_on_behalf"] == [_user(db, "miriam").full_name]
+    assert req.id in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
+    r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"), json={"decision": "approved"})
+    assert r.status_code == 200 and r.json()["status"] == "pending", r.text  # אסתר עוד לא אישרה
+    db.expire_all()
+    miriam, esther, sara = _user(db, "miriam"), _user(db, "esther"), _user(db, "sara")
+    votes = {v.approver_id: v for v in db.query(ApprovalDecision).filter_by(request_id=req.id)}
+    assert votes[miriam.id].decision == "approved" and votes[miriam.id].recorded_by_id == sara.id
+    assert votes[esther.id].decision is None
+    assert db.get(Event, eid).status == EventStatus.pending_approval
+    h = db.query(History).filter_by(entity_type="approval", entity_id=req.id,
+                                    action="אישור של המזכירות במקום המרכזת").one()
+    assert h.actor_id == miriam.id and h.typed_by_id == sara.id
+    assert db.query(Notification).filter_by(user_id=miriam.id, kind="approval_by_secretary", ref_id=req.id).count() == 1
+    assert db.query(Notification).filter_by(user_id=esther.id, kind="approval_by_secretary", ref_id=req.id).count() == 0
+    # אין עוד קול שהמזכירה רשאית לאשר: הכפתור נעלם, והבקשה יוצאת מהרשימה שלה
+    out = client.get(f"/api/approvals/{req.id}", headers=as_("sara")).json()
+    assert not out["can_vote"] and out["secretary_on_behalf"] == []
+    assert req.id not in [x["id"] for x in client.get("/api/approvals/pending", headers=as_("sara")).json()]
+    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
+                       json={"decision": "approved"}).status_code == 403
+    # אסתר מאשרת בעצמה – ועכשיו הבקשה מתבצעת
+    r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("esther"), json={"decision": "approved"})
+    assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+    db.expire_all()
+    assert db.get(Event, eid).status == EventStatus.published
+
+
+def test_conflict_secretary_partial_approval_on_home_names_who_allowed(client, as_, db, no_availability):
     sun = _sd_free_week(db)
     with clock.frozen(datetime.combine(sun, time(8, 0))):
         req, _ = _request(client, as_, db, _day(db), others=("miriam", "esther"))
-    _allow(client, as_, "miriam", ["conflict"])
-    assert client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"),
-                       json={"decision": "approved"}).status_code == 403
     _allow(client, as_, "esther", ["conflict"])
-    r = client.post(f"/api/approvals/{req.id}/vote", headers=as_("sara"), json={"decision": "approved"})
-    assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+    sec = next(x for x in client.get("/api/home/secretary", headers=as_("sara")).json()["sections"]
+               if x["key"] == "overdue_requests")
+    item = next(i for i in sec["items"] if i["id"] == req.id)
+    assert item["data"]["on_behalf_of"] == [_user(db, "esther").full_name]
 
 
 def test_conflict_secretary_overdue_list_on_home_follows_the_setting(client, as_, db, no_availability):
