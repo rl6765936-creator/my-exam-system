@@ -49,6 +49,7 @@ import { HandledButton } from './components/HandledButton'
 import Eligibility from './pages/Eligibility'
 import OnBehalf from './pages/OnBehalf'
 import MySettings from './pages/MySettings'
+import ClassMessages, { ClassMessagePage } from './pages/ClassMessages'
 
 /** שבת וחג (החלטה 900): השרת סגור, ובמקום כל מסך מוצגת הודעה עם שעת הפתיחה. */
 function RestClosed({ message }: { message: string }) {
@@ -140,6 +141,8 @@ export default function App() {
             <Route path="/import-clashes" element={<RequireRole pattern="/import-clashes"><ImportClashes /></RequireRole>} />
             <Route path="/approvals" element={<RequireRole pattern="/approvals"><ApprovalsList /></RequireRole>} />
             <Route path="/approvals/:id" element={<RequireRole pattern="/approvals/:id"><ApprovalPage /></RequireRole>} />
+            <Route path="/messages" element={<RequireRole pattern="/messages"><ClassMessages /></RequireRole>} />
+            <Route path="/messages/:id" element={<RequireRole pattern="/messages/:id"><ClassMessagePage /></RequireRole>} />
             <Route path="/super/requests" element={<RequireRole pattern="/super/requests"><SuperRequests /></RequireRole>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

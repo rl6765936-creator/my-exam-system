@@ -536,6 +536,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/class-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Class Messages
+         * @description ההודעות ששלחתי, מהחדשה לישנה, עם כמה ראו.
+         */
+        get: operations["my_class_messages_api_class_messages_get"];
+        put?: never;
+        /** Send Class Message */
+        post: operations["send_class_message_api_class_messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/class-messages/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Class Message Options
+         * @description הקבוצות שאפשר לשלוח אליהן, עם מספר התלמידות, ואורך הצינתוק המרבי.
+         */
+        get: operations["class_message_options_api_class_messages_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/class-messages/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Class Message Preview
+         * @description "ההודעה תישלח ל-47 תלמידות": כמה תלמידות יקבלו, בלי כפילויות. בודקת הרשאה כמו השליחה, ולא שומרת כלום.
+         */
+        post: operations["class_message_preview_api_class_messages_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/class-messages/{mid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Class Message Detail
+         * @description הודעה אחת: מי ראתה ומי עוד לא. השולחת, או מזכירה ותפקיד-על.
+         */
+        get: operations["class_message_detail_api_class_messages__mid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conflicts/check": {
         parameters: {
             query?: never;
@@ -3255,6 +3336,29 @@ export interface components {
              */
             urgent: boolean;
         };
+        /** ClassMessageIn */
+        ClassMessageIn: {
+            /** Body */
+            body?: string | null;
+            /**
+             * Call
+             * @default false
+             */
+            call: boolean;
+            /** Call Text */
+            call_text?: string | null;
+            /**
+             * Email
+             * @default false
+             */
+            email: boolean;
+            /** Student Ids */
+            student_ids?: number[];
+            /** Targets */
+            targets?: components["schemas"]["TargetIn"][];
+            /** Title */
+            title: string;
+        };
         /**
          * CloseIn
          * @description סגירה ידנית (025): סוג הנימוק, ופירוט (חובה ב"אחר", לא חובה בפטור ובעבודה חלופית). החלטה 304.
@@ -3762,6 +3866,13 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** RecipientsIn */
+        RecipientsIn: {
+            /** Student Ids */
+            student_ids?: number[];
+            /** Targets */
+            targets?: components["schemas"]["TargetIn"][];
+        };
         /** RegisterIn */
         RegisterIn: {
             /** Request Id */
@@ -4001,6 +4112,13 @@ export interface components {
             name: string;
             /** Specialization Id */
             specialization_id?: number | null;
+        };
+        /** TargetIn */
+        TargetIn: {
+            /** Group Id */
+            group_id?: number | null;
+            /** Group Type */
+            group_type: string;
         };
         /** TransferIn */
         TransferIn: {
@@ -5083,6 +5201,161 @@ export interface operations {
             header?: never;
             path: {
                 cid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    my_class_messages_api_class_messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    send_class_message_api_class_messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    class_message_options_api_class_messages_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    class_message_preview_api_class_messages_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    class_message_detail_api_class_messages__mid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: number;
             };
             cookie?: never;
         };

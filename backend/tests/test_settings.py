@@ -81,6 +81,7 @@ SETTINGS_MIGRATIONS = {
     "e1107a5c0d42_voice_after_rest_delay.py": "NEW_SETTINGS",  # FIX37: צינתוק שעה אחרי צאת שבת (1107)
     "c4d9e1f2a540_find_day_times.py": "NEW_SETTINGS",  # U4: שעות "בוקר" ו"אחר הצהריים" בחיפוש יום (1543)
     "a5d9e2c7b140_postpone_details_note.py": "NEW_SETTINGS",  # V5: "שמחה משפחתית" ו"שני מבחנים באותו יום" ברשימת העילות (1592)
+    "c7d2e4a1b449_class_messages.py": "NEW_SETTINGS",  # U10: אורך מרבי לטקסט צינתוק של הודעה לכיתה (1690)
 }
 # מיגרציות שמוחקות מפתחות (שם הקובץ ← שם המשתנה עם המפתחות שנמחקו)
 REMOVED_SETTINGS = {

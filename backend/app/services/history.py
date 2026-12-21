@@ -35,6 +35,7 @@ ENTITY_TYPES: dict[str, str] = {
     "calendar": "לוח המוסד",
     "setting": "הגדרת מערכת",
     "import": "ייבוא",
+    "class_message": "הודעה לכיתה",  # U10 (#449)
 }
 
 
@@ -136,6 +137,10 @@ def can_view(db: Session, user: User, entity_type: str, entity_id: int) -> bool:
     if entity_type == "call":
         c = db.get(VoiceCall, entity_id)
         return c is not None and any(debt_is_mine(it.debt_of) for it in c.items)
+    if entity_type == "class_message":
+        from ..models import ClassMessage
+        m = db.get(ClassMessage, entity_id)
+        return m is not None and m.sender_id in mine  # מרכזת – רק ההודעות ששלחה (U10)
     if entity_type == "slot":
         return True  # מועדי השלמה משותפים לכל המרכזות (עסקי §7.1.1)
     return False

@@ -61,6 +61,9 @@ export const ROUTE_ROLES: Record<string, Role[]> = {
   // בקשות אישור על התנגשות (E4)
   '/approvals': WORKERS,
   '/approvals/:id': STAFF, // תפקיד-על: צפייה; האישור ב-/super/requests
+  // הודעה לכל הכיתה (U10, #449): מרכזת לקבוצות שבתחום שלה, מזכירה ותפקיד-על לכל קבוצה
+  '/messages': STAFF,
+  '/messages/:id': STAFF,
 }
 
 /** מסכים שנפתחים בלי התחברות (משימה 107). הם לא בטבלה, כי אין בהם מידע של אף משתמשת. */

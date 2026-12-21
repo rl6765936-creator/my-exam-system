@@ -171,6 +171,9 @@ _DEFS: list[SettingDef] = [
     SettingDef("voice.year_end_school_days_before", 3, "int",
                "צינתוק סוף שנה יוצא כך שנותרו עד סוף השנה (ימי לימודים)", "החלטה 726", "צינתוק",
                minimum=0, maximum=30),
+    # ---- הודעה לכל הכיתה (U10, #449) ----
+    SettingDef("messages.call_max_chars", 200, "int", "אורך מרבי לטקסט שמוקרא בצינתוק של הודעה לכיתה (תווים)",
+               "U10 #449; החלטה 1690", "הודעה לכיתה", minimum=20, maximum=500),
     # ---- התראות ובוגרות ----
     # U2 (#185): ברירת המחדל לכל המרכזות; כל מרכזת יכולה לקבוע שעה לכל יום (services/coordinator_prefs)
     SettingDef("digest.send_time", "22:00", "time", "שעת הסיכום היומי במייל (ברירת מחדל, כשמרכזת לא קבעה שעה משלה)",

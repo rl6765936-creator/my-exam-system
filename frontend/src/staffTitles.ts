@@ -35,6 +35,8 @@ export const STAFF_TITLES: Record<string, string> = {
   '/super/requests': T.superRole.nav,
   '/admin': T.nav.admin.users,
   '/admin/settings': T.nav.admin.systemSettings,
+  '/messages': T.classMessages.nav,
+  '/messages/:id': T.classMessages.detailTitle,
   '/settings': T.nav.settings,
   '/demo': T.nav.demo,
 }

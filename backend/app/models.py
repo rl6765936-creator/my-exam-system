@@ -293,6 +293,42 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class ClassMessage(Base):
+    """הודעה לכל הכיתה (U10, #449): מרכזת, מזכירה או תפקיד-על שולחת הודעה אחת לכיתות, להתמחויות או לתלמידות
+    שנבחרו. הפעמון תמיד; מייל וצינתוק לפי בחירה. הנמענות – `ClassMessageRecipient` (שורה לכל תלמידה)."""
+    __tablename__ = "class_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str | None] = mapped_column(Text)
+    # הטקסט שמוקרא בצינתוק (ריק = בלי צינתוק). אורך מרבי: messages.call_max_chars
+    call_text: Mapped[str | None] = mapped_column(String(500))
+    send_email: Mapped[bool] = mapped_column(Boolean, default=False)
+    # למי נבחר לשלוח, לתצוגה: [{"group_type", "group_id", "name"}] ומספר התלמידות שנבחרו אחת אחת
+    targets: Mapped[list] = mapped_column(JSON, default=list)
+    picked_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    sender: Mapped["User"] = relationship()
+    recipients: Mapped[list["ClassMessageRecipient"]] = relationship(back_populates="message",
+                                                                     cascade="all, delete-orphan")
+
+
+class ClassMessageRecipient(Base):
+    """תלמידה אחת בהודעה לכיתה. "ראתה" = ההתראה שלה בפעמון נקראה (notification_id → notifications.read).
+    email_status: sent / failed / no_address (ריק = בלי מייל). call_status: planned / sent / failed / no_phone
+    (ריק = בלי צינתוק); הצינתוק יוצא במשימה `class_messages.dispatch_calls`, רק בחלון השעות המותר."""
+    __tablename__ = "class_message_recipients"
+    message_id: Mapped[int] = mapped_column(ForeignKey("class_messages.id", ondelete="CASCADE"), primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    notification_id: Mapped[int | None] = mapped_column(ForeignKey("notifications.id", ondelete="SET NULL"))
+    email_status: Mapped[str | None] = mapped_column(String(20))
+    call_status: Mapped[str | None] = mapped_column(String(20), index=True)
+    call_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    message: Mapped[ClassMessage] = relationship(back_populates="recipients")
+    student: Mapped["Student"] = relationship()
+    notification: Mapped["Notification | None"] = relationship()
+
+
 class DigestRun(Base):
     """סיכום יומי שנשלח למרכזת (אפיון טכנולוגי §4.7). שורה אחת לכל מרכזת ביום, רק כשנשלח מייל."""
     __tablename__ = "digest_runs"
