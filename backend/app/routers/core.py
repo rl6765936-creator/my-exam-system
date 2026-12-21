@@ -30,7 +30,7 @@ from ..services.input_rules import (
     FirstName, FullName, GraduationYear, LastName, StudentEmail, StudentPhone, UserEmail, UserPerms, UserPhone,
     UserRoles, Username,
 )
-from ..services.util import normalize_national_id, valid_national_id
+from ..services.util import hebrew_year_name, normalize_national_id, valid_national_id
 
 router = APIRouter()
 
@@ -86,8 +86,9 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     prev = u.last_login_at
     u.last_login_at = now()
     db.commit()
+    # FIX70 (#358, החלטה 1423): שם השנה העברית מחושב מהתאריך, לבאנר "ברוכה הבאה לשנת ..." – לא קבוע בלקוח
     return {"token": create_token(u), "user": me_payload(db, u), "previous_login": prev.isoformat() if prev else None,
-            "first_in_year": first_in_year}
+            "first_in_year": first_in_year, "school_year_name": hebrew_year_name(sy)}
 
 
 class ChangePasswordIn(BaseModel):

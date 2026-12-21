@@ -339,6 +339,10 @@ def request(db: Session, event: Event, steps: list[dict], reason: str, actor: Us
                                   "can_return": k["can_return"]} for k in chosen["kodesh_makeups"]] or None))
     if typed_by is not None:
         record(db, "approval", req.id, "נשלחה בשם המרכזת", actor=actor, typed_by=typed_by)
+        if approvers:  # בלי מאשרות השרשרת מתבצעת מיד, וההודעה על שינוי התאריך יוצאת בביצוע
+            # FIX70 (#358): המרכזת יודעת שנשלחה בשמה שרשרת
+            ev_svc.notify_owner_of_change(db, event, actor, typed_by, "שלחה בקשת שרשרת החלפות",
+                                          f"{fmt_date(event.date)} ← {fmt_date(target)}. סיבה: {reason}")
     if not approvers:
         db.flush()  # autoflush כבוי: בלי זה apply לא מוצא את ה-Chain ושום מבחן לא זז (FIX3)
         req.status = RequestStatus.approved
