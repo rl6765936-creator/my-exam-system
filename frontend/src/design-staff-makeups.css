@@ -42,3 +42,19 @@
 .staff-ui .st-toolbar .st-input { min-width: 150px; }
 .staff-ui .st-toolbar .st-filters { margin: 0; padding: 0; }
 .staff-ui .st-inline input { width: 150px; }
+
+/* בקשות השלמה: עמודת "סיבת התלמידה" רחבה וקריאה, שאר העמודות דחוסות */
+.staff-ui table.st-elig { font-size: 14px; }
+.staff-ui table.st-elig th, .staff-ui table.st-elig td { padding: 10px 8px; vertical-align: top; }
+.staff-ui table.st-elig th:nth-child(2), .staff-ui table.st-elig td:nth-child(2) { min-width: 110px; }
+.staff-ui table.st-elig th:nth-child(3), .staff-ui table.st-elig td:nth-child(3) { min-width: 150px; }
+.staff-ui table.st-elig th:nth-child(4), .staff-ui table.st-elig td:nth-child(4) { min-width: 90px; }
+.staff-ui table.st-elig th:nth-child(5), .staff-ui table.st-elig td:nth-child(5) { min-width: 190px; width: 24%; overflow-wrap: anywhere; line-height: 1.5; }
+.staff-ui table.st-elig th:nth-child(6), .staff-ui table.st-elig td:nth-child(6), .staff-ui table.st-elig th:nth-child(7), .staff-ui table.st-elig td:nth-child(7) { white-space: nowrap; width: 1%; }
+.staff-ui table.st-elig td:nth-child(8), .staff-ui table.st-elig td:nth-child(9) { font-size: 13px; color: var(--d-text-3); }
+.staff-ui table.st-elig td:last-child { white-space: normal !important; min-width: 120px; }
+.staff-ui table.st-elig td:last-child .btn { margin-bottom: 4px; }
+.staff-ui .st-help { display: block; font-size: 13px; color: var(--d-text-3); }
+
+/* STAFF-v6 screens1: פירוט שורה מתחת למלבן */
+.sx-detail-below { margin-top: 18px; }

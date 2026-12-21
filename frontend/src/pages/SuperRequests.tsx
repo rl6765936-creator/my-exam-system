@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { post } from '../api'
-import { Chip, DefList, Dot, StaffEmpty, type Tone } from '../components/StaffUI'
+import { Chip, DefList, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged } from '../components/StaffUI'
 import type { components } from '../generated/api-schema'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -23,7 +23,6 @@ export type SuperRequest = {
 type DecideOut = components['schemas']['DecideOut']
 
 const keyOf = (r: SuperRequest) => `${r.type}-${r.id}`
-const dotTone = (r: SuperRequest): Tone => (r.urgent ? 'red' : r.late ? 'yellow' : r.can_decide ? 'yellow' : 'gray')
 
 /** תפקיד-על (R1 #201): כל הבקשות שממתינות למרכזות, ואישור או דחייה במקומן עם סיבה חובה. הכללים נאכפים בשרת.
  *  STAFF-secretary: תיבה. הסיבה נכתבת בתוך הפירוט (בלי חלונית). */
@@ -36,13 +35,12 @@ export default function SuperRequests() {
   const [filter, setFilter] = useState<'all' | 'decide'>('all')
   const [selKey, setSelKey] = useState<string | null>(null)
   const [busy, once] = useOnce()
-  if (!data) return <Loading error={error} />
-
   // מה שאפשר להחליט עליו קודם
-  const sorted = [...data].sort((a, b) => Number(b.can_decide) - Number(a.can_decide))
+  const sorted = [...(data ?? [])].sort((a, b) => Number(b.can_decide) - Number(a.can_decide))
   const decidable = sorted.filter((r) => r.can_decide)
   const shown = filter === 'decide' ? decidable : sorted
-  const sel = shown.find((r) => keyOf(r) === selKey) ?? shown[0] ?? null
+  const sel = shown.find((r) => keyOf(r) === selKey) ?? null
+  const paged = usePaged(shown, STAFF_PAGE_SIZE, filter)
 
   const decide = (r: SuperRequest, approve: boolean, reason: string) => once(async () => {
     const next = shown[shown.findIndex((x) => keyOf(x) === keyOf(r)) + 1] ?? null
@@ -56,58 +54,46 @@ export default function SuperRequests() {
     }
   })
 
-  const head = (
-    <div className="st-list-head">
-      <h1>{X.title}</h1>
-      <p className="st-sub">{decidable.length ? S.waiting(decidable.length) : data.length ? S.waitingNone : X.sub}</p>
-    </div>
-  )
+  if (!data) return <Loading error={error} />
+  const urgent = data.filter((r) => r.urgent).length
+  const late = data.filter((r) => r.late).length
+  const head = <StaffHead title={X.title} sub={decidable.length ? S.waiting(decidable.length) : data.length ? S.waitingNone : X.sub} />
   if (!data.length) {
     return (
-      <div className="st-split">
-        <div className="st-list">{head}</div>
-        <div className="st-detail"><StaffEmpty title={X.empty} /></div>
+      <div className="sx-page">
+        {head}
+        <StaffEmpty title={X.empty} />
       </div>
     )
   }
-  const tab = (k: typeof filter, label: string, n: number) => (
-    <button type="button" className={'st-filter' + (filter === k ? ' st-filter-on' : '')} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} ({n})</button>
-  )
+  if (sel && selKey) {
+    return (
+      <div className="sx-page">
+        <button type="button" className="st-link sx-back" onClick={() => setSelKey(null)}>‹ {S.back}</button>
+        <Detail key={keyOf(sel)} r={sel} busy={busy} onDecide={(approve, reason) => decide(sel, approve, reason)} />
+      </div>
+    )
+  }
   return (
-    <div className="st-split">
-      <section className="st-list" aria-label={S.listLabel}>
-        {head}
-        <div className="st-filters" role="group" aria-label={S.listLabel}>
-          {tab('all', S.filterAll, data.length)}
-          {tab('decide', S.filterDecide, decidable.length)}
-        </div>
-        {!shown.length && <div className="st-list-empty">{S.emptyDecide}</div>}
-        <ul className="st-items">
-          {shown.map((r) => (
-            <li key={keyOf(r)}>
-              <button type="button" className={'st-item' + (sel && keyOf(sel) === keyOf(r) ? ' st-item-on' : '')} aria-current={sel && keyOf(sel) === keyOf(r) ? 'true' : undefined}
-                data-testid={`sr-item-${keyOf(r)}`} onClick={() => setSelKey(keyOf(r))}>
-                <span>
-                  <span className="st-item-name">{r.title}</span>
-                  <span className="st-item-sub">{r.subtitle}</span>
-                  <span className="st-item-chips">
-                    <Chip>{S.types[r.type] ?? r.type}</Chip>
-                    {r.urgent && <Chip tone="red">{X.urgent}</Chip>}
-                    {r.late && <Chip tone="yellow">{X.late}</Chip>}
-                  </span>
-                </span>
-                <Dot tone={dotTone(r)} />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p className="st-list-foot">{X.sub}</p>
-      </section>
-      <section className="st-detail" aria-live="polite">
-        {sel
-          ? <Detail key={keyOf(sel)} r={sel} busy={busy} onDecide={(approve, reason) => decide(sel, approve, reason)} />
-          : <StaffEmpty title={X.empty} />}
-      </section>
+    <div className="sx-page">
+      {head}
+      <StaffPipeline label={S.pipelineLabel} active={filter === 'decide' ? 'decide' : 'all'} steps={[
+        { key: 'all', label: S.filterAll, count: data.length },
+        { key: 'decide', label: S.stepDecide, count: decidable.length },
+        { key: 'urgent', label: S.stepUrgent, count: urgent },
+        { key: 'late', label: S.stepLate, count: late },
+      ]} />
+      <StaffPanel label={S.listLabel} activeTab={filter} onTab={(k) => setFilter(k as typeof filter)} pager={paged.pager}
+        tabs={[{ key: 'all', label: S.filterAll, count: data.length }, { key: 'decide', label: S.filterDecide, count: decidable.length, hot: urgent > 0 }]}
+        empty={<div className="st-panel-empty">{S.emptyDecide}</div>}>
+        {paged.pageItems.length > 0 ? paged.pageItems.map((r, i) => (
+          <div key={keyOf(r)} data-testid={`sr-item-${keyOf(r)}`}>
+            <StaffRow name={r.title} sub={r.subtitle} avatar={r.title.trim().charAt(0)} avatarIdx={i} hot={r.can_decide && i === 0}
+              chips={<><Chip>{S.types[r.type] ?? r.type}</Chip>{r.urgent && <Chip tone="red">{X.urgent}</Chip>}{r.late && <Chip tone="yellow">{X.late}</Chip>}</>}
+              onOpen={() => setSelKey(keyOf(r))} label={`${S.open}: ${r.title}`} />
+          </div>
+        )) : null}
+      </StaffPanel>
     </div>
   )
 }

@@ -1,5 +1,8 @@
-// מסך אישור זכאות למרכזת (M3, #148 חלק 031): הבקשות שממתינות לזכאות במקצועות שלה.
-import { StaffEmpty, StaffHead, StatTiles } from '../components/StaffUI'
+// מסך בקשות השלמה למרכזת (M3, #148 חלק 031; STAFF-v6 מסך 03): פס שלבים ומלבן עם לשוניות, 8 בעמוד.
+// פתיחה של שורה מציגה את הפעולות שלה (אישור, דחייה עם נימוק, "תגשי אליי"). "טיפול מרוכז" מחזיר את אישור המסומנות.
+import { useState } from 'react'
+import { Chip, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged } from '../components/StaffUI'
+import { HDate } from '../components/HDate'
 import '../design-staff-makeups.css'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -11,19 +14,43 @@ const X = T.staffMakeups
 
 export default function Eligibility() {
   const { data, error, reload } = useApi<EligibilityRow[]>('/makeup-requests/eligibility')
-  const overdue = data?.filter((r) => r.overdue).length ?? 0
+  const [tab, setTab] = useState<'all' | 'overdue'>('all')
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [bulk, setBulk] = useState(false)
+  const rows = data ?? []
+  const overdue = rows.filter((r) => r.overdue)
+  const shown = tab === 'overdue' ? overdue : rows
+  const paged = usePaged(shown, STAFF_PAGE_SIZE, tab)
+  const open = rows.find((r) => r.id === openId) ?? null
   return (
-    <div>
-      <StaffHead title={T.makeups.eligTitle} sub={T.makeups.eligSub} />
-      {!data ? <Loading error={error} /> : !data.length ? <StaffEmpty title={T.makeups.eligEmpty} /> : (
+    <div className="sx-page">
+      <StaffHead title={T.makeups.eligTitle} sub={T.makeups.eligSub}>
+        {rows.length > 1 && <button type="button" className="st-btn" aria-pressed={bulk} onClick={() => { setBulk(!bulk); setOpenId(null) }}>{bulk ? X.bulkOff : X.bulkOn}</button>}
+      </StaffHead>
+      {!data ? <Loading error={error} /> : !rows.length ? <StaffEmpty title={T.makeups.eligEmpty} /> : (
         <>
-          <StatTiles tiles={[
-            { key: 'waiting', value: data.length, label: X.eligTiles.waiting, pct: 100, color: 'var(--d-blue)' },
-            { key: 'overdue', value: overdue, label: X.eligTiles.overdue, pct: overdue ? 100 : 0, color: 'var(--d-red)' },
+          <StaffPipeline label={X.eligPipeline} active="waiting" steps={[
+            { key: 'chose', label: X.eligStepChose, count: rows.filter((r) => r.slot).length },
+            { key: 'waiting', label: X.eligTiles.waiting, count: rows.length },
+            { key: 'overdue', label: X.eligTiles.overdue, count: overdue.length },
           ]} />
-          <section className="st-flush" aria-label={X.eligListLabel}>
-            <div className="t-wrap"><EligibilityTable rows={data} onDone={reload} /></div>
-          </section>
+          <StaffPanel label={X.eligListLabel} activeTab={tab} onTab={(k) => { setTab(k as 'all' | 'overdue'); setOpenId(null) }} pager={paged.pager}
+            tabs={[{ key: 'all', label: X.eligTiles.waiting, count: rows.length }, { key: 'overdue', label: X.eligTiles.overdue, count: overdue.length, hot: overdue.length > 0 }]}
+            empty={<div className="st-panel-empty">{T.makeups.eligEmpty}</div>}>
+            {paged.pageItems.length ? (bulk ? <div className="t-wrap"><EligibilityTable rows={paged.pageItems} onDone={reload} /></div> : paged.pageItems.map((r, i) => (
+              <div key={r.id} data-testid={`elig-row-${r.id}`}>
+                <StaffRow name={r.student} avatar={r.student.trim().charAt(0)} avatarIdx={i} hot={r.id === openId}
+                  sub={<>{r.event} · <HDate d={r.event_date} />{r.home_class ? ` · ${r.home_class}` : ''}</>}
+                  chips={<>{r.overdue && <Chip tone="red">{T.makeups.reminder}</Chip>}{(r.see_me) && <Chip tone="yellow">{T.makeups.seeMeTag}</Chip>}</>}
+                  onOpen={() => setOpenId(r.id === openId ? null : r.id)} label={`${X.eligOpen}: ${r.student}`} />
+              </div>
+            ))) : null}
+          </StaffPanel>
+          {open && !bulk && (
+            <section className="st-flush sx-detail-below" aria-label={`${X.eligOpen}: ${open.student}`}>
+              <div className="t-wrap"><EligibilityTable key={open.id} rows={[open]} onDone={() => { setOpenId(null); reload() }} /></div>
+            </section>
+          )}
         </>
       )}
       <MakeupPaymentStatus />

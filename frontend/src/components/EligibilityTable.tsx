@@ -59,7 +59,7 @@ export function EligibilityTable({ rows, onDone }: { rows: EligibilityRow[]; onD
   const allOn = left.length > 0 && left.every((r) => sel.includes(r.id))
   return (
     <div className="stack-sm">
-      <table className="t">
+      <table className="t st-elig">
         <thead>
           <tr>
             <th><input type="checkbox" aria-label={M.selectAll} checked={allOn} onChange={(e) => setSel(e.target.checked ? left.map((r) => r.id) : [])} /></th>

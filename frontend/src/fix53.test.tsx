@@ -69,6 +69,7 @@ describe('לחיצה כפולה (FIX53)', { timeout: 20000 }, () => {
   it('תפקיד-על: אישור במקום המרכזת', async () => {
     const s = stub([{ type: 'approval', id: 7, title: 'מבחן', subtitle: '', urgent: true, late: false, can_decide: true, coordinators: [], link: null }])
     wrap(<SuperRequests />)
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(T.staffSecretary.super.open) }))
     fireEvent.click(await screen.findByRole('button', { name: T.superRole.approve }))
     fireEvent.change(screen.getByLabelText(T.superRole.reason), { target: { value: 'דחוף' } })
     await doubleClick(T.superRole.confirmApprove, s)

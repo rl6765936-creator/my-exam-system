@@ -30,31 +30,40 @@ const DATA: TodayData = {
 const view = (data: TodayData) => render(<MemoryRouter><SecretaryTodayView data={data} /></MemoryRouter>)
 
 describe('מה מחכה לי היום', () => {
-  it('מציג שלושה חלקים, כל אחד עם מונה וקישור לרשימה המלאה', () => {
-    const { container } = view(DATA)
-    const sections = Array.from(container.querySelectorAll('[data-section]'))
-    expect(sections.map((s) => s.getAttribute('data-section'))).toEqual(['lists', 'makeup_days', 'overdue_requests'])
-    const first = within(sections[0] as HTMLElement)
-    expect(first.getByText('רשימות שמחכות להזנה')).toBeTruthy()
-    expect(sections[0].querySelector('.st-chip')?.textContent).toBe('2')
-    expect(sections[0].querySelector('a[data-all]')?.getAttribute('href')).toBe('/board')
-    expect(sections[2].querySelector('a[data-all]')?.getAttribute('href')).toBe('/approvals')
-  })
-
-  it('כל פריט מקשר ליעד שלו ומציג תגית', () => {
+  it('מציג שלושה כרטיסים ושלוש לשוניות עם מונה, וקישור לרשימה המלאה', () => {
     view(DATA)
-    expect(screen.getByText('להזין נוכחות: מבחן א').closest('a')?.getAttribute('href')).toBe('/events/1?tab=attendance')
-    expect(screen.getByText('יום השלמה 21.12').closest('a')?.getAttribute('href')).toBe('/slots/5')
-    expect(screen.getByText('נשלחה תזכורת')).toBeTruthy()
-    expect(screen.getByText('3 נבחנות')).toBeTruthy()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((x) => x.textContent)).toEqual(['רשימות שמחכות להזנה2', 'ימי השלמה קרובים1', 'בקשות שלא נענו בזמן1'])
+    expect(screen.getByTestId('hcard-lists').querySelector('a')?.getAttribute('href')).toBe('/board')
+    expect(screen.getByTestId('hcard-overdue_requests').querySelector('a')?.getAttribute('href')).toBe('/approvals')
   })
 
-  it('חלק בלי פריטים מוצג באפור עם 0', () => {
+  it('לשונית פעילה מציגה את הפריטים שלה עם תגית וכפתור פתיחה, ומחליפים בין לשוניות', () => {
+    view(DATA)
+    expect(screen.getByText('להזין נוכחות: מבחן א')).toBeTruthy()
+    expect(screen.getByText('נשלחה תזכורת')).toBeTruthy()
+    expect(screen.getAllByText('פתיחה').length).toBe(2)
+    fireEvent.click(screen.getByRole('tab', { name: /ימי השלמה קרובים/ }))
+    expect(screen.getByText('יום השלמה 21.12')).toBeTruthy()
+    expect(screen.getByText('3 נבחנות')).toBeTruthy()
+    expect(screen.getByText('חסר טופס')).toBeTruthy()
+    expect(screen.queryByText('להזין נוכחות: מבחן א')).toBeNull()
+  })
+
+  it('חלק בלי פריטים מציג 0 ולא תוכן', () => {
     const d = { ...DATA, sections: DATA.sections.map((s) => s.key === 'makeup_days' ? { ...s, count: 0, items: [] } : s) }
-    const { container } = view(d)
-    const sec = container.querySelector('[data-section="makeup_days"]')!
-    expect(sec.querySelector('.st-chip')?.textContent).toBe('0')
-    expect(sec.className).toContain('quiet')
+    view(d)
+    expect(screen.getByTestId('hcard-makeup_days').textContent).toContain('0')
+    fireEvent.click(screen.getByRole('tab', { name: /ימי השלמה קרובים/ }))
+    expect(screen.getByText(T.secretaryToday.nothing, { selector: '.st-panel-empty' })).toBeTruthy()
+  })
+
+  it('לא מציג יותר מ-8 פריטים בעמוד, ומעמד לעמוד הבא', () => {
+    const many = Array.from({ length: 11 }, (_, k) => item('attendance', k + 1, `משימה ${k + 1}`, `/events/${k + 1}`))
+    view({ total: 11, empty: false, sections: [{ key: 'lists', title: 'רשימות', link: '/board', count: 11, items: many }] })
+    expect(screen.getAllByText('פתיחה').length).toBe(8)
+    fireEvent.click(screen.getByRole('button', { name: 'עמוד 2' }))
+    expect(screen.getAllByText('פתיחה').length).toBe(3)
   })
 
   it('מסך ריק מציג "אין משימות להיום"', () => {
@@ -75,7 +84,7 @@ describe('מה מחכה לי היום: המרכזות שלי (U5, #412)', () => 
 
   it('מסמן פריט של מרכזת אחרת, ומציג את שם המרכזת', () => {
     const { container } = view(MIXED)
-    const lis = Array.from(container.querySelectorAll('li[data-mine]'))
+    const lis = Array.from(container.querySelectorAll('[data-mine]'))
     expect(lis.map((l) => l.getAttribute('data-mine'))).toEqual(['yes', 'no'])
     expect(within(lis[1] as HTMLElement).getByText(T.secretaryToday.notMine)).toBeTruthy()
     expect(within(lis[0] as HTMLElement).queryByText(T.secretaryToday.notMine)).toBeNull()

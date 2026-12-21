@@ -8,7 +8,7 @@ import { dateTime, long } from '../dates'
 import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
-import { Chip, StaffEmpty, StaffHead, StatTiles, type Tone } from '../components/StaffUI'
+import { Chip, STAFF_PAGE_SIZE, StaffEmpty, StaffHead, StaffPanel, StaffPipeline, StaffRow, usePaged, type Tone } from '../components/StaffUI'
 import '../design-staff-makeups.css'
 import { Field, Icon, Loading, Modal, ReasonBox, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
@@ -54,24 +54,20 @@ export function Slots() {
   const statuses: [Status, string][] = [['upcoming', S.filters.upcoming], ['past', S.filters.past], ['cancelled', S.filters.cancelled], ['all', S.filters.all]]
   const placed = data?.reduce((n, s) => n + (s.count || 0), 0) ?? 0
   const waiting = data?.reduce((n, s) => n + (s.pending || 0), 0) ?? 0
+  const paged = usePaged(data ?? [], STAFF_PAGE_SIZE, f.status)
   return (
     <div>
       <StaffHead title={S.title} sub={S.sub}>
         {has('secretary') && <button className="st-btn st-btn-primary" onClick={() => setCreating(true)}><Icon name="plus" /> {S.create}</button>}
       </StaffHead>
       {data && data.length > 0 && (
-        <StatTiles tiles={[
-          { key: 'count', value: data.length, label: X.slotsTiles.count, pct: 100, color: 'var(--d-blue)' },
-          { key: 'placed', value: placed, label: X.slotsTiles.placed, pct: placed ? 100 : 0, color: 'var(--st-dot-green)' },
-          { key: 'waiting', value: waiting, label: X.slotsTiles.waiting, pct: waiting ? 100 : 0, color: 'var(--d-yellow)' },
+        <StaffPipeline label={X.slotsPipeline} active="waiting" steps={[
+          { key: 'count', label: X.slotsTiles.count, count: data.length },
+          { key: 'placed', label: X.slotsTiles.placed, count: placed },
+          { key: 'waiting', label: X.slotsTiles.waiting, count: waiting },
         ]} />
       )}
       <div className="st-toolbar" role="group" aria-label={X.slotsFilters}>
-        <div className="st-filters">
-          {statuses.map(([v, l]) => (
-            <button key={v} type="button" className={'st-filter' + (f.status === v ? ' st-filter-on' : '')} aria-pressed={f.status === v} onClick={() => setF({ ...f, status: v })}>{l}</button>
-          ))}
-        </div>
         <select className="st-input" aria-label={S.filters.subject} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>
           <option value="">{S.filters.allSubjects}</option>
           {base.data?.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -79,27 +75,19 @@ export function Slots() {
         <label className="st-inline">{S.filters.from}<DateInput value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
         <label className="st-inline">{S.filters.to}<DateInput value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
       </div>
-      {!data ? <Loading error={error} /> : !data.length ? <StaffEmpty title={X.slotsEmptyTitle}>{X.slotsEmptyBody}</StaffEmpty> : (
-        <table className="st-table" aria-label={X.slotsList}>
-          <thead><tr><th>{X.slotsCols.date}</th><th>{X.slotsCols.time}</th><th>{X.slotsCols.content}</th><th>{X.slotsCols.status}</th><th>{X.slotsCols.placed}</th><th>{X.slotsCols.waiting}</th></tr></thead>
-          <tbody>
-            {data.map((s) => (
-              <tr key={s.id} className={'st-click' + (s.pending ? ' st-hot' : '') + (s.status === 'cancelled' ? ' dimmed' : '')} data-testid={`slot-row-${s.id}`} onClick={() => nav(`/slots/${s.id}`)}>
-                <td><Link to={`/slots/${s.id}`} className="st-link" onClick={(e) => e.stopPropagation()}><HDate d={s.date} long /></Link></td>
-                <td className="st-num">{s.time}</td>
-                <td>
-                  <div className="st-chips">
-                    {s.subjects.map((x: any) => <Chip key={'s' + x.id}>{x.name}</Chip>)}
-                    {s.events.map((x: any) => <Chip key={'e' + x.id} tone="gray">{x.title}</Chip>)}
-                  </div>
-                </td>
-                <td><Chip tone={statusTone(s.status)}>{s.status_label}</Chip></td>
-                <td className="st-num">{s.count}</td>
-                <td className="st-num">{s.pending || <span className="faint">0</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={X.slotsList} activeTab={f.status} onTab={(k) => setF({ ...f, status: k as Status })} pager={paged.pager}
+          tabs={statuses.map(([v, l]) => ({ key: v, label: l, count: f.status === v ? data.length : undefined }))}
+          empty={<div className="st-panel-empty"><b>{X.slotsEmptyTitle}</b><div>{X.slotsEmptyBody}</div></div>}>
+          {paged.pageItems.length ? paged.pageItems.map((s, i) => (
+            <div key={s.id} data-testid={`slot-row-${s.id}`} className={s.status === 'cancelled' ? 'dimmed' : undefined}>
+              <StaffRow name={<><HDate d={s.date} long /> <span className="st-num">{s.time}</span></>} avatar={s.count ?? 0} avatarIdx={i} hot={!!s.pending}
+                sub={[...s.subjects.map((x: any) => x.name), ...s.events.map((x: any) => x.title)].join(' · ') || undefined}
+                chips={<><Chip tone={statusTone(s.status)}>{s.status_label}</Chip>{!!s.pending && <Chip tone="yellow">{X.slotsCols.waiting}: {s.pending}</Chip>}</>}
+                onOpen={() => nav(`/slots/${s.id}`)} label={`${X.slotOpen}: ${s.date}`} />
+            </div>
+          )) : null}
+        </StaffPanel>
       )}
       {creating && <SessionForm onClose={(saved) => { setCreating(false); if (saved) reload() }} />}
     </div>
