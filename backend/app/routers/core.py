@@ -26,6 +26,7 @@ from ..services import bus
 from ..services.groups import STUDENT_DISPLAY, GroupNames, group_students
 from ..services.history import changed_fields, record
 from ..services.lifecycle import membership_impact
+from ..services.student_passwords import give_temp_password  # אותו מנגנון גם ליצירה לכיתות שלמות (U13)
 from ..services.notify import notify, users_with
 from ..services.input_rules import (
     FirstName, FullName, GraduationYear, LastName, StudentEmail, StudentPhone, UserEmail, UserPerms, UserPhone,
@@ -464,16 +465,7 @@ def reset_student_password(sid: int, user: User = Depends(require_roles(Role.sec
         raise HTTPException(404, "לא נמצא")
     if s.status != StudentStatus.active:
         bad("בוגרת לא נכנסת למערכת, ולכן אין לה סיסמה")
-    temp = auth_security.temp_password()
-    u = db.query(User).filter(User.student_id == s.id).first()
-    if u is None:
-        u = User(username=f"student-{s.national_id}", full_name=s.full_name, password_hash="",
-                 roles=[Role.student.value], student_id=s.id)
-        db.add(u)
-        db.flush()
-        record(db, "user", u.id, "יצירת חשבון", actor=user, new={"roles": u.roles})
-    auth_security.set_password(u, temp, temporary=True)
-    record(db, "user", u.id, "איפוס סיסמה", actor=user)
+    temp = give_temp_password(db, s, user)
     db.commit()
     return {"ok": True, "temp_password": temp, "login": s.national_id}
 

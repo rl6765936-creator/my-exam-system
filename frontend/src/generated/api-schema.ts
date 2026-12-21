@@ -2814,6 +2814,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/student-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Passwords
+         * @description יצירת סיסמאות זמניות לכל התלמידות שנבחרו. מחזירה את הפתקים להדפסה – פעם אחת בלבד.
+         */
+        post: operations["create_passwords_api_student_passwords_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/student-passwords/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Password Classes
+         * @description כיתות האם לבחירה, עם מספר התלמידות ומספר החשבונות הפעילים בכל כיתה.
+         */
+        get: operations["password_classes_api_student_passwords_classes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/student-passwords/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Passwords
+         * @description כמה סיסמאות ייווצרו, וכמה מהן יחליפו סיסמה קיימת. לא משנה כלום.
+         */
+        post: operations["preview_passwords_api_student_passwords_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/students": {
         parameters: {
             query?: never;
@@ -3432,6 +3492,18 @@ export interface components {
              */
             result: "passed" | "failed" | "no_show";
         };
+        /** CreateIn */
+        CreateIn: {
+            /** Expected Count */
+            expected_count: number;
+            /** Home Class Ids */
+            home_class_ids?: number[];
+            /**
+             * Only Without Account
+             * @default false
+             */
+            only_without_account: boolean;
+        };
         /** DateIn */
         DateIn: {
             /**
@@ -4003,6 +4075,16 @@ export interface components {
              * @default []
              */
             secretary_ids: number[];
+        };
+        /** SelectionIn */
+        SelectionIn: {
+            /** Home Class Ids */
+            home_class_ids?: number[];
+            /**
+             * Only Without Account
+             * @default false
+             */
+            only_without_account: boolean;
         };
         /** SessionChangeIn */
         SessionChangeIn: {
@@ -9412,6 +9494,101 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SettingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    create_passwords_api_student_passwords_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    password_classes_api_student_passwords_classes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preview_passwords_api_student_passwords_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
             };
         };
         responses: {

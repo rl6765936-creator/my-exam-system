@@ -1049,6 +1049,31 @@
         "title": "CorrectIn",
         "type": "object"
       },
+      "CreateIn": {
+        "properties": {
+          "expected_count": {
+            "title": "Expected Count",
+            "type": "integer"
+          },
+          "home_class_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Home Class Ids",
+            "type": "array"
+          },
+          "only_without_account": {
+            "default": false,
+            "title": "Only Without Account",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_count"
+        ],
+        "title": "CreateIn",
+        "type": "object"
+      },
       "DateIn": {
         "properties": {
           "confirm_friday": {
@@ -2545,6 +2570,24 @@
           }
         },
         "title": "SecretariesIn",
+        "type": "object"
+      },
+      "SelectionIn": {
+        "properties": {
+          "home_class_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Home Class Ids",
+            "type": "array"
+          },
+          "only_without_account": {
+            "default": false,
+            "title": "Only Without Account",
+            "type": "boolean"
+          }
+        },
+        "title": "SelectionIn",
         "type": "object"
       },
       "SessionChangeIn": {
@@ -10819,6 +10862,122 @@
           }
         ],
         "summary": "Settings Update"
+      }
+    },
+    "/api/student-passwords": {
+      "post": {
+        "description": "יצירת סיסמאות זמניות לכל התלמידות שנבחרו. מחזירה את הפתקים להדפסה – פעם אחת בלבד.",
+        "operationId": "create_passwords_api_student_passwords_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Passwords"
+      }
+    },
+    "/api/student-passwords/classes": {
+      "get": {
+        "description": "כיתות האם לבחירה, עם מספר התלמידות ומספר החשבונות הפעילים בכל כיתה.",
+        "operationId": "password_classes_api_student_passwords_classes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Password Classes"
+      }
+    },
+    "/api/student-passwords/preview": {
+      "post": {
+        "description": "כמה סיסמאות ייווצרו, וכמה מהן יחליפו סיסמה קיימת. לא משנה כלום.",
+        "operationId": "preview_passwords_api_student_passwords_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Passwords"
       }
     },
     "/api/students": {
