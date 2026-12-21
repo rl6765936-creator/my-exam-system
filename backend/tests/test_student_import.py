@@ -244,23 +244,22 @@ def test_permissions_like_manual_student_add(client, as_, db, who):
         assert _commit(client, as_(SEC if who != SEC else SUPER), r.json()["import_id"]).status_code == 403
 
 
-def test_class_picked_by_graduation_year_when_names_repeat(client, as_, db, monkeypatch):
-    """שתי כיתות באותו שם (#452): בלי "שנת סיום" – שגיאה ולא הראשונה; עם שנה – הכיתה של השנה."""
-    from app.services import student_import as si
-
-    class Fake:
-        def __init__(self, id_, name, year):
-            self.id, self.name, self.graduation_year = id_, name, year
-
-    real = db.query(HomeClass).filter(HomeClass.name == CLASS1).one()
-    twins = [Fake(real.id, CLASS1, 2027), Fake(-1, CLASS1, 2028)]
-    monkeypatch.setattr(si, "_by_key", lambda rows: {name_key(CLASS1): list(twins)})
-    monkeypatch.setattr(si.HomeClass, "graduation_year", 0, raising=False)
-    head = ["ת\"ז", "שם פרטי", "שם משפחה", "כיתת אם", "שנת סיום"]
-    p = _preview(client, as_(SEC), [head, [_nid(70), "א", "ב", CLASS1, ""], [_nid(71), "א", "ב", CLASS1, "2027"],
-                                    [_nid(72), "א", "ב", CLASS1, "2030"], [_nid(73), "א", "ב", CLASS1, "abc"]]).json()
-    reasons = {x["line"]: x["reason"] for x in p["errors"]}
-    assert "ציינו גם שנת סיום" in reasons[2]
-    assert [x["line"] for x in p["ok"]] == [3] and p["ok"][0]["data"]["home_class_id"] == real.id
-    assert "עם שנת סיום 2030" in reasons[4]
-    assert "אינה תקינה" in reasons[5]
+def test_class_picked_by_graduation_year_when_names_repeat(client, as_, db):
+    """שתי כיתות באותו שם בשנים שונות (#452): בלי "שנת סיום" – שגיאה ולא הראשונה; עם שנה – הכיתה של השנה."""
+    name = "כיתת בדיקה כפולה U12"
+    a, b = HomeClass(name=name, graduation_year=2027), HomeClass(name=name, graduation_year=2028)
+    db.add_all([a, b])
+    db.commit()
+    try:
+        head = ["ת\"ז", "שם פרטי", "שם משפחה", "כיתת אם", "שנת סיום"]
+        p = _preview(client, as_(SEC), [head, [_nid(70), "א", "ב", name, ""], [_nid(71), "א", "ב", name, "2028"],
+                                        [_nid(72), "א", "ב", name, "2030"], [_nid(73), "א", "ב", name, "abc"]]).json()
+        reasons = {x["line"]: x["reason"] for x in p["errors"]}
+        assert "ציינו גם שנת סיום" in reasons[2]
+        assert [x["line"] for x in p["ok"]] == [3] and p["ok"][0]["data"]["home_class_id"] == b.id
+        assert "עם שנת סיום 2030" in reasons[4]
+        assert "אינה תקינה" in reasons[5]
+    finally:
+        db.delete(a)
+        db.delete(b)
+        db.commit()

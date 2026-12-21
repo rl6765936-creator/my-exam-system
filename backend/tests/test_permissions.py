@@ -24,6 +24,8 @@ MATRIX = [
     ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
     # R2 (#241): מה שהמזכירה רשאית לאשר בשם מרכזת. תפקיד-על לבדו (leah) אינו מזכירה
     ("/api/makeup-requests/on-behalf", {SEC, SUPER}),
+    # U9 (#448): POST /api/postpone/bulk-decide, POST /api/duties/bulk-assign ו-partial ב-POST /api/makeup-requests/eligibility
+    # נבדקות לכל תפקיד ב-test_bulk_actions.py
     # R2 (#241): POST /api/postpone/{id}/decide, POST /api/makeup-requests/eligibility, POST .../changes/{id}/decide
     # ו-POST /api/me/coordinator-settings/onboarding נבדקות לכל תפקיד ב-test_secretary_on_behalf.py
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
@@ -40,6 +42,8 @@ MATRIX = [
     # FIX7: GET /api/makeup-requests/duties/{id}/slots ו-POST .../request (מזכירות בשם תלמידה) צריכות חובה קיימת;
     # נבדקות לכל תפקיד ב-test_makeup_requests.py (test_on_behalf_request_roles)
     ("/api/graduates", {SEC, SUPER}),
+    # U11 (#452): ניהול כיתות אם – מזכירות ותפקיד-על. POST/PUT/DELETE לכל תפקיד ב-test_home_classes.py
+    ("/api/home-classes", {SEC, SUPER, MGMT}),
     ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
     ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
@@ -78,6 +82,8 @@ MATRIX = [
     # מועדי השלמה (M2): צפייה לכל הצוות, הבורר רק למזכירות. הכתיבה לכל תפקיד – tests/test_makeup_sessions.py
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
+    # U8 (#447): POST/GET /api/makeup-sessions/{id}/day-print צריכות מועד; נבדקות לכל תפקיד ב-test_makeup_day_print.py
+    # (test_day_print_permissions: מזכירה, תפקיד-על גם לבדו ומרכזות – 200; תלמידה – 403; בלי התחברות – 401)
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
     # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),

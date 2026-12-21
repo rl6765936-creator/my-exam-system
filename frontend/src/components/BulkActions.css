@@ -1,0 +1,14 @@
+/* פס הפעולות ותיבות הבחירה (U9, #448). הצבעים מ-styles.css; פינות חדות, מסגרת דיו 2px וצל קשה */
+.bulk-bar {
+  position: sticky; bottom: 12px; z-index: 15;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 10px 0; padding: 8px 12px;
+  background: var(--marker-soft); border: 2px solid var(--ink); box-shadow: var(--shadow);
+}
+.bulk-count { margin-inline-end: 4px; }
+.bulk-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.bulk-check { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
+.bulk-summary-line { font-weight: 600; font-size: 1.1em; }
+.bulk-failed { margin: 0; padding-inline-start: 18px; }
+.bulk-failed li { margin: 2px 0; }
+@media print { .bulk-bar, .bulk-check { display: none; } }
