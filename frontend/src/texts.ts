@@ -781,7 +781,7 @@ export const T = {
     minutes: (n: number) => `${n} דקות`,
     partialClass: 'לחלק מהכיתה',
     moved: 'הוזז',
-    weekTitle: (from: string, to: string) => `שבוע ${from}–${to}`,
+    week: 'שבוע',
     prev: 'הקודם',
     today: 'היום',
     next: 'הבא',

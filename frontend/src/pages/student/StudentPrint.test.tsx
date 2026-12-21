@@ -34,15 +34,15 @@ describe('כותרת הדפסה', () => {
     expect(t).toContain('אסתי כהן')
     expect(t).toContain('כיתה 1')
     expect(t).toContain('חינוך מיוחד, אנגלית')
-    expect(t).toContain('10.1–16.1')
-    expect(t).toContain('הודפס ב-14.1.2027')
+    expect(t).toContain('ב׳–ח׳ שבט 10.1–16.1')
+    expect(t).toContain('הודפס ב-ו׳ שבט תשפ״ז (14.1.27)')
   })
 
   it('בחודש התקופה היא החודש, ובלשונית – שם הלשונית', () => {
     renderCal('month')
     fireEvent.click(screen.getByRole('tab', { name: 'כיתה 1' }))
     const t = screen.getByTestId('print-header').textContent!
-    expect(t).toContain('ינואר 2027')
+    expect(t).toContain('טבת–שבט תשפ״ז ינואר 2027')
     expect(t).toContain('כיתה 1')
   })
 
