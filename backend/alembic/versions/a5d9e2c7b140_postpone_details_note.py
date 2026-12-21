@@ -1,4 +1,4 @@
-"""postpone_requests.details (JSONB) ו-note: פרטים לפי עילה והערה למרכזת (V5, החלטה 1591)
+"""postpone_requests.details (JSONB) ו-note: פרטים לפי עילה והערה למרכזת (V5, החלטה 1592)
 
 Revision ID: a5d9e2c7b140
 Revises: f629b6dd7304
