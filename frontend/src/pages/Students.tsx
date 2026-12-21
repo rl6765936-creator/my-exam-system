@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { post, put } from '../api'
 import { useApi } from '../hooks'
 import { Field, Loading, Modal, useAct } from '../ui'
-import { Chip, DefList, StaffEmpty } from '../components/StaffUI'
+import { Chip, DefList, StaffEmpty, StaffHead, StaffPanel, StaffRow, usePaged } from '../components/StaffUI'
 import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
@@ -10,9 +10,9 @@ import { OpenRequestModal } from '../components/OpenRequestModal'
 
 export default function Students() {
   const [q, setQ] = useState('')
-  const [hc, setHc] = useState('')
+  const [tab, setTab] = useState('all')
   const base = useApi<any>('/basedata')
-  const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}${hc ? `&home_class_id=${hc}` : ''}`)
+  const { data, error, reload } = useApi<any[]>(`/students?q=${encodeURIComponent(q)}`)
   const [edit, setEdit] = useState<any>(null)
   const [selId, setSelId] = useState<number | null>(null)
   const [onBehalf, setOnBehalf] = useState<{ id: number; name: string } | null>(null)
@@ -25,43 +25,42 @@ export default function Students() {
     const r = await act(() => post<{ temp_password: string; login: string }>(`/students/${s.id}/reset-password`))
     if (r) setTemp({ name: s.full_name, password: r.temp_password, login: r.login })
   }
-  const sel = data?.find((s) => s.id === selId) ?? data?.[0] ?? null
+  const all = data ?? []
+  const classNames: string[] = []
+  for (const c of base.data?.home_classes ?? []) if (all.some((s) => s.home_class === c.name && s.status !== 'graduate')) classNames.push(c.name)
+  for (const s of all) if (s.home_class && s.status !== 'graduate' && !classNames.includes(s.home_class)) classNames.push(s.home_class)
+  const grads = all.filter((s) => s.status === 'graduate')
+  const shown = tab === 'all' ? all : tab === 'grad' ? grads : all.filter((s) => s.status !== 'graduate' && `c:${s.home_class}` === tab)
+  const { pageItems, pager } = usePaged(shown, undefined, tab + q)
+  const sel = all.find((s) => s.id === selId) ?? null
   return (
-    <div className="st-split sx-split">
-      <section className="st-list" aria-label={X.listLabel}>
-        <div className="st-list-head">
-          <h1>{T.students.title}</h1>
-          <p className="st-sub">{T.students.sub}</p>
-          <button type="button" className="st-btn st-btn-primary sx-new" onClick={() => setEdit({})}>{T.students.newStudent}</button>
-        </div>
-        <div className="sx-search">
-          <input type="search" className="st-input" aria-label={T.students.search} placeholder={T.students.search} value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="st-input" aria-label={T.students.homeClass} value={hc} onChange={(e) => setHc(e.target.value)}>
-            <option value="">{T.students.allClasses}</option>
-            {base.data?.home_classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </div>
-        {!data ? <Loading error={error} /> : !data.length ? null : (
-          <ul className="st-items">
-            {data.map((s) => (
-              <li key={s.id}>
-                <button type="button" className={'st-item' + (sel?.id === s.id ? ' st-item-on' : '')} aria-current={sel?.id === s.id ? 'true' : undefined} data-testid={`stu-item-${s.id}`} onClick={() => setSelId(s.id)}>
-                  <span>
-                    <span className="st-item-name">{s.full_name}</span>
-                    <span className="st-item-sub">{s.home_class || X.noClass} · <span className="sx-id">{maskNationalId(s.national_id)}</span></span>
-                    {s.status === 'graduate' && <span className="st-item-chips"><Chip tone="yellow">{T.students.graduate}</Chip></span>}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="st-list-foot">{data ? `${data.length} ${T.students.count}` : ''}</p>
-      </section>
-      <section className="st-detail" aria-live="polite">
-        {sel ? (
-          <>
-            <h2 className="st-detail-title">{sel.full_name}</h2>
+    <div>
+      <StaffHead title={T.students.title} sub={X.searchSub}>
+        <button type="button" className="st-btn st-btn-yellow" onClick={() => setEdit({})}>{T.students.newStudent}</button>
+      </StaffHead>
+      <div className="sx-searchbar">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+        <input type="search" aria-label={T.students.search} placeholder={X.searchPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {!data ? <Loading error={error} /> : (
+        <StaffPanel label={X.listLabel} activeTab={tab} onTab={setTab} pager={pager}
+          tabs={[
+            { key: 'all', label: X.tabAll, count: all.length },
+            ...classNames.map((c) => ({ key: `c:${c}`, label: c, count: all.filter((s) => s.status !== 'graduate' && s.home_class === c).length })),
+            { key: 'grad', label: X.tabGraduates, count: grads.length },
+          ]}
+          empty={<StaffEmpty title={T.students.empty} />}>
+          {pageItems.length ? pageItems.map((s, i) => (
+            <StaffRow key={s.id} name={s.full_name} avatar={s.full_name.trim().charAt(0)} avatarIdx={i}
+              sub={[s.home_class || X.noClass, s.specializations.length ? s.specializations.map((x: any) => x.name).join(', ') : X.noSpecs].join(' · ')}
+              chips={s.status === 'graduate' ? <Chip tone="yellow">{T.students.graduate}</Chip> : undefined}
+              action={<button type="button" className="st-btn st-btn-sm" data-testid={`stu-item-${s.id}`} aria-label={`${X.details}: ${s.full_name}`} onClick={() => setSelId(s.id)}>{X.details}</button>} />
+          )) : undefined}
+        </StaffPanel>
+      )}
+      {sel && (
+        <Modal title={sel.full_name} onClose={() => setSelId(null)}>
+          <div className="stack" aria-live="polite">
             <div className="st-detail-sub">{sel.status === 'graduate' ? T.students.graduate : X.active}</div>
             <DefList rows={[
               [T.students.colId, <span className="sx-id">{maskNationalId(sel.national_id)}</span>],
@@ -70,16 +69,15 @@ export default function Students() {
               [T.students.colPhone, sel.phone ? <span className="st-num" dir="ltr">{sel.phone}</span> : null],
               [T.students.email, sel.email ? <span dir="ltr">{sel.email}</span> : null],
               [T.students.graduationYear, sel.graduation_year ? <span className="st-num">{sel.graduation_year}</span> : null],
-              [T.students.colState, sel.status === 'graduate' ? <Chip tone="yellow">{T.students.graduate}</Chip> : null],
             ]} />
             <div className="st-actions">
-              <button type="button" className="st-btn st-btn-primary" onClick={() => setEdit(sel)}>{T.students.edit}</button>
+              <button type="button" className="st-btn st-btn-primary" onClick={() => { setEdit(sel); setSelId(null) }}>{T.students.edit}</button>
               {sel.status !== 'graduate' && <button type="button" className="st-btn" onClick={() => resetPassword(sel)}>{T.auth.resetStudent}</button>}
-              <button type="button" className="st-btn" onClick={() => setOnBehalf({ id: sel.id, name: sel.full_name })}>{T.makeups.onBehalf}</button>
+              <button type="button" className="st-btn" onClick={() => { setOnBehalf({ id: sel.id, name: sel.full_name }); setSelId(null) }}>{T.makeups.onBehalf}</button>
             </div>
-          </>
-        ) : data ? <StaffEmpty title={data.length ? X.pickOne : T.students.empty}>{data.length ? X.pickOneBody : null}</StaffEmpty> : null}
-      </section>
+          </div>
+        </Modal>
+      )}
       {temp && (
         <Modal title={T.auth.resetStudentTitle(temp.name)} onClose={() => setTemp(null)}>
           <div className="stack">
