@@ -1,0 +1,161 @@
+/* ==========================================================================
+   design.css - יסודות העיצוב של אזור התלמידה ("מחברת בית ספר")
+   נגזר מהדמויות ב"כיווני עיצוב למערכת המבחנים". כל הערכים מדויקים כמו ב-HTML של הדמויות.
+
+   README
+   ------
+   * הכיתה student-ui על עטיפת ה-Shell של התלמידה (App.tsx) מגדירה גופן, צבע טקסט ורקע.
+     רכיבי d-* עובדים בכל מקום, גם בלי student-ui. אזור הצוות לא נוגע בקובץ הזה.
+   * משתנים (על :root): --d-ink (דיו כחול כהה, טקסט וכפתור), --d-blue (הדגשה, קישור, פוקוס),
+     --d-yellow / --d-yellow-hover (מרקר), --d-red (שולי המחברת, תגית "הוזז", מונה),
+     --d-green / --d-purple (סוגי אירוע), --d-error, --d-paper (נייר), --d-grid (קווי משבצות),
+     --d-bg (רקע מסביב לנייר), --d-line (מסגרת עדינה), --d-line-strong (מסגרת שדות וכפתורים),
+     --d-text-2 (#3A4560 טקסט משני), --d-text-3 (#4A5672 טקסט עמום), --d-muted (#7A849A),
+     --d-note (#FFF6D1 פתק צהוב), --d-hover (#E4E1D8 ריחוף בתפריט), --d-hover-2 (#EEF2F8 ריחוף ghost),
+     --d-white. גופנים: --d-font (Heebo), --d-serif (Frank Ruhl Libre). רדיוסים: --d-r-sm 3px,
+     --d-r-tag 4px, --d-r-ev 5px, --d-r 6px (ברירת מחדל), --d-r-pill 10px. מידות: --d-touch 44px,
+     --d-nav-h 48px, --d-field-h 46px, --d-grid-size 28px, --d-side-w 240px.
+   * רכיבים:
+       d-paper          רקע נייר משובץ (28px)
+       d-margin-line    קו שוליים אדום, מוחלט, right:58px (בתוך אלמנט position:relative; ב-d-main כבר קיים)
+       d-btn            כפתור ראשי (כחול כהה); d-btn-yellow מרקר; d-btn-ghost לבן עם מסגרת
+       d-link           כפתור-קישור
+       d-nav / d-nav-on פריט תפריט צד / פעיל (פס כחול בצד ימין); d-badge מונה אדום בפריט
+       d-chip / d-chip-on  בורר (צ׳יפ) / נבחר (צהוב)
+       d-field          שדה קלט 46px
+       d-ev             אירוע בתוך יום בלוח; צבעים: d-ev-exam / -guard / -meeting / -makeup / -soft
+       d-tag            תגית קטנה; גווני d-tag-blue/-ink/-yellow/-red/-green/-purple/-white
+       d-card           כרטיס לבן עם מסגרת; d-note פתק צהוב
+       d-h1 / d-h2      כותרת סריף גדולה (36px) / כותרת משנה (18px); d-mark מרקר צהוב מאחורי טקסט
+       d-shell, d-side, d-brand, d-sidenav, d-user, d-main, d-topbar  מבנה מעטפת התלמידה (App.tsx Shell)
+   * כל אלמנט אינטראקטיבי: min-height 44px (מחוץ ל-d-tag/d-ev), ריחוף כמו בדמות, ו-:focus-visible עם
+     outline 2px כחול ו-offset 2px.
+   ========================================================================== */
+
+/* ---------- גופנים (מקומיים, בלי אינטרנט; רק עברית + לטינית; רישיון OFL ב-assets/fonts/LICENSES.txt) ---------- */
+@font-face { font-family: 'Frank Ruhl Libre'; font-style: normal; font-weight: 500 700; font-display: swap;
+  src: url('./assets/fonts/frank-ruhl-libre-hebrew.woff2') format('woff2');
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+@font-face { font-family: 'Frank Ruhl Libre'; font-style: normal; font-weight: 500 700; font-display: swap;
+  src: url('./assets/fonts/frank-ruhl-libre-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Heebo'; font-style: normal; font-weight: 300 700; font-display: swap;
+  src: url('./assets/fonts/heebo-hebrew.woff2') format('woff2');
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+@font-face { font-family: 'Heebo'; font-style: normal; font-weight: 300 700; font-display: swap;
+  src: url('./assets/fonts/heebo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  --d-ink: #1E2A44;
+  --d-blue: #2B5FD9;
+  --d-yellow: #FFCC1A;
+  --d-yellow-hover: #F2B900;
+  --d-red: #E0432F;
+  --d-error: #D63A24;
+  --d-green: #1F9D55;
+  --d-purple: #7A3FC4;
+  --d-gray-ev: #8A93A6;
+  --d-paper: #FBFAF6;
+  --d-grid: #E9EEF4;
+  --d-bg: #EEEBE3;
+  --d-bg-2: #ECE9E1;
+  --d-white: #FFFFFF;
+  --d-line: #DDD8CC;
+  --d-line-strong: #B9C4D3;
+  --d-text-2: #3A4560;
+  --d-text-3: #4A5672;
+  --d-muted: #7A849A;
+  --d-muted-2: #9AA2B3;
+  --d-note: #FFF6D1;
+  --d-hover: #E4E1D8;
+  --d-hover-2: #EEF2F8;
+
+  --d-font: 'Heebo', Arial, sans-serif;
+  --d-serif: 'Frank Ruhl Libre', serif;
+
+  --d-r-sm: 3px;
+  --d-r-tag: 4px;
+  --d-r-ev: 5px;
+  --d-r: 6px;
+  --d-r-pill: 10px;
+
+  --d-touch: 44px;
+  --d-nav-h: 48px;
+  --d-field-h: 46px;
+  --d-grid-size: 28px;
+  --d-side-w: 240px;
+  --d-margin-x: 58px;
+  --d-shadow-nav-on: inset -4px 0 0 var(--d-blue);
+}
+
+/* ---------- רכיבים משותפים ---------- */
+.d-paper { background-color: var(--d-paper); background-image: linear-gradient(var(--d-grid) 1px, transparent 1px), linear-gradient(90deg, var(--d-grid) 1px, transparent 1px); background-size: var(--d-grid-size) var(--d-grid-size); }
+.d-margin-line { position: absolute; top: 0; bottom: 0; right: var(--d-margin-x); width: 2px; background: var(--d-red); pointer-events: none; }
+
+.d-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; background: var(--d-ink); color: var(--d-paper); border: 0; min-height: var(--d-touch); padding: 0 20px; border-radius: var(--d-r); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-decoration: none; }
+.d-btn:hover { background: var(--d-blue); color: var(--d-paper); }
+.d-btn-yellow { background: var(--d-yellow); color: var(--d-ink); }
+.d-btn-yellow:hover { background: var(--d-yellow-hover); color: var(--d-ink); }
+.d-btn-ghost { background: var(--d-white); color: var(--d-ink); border: 1px solid var(--d-line-strong); }
+.d-btn-ghost:hover { background: var(--d-hover-2); color: var(--d-ink); }
+.d-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+.d-link { display: inline-flex; align-items: center; background: none; border: 0; padding: 0; min-height: var(--d-touch); font: inherit; font-size: 14px; color: var(--d-blue); text-decoration: underline; cursor: pointer; }
+
+.d-nav { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 12px; min-height: var(--d-nav-h); padding: 0 16px; border: 0; border-radius: var(--d-r); background: transparent; font: inherit; font-size: 16px; color: var(--d-text-2); text-align: right; text-decoration: none; cursor: pointer; }
+.d-nav:hover { background: var(--d-hover); color: var(--d-text-2); }
+.d-nav-on, .d-nav.active { background: var(--d-paper); color: var(--d-ink); font-weight: 500; box-shadow: var(--d-shadow-nav-on); }
+.d-nav-on:hover, .d-nav.active:hover { background: var(--d-paper); color: var(--d-ink); }
+.d-badge { margin-right: auto; font-size: 12px; background: var(--d-red); color: var(--d-white); border-radius: var(--d-r-pill); padding: 0 7px; }
+
+.d-chip { min-height: 42px; padding: 0 16px; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); font: inherit; font-size: 15px; color: var(--d-ink); cursor: pointer; text-align: right; }
+.d-chip:hover { border-color: var(--d-blue); }
+.d-chip-on { border: 1.5px solid var(--d-ink); background: var(--d-yellow); }
+.d-chip-on:hover { border-color: var(--d-ink); }
+
+.d-field { height: var(--d-field-h); box-sizing: border-box; padding: 0 14px; border: 1px solid var(--d-line-strong); border-radius: var(--d-r); background: var(--d-white); font: inherit; font-size: 16px; color: var(--d-ink); }
+textarea.d-field { height: auto; min-height: var(--d-field-h); padding: 10px 14px; }
+
+.d-ev { width: 100%; box-sizing: border-box; text-align: right; border: 0; border-radius: var(--d-r-ev); padding: 7px 9px; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.d-ev:hover { filter: brightness(1.08); }
+.d-ev-exam { background: var(--d-blue); color: var(--d-white); }
+.d-ev-guard { background: var(--d-ink); color: var(--d-white); }
+.d-ev-meeting { background: var(--d-purple); color: var(--d-white); }
+.d-ev-makeup { background: var(--d-green); color: var(--d-white); }
+.d-ev-soft { background: transparent; border: 1px dashed var(--d-muted); color: var(--d-text-2); font-size: 13px; }
+
+.d-tag { display: inline-block; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: var(--d-r-tag); }
+.d-tag-blue { background: var(--d-blue); color: var(--d-white); }
+.d-tag-ink { background: var(--d-ink); color: var(--d-white); }
+.d-tag-yellow { background: var(--d-yellow); color: var(--d-ink); }
+.d-tag-red { background: var(--d-red); color: var(--d-white); }
+.d-tag-green { background: var(--d-green); color: var(--d-white); }
+.d-tag-purple { background: var(--d-purple); color: var(--d-white); }
+.d-tag-white { background: var(--d-white); color: var(--d-text-3); }
+
+.d-card { background: var(--d-white); border: 1px solid var(--d-line); border-radius: var(--d-r); padding: 12px 16px; }
+.d-note { background: var(--d-note); border-radius: var(--d-r); padding: 10px 12px; font-size: 14px; line-height: 1.6; color: var(--d-text-2); }
+.d-h1 { margin: 0; font-family: var(--d-serif); font-size: 36px; font-weight: 700; color: var(--d-ink); }
+.d-h2 { margin: 0 0 8px; font-size: 18px; font-weight: 700; color: var(--d-ink); }
+.d-mark { background: linear-gradient(transparent 55%, var(--d-yellow) 55%); padding: 0 6px; }
+
+.d-btn:focus-visible, .d-chip:focus-visible, .d-nav:focus-visible, .d-ev:focus-visible, .d-link:focus-visible, .d-field:focus { outline: 2px solid var(--d-blue); outline-offset: 2px; }
+
+/* ---------- מעטפת התלמידה ---------- */
+.student-ui { font-family: var(--d-font); color: var(--d-ink); background: var(--d-bg); }
+.student-ui h1, .student-ui h2, .student-ui h3, .student-ui h4 { font-family: inherit; color: inherit; }
+.student-ui a { color: var(--d-blue); }
+.d-shell { display: flex; min-height: 100vh; box-sizing: border-box; }
+.d-side { width: var(--d-side-w); flex: none; box-sizing: border-box; padding: 32px 18px 24px; display: flex; flex-direction: column; gap: 4px; }
+.d-brand { padding: 0 16px 26px; }
+.d-brand b { display: block; font-family: var(--d-serif); font-size: 26px; font-weight: 700; color: var(--d-ink); }
+.d-brand span { display: block; font-size: 14px; color: var(--d-text-3); }
+.d-sidenav { display: flex; flex-direction: column; gap: 4px; }
+.d-user { margin-top: auto; padding: 16px; border-top: 1px solid var(--d-line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.d-user-name { font-size: 15px; font-weight: 500; }
+.d-user-sub { font-size: 13px; color: var(--d-text-3); }
+.d-main { flex: 1; min-width: 0; position: relative; margin: 18px 0 18px 18px; border: 1px solid var(--d-line); border-radius: var(--d-r); box-sizing: border-box; padding: 28px 88px 24px 32px; }
+.d-main:focus, .d-main:focus-visible { outline: none; }
+.d-topbar { position: absolute; top: 12px; left: 16px; z-index: 5; }
+.d-topbar .bell .btn { min-height: var(--d-touch); }

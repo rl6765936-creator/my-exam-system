@@ -174,6 +174,39 @@ export function Shell({ children }: { children: ReactNode }) {
     </NavLink>
   )
 
+  if (isStudent) {
+    return (
+      <div className="student-ui d-shell">
+        <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
+        <aside className="d-side no-print">
+          <div className="d-brand">
+            <b>{T.app.brand}</b>
+            <span>{T.app.studentTagline}</span>
+          </div>
+          <nav className="d-sidenav" aria-label={T.app.mainNav}>
+            {STUDENT_NAV.map((n) => (
+              <NavLink key={n.to} to={n.to} end={n.to === '/me'} className={({ isActive }) => 'd-nav' + (isActive ? ' d-nav-on' : '')}>
+                <span>{n.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+          <div className="d-user">
+            <div>
+              <div className="d-user-name">{me?.full_name}</div>
+              {me?.student && <div className="d-user-sub">{me.student.home_class}</div>}
+            </div>
+            <a href="#" className="d-link" onClick={(e) => { e.preventDefault(); logout() }}>{T.app.logout}</a>
+          </div>
+        </aside>
+        <main className="d-main d-paper" id="main" tabIndex={-1} ref={mainRef}>
+          <div className="d-margin-line" aria-hidden="true" />
+          <TopBar student />
+          {children}
+        </main>
+      </div>
+    )
+  }
+
   return (
     <div className="shell">
       <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
@@ -202,13 +235,16 @@ export function Shell({ children }: { children: ReactNode }) {
   )
 }
 
-function TopBar() {
+function TopBar({ student = false }: { student?: boolean } = {}) {
   const { me, has, refresh } = useAuth()
   const nav = useNavigate()
   const t = todayIso()
   if (!me) return null
   return (
     <>
+      {student ? (
+        <header className="d-topbar no-print"><Bell /></header>
+      ) : (
       <header className="topbar no-print">
         <div className="who grow">
           <b>{me.full_name}</b>
@@ -223,6 +259,7 @@ function TopBar() {
         )}
         <Bell />
       </header>
+      )}
       {me.unavailable && (
         <div className="banner">
           <Icon name="clock" />
