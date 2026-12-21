@@ -80,7 +80,7 @@ async def import_preview(kind: str = Form(...), context: str = Form("{}"), file:
         from ..services.attendance import check_results_event
         from .attendance import event_for_results
         ctx["event_id"] = _ctx_id(ctx, "event_id")  # התבנית קוראת אותו מההקשר
-        check_results_event(event_for_results(db, user, ctx["event_id"]))
+        check_results_event(event_for_results(db, user, ctx["event_id"], enter=True))
     exts = importer.template(kind).extensions  # לוח המבחנים: גם CSV (E8, החלטה 555)
     label = "קובץ Excel (xlsx)" + (" או CSV" if ".csv" in exts else "")
     _, content = await files.read_checked_upload(file, exts, label)
@@ -275,13 +275,14 @@ def home_count(user: User = Depends(require_roles(*STAFF)), db: Session = Depend
     if has_role(user, Role.coordinator):
         return {"count": len(hm.action_items(db, user))}
     if is_secretary(user):
-        return {"count": hm.secretary_today(db)["total"]}
+        return {"count": hm.secretary_today(db, user)["total"]}
     return {"count": 0}
 
 
 @router.get("/home/secretary")
-def secretary_home(user: User = Depends(SEC), db: Session = Depends(get_db)):
-    return hm.secretary_today(db)
+def secretary_home(only_mine: bool = False, user: User = Depends(SEC), db: Session = Depends(get_db)):
+    """"מה מחכה לי היום": קודם הפריטים של המרכזות ששויכו אליה; only_mine=true – רק הם (U5, #412)."""
+    return hm.secretary_today(db, user, only_mine)
 
 
 # ---------------- קבצים ----------------

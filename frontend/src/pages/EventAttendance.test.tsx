@@ -118,3 +118,14 @@ describe('נוכחות ותוצאות במבחן', () => {
     expect([...sel.options].map((o) => o.value)).toEqual(['passed', 'failed', 'absent'])
   })
 })
+
+describe('מזכירה שאינה משויכת למרכזת המבחן (U5, #412)', () => {
+  it('רואה את הטבלה, בלי ייבוא, בלי רשימת מי שלא עברה ובלי תיקון ידני', async () => {
+    renderTab({ ...READY, can_enter: false })
+    expect(await screen.findByText('אסתי')).toBeTruthy()
+    expect(screen.getByTestId('not-assigned').textContent).toBe(T.attendance.notAssigned)
+    expect(screen.queryByLabelText(T.attendance.failedLabel)).toBeNull()
+    expect(screen.queryByLabelText(T.attendance.importTitle)).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+})

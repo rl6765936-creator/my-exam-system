@@ -23,7 +23,10 @@ from sqlalchemy.orm import Query, Session, selectinload
 from .clock import today, utcnow
 from .config import settings
 from .db import get_db
-from .models import Availability, Event, EventStatus, EventType, GroupType, Perm, Role, Student, StudentStatus, Subject, User
+from .models import (
+    Availability, Event, EventStatus, EventType, GroupType, Perm, Role, SecretaryCoordinator, Student, StudentStatus, Subject,
+    User,
+)
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -226,6 +229,53 @@ def my_specialization_ids(db: Session, user: User) -> set[int]:
     return out
 
 
+# ---------- מזכירה בשם מרכזת (U5, #412) ----------
+
+NOT_ASSIGNED = "האירוע שייך למרכזת שאינה משויכת אלייך"
+
+
+def served_coordinator_ids(db: Session, user: User) -> set[int]:
+    """המרכזות ששויכו למזכירה (טבלת secretary_coordinators). מי שאינה מזכירה – ריק."""
+    if not is_secretary(user):
+        return set()
+    return {cid for (cid,) in db.query(SecretaryCoordinator.coordinator_id)
+            .filter(SecretaryCoordinator.secretary_id == user.id).all()}
+
+
+def serves_all(user: User) -> bool:
+    """מזכירה שהיא גם בעלת תפקיד-על פועלת בשם כל המרכזות, כמו לפני U5 ("תפקיד-על: ללא שינוי", החלטה 1563)."""
+    return is_secretary(user) and has_role(user, Role.super_role)
+
+
+def secretary_serves(db: Session, user: User, coordinator_id: int | None,
+                     served: set[int] | frozenset[int] | None = None) -> bool:
+    """האם המזכירה רשאית לפעול בשם המרכזת הזו: היא משויכת אליה (או מזכירה עם תפקיד-על).
+    served – served_coordinator_ids שכבר חושב, לרשימות."""
+    if coordinator_id is None or not is_secretary(user):
+        return False
+    if serves_all(user):
+        return True
+    return coordinator_id in (served if served is not None else served_coordinator_ids(db, user))
+
+
+def can_act_for(db: Session, user: User, owner_id: int | None, served: set[int] | None = None) -> bool:
+    """הכלל המרכזי לפעולה "בשם מרכזת" על אירוע או בקשה שלה (U5, #412; החלטות 1560–1562):
+    מרכזת – בשם עצמה ומי שהיא מחליפה (acting_ids). מזכירה – רק בשם מרכזת ששויכה אליה.
+    מזכירה שהיא גם מרכזת פועלת על האירועים שלה כמרכזת, ועל של אחרות רק אם שויכה אליהן.
+    צפייה לא נבדקת כאן: מזכירה רואה את כל המוסד (sees_whole_institution)."""
+    if owner_id is None:
+        return False
+    if has_role(user, Role.coordinator) and owner_id in acting_ids(db, user):
+        return True
+    return secretary_serves(db, user, owner_id, served)
+
+
+def require_act_for(db: Session, user: User, owner_id: int | None) -> None:
+    """403 עם "האירוע שייך למרכזת שאינה משויכת אלייך" כשמזכירה מנסה לפעול בשם מרכזת שאינה שלה."""
+    if not can_act_for(db, user, owner_id):
+        forbid(NOT_ASSIGNED)
+
+
 # ---------- סינון לפי תחום אחריות (משימה 004, אפיון טכנולוגי 3.2) ----------
 
 def sees_whole_institution(user: User) -> bool:
@@ -300,12 +350,13 @@ class ManageScope:
     """acting_ids ו-my_subject_ids של המשתמשת, מחושבים פעם אחת לבקשה – לרשימות שבודקות הרשאה לכל אירוע (FIX76)."""
     acting: frozenset[int]
     subjects: frozenset[int]
+    served: frozenset[int] = frozenset()  # המרכזות ששויכו אליה כמזכירה (U5, #412)
 
 
 def manage_scope(db: Session, user: User) -> ManageScope:
     acting = acting_ids(db, user)
     subjects = my_subject_ids(db, user, acting) if has_role(user, Role.coordinator) else set()
-    return ManageScope(frozenset(acting), frozenset(subjects))
+    return ManageScope(frozenset(acting), frozenset(subjects), frozenset(served_coordinator_ids(db, user)))
 
 
 def can_manage_event(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
@@ -318,14 +369,16 @@ def can_manage_event(db: Session, user: User, event: Event, scope: ManageScope |
             return True  # אירועי כיתות אם וכל המוסד שייכים לברכה ופסי יחד
         if event.subject_id and event.subject_id in (scope.subjects if scope else my_subject_ids(db, user)):
             return True  # מקצוע שהועבר אליה
-    if is_secretary(user) and created_on_behalf(event):
-        return True
+    if is_secretary(user) and created_on_behalf(event) and secretary_serves(
+            db, user, event.owner_id, scope.served if scope else None):
+        return True  # מזכירה: אירוע שהקלידה מזכירה בשם מרכזת, ורק של מרכזת ששויכה אליה (U5, #412)
     return False
 
 
 def manageable_events(db: Session, user: User, query: Query) -> Query:
     """אותו כלל כמו can_manage_event, כתנאי SQL לרשימות ("האירועים שלי"): האירועים שלה (ושל מי שהיא
-    מחליפה), אירועי כיתות אם וכל המוסד לברכה ולפסי, אירועים במקצועות שלה, ולמזכירה – מה שנוצר בשם מרכזת."""
+    מחליפה), אירועי כיתות אם וכל המוסד לברכה ולפסי, אירועים במקצועות שלה, ולמזכירה – מה שנוצר בשם מרכזת
+    ששויכה אליה (U5)."""
     conds = [Event.owner_id.in_(acting_ids(db, user))]
     if has_role(user, Role.coordinator):
         if is_kodesh(user):
@@ -334,7 +387,10 @@ def manageable_events(db: Session, user: User, query: Query) -> Query:
         if subjects:
             conds.append(Event.subject_id.in_(subjects))
     if is_secretary(user):
-        conds.append(and_(Event.typed_by_id.isnot(None), Event.typed_by_id != Event.owner_id))
+        on_behalf = and_(Event.typed_by_id.isnot(None), Event.typed_by_id != Event.owner_id)
+        if not serves_all(user):
+            on_behalf = and_(on_behalf, Event.owner_id.in_(served_coordinator_ids(db, user)))
+        conds.append(on_behalf)
     return query.filter(or_(*conds))
 
 
@@ -346,9 +402,22 @@ def can_view_results(db: Session, user: User, event: Event, scope: ManageScope |
                 and event.subject_id in (scope.subjects if scope else my_subject_ids(db, user))))
 
 
+def can_enter_results(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
+    """הזנה ותיקון של נוכחות ותוצאות (020, U1): מרכזת – כמו בצפייה; מזכירה – רק במבחן של מרכזת ששויכה
+    אליה (U5, #412). מזכירה שאינה משויכת רואה את הטבלה, אבל לא משנה אותה."""
+    if has_role(user, Role.coordinator) and (
+            can_manage_event(db, user, event, scope)
+            or (event.subject_id is not None
+                and event.subject_id in (scope.subjects if scope else my_subject_ids(db, user)))):
+        return True
+    return secretary_serves(db, user, event.owner_id, scope.served if scope else None)
+
+
 def can_upload_form(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:
-    """טופס מבחן השלמה: מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5)."""
-    return is_secretary(user) or in_coordinator_scope(db, user, event.subject_id, event.owner_id, scope)
+    """טופס מבחן השלמה: מרכזת המקצוע (או בעלת המבחן כשאין לו מקצוע, כולל מחליפה) או מזכירה (עסקי §7.1.5),
+    ומזכירה רק למבחן של מרכזת ששויכה אליה (U5, #412)."""
+    return (secretary_serves(db, user, event.owner_id, scope.served if scope else None)
+            or in_coordinator_scope(db, user, event.subject_id, event.owner_id, scope))
 
 
 def full_event_view(db: Session, user: User, event: Event, scope: ManageScope | None = None) -> bool:

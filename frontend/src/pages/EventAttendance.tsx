@@ -30,6 +30,7 @@ export type ResultsView = {
   store_score: boolean
   counts: Record<string, number>
   rows: ResultRow[]
+  can_enter?: boolean // U5 (#412): false – מזכירה שאינה משויכת למרכזת המבחן: צפייה בלבד
 }
 
 const tone = (s: string) => (s === 'absent' || s === 'failed' ? 'bad' : s === 'passed' ? 'ok' : s === 'postponed' ? 'mark' : '')
@@ -72,6 +73,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
   }
   const rows = onlyMissing ? data.rows.filter((r) => r.status === 'not_entered') : data.rows
   const c = data.counts
+  const canEnter = data.can_enter !== false
 
   return (
     <div className="stack">
@@ -89,7 +91,9 @@ export function EventAttendance({ eventId }: { eventId: number }) {
         <div className="note plain">{X.doneBy(data.approved_by, dateTime(data.approved_at ?? ''))}</div>
       )}
 
-      {data.stage === 'failed' && (
+      {!canEnter && <div className="note" data-testid="not-assigned">{X.notAssigned}</div>}
+
+      {data.stage === 'failed' && canEnter && (
         <div className="card flat stack-sm">
           <b>{X.failedTitle}</b>
           {!data.can_enter_failed ? (
@@ -112,7 +116,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
         </div>
       )}
 
-      {data.stage !== 'done' && <div className="card flat row wrap">
+      {data.stage !== 'done' && canEnter && <div className="card flat row wrap">
         <b>{X.importTitle}</b>
         <button className="btn sm" onClick={() => act(() => download(`/events/${eventId}/results/template.xlsx`, X.templateFile(eventId)))}>
           {X.template}
@@ -144,7 +148,7 @@ export function EventAttendance({ eventId }: { eventId: number }) {
                   {data.store_score && <td className="num">{r.score ?? ''}</td>}
                   <td className="faint">{X.source[r.source] ?? r.source}</td>
                   <td>
-                    {r.status !== 'postponed' && (
+                    {r.status !== 'postponed' && canEnter && (
                       <select aria-label={`${X.cols.edit}: ${r.name}`} value={r.status} onChange={(x) => correct(r, x.target.value)}>
                         {!data.allowed_statuses.includes(r.status) && <option value={r.status} disabled>{X.status[r.status]}</option>}
                         {data.allowed_statuses.map((s) => <option key={s} value={s}>{X.status[s]}</option>)}

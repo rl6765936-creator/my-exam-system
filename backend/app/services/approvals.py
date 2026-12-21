@@ -35,7 +35,10 @@ from ..models import (
     ApprovalDecision, ApprovalRequest, Availability, Chain, Event, EventStatus, RequestKind, RequestStatus, Role,
     History, MakeupRequest, PostponeRequest, User,
 )
-from ..security import ManageScope, bad, can_manage_event, forbid, has_role, is_secretary, manage_scope
+from ..security import (
+    NOT_ASSIGNED, ManageScope, bad, can_manage_event, forbid, has_role, is_secretary, manage_scope, secretary_serves,
+    served_coordinator_ids,
+)
 from . import app_settings, bus, rest_days
 from .coordinator_prefs import SECRETARY_CONFLICT, secretary_allowed, secretary_allowed_map
 from . import clash as engine
@@ -576,34 +579,47 @@ def half_time_passed(req: ApprovalRequest) -> bool:
     return now() >= _half_time(req)
 
 
-def secretary_votes(db: Session, req: ApprovalRequest,
-                    allowed: dict[int, bool] | None = None) -> list[ApprovalDecision]:
+def secretary_votes(db: Session, req: ApprovalRequest, allowed: dict[int, bool] | None = None,
+                    secretary: User | None = None) -> list[ApprovalDecision]:
     """הקולות הפתוחים שהמזכירה רשאית לאשר: של מרכזת שהתירה למזכירות לאשר בשמה סוג בקשה כזה (R2, #241, ט60).
     בקשה שממתינה לכמה מרכזות: רק הקולות של מי שהתירה. השאר נשארים פתוחים, והמרכזות מאשרות בעצמן (תשובות
     המרכזות 20.12, ט890; החלטה 1350). מרכזת שלא התירה – רק היא או תפקיד-על (services/super_role).
     ההגדרה של המאשרת המקורית חלה גם כשמחליפה עונה במקומה (החלטה 890).
-    allowed = secretary_allowed_for(db, reqs) שחושב מראש לרשימה שלמה (FIX75)."""
+    allowed = secretary_allowed_for(db, reqs, secretary) שחושב מראש לרשימה שלמה (FIX75).
+    secretary – רק קולות של מרכזות ששויכו אליה (U5, #412). בלי – של כל מזכירה (התור הכללי במסך הבית)."""
     if req.status != RequestStatus.pending:
         return []
     allowed = allowed or {}
-    return [v for v in req.decisions if v.decision is None and (
-        allowed[v.approver_id] if v.approver_id in allowed else secretary_allowed(db, v.approver, SECRETARY_CONFLICT))]
+    open_votes = [v for v in req.decisions if v.decision is None]
+    missing = {v.approver_id: v.approver for v in open_votes if v.approver_id not in allowed}
+    if missing:  # רק כשלא חושב מראש (בקשה בודדת): שאילתה אחת לשיוך, ולא אחת לכל קול
+        served = served_coordinator_ids(db, secretary) if secretary is not None else set()
+        allowed = {**allowed, **{uid: (secretary is None or secretary_serves(db, secretary, uid, served))
+                                 and secretary_allowed(db, approver, SECRETARY_CONFLICT)
+                                 for uid, approver in missing.items()}}
+    return [v for v in open_votes if allowed[v.approver_id]]
 
 
-def secretary_may_approve(db: Session, req: ApprovalRequest, allowed: dict[int, bool] | None = None) -> bool:
+def secretary_may_approve(db: Session, req: ApprovalRequest, allowed: dict[int, bool] | None = None,
+                          secretary: User | None = None) -> bool:
     """יש בבקשה הפתוחה לפחות קול אחד שהמזכירה רשאית לאשר (`secretary_votes`). המזכירה מאשרת מיד, בלי
     לחכות לתזכורת."""
-    return bool(secretary_votes(db, req, allowed))
+    return bool(secretary_votes(db, req, allowed, secretary))
 
 
-def secretary_allowed_for(db: Session, reqs: list[ApprovalRequest]) -> dict[int, bool]:
-    """לכל מאשרת שעוד לא ענתה באחת הבקשות: האם התירה למזכירות לאשר בשמה. שאילתה אחת (FIX75, החלטה 1470)."""
+def secretary_allowed_for(db: Session, reqs: list[ApprovalRequest], secretary: User | None = None) -> dict[int, bool]:
+    """לכל מאשרת שעוד לא ענתה באחת הבקשות: האם התירה למזכירות לאשר בשמה. שאילתה אחת (FIX75, החלטה 1470).
+    secretary – וגם ששויכה למזכירה הזו (U5, #412)."""
     ids = {v.approver_id for r in reqs for v in r.decisions if v.decision is None}
-    return secretary_allowed_map(db, ids, SECRETARY_CONFLICT)
+    out = secretary_allowed_map(db, ids, SECRETARY_CONFLICT)
+    if secretary is not None:
+        served = served_coordinator_ids(db, secretary)
+        out = {uid: ok and secretary_serves(db, secretary, uid, served) for uid, ok in out.items()}
+    return out
 
 
 def can_secretary_vote(db: Session, user: User, req: ApprovalRequest, allowed: dict[int, bool] | None = None) -> bool:
-    return is_secretary(user) and secretary_may_approve(db, req, allowed)
+    return is_secretary(user) and secretary_may_approve(db, req, allowed, user)
 
 
 def can_view_request(db: Session, user: User, req: ApprovalRequest) -> bool:
@@ -764,8 +780,10 @@ def _vote_by_secretary(db: Session, req: ApprovalRequest, user: User, decision: 
     דחייה – רק המרכזת עצמה. בלי commit."""
     if decision != "approved":
         forbid("המזכירות יכולות רק לאשר במקום מרכזת שלא ענתה. דחייה – רק המרכזת")
-    votes = secretary_votes(db, req)
+    votes = secretary_votes(db, req, secretary=user)
     if not votes:
+        if secretary_votes(db, req):
+            forbid(NOT_ASSIGNED)  # U5 (#412): מרכזת שהתירה, אבל לא שויכה למזכירה הזו
         forbid("המרכזת לא התירה למזכירות לאשר בשמה בקשה כזו")
     note = (note or "").strip() or None
     t = now()
@@ -1025,8 +1043,8 @@ def _recorded_by(db: Session, v) -> str | None:
 
 def requests_out(db: Session, reqs: list[ApprovalRequest], viewer: User) -> list[dict]:
     """request_out לרשימה: התחום של הצופה מחושב פעם אחת, ולא לכל בקשה (FIX75, החלטה 1470)."""
-    scope = manage_scope(db, viewer) if has_role(viewer, Role.coordinator) else None
-    allowed = secretary_allowed_for(db, reqs) if is_secretary(viewer) else None
+    scope = manage_scope(db, viewer) if has_role(viewer, Role.coordinator, Role.secretary) else None  # גם השיוך של מזכירה (U5)
+    allowed = secretary_allowed_for(db, reqs, viewer) if is_secretary(viewer) else None
     return [request_out(db, r, viewer, scope=scope, allowed=allowed) for r in reqs]
 
 
@@ -1071,7 +1089,7 @@ def request_out(db: Session, req: ApprovalRequest, viewer: User | None = None, *
     if viewer is not None and req.status == RequestStatus.pending:
         out["can_vote"] = any(v.decision is None and can_vote(db, viewer, v) for v in req.decisions)
         out["can_cancel"] = can_cancel(db, viewer, req, scope=scope)
-        if not out["can_vote"] and is_secretary(viewer) and (votes := secretary_votes(db, req, allowed)):
+        if not out["can_vote"] and is_secretary(viewer) and (votes := secretary_votes(db, req, allowed, viewer)):
             out["can_vote"] = out["approve_only"] = True  # מזכירה: רק אישור, במקום מרכזת שלא ענתה
             # על אילו מרכזות האישור חל. מי שלא ברשימה – מאשרת בעצמה (ט890, החלטה 1350)
             out["secretary_on_behalf"] = [v.approver.full_name for v in votes]
@@ -1092,8 +1110,8 @@ def pending_for(db: Session, user: User) -> list[ApprovalRequest]:
     מזכירה: בקשות שהמרכזת התירה לאשר בשמה (R2, #241)."""
     reqs = open_requests_loaded(db)
     if is_secretary(user) and not has_role(user, Role.coordinator):
-        allowed = secretary_allowed_for(db, reqs)
-        return [r for r in reqs if secretary_may_approve(db, r, allowed)]
+        allowed = secretary_allowed_for(db, reqs, user)
+        return [r for r in reqs if secretary_may_approve(db, r, allowed, user)]
     return [r for r in reqs if any(v.decision is None and can_vote(db, user, v) for v in r.decisions)]
 
 

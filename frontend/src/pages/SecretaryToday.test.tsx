@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // "מה מחכה לי היום" של המזכירות (M8, #167): שלושה חלקים, כל אחד עם מונה וקישור, ומסך ריק.
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { T } from '../texts'
 import { SecretaryTodayView, type TodayData } from './SecretaryToday'
 
 afterEach(cleanup)
@@ -60,5 +61,32 @@ describe('מה מחכה לי היום', () => {
     const d: TodayData = { total: 0, empty: true, sections: DATA.sections.map((s) => ({ ...s, count: 0, items: [] })) }
     view(d)
     expect(screen.getByText('אין משימות להיום')).toBeTruthy()
+  })
+})
+
+describe('מה מחכה לי היום: המרכזות שלי (U5, #412)', () => {
+  const MIXED: TodayData = {
+    total: 2, empty: false, mine_total: 1, only_mine: false,
+    sections: [{ key: 'lists', title: 'רשימות שמחכות להזנה', link: '/board', count: 2, items: [
+      item('attendance', 1, 'להזין נוכחות: מבחן שלי', '/events/1', { mine: true, for_name: 'מרים דהן' }),
+      item('attendance', 2, 'להזין נוכחות: מבחן של אחרת', '/events/2', { mine: false, for_name: 'פסי קינסטלכר' }),
+    ] }],
+  }
+
+  it('מסמן פריט של מרכזת אחרת, ומציג את שם המרכזת', () => {
+    const { container } = view(MIXED)
+    const lis = Array.from(container.querySelectorAll('li[data-mine]'))
+    expect(lis.map((l) => l.getAttribute('data-mine'))).toEqual(['yes', 'no'])
+    expect(within(lis[1] as HTMLElement).getByText(T.secretaryToday.notMine)).toBeTruthy()
+    expect(within(lis[0] as HTMLElement).queryByText(T.secretaryToday.notMine)).toBeNull()
+    expect(screen.getByText(T.secretaryToday.mineCount(1))).toBeTruthy()
+    expect(screen.getByText(/פסי קינסטלכר/)).toBeTruthy()
+  })
+
+  it('המתג "רק שלי" מדווח על הבחירה', () => {
+    const onFilter = vi.fn()
+    render(<MemoryRouter><SecretaryTodayView data={MIXED} onlyMine={false} onFilter={onFilter} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: T.secretaryToday.onlyMine }))
+    expect(onFilter).toHaveBeenCalledWith(true)
   })
 })

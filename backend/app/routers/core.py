@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..clock import now, today
 from ..config import settings
 from ..services import app_settings, approvals, auth_security, catalog, coordinator_prefs
+from ..services import secretary_assignment
 from ..db import get_db
 from ..models import (
     Availability, Channel, Event, EventStatus, HomeClass, Notification, Perm, Role, Specialization, Student,
@@ -252,6 +253,26 @@ def complete_my_onboarding(body: CoordinatorPrefsIn, user: User = Depends(requir
         raise HTTPException(422, str(exc))
     db.commit()
     return coordinator_prefs.listing(db, user)
+
+
+# ---------------- המזכירות של המרכזת (U5, #412) ----------------
+
+class SecretariesIn(BaseModel):
+    secretary_ids: list[int] = []  # ריק = בלי מזכירה: המרכזת עושה את העבודה בעצמה
+
+
+@router.get("/me/secretaries")
+def my_secretaries(user: User = Depends(require_roles(Role.coordinator)), db: Session = Depends(get_db)):
+    """המזכירות שפועלות בשמי, ומי אפשר לבחור. כל מרכזת – רק שלה (בלי מזהה בכתובת)."""
+    return secretary_assignment.view(db, user)
+
+
+@router.put("/me/secretaries")
+def save_my_secretaries(body: SecretariesIn, user: User = Depends(require_roles(Role.coordinator)),
+                        db: Session = Depends(get_db)):
+    secretary_assignment.set_secretaries(db, user, body.secretary_ids, actor=user)
+    db.commit()
+    return secretary_assignment.view(db, user)
 
 
 # ---------------- זמינות ומחליפה (072) ----------------
@@ -557,10 +578,14 @@ def settings_update(key: str, body: SettingIn, user: User = Depends(SETTINGS_EDI
 @router.get("/admin/users")
 def admin_users(user: User = Depends(SUPER), db: Session = Depends(get_db)):
     out = []
+    by_coord, by_sec = secretary_assignment.assignment_map(db)
     for u in db.query(User).order_by(User.full_name).all():
         if u.has(Role.student):
             continue
         d = user_out(u)
+        # שיוך מזכירות למרכזות (U5, #412): למרכזת – המזכירות שלה; למזכירה – המרכזות שלה
+        d["secretary_ids"] = by_coord.get(u.id, [])
+        d["coordinator_ids"] = by_sec.get(u.id, [])
         d["subjects"] = [s.name for s in db.query(Subject).filter(Subject.coordinator_id == u.id).all()]
         d["specialization_ids"] = [s.id for s in u.specializations]
         out.append(d)
@@ -664,6 +689,17 @@ def admin_update_user(uid: int, body: UserIn, user: User = Depends(SUPER), db: S
         _notify_substitute_gone(db, u, "כבר לא מרכזת")
     db.commit()
     return user_out(u)
+
+
+@router.put("/admin/users/{uid}/secretaries")
+def admin_set_secretaries(uid: int, body: SecretariesIn, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    """תפקיד-על משייכת מזכירות למרכזת (U5, #412). רשימה ריקה = בלי מזכירה."""
+    u = db.get(User, uid)
+    if u is None:
+        raise HTTPException(404, "לא נמצא")
+    secretary_assignment.set_secretaries(db, u, body.secretary_ids, actor=user)
+    db.commit()
+    return secretary_assignment.view(db, u)
 
 
 @router.post("/admin/users/{uid}/deactivate")

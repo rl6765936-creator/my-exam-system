@@ -32,13 +32,14 @@ export default function Admin() {
       {tab === 'users' && (
         <div className="t-wrap">
           <table className="t">
-            <thead><tr><th>{T.admin.colName}</th><th>{T.admin.colUser}</th><th>{T.admin.colRoles}</th><th>{T.admin.colSubjects}</th><th>{T.admin.colState}</th><th /></tr></thead>
+            <thead><tr><th>{T.admin.colName}</th><th>{T.admin.colUser}</th><th>{T.admin.colRoles}</th><th>{T.admin.colSubjects}</th><th>{T.admin.colSecretaries}</th><th>{T.admin.colState}</th><th /></tr></thead>
             <tbody>{users.data.map((u) => (
               <tr key={u.id} className={!u.active ? 'dimmed' : undefined}>
                 <td><b>{u.full_name}</b><div className="faint num">{u.phone}</div></td>
                 <td className="num">{u.username}</td>
                 <td>{u.roles.map((r: string) => <span key={r} className="tag" style={{ marginLeft: 4 }}>{ROLES.find((x) => x[0] === r)?.[1] || r}</span>)}{u.perms.includes('kodesh') && <span className="tag mark">{T.admin.kodeshPerm}</span>}</td>
                 <td className="faint">{u.subjects.join(', ')}</td>
+                <td className="faint" data-col="secretaries">{assignmentText(u, users.data!)}</td>
                 <td>{u.active ? T.admin.active : T.admin.inactive}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   <button className="btn sm" onClick={() => setEdit(u)}>{T.admin.edit}</button>{' '}
@@ -96,7 +97,7 @@ export default function Admin() {
           </div>
         </>
       )}
-      {edit && <UserForm u={edit} specs={base.data.specializations.filter((s: any) => s.active !== false || (edit.specialization_ids || []).includes(s.id))} onClose={() => { setEdit(null); users.reload() }} />}
+      {edit && <UserForm u={edit} secretaries={users.data.filter((x) => x.roles.includes('secretary') && x.active && x.id !== edit.id)} specs={base.data.specializations.filter((s: any) => s.active !== false || (edit.specialization_ids || []).includes(s.id))} onClose={() => { setEdit(null); users.reload() }} />}
       {editSub && (
         <Modal title={T.admin.editTitle(editSub.name)} onClose={() => setEditSub(null)}>
           <div className="stack">
@@ -147,8 +148,29 @@ export default function Admin() {
   )
 }
 
-function UserForm({ u, specs, onClose }: { u: any; specs: any[]; onClose: () => void }) {
+/** שיוך מזכירות למרכזות (U5, #412): למרכזת – המזכירות שלה; למזכירה – המרכזות שהיא פועלת בשמן. */
+function assignmentText(u: any, all: any[]): string {
+  const names = (ids: number[] = []) => ids.map((id) => all.find((x) => x.id === id)?.full_name).filter(Boolean).join(', ')
+  const parts: string[] = []
+  if (u.roles.includes('coordinator')) parts.push(names(u.secretary_ids) || T.admin.noSecretary)
+  if (u.roles.includes('secretary')) {
+    if (u.roles.includes('super_role')) parts.push(T.admin.servesAll)
+    else if (u.coordinator_ids?.length) parts.push(names(u.coordinator_ids))
+  }
+  return parts.join(' · ')
+}
+
+function UserForm({ u, specs, secretaries, onClose }: { u: any; specs: any[]; secretaries: any[]; onClose: () => void }) {
   const act = useAct()
+  const [sec, setSec] = useState<number[]>(u.secretary_ids || [])
+  const secChanged = JSON.stringify([...sec].sort()) !== JSON.stringify([...(u.secretary_ids || [])].sort())
+  const save = async () => {
+    const res: any = await act(() => (u.id ? put(`/admin/users/${u.id}`, f) : post('/admin/users', f)), T.admin.saved)
+    if (!res) return
+    const id = u.id ?? res.id
+    if (f.roles.includes('coordinator') && secChanged && id && !(await act(() => put(`/admin/users/${id}/secretaries`, { secretary_ids: sec })))) return
+    onClose()
+  }
   const [f, setF] = useState({ username: u.username || '', full_name: u.full_name || '', password: '', roles: u.roles as string[], perms: u.perms as string[], phone: u.phone || '', email: u.email || '', specialization_ids: u.specialization_ids as number[] })
   const tog = (k: 'roles' | 'perms' | 'specialization_ids', v: any) => setF({ ...f, [k]: (f[k] as any[]).includes(v) ? (f[k] as any[]).filter((x) => x !== v) : [...(f[k] as any[]), v] })
   return (
@@ -166,7 +188,14 @@ function UserForm({ u, specs, onClose }: { u: any; specs: any[]; onClose: () => 
         {f.roles.includes('coordinator') && (
           <Field as="group" label={T.admin.specs}><div className="row wrap">{specs.map((s) => <label key={s.id} className="check"><input type="checkbox" checked={f.specialization_ids.includes(s.id)} onChange={() => tog('specialization_ids', s.id)} /> {s.name}</label>)}</div></Field>
         )}
-        <button className="btn primary" onClick={async () => { if (await act(() => (u.id ? put(`/admin/users/${u.id}`, f) : post('/admin/users', f)), T.admin.saved)) onClose() }}>{T.admin.save}</button>
+        {f.roles.includes('coordinator') && (
+          <Field as="group" label={T.admin.secretaries} hint={T.admin.secretariesNone}>
+            <div className="row wrap">{secretaries.map((s) => (
+              <label key={s.id} className="check"><input type="checkbox" checked={sec.includes(s.id)} onChange={() => setSec(sec.includes(s.id) ? sec.filter((x) => x !== s.id) : [...sec, s.id])} /> {s.full_name}</label>
+            ))}</div>
+          </Field>
+        )}
+        <button className="btn primary" onClick={save}>{T.admin.save}</button>
       </div>
     </Modal>
   )

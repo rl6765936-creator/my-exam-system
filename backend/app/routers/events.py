@@ -15,6 +15,7 @@ from ..models import (
 )
 from ..security import (
     STAFF, WORKERS, acting_ids, bad, manage_scope, manageable_events, can_manage_event, can_use_group, forbid, full_event_view, has_role, is_kodesh, is_secretary, my_subject_ids, require_roles,
+    NOT_ASSIGNED, created_on_behalf, secretary_serves,
     require_visible_event,
 )
 from ..serializers import event_out
@@ -85,6 +86,8 @@ def _owner_for(db: Session, user: User, on_behalf_of: int | None) -> tuple[User,
         # FIX57 (#325): לא בשם מרכזת לא פעילה – היא לא יכולה להתחבר, לאשר התנגשויות או לנהל את הרשימה
         if owner is None or not owner.has(Role.coordinator) or not owner.active:
             bad("יש לבחור מרכזת")
+        if owner.id != user.id and not secretary_serves(db, user, owner.id):
+            forbid(NOT_ASSIGNED)  # U5 (#412): מזכירה פועלת רק בשם המרכזות ששויכו אליה
         return owner, user
     if has_role(user, Role.coordinator):
         return user, None
@@ -233,6 +236,8 @@ def _manage(db: Session, user: User, e: Event) -> User | None:
     can_manage_event (403). מחזיר typed_by (אם מזכירה פועלת בשם מרכזת)."""
     _visible(db, user, e)
     if not can_manage_event(db, user, e):
+        if is_secretary(user) and created_on_behalf(e):
+            forbid(NOT_ASSIGNED)  # U5 (#412): אירוע בשם מרכזת שלא שויכה למזכירה הזו
         forbid("רק המרכזת האחראית רשאית לשנות את האירוע")
     return user if user.id != e.owner_id else None
 

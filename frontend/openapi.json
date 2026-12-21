@@ -2348,6 +2348,20 @@
         "title": "ResultsIn",
         "type": "object"
       },
+      "SecretariesIn": {
+        "properties": {
+          "secretary_ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Secretary Ids",
+            "type": "array"
+          }
+        },
+        "title": "SecretariesIn",
+        "type": "object"
+      },
       "SessionChangeIn": {
         "properties": {
           "date": {
@@ -3561,6 +3575,59 @@
           }
         ],
         "summary": "Admin Deactivate"
+      }
+    },
+    "/api/admin/users/{uid}/secretaries": {
+      "put": {
+        "description": "תפקיד-על משייכת מזכירות למרכזת (U5, #412). רשימה ריקה = בלי מזכירה.",
+        "operationId": "admin_set_secretaries_api_admin_users__uid__secretaries_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "title": "Uid",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretariesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Set Secretaries"
       }
     },
     "/api/approvals/mine": {
@@ -5885,7 +5952,7 @@
         "summary": "Get Form"
       },
       "post": {
-        "description": "העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה.",
+        "description": "העלאה או החלפה של טופס ההשלמה של מבחן מקורי. מותר: מרכזת המקצוע או מזכירה משויכת (U5).",
         "operationId": "upload_form_api_events__eid__makeup_form_post",
         "parameters": [
           {
@@ -6976,7 +7043,20 @@
     },
     "/api/home/secretary": {
       "get": {
+        "description": "\"מה מחכה לי היום\": קודם הפריטים של המרכזות ששויכו אליה; only_mine=true – רק הם (U5, #412).",
         "operationId": "secretary_home_api_home_secretary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "only_mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Mine",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7701,7 +7781,7 @@
     },
     "/api/makeup-requests/on-behalf": {
       "get": {
-        "description": "מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,\nרק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.",
+        "description": "מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,\nרק של מרכזות ששויכו אליה (U5, #412) ושהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide.",
         "operationId": "on_behalf_queue_api_makeup_requests_on_behalf_get",
         "responses": {
           "200": {
@@ -9401,6 +9481,77 @@
           }
         ],
         "summary": "My Results Api"
+      }
+    },
+    "/api/me/secretaries": {
+      "get": {
+        "description": "המזכירות שפועלות בשמי, ומי אפשר לבחור. כל מרכזת – רק שלה (בלי מזהה בכתובת).",
+        "operationId": "my_secretaries_api_me_secretaries_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Secretaries"
+      },
+      "put": {
+        "operationId": "save_my_secretaries_api_me_secretaries_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretariesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save My Secretaries"
       }
     },
     "/api/me/settings": {

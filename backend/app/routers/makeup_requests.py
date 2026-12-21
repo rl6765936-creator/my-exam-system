@@ -134,10 +134,10 @@ def eligibility_decide(body: EligibilityIn, user: User = Depends(COORD_OR_SECRET
 @router.get("/makeup-requests/on-behalf")
 def on_behalf_queue(user: User = Depends(SECRETARY), db: Session = Depends(get_db)):
     """מה שהמזכירה רשאית לאשר בשם מרכזת (R2, #241): בקשות זכאות, ובקשות לשינוי או ביטול של יום השלמה,
-    רק של מרכזות שהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide."""
+    רק של מרכזות ששויכו אליה (U5, #412) ושהתירו את הסוג הזה. אישור: POST /makeup-requests/eligibility ו-.../changes/{id}/decide."""
     sd = SchoolDays(db)
-    return {"eligibility": [svc.queue_row(db, mr, sd) for mr in svc.eligibility_queue_for_secretary(db)],
-            "changes": placement.changes_for_secretary(db)}
+    return {"eligibility": [svc.queue_row(db, mr, sd) for mr in svc.eligibility_queue_for_secretary(db, user)],
+            "changes": placement.changes_for_secretary(db, user)}
 
 
 # ---------------- M4: "תגשי אליי", החלפת יום, חיפוש לפי ת"ז ----------------
