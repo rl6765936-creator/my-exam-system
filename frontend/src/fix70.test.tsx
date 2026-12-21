@@ -11,3 +11,10 @@ describe('ברוכה הבאה לשנה החדשה', () => {
     expect(T.coordinatorHome.newYear(null)).not.toContain('תשפ')
   })
 })
+
+describe('ברכה למרכזת', () => {
+  it('מרכזת מקבלת "שלום המורה <שם>"', () => {
+    expect(T.coordinatorHome.welcome('מרים')).toBe('שלום המורה מרים')
+    expect(T.coordinatorHome.welcome()).toBe('שלום המורה')
+  })
+})
