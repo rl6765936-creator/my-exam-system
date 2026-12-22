@@ -66,13 +66,15 @@ export class AssistantGuard extends Component<{ fallback: ReactNode; children: R
 /** פרצוף רובוט ידידותי: ראש מעוגל, שתי עיניים, חיוך ואנטנה. */
 function RobotIcon() {
   return (
-    <svg className="as-robot" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M16 4v4" />
-      <circle cx="16" cy="3.5" r="1.6" fill="currentColor" stroke="none" />
-      <rect x="5" y="8" width="22" height="19" rx="7" />
-      <circle cx="11.5" cy="16" r="2" fill="currentColor" stroke="none" />
-      <circle cx="20.5" cy="16" r="2" fill="currentColor" stroke="none" />
-      <path d="M11.5 21.5q4.5 3.2 9 0" />
+    <svg className="as-robot" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" focusable="false">
+      <line x1="17" y1="3" x2="17" y2="8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="17" cy="3" r="2" fill="currentColor" />
+      <rect x="6" y="8" width="22" height="19" rx="6" fill="#fff" stroke="currentColor" strokeWidth="2" />
+      <circle cx="13" cy="16" r="2.4" fill="currentColor" />
+      <circle cx="21" cy="16" r="2.4" fill="currentColor" />
+      <path d="M12.5 21.5 Q17 24.5 21.5 21.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <rect x="3" y="14" width="3" height="6" rx="1.5" fill="currentColor" />
+      <rect x="28" y="14" width="3" height="6" rx="1.5" fill="currentColor" />
     </svg>
   )
 }
@@ -106,15 +108,23 @@ export default function AssistantBox() {
   )
 }
 
-/** החלונית הצמודה לכפתור: כותרת כהה ("העוזרת", תגית AI, סגירה), ומתחתיה השיחה. לא מודאלית. */
-function Panel({ id, onClose, children }: { id: string; onClose: () => void; children: ReactNode }) {
+/** החלונית הצמודה לכפתור: כותרת כהה (תגית AI ו"העוזרת"; בצד השני "התחילי מחדש" וסגירה), ומתחתיה השיחה. לא מודאלית. */
+function Panel({ id, onClose, onRestart, children }: { id: string; onClose: () => void; onRestart?: () => void; children: ReactNode }) {
   const titleId = useId()
   return (
     <section id={id} className="as-panel" role="dialog" aria-labelledby={titleId} data-testid="assistant-panel">
       <header className="as-head">
+        <span className="as-ai" aria-hidden="true">{A.ai}</span>
         <h2 id={titleId} className="as-title">{A.open}</h2>
-        <span className="as-ai">{A.ai}</span>
-        <button type="button" className="as-close" aria-label={A.close} onClick={onClose}>
+        {onRestart && (
+          <button type="button" className="as-icon-btn as-restart" aria-label={C.restart} title={C.restart} onClick={onRestart}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+              <path d="M4 12a8 8 0 1 0 2.4-5.7" />
+              <path d="M4 4v4.5h4.5" />
+            </svg>
+          </button>
+        )}
+        <button type="button" className="as-icon-btn as-close" aria-label={A.close} onClick={onClose}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" focusable="false">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
@@ -166,7 +176,6 @@ const withSaid = (s: Said | null | undefined) => {
 
 export function AssistantDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const nav = useNavigate()
-  const hintId = useId()
   const [hello, setHello] = useState('')
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [stage, setStage] = useState<Stage>({ kind: 'free' })
@@ -200,6 +209,13 @@ export function AssistantDialog({ id, onClose }: { id: string; onClose: () => vo
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [msgs, stage])
+  // תיבת הכתיבה גדלה עם הטקסט: שורה אחת עד 3 (min-height / max-height ב-assistant.css), ואחר כך גלילה
+  useEffect(() => {
+    const el = input.current
+    if (!el) return
+    el.style.height = ''
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px` // + המסגרת
+  }, [text])
 
   const restart = () => {
     setMsgs(hello ? [{ from: 'bot', text: hello }] : [])
@@ -327,7 +343,7 @@ export function AssistantDialog({ id, onClose }: { id: string; onClose: () => vo
   const options = ask ? (near && showAll ? ask.all_options! : ask.options) : []
 
   return (
-    <Panel id={id} onClose={onClose}>
+    <Panel id={id} onClose={onClose} onRestart={restart}>
       <div className="as-chat" role="log" aria-live="polite" data-testid="assistant-chat">
         {msgs.map((m, i) => (
           <p key={i} className={'as-msg as-' + m.from}>
@@ -383,24 +399,12 @@ export function AssistantDialog({ id, onClose }: { id: string; onClose: () => vo
 
       {showInput && (
         <form onSubmit={submit} className="as-form">
-          <div className="as-compose">
-            <textarea ref={input} className="as-input" autoFocus value={text} maxLength={MAX} rows={2}
-              aria-label={stage.kind === 'nid' ? C.nidLabel : A.label}
-              aria-describedby={`${hintId}-privacy ${hintId}-count ${hintId}`}
-              placeholder={stage.kind === 'free' ? A.placeholder : C.answerPlaceholder} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-            <button type="submit" className="as-send" disabled={busy || !text.trim()}>{busy ? A.sending : A.send}</button>
-          </div>
-          <div className="as-under">
-            <span id={`${hintId}-count`} className="as-count" data-testid="assistant-count">{A.chars(text.length, MAX)}</span>
-            <button type="button" className="as-restart" onClick={restart}>{C.restart}</button>
-          </div>
-          <p id={`${hintId}-privacy`} className="as-small">{A.privacy}</p>
-          <p id={hintId} className="as-small">{A.hint}</p>
+          <textarea ref={input} className="as-input" autoFocus value={text} maxLength={MAX} rows={1}
+            aria-label={stage.kind === 'nid' ? C.nidLabel : A.label}
+            placeholder={A.placeholder} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+          <button type="submit" className="as-send" disabled={busy || !text.trim()}>{busy ? A.sending : A.send}</button>
         </form>
-      )}
-      {!showInput && (
-        <div className="as-form as-under"><span /><button type="button" className="as-restart" onClick={restart}>{C.restart}</button></div>
       )}
     </Panel>
   )

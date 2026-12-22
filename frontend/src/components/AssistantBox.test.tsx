@@ -176,14 +176,15 @@ describe('עוזרת חכמה: פתיחה ופעולות מיידיות', () => 
     expect(await screen.findByText(A.unavailable)).toBeTruthy()
   })
 
-  it('עד 200 תווים עם מונה, ושורת ההסבר מתחת לתיבה', async () => {
+  it('עד 200 תווים, בלי מונה ובלי שורות הסבר; placeholder "כתבי כאן…"', async () => {
     setup({})
     await openBox()
     const box = screen.getByRole('textbox', { name: A.label }) as HTMLTextAreaElement
     expect(box.maxLength).toBe(200)
+    expect(box.placeholder).toBe('כתבי כאן…')
     fireEvent.change(box, { target: { value: 'לקבוע מבחן' } })
-    expect(screen.getByTestId('assistant-count').textContent).toBe(A.chars(10, 200))
-    expect(screen.getByText('כתבי רק מה תרצי לעשות. אין צורך בפרטים אישיים של תלמידות.')).toBeTruthy()
+    expect(screen.queryByTestId('assistant-count')).toBeNull()
+    expect(box.getAttribute('aria-describedby')).toBeNull()
   })
 
   it.each([
@@ -219,16 +220,27 @@ describe('עוזרת חכמה: הכפתור הצף והחלונית', () => {
     expect(rule('.as-dock')).toMatch(/position: fixed; left: 24px; bottom: 24px/)
     const fab = rule('.as-fab')
     expect(fab).toMatch(/width: 56px; height: 56px; border-radius: 50%/)
-    expect(fab).toContain('background: var(--marker)')
-    expect(fab).toContain('border: 2px solid var(--ink)')
+    expect(fab).toContain('border: 2px solid var(--d-ink); background: var(--d-yellow)')
+    expect(rule('.as-fab-label')).toContain('padding: 5px 10px; border-radius: 8px; font-size: 12px')
     expect(css).toMatch(/\.as-fab:hover \+ \.as-fab-label, \.as-fab:focus-visible \+ \.as-fab-label \{ opacity: 1; \}/)
     expect(css).toMatch(/\.toast-wrap \{ bottom: calc\(24px \+ 56px \+ 16px\); \}/) // ההודעות מעל הכפתור, בלי חפיפה
     const panel = rule('.as-panel')
     expect(panel).toMatch(/position: absolute; left: 0; bottom: calc\(100% \+ 12px\); width: 340px/)
     expect(panel).toContain('max-height: 70vh')
+    expect(panel).toContain('overflow: hidden')
+    expect(panel).toContain('border: 1.5px solid var(--d-ink); border-radius: 14px; background: #fff')
+    expect(rule('.as-head')).toContain('padding: 10px 12px; background: var(--d-ink); color: #fff; font-size: 14px')
+    expect(rule('.as-ai')).toContain('font-size: 11px; font-weight: 500')
     expect(rule('.as-chat')).toMatch(/overflow-y: auto/)
-    expect(rule('.as-chat')).toContain('background: #fff')
-    expect(rule('.as-close')).toMatch(/width: 44px; height: 44px/)
+    expect(rule('.as-chat')).toContain('gap: 8px; padding: 12px')
+    expect(rule('.as-bot')).toContain('border-radius: 10px 10px 10px 2px')
+    expect(rule('.as-me')).toContain('background: #FFE58A; color: #3D2C00; border: 0; border-radius: 10px 10px 2px 10px')
+    expect(rule('.as-option')).toContain('padding: 4px 9px')
+    expect(rule('.as-option')).toContain('border: 1px solid var(--d-ink); border-radius: 7px')
+    expect(rule('.as-send')).toContain('border: 0; border-radius: 7px; background: var(--d-ink); color: #fff')
+    // שטח לחיצה של 44px לגובה בכפתורים שנראים קטנים
+    expect(rule('.as-icon-btn::before')).toContain('inset: -10px') // 24 + 2·10
+    expect(rule('.as-option::before')).toContain('inset: -7px 0')
     expect(css).toMatch(/@media \(max-width: 700px\) \{\s*\.as-panel \{ position: fixed; left: 0; right: 0;/)
     expect(css).toMatch(/@media print \{\s*\.as-dock \{ display: none !important; \}/)
   })
@@ -267,12 +279,42 @@ describe('עוזרת חכמה: הכפתור הצף והחלונית', () => {
     expect(document.activeElement).toBe(await robot())
   })
 
-  it('מונה התווים ושורות ההסבר מתחת לתיבת הכתיבה ו"שליחה"', async () => {
+  it('שורת הכתיבה: רק התיבה ו"שליחה". "התחילי מחדש" – כפתור אייקון בכותרת, ליד ה-X', async () => {
     setup({})
     await openBox()
     const form = screen.getByRole('textbox', { name: A.label }).closest('form')!
-    const order = [...form.querySelectorAll('textarea, button[type="submit"], [data-testid="assistant-count"], .as-small')]
-    expect(order.map((e) => e.tagName)).toEqual(['TEXTAREA', 'BUTTON', 'SPAN', 'P', 'P'])
+    expect([...form.children].map((e) => e.tagName)).toEqual(['TEXTAREA', 'BUTTON'])
+    const restart = screen.getByRole('button', { name: C.restart })
+    expect(restart.getAttribute('title')).toBe(C.restart)
+    expect(restart.textContent).toBe('')
+    const head = restart.closest('header')!
+    expect([...head.children].map((e) => e.className)).toEqual(['as-ai', 'as-title', 'as-icon-btn as-restart', 'as-icon-btn as-close'])
+    expect(head.children[1].textContent).toBe(A.open) // "העוזרת" מיד אחרי תגית ה-AI
+  })
+
+  it('CSS: תיבה בשורה אחת (34px) שגדלה עד 3 שורות, "שליחה" באותו גובה ובאמצע, וכותרת לבנה', () => {
+    const rule = (sel: string) => css.match(new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`))?.[2] ?? ''
+    const box = rule('.as-input')
+    expect(box).toContain('resize: none')
+    expect(box).toContain('height: 34px; min-height: 34px; max-height: calc(3 * 13px * 1.5 + 12px + 2px); overflow-y: auto')
+    expect(rule('.as-send')).toContain('height: 34px')
+    expect(rule('.as-form')).toContain('align-items: center')
+    // חזק מ-.staff-ui h2 (design-staff.css), שצבע את הכותרת בכהה
+    expect(rule('.as-head .as-title')).toContain('font-size: 14px')
+    expect(rule('.as-head .as-title')).toContain('color: #fff')
+  })
+
+  it('Enter שולח, Shift+Enter לא (יורד שורה); התיבה בשורה אחת', async () => {
+    const calls = setup({ '/assistant': json(reply({ action: 'none', message: 'נשלח' })) })
+    await openBox()
+    const box = screen.getByRole('textbox', { name: A.label }) as HTMLTextAreaElement
+    expect(box.rows).toBe(1)
+    fireEvent.change(box, { target: { value: 'שורה' } })
+    expect(fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })).toBe(true) // לא בוטל: ברירת המחדל – שורה חדשה
+    expect(calls.filter((c) => c.path === '/assistant')).toHaveLength(0)
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(await screen.findByText('נשלח')).toBeTruthy()
+    expect(calls.filter((c) => c.path === '/assistant')).toHaveLength(1)
   })
 })
 
