@@ -96,12 +96,14 @@ class InstitutionCalendarChanged(SystemEvent):
     before: לא בשימוש מאז E7 (הבדיקה מחדש במשימת הרקע `calendar.recompute`); נשאר לתאימות.
     added_off: ימים שנוספו כחופשה או חג, כזוגות (תאריך, שם).
     was_off: הימים מתוך dates שהיו בלוח (חג או חופשה) לפני השינוי – כדי לשחזר את הלוח הקודם (E7).
+    auto_move: False = מבחן פנימי שנפל על יום חדש בלוח רק מסומן לטיפול ולא זז (ייבוא הלוח מאקסל, U15, החלטה 1661).
     """
     dates: list[date]
     before: dict[int, set] = field(default_factory=dict)
     added_off: list[tuple[date, str]] = field(default_factory=list)
     actor: User | None = None
     was_off: list[date] = field(default_factory=list)
+    auto_move: bool = True
 
 
 @dataclass(frozen=True)

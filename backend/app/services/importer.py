@@ -64,11 +64,17 @@ class Template:
     kind = ""
     title = ""
     columns: list[str] = []
+    optional_columns: list[str] = []  # עמודות רשות: נכנסות לתבנית להורדה, ואין שגיאה כשהן חסרות (U15)
     queue_unknown = True  # שורה שלא זוהתה עוברת לתור של המזכירות (אחרת – שגיאה)
     check_duplicate_file = True
     can_commit = True  # False: תבנית לתצוגה מקדימה בלבד, בלי שמירה (החלטה 90)
     stored_columns: list[str] | None = None  # אם הוגדר: רק העמודות האלה נשמרות (בקובץ ובשורות)
     extensions: tuple[str, ...] = (".xlsx",)  # סוגי הקובץ שהתבנית מקבלת (לוח המבחנים: גם .csv, החלטה 555)
+
+    def missing_columns(self, header: set[str]) -> list[str]:
+        """העמודות שחסרות בכותרת הקובץ (עמודה חסרה = 400). ברירת מחדל: כל columns. תבנית עם עמודות חלופיות
+        (למשל "שם מלא" במקום "שם פרטי" ו"שם משפחה", U12) דורסת."""
+        return [c for c in self.columns if c not in header]
 
     def key(self, row: dict):
         """מפתח לזיהוי שורה כפולה בקובץ. ברירת מחדל: ת"ז בלי אפסים מובילים (החלטה 88)."""
@@ -100,6 +106,10 @@ class Template:
 
     def sample(self, db: Session, ctx: dict) -> list[list]:
         return []
+
+    def template_columns(self) -> list[str]:
+        """הכותרות בתבנית להורדה: החובה ואז הרשות. תבנית יכולה לקבוע סדר אחר (U15)."""
+        return list(self.columns) + list(self.optional_columns)
 
     def commit_report(self, db: Session, job: ImportJob) -> Any:
         """דוח שמוחזר בתשובת השמירה (לוח המבחנים: דוח ההתנגשויות, E8). ברירת מחדל: אין."""
@@ -217,7 +227,7 @@ def template(kind: str) -> Template:
 def _lines(t: Template, content: bytes, filename: str | None = None) -> list[tuple[int, dict]]:
     """פענוח ובדיקת עמודות. קובץ לא תקין או עמודה חסרה – 400."""
     lines = read_lines(content, filename)
-    missing = [c for c in t.columns if lines and c not in lines[0][1]]
+    missing = t.missing_columns(set(lines[0][1])) if lines else []
     if missing:
         bad("חסרות עמודות בקובץ: " + ", ".join(missing))
     return lines
@@ -504,3 +514,7 @@ class StudentListTemplate(Template):
 def template_xlsx(headers: list[str], rows: list[list]) -> bytes:
     """תבנית או ייצוא לאקסל. עוטף את השירות המשותף services/excel.table_xlsx."""
     return table_xlsx(headers, rows)
+
+
+# תבניות בקבצים נפרדים שנרשמות עם הרכיב עצמו (גם ב-Worker), בסוף הקובץ כי הן מייבאות ממנו
+from . import student_import as _student_import  # noqa: E402,F401  (U12: קליטת תלמידות)

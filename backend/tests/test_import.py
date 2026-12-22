@@ -633,6 +633,13 @@ def test_migration_keeps_queue_rows(db):
         ImportRow.resolution.is_(None)).count()
     assert pending
     db.close()
+    # הורדה לפני U5 מוחקת את טבלת שיוך המזכירות, וההעלאה ממלאת אותה מחדש: כל מזכירה פעילה לכל מרכזת.
+    # בזמן הזה גם לאה (תפקיד-על) היא מזכירה (ההמרה של החלטה 800), ו-_demo_roles מוריד ממנה אחר כך את
+    # התפקיד – אבל השיוך שלה נשאר, ומפיל בדיקות שמשייכות מזכירות (test_staff_import). לכן שומרים את
+    # השיוכים לפני ההורדה ומחזירים אותם אחרי ההעלאה.
+    with engine.connect() as c:
+        assignments = [tuple(r) for r in c.execute(text(
+            "SELECT secretary_id, coordinator_id FROM secretary_coordinators"))]
     root = os.path.dirname(os.path.dirname(__file__))
     cfg = Config(os.path.join(root, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(root, "alembic"))
@@ -643,6 +650,11 @@ def test_migration_keeps_queue_rows(db):
         assert c.execute(text("SELECT count(*) FROM import_rows WHERE status='pending'")).scalar() == pending
         assert c.execute(text("SELECT count(*) FROM imports WHERE status='committed'")).scalar() == 0
     command.upgrade(cfg, "head")
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM secretary_coordinators"))
+        for sid, cid in assignments:
+            c.execute(text("INSERT INTO secretary_coordinators (secretary_id, coordinator_id) VALUES (:s, :c)"),
+                      {"s": sid, "c": cid})
     with engine.connect() as c:
         assert c.execute(text(
             "SELECT count(*) FROM import_rows r JOIN imports i ON i.id=r.import_id "

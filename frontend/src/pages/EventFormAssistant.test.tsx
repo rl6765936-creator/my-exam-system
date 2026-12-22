@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// עוזרת חכמה (החלטה 1710): טופס אירוע חדש מתמלא מה-state של הניווט, והבדיקות הרגילות רצות כרגיל
+// עוזרת חכמה (החלטה 1720): טופס אירוע חדש מתמלא מה-state של הניווט, והבדיקות הרגילות רצות כרגיל
 // (בדיקה בלי שמירה ב-/conflicts/check). העוזרת לא שומרת: אין קריאה ל-POST /events עד לחיצה.
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

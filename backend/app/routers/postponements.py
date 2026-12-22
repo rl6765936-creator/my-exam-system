@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
 from ..models import Event, PostponeRequest, PostponeStatus, Role, Student, Subject, User
+from ..services import bulk
 from ..services import secretary_approval as sa
 from ..services.coordinator_prefs import SECRETARY_POSTPONE, secretary_allowed
 from ..security import acting_ids, bad, forbid, is_secretary, require_roles, secretary_serves, served_coordinator_ids
@@ -74,12 +75,8 @@ class DecideIn(BaseModel):
     note: str | None = None
 
 
-@router.post("/postpone/{rid}/decide")
-def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
-           db: Session = Depends(get_db)):
-    r = db.get(PostponeRequest, rid)
-    if r is None:
-        raise HTTPException(404, "לא נמצא")
+def _decide(db: Session, user: User, r: PostponeRequest, body: DecideIn) -> None:
+    """ההחלטה על בקשה אחת, בלי commit: אותה בדיקה ואותה לוגיקה בהחלטה בודדת ובפעולה המרוכזת (U9, #448)."""
     appr = approver_for_list(db, r.event)
     if sa.acts_as_secretary(user):
         # מזכירה: רק אישור, ורק אם מרכזת המקצוע התירה (R2, #241). ההיסטוריה בשם המרכזת, והמזכירה מקלידה
@@ -87,13 +84,37 @@ def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coo
         assert appr is not None
         pp.decide(db, r, appr, True, body.note, typed_by=user)
         sa.finish(db, user, appr, "postpone", r.id, f"בקשת דחייה של {r.student.full_name}: {r.event.title}", "/postpone")
-        db.commit()
-        return {"ok": True}
+        return
     if appr is None or appr.id not in acting_ids(db, user):
         forbid("רק מרכזת המקצוע מחליטה על בקשת דחייה")
     pp.decide(db, r, user, body.approve, body.note)
+
+
+def _request(db: Session, rid: int) -> PostponeRequest:
+    r = db.get(PostponeRequest, rid)
+    if r is None:
+        raise HTTPException(404, "לא נמצא")
+    return r
+
+
+@router.post("/postpone/{rid}/decide")
+def decide(rid: int, body: DecideIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
+           db: Session = Depends(get_db)):
+    _decide(db, user, _request(db, rid), body)
     db.commit()
     return {"ok": True}
+
+
+class BulkDecideIn(DecideIn):
+    ids: list[int]
+
+
+@router.post("/postpone/bulk-decide")
+def bulk_decide(body: BulkDecideIn, user: User = Depends(require_roles(Role.coordinator, Role.secretary)),
+                db: Session = Depends(get_db)):
+    """U9 (#448): אישור או דחייה של כל הנבחרות (בדחייה – נימוק אחד לכולן). כל בקשה עוברת את ההחלטה הבודדת,
+    בעסקה משלה: כשל באחת לא מבטל את האחרות. התשובה: done, failed, ולכל בקשה ok והסיבה."""
+    return bulk.run_each(db, body.ids, lambda rid: _decide(db, user, _request(db, rid), body))
 
 
 @router.get("/postpone")

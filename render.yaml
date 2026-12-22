@@ -74,7 +74,7 @@ projects:
                 sync: false
               - key: SMTP_FROM
                 sync: false
-              # עוזרת חכמה לצוות (החלטה 1710): ריק = dummy. AI_BACKEND=openai דורש OPENAI_API_KEY (בלעדיו השרת לא עולה)
+              # עוזרת חכמה לצוות (החלטה 1720): ריק = dummy. AI_BACKEND=openai דורש OPENAI_API_KEY (בלעדיו השרת לא עולה)
               - key: AI_BACKEND
                 sync: false
               - key: OPENAI_API_KEY
@@ -185,7 +185,7 @@ projects:
                 sync: false
               - key: SMTP_FROM
                 sync: false
-              # עוזרת חכמה לצוות (החלטה 1710): ריק = dummy. AI_BACKEND=openai דורש OPENAI_API_KEY (בלעדיו השרת לא עולה)
+              # עוזרת חכמה לצוות (החלטה 1720): ריק = dummy. AI_BACKEND=openai דורש OPENAI_API_KEY (בלעדיו השרת לא עולה)
               - key: AI_BACKEND
                 sync: false
               - key: OPENAI_API_KEY

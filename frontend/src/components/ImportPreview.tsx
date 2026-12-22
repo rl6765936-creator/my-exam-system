@@ -5,8 +5,9 @@ import { maskRawCell } from '../nationalId'
 import { T } from '../texts'
 import { StaffPager, usePaged } from './StaffUI'
 import { useAct } from '../ui'
+import { StudentRosterSummary } from './StudentRosterSummary'
 
-type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string; name?: string } }
+type PreviewRow = { line: number; row: Record<string, string>; reason?: string; data?: { student?: string; name?: string; [k: string]: any } }
 
 export type ImportView = {
   import_id: number
@@ -30,7 +31,7 @@ export type ImportView = {
 /** כל כמה זמן בודקים אם פענוח ברקע הסתיים (מילישניות) */
 export const POLL_MS = 2000
 
-function PreviewGroup({ title, rows, tone, note }: { title: string; rows: PreviewRow[]; tone: string; note?: string }) {
+function PreviewGroup({ title, rows, tone, note, okLabel }: { title: string; rows: PreviewRow[]; tone: string; note?: string; okLabel?: string }) {
   const X = T.imports
   const paged = usePaged(rows)
   return (
@@ -39,7 +40,7 @@ function PreviewGroup({ title, rows, tone, note }: { title: string; rows: Previe
       {!rows.length ? <div className="faint">{X.none}</div> : (
         <div className="t-wrap" style={{ maxHeight: 260 }}>
           <table className="t">
-            <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? X.student : X.reason}</th></tr></thead>
+            <thead><tr><th>{X.line}</th><th>{X.content}</th><th>{tone === 'ok' ? (okLabel ?? X.student) : X.reason}</th></tr></thead>
             <tbody>{paged.pageItems.map((x) => (
               <tr key={x.line}><td className="num">{x.line}</td><td>{Object.entries(x.row).map(([k, v]) => maskRawCell(k, v)).join(' | ')}</td>
                 <td>{tone === 'ok' ? (x.data?.student ?? x.data?.name ?? '') : x.reason}</td></tr>
@@ -56,7 +57,12 @@ function PreviewGroup({ title, rows, tone, note }: { title: string; rows: Previe
  * תצוגה מקדימה גנרית לכל סוג ייבוא (משימות 010, 011): תקינות, לא זוהו, כפולות ושגיאות.
  * קובץ גדול מפוענח ברקע: הרכיב בודק מחדש עד שהתצוגה מוכנה. קובץ שכבר נקלט: אזהרה, ואין כפתור שמירה.
  */
-export function ImportPreview({ p, onDone }: { p: ImportView; onDone: (result?: any) => void }) {
+export function ImportPreview({ p, onDone, okLabel }: {
+  p: ImportView
+  onDone: (result?: any) => void
+  /** כותרת העמודה של השורות התקינות (ברירת מחדל: "תלמידה"; בלוח המוסד: "מה ייכנס ללוח", U15) */
+  okLabel?: string
+}) {
   const act = useAct()
   const X = T.imports
   const [cur, setCur] = useState<ImportView>(p)
@@ -105,7 +111,8 @@ export function ImportPreview({ p, onDone }: { p: ImportView; onDone: (result?: 
         <div className="note bad" role="alert">{X.already(cur.already_imported_at ? dateTime(cur.already_imported_at) : '')}</div>
       )}
       {previewOnly && <div className="note">{X.previewOnly}</div>}
-      <PreviewGroup title={X.ok} rows={cur.ok} tone="ok" />
+      {cur.kind === 'student_roster' && !closed && <StudentRosterSummary ok={cur.ok} errors={cur.errors.length} />}
+      <PreviewGroup title={X.ok} rows={cur.ok} tone="ok" okLabel={okLabel} />
       <PreviewGroup title={X.unknown} rows={cur.unknown} tone="mark" note={canCommit ? X.unknownNote : undefined} />
       {!!cur.warnings?.length && <PreviewGroup title={X.warnings} rows={cur.warnings} tone="mark" note={X.warningsNote} />}
       <PreviewGroup title={X.duplicates} rows={cur.duplicates} tone="" />

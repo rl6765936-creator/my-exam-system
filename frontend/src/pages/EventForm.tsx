@@ -47,7 +47,7 @@ export default function EventForm() {
   const [findOpen, setFindOpen] = useState(false) // "מצאי לי יום" (U4 #409)
   const set = (k: keyof EventFormValues, v: any) => { setF((x) => ({ ...x, [k]: v })); setAnalysis(null) }
 
-  // עוזרת חכמה (החלטה 1710): ערכים ב-state של הניווט ממלאים טופס חדש. רק ממלאים – השמירה והבדיקות כרגיל
+  // עוזרת חכמה (החלטה 1720): ערכים ב-state של הניווט ממלאים טופס חדש. רק ממלאים – השמירה והבדיקות כרגיל
   const loc = useLocation()
   const fromAssistant = id || copyId ? undefined : (loc.state as AssistantState | null)?.assistantEvent
   useEffect(() => {

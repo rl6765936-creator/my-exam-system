@@ -17,15 +17,20 @@ const KINDS: [string, string, string][] = [
   ['board', T.imports.kinds.board.label, T.imports.kinds.board.description],
   ['quiz', T.imports.kinds.quiz.label, T.imports.kinds.quiz.description],
   ['viewing', T.imports.kinds.viewing.label, T.imports.kinds.viewing.description],
+  ['student_roster', T.imports.kinds.student_roster.label, T.imports.kinds.student_roster.description],
   ['students', T.imports.kinds.students.label, T.imports.kinds.students.description],
 ]
 
 type ImportTab = 'new' | 'check' | 'clashes' | 'history'
+/** סוגים שרק המזכירות מייבאות (כמו IMPORT_ROLES בשרת) */
+const SECRETARY_ONLY = ['board', 'students', 'student_roster']
+/** סוגים שמקבלים גם CSV (extensions של התבנית בשרת) */
+const WITH_CSV = ['board', 'student_roster']
 
 export function Imports() {
   const { has, me } = useAuth()
   const act = useAct()
-  const kinds = KINDS.filter(([k]) => !['board', 'students'].includes(k) || has('secretary'))
+  const kinds = KINDS.filter(([k]) => !SECRETARY_ONLY.includes(k) || has('secretary'))
   const [kind, setKind] = useState(kinds[0][0])
   const [tab, setTab] = useState<ImportTab>('new')
   const [preview, setPreview] = useState<any>(null)
@@ -36,7 +41,7 @@ export function Imports() {
   const jobList = jobs.data ?? []
   const waiting = jobList.filter((j) => j.status === 'preview' && (!preview || j.id !== preview.id))
   const committed = jobList.filter((j) => j.status === 'committed')
-  const clashes: any[] = report?.report ?? []
+  const clashes: any[] = Array.isArray(report?.report) ? report.report : []
   const checkCount = (preview ? 1 : 0) + waiting.length
   const hist = usePaged(jobList, undefined, tab)
   const openJob = async (j: any) => {
@@ -70,10 +75,11 @@ export function Imports() {
               ))}
             </div>
             <p className="sx-hint" style={{ margin: 0 }}>{KINDS.find((k) => k[0] === kind)![2]}</p>
+            {kind === 'student_roster' && <p className="sx-hint" style={{ margin: 0 }}>{T.imports.roster.before}</p>}
             <div className="sx-card-row">
               <button type="button" className="st-btn st-btn-sm" onClick={() => act(() => download(`/imports/templates/${kind}.xlsx`, T.imports.templateFile(kind)))}>{T.imports.downloadTemplate}</button>
-              <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={kind === 'board' ? ['.xlsx', '.csv'] : ['.xlsx']}
-                label={T.imports.pick} hint={kind === 'board' ? T.importClashes.boardHint : T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
+              <FileUpload key={kind} path="/imports/preview" fields={{ kind, context: '{}' }} extensions={WITH_CSV.includes(kind) ? ['.xlsx', '.csv'] : ['.xlsx']}
+                label={T.imports.pick} hint={kind === 'board' ? T.importClashes.boardHint : kind === 'student_roster' ? T.imports.roster.hint(MAX_UPLOAD_MB) : T.imports.hint(MAX_UPLOAD_MB)} done={T.imports.previewReady}
                 onUploaded={(p) => { setReport(null); setPreview(p); setTab('check') }} />
             </div>
             {hasRecords && <p style={{ margin: 0 }}><Link to="/quiz-records">{T.quizzes.title}: {T.quizzes.subAll}</Link></p>}
@@ -125,6 +131,13 @@ function ReportChips({ report }: { report: any }) {
       <Chip tone="yellow">{T.imports.resultQueued} <b className="st-num">{report.queued}</b></Chip>
       <Chip tone="gray">{T.imports.resultDuplicates} <b className="st-num">{report.duplicates}</b></Chip>
       <Chip tone="red">{T.imports.resultErrors} <b className="st-num">{report.errors}</b></Chip>
+      {report.report && !Array.isArray(report.report) && (
+        <>
+          <Chip tone="green">{T.imports.roster.resultAdded} <b className="st-num">{report.report.added}</b></Chip>
+          <Chip tone="yellow">{T.imports.roster.resultUpdated} <b className="st-num">{report.report.updated}</b></Chip>
+          <Chip tone="gray">{T.imports.roster.resultUnchanged} <b className="st-num">{report.report.unchanged}</b></Chip>
+        </>
+      )}
     </div>
   )
 }

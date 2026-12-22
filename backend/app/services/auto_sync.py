@@ -230,16 +230,19 @@ def on_calendar_changed(db: Session, ev: bus.InstitutionCalendarChanged) -> None
     todo = sorted((e for e in _marked_candidates(db, list(off_now)) if e.type.value not in exempt),
                   key=lambda x: (x.date, x.id))
     # מבחנים שעוד יזוזו בהמשך הלולאה יושבים על יום שכבר אינו יום לימודים, ולכן לא חוסמים את ההזזה (החלטה 1150)
-    pending = {e.id for e in todo if _auto_movable(e)} if ev.actor is not None else set()
+    # ייבוא הלוח מאקסל (auto_move=False) לא מזיז: המבחנים רק מסומנים לטיפול (U15, החלטה 1661)
+    can_move = ev.actor is not None and ev.auto_move
+    pending = {e.id for e in todo if _auto_movable(e)} if can_move else set()
     for e in todo:
         name = off_now[e.date]
         pending.discard(e.id)
-        if _auto_movable(e) and ev.actor is not None:
+        if _auto_movable(e) and can_move:
+            assert ev.actor is not None
             new_date = next_free_day(db, e, also_exclude=pending)
             if new_date is not None:
                 _auto_move(db, e, new_date, name, ev.actor)
                 continue
-        _mark(db, e, name, ev.actor, no_free_day=_auto_movable(e))
+        _mark(db, e, name, ev.actor, no_free_day=_auto_movable(e) and can_move)
     for e in _marked_candidates(db, freed):
         if e.needs_attention and e.needs_attention.startswith(HOLIDAY_MARK):
             e.needs_attention = None

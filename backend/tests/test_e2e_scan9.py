@@ -583,8 +583,16 @@ def test_s5_end_of_year_graduate(client, as_, db):
     assert not in_new
     # המזכירות פותחת מועד השלמה למבחן של החובה ← הבוגרת משובצת, והודעה בכל הערוצים (עסקי §7.2.5 #2)
     from app.models import MakeupRequest, MRStatus
-    debts = db.query(Debt).filter(Debt.student_id == cand.id, Debt.status.in_([DebtStatus.open, DebtStatus.in_progress])).all()
-    debt = debts[0]
+    # חובה שיש לה בקשה שמחכה ליום (לבחור מועד, בלי יום) – רק אותה המועד החדש משבץ. בלי order_by ובלי הסינון
+    # הזה debts[0] היה תלוי בסדר הפיזי של השורות במסד: אחרי תרחיש 1 יש למועמדת גם חובה פתוחה שההשלמה שלה
+    # "לא עברה" (בקשה אחרונה failed, בלי בקשה חדשה עד שתגיש), והבדיקה נכשלה לפעמים עם (failed, <מועד ישן>)
+    debts = (db.query(Debt).filter(Debt.student_id == cand.id,
+                                   Debt.status.in_([DebtStatus.open, DebtStatus.in_progress]))
+             .order_by(Debt.id).all())
+    waiting = [d for d in debts if any(r.status == MRStatus.awaiting_session_choice and r.slot_id is None
+                                       for r in d.requests)]
+    assert waiting, [(d.id, [(r.status, r.slot_id) for r in d.requests]) for d in debts]
+    debt = waiting[0]
     t0 = clock.now()
     M = sd.add(today(), 4)
     S = ok(client.post("/api/makeup-sessions", headers=hs,
@@ -871,7 +879,7 @@ def test_s9_makeup_session_moved_then_cancelled(client, as_, db):
 # ================= תרחיש 10: תיקון נוכחות אחרי שיבוץ להשלמה =================
 
 def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
-    from app.models import VoiceCall
+    from app.models import VoiceCallItem, VoiceCallStatus
     sd = SchoolDays(db)
     D = quiet_day(db, 140)
     hm, hs = as_("miriam"), as_("sara")
@@ -892,7 +900,12 @@ def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
         (card,) = [c for c in ok(client.get("/api/me/duties", headers=ha))["cards"] if c["id"] == card["id"]]
         assert card["status"] == "placed", card
         db.expire_all()
-        vc_before = [(v.id, v.status) for v in db.query(VoiceCall).all() if getattr(v, "student_id", None) == a.id]
+        # רק הצינתוקים של הבקשה הזאת: לתלמידה יכול להיות צינתוק מתוכנן אחר (מנתוני הדמו או מבדיקה קודמת) שלא
+        # קשור לתיקון, ובגללו הבדיקה נכשלה לפעמים עם [(7, planned), (20, cancelled)]
+        def my_calls():
+            return [(i.call.id, i.call.status, i.cancelled) for i in
+                    db.query(VoiceCallItem).filter_by(request_id=out["request_id"]).order_by(VoiceCallItem.id).all()]
+        vc_before = my_calls()
         print("VOICE BEFORE", vc_before)
         # המזכירה מתקנת: היא דווקא נכחה
         view = ok(client.get(f"/api/events/{X}/results", headers=hs))
@@ -905,9 +918,10 @@ def test_s10_attendance_correction_cancels_placed_makeup(client, as_, db):
         assert a.full_name not in {e["student"] for e in full["examinees"]}, full["examinees"]
         assert full["count"] == 0, full["count"]
         db.expire_all()
-        vc_after = [(v.id, v.status) for v in db.query(VoiceCall).all() if getattr(v, "student_id", None) == a.id]
+        vc_after = my_calls()
         print("VOICE AFTER", vc_after)
-        assert all(str(st) in ("cancelled", "VoiceCallStatus.cancelled", "canceled") for _, st in vc_after) or not vc_after, vc_after
+        # הפריט של הבקשה בוטל (או שכל השיחה בוטלה)
+        assert all(cancelled or st == VoiceCallStatus.cancelled for _, st, cancelled in vc_after), vc_after
         tn = [n["title"] for n in notes(client, ha)][:5]
         mn = [n["title"] for n in notes(client, hm)][:5]
         print("STUDENT NOTES", tn, "| COORD NOTES", mn)
