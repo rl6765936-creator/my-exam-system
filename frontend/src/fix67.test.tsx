@@ -60,7 +60,7 @@ describe('S8-1 מסך האירוע: בקשת דחייה בשם תלמידה עם
     auth.current = { me: { id: 9, full_name: 'מזכירה', groups: [], subjects: [], postpone_reasons: ['מחלה', 'אחר'] }, has: roles('secretary') }
   })
   it('בחירת "אחר" פותחת שדה טקסט, והטקסט נשלח כ-reason_text', async () => {
-    const f = stubFetch((url) => (url.includes('/me/postpone') ? err(400, 'יש לבחור עילה מהרשימה, או לכתוב סיבה') : json(EVENT)))
+    const f = stubFetch((url) => (url.includes('/me/postpone') ? err(400, 'יש לבחור סיבה מהרשימה, או לכתוב סיבה') : json(EVENT)))
     wrap(<EventPage />, '/events/7?tab=students', '/events/:id')
     fireEvent.click(await screen.findByText(T.eventPage.postponeFor))
     const dlg = screen.getByRole('dialog')

@@ -1,5 +1,5 @@
 /* חלונית העדכונים אחרי הכניסה (מסך 2 בעיצוב). ערכים מ-Shot2Updates.dc.html */
-.dupd-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(30, 42, 68, .45); display: flex; align-items: center; justify-content: center; font-family: var(--d-font); color: var(--d-ink); }
+.dupd-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(30, 42, 68, .45); display: flex; align-items: center; justify-content: center; font-family: var(--d-body); color: var(--d-ink); }
 .dupd { box-sizing: content-box; width: 520px; max-width: calc(100vw - 56px); max-height: calc(100vh - 40px); overflow: auto; background: #fff; border-radius: 8px; padding: 26px 28px; display: flex; flex-direction: column; gap: 12px; }
 .dupd:focus { outline: none; }
 .dupd-head { display: flex; justify-content: space-between; align-items: center; }

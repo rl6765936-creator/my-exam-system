@@ -14,6 +14,7 @@ from .rest_guard import RestTimeMiddleware
 from .routers import attendance, calendar, conflicts, core, events, makeup, makeup_payments, makeup_requests, makeup_sessions, ops, student, voice_calls
 from .services import after_exam, lifecycle, makeup as _mk  # noqa: F401  (רישום מאזינים ותבניות ייבוא)
 from .services import auto_sync as _sync  # noqa: F401  (E7: מאזיני הסנכרון האוטומטי)
+from .services import assistant as assistant_svc
 from . import tasks  # noqa: F401  (רישום משימות הרקע)
 from .routers import staff_calendar  # E5: הלוח המרכזי לצוות
 from .routers import postponements  # P1: בקשות דחייה
@@ -43,9 +44,11 @@ errors.install(app)  # שגיאות בפורמט אחד: {code, message_he, deta
 
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
-    """בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה."""
+    """בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה. assistant_enabled – האם הלקוח מציג
+    את כפתור העוזרת (החלטה 1740)."""
     db.execute(text("SELECT 1"))
-    return {"status": "ok", "env": settings.app_env, "commit": settings.release}
+    return {"status": "ok", "env": settings.app_env, "commit": settings.release,
+            "assistant_enabled": assistant_svc.enabled()}
 
 
 for r in (core.router, calendar.router, events.router, makeup.router, ops.router, student.router, attendance.router,
@@ -96,3 +99,6 @@ app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_
 
 from .routers import staff_import as _staff_import_router  # noqa: E402  U14 (#455): ייבוא צוות מאקסל
 app.include_router(_staff_import_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+
+from .routers import assistant as _assistant_router  # noqa: E402  עוזרת חכמה לצוות (החלטה 1740)
+app.include_router(_assistant_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

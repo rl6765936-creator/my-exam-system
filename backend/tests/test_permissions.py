@@ -56,7 +56,8 @@ MATRIX = [
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
     ("/api/imports/templates/quiz.xlsx", {COORD, KODESH, SEC, SUPER}),  # בחנים וצפייה (052)
     ("/api/imports/templates/viewing.xlsx", {COORD, KODESH, SEC, SUPER}),
-    ("/api/quiz-records", {COORD, KODESH, SEC, SUPER, MGMT}),  # צפייה ברשומות; מרכזת – המקצועות שלה
+    ("/api/quiz-records", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/assistant/hello", {COORD, KODESH, SEC, SUPER, MGMT}),  # משפט הפתיחה של העוזרת (החלטה 1740)  # צפייה ברשומות; מרכזת – המקצועות שלה
     # רשימת משתתפות (018): /api/participant-candidates, /api/events/{id}/candidates ו-/api/events/{id}/participants
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
     # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
@@ -118,6 +119,28 @@ def test_role_matrix(client, as_, url, allowed, who):
     assert r.status_code == expected, f"{who} {url}: {r.status_code} {r.text[:200]}"
     if expected == 403:
         assert r.json()["detail"] == "אין הרשאה לפעולה הזו"
+
+
+# נקודות POST שלא צריכות נתונים מוכנים: (נתיב, גוף, מי מורשית)
+POST_MATRIX = [
+    # עוזרת חכמה לצוות (החלטה 1740): כל הצוות; הפעולות המותרות לכל תפקיד – tests/test_assistant.py.
+    # ספק הדמה (AI_BACKEND=dummy), בלי פנייה החוצה
+    ("/api/assistant", {"text": "שלום"}, {COORD, KODESH, SEC, SUPER, MGMT}),
+    # השיחה ליצירת אירוע (בלי AI): מי שרשאית ליצור אירוע (WORKERS). בדיקת הערכים – tests/test_assistant_chat.py
+    ("/api/assistant/event-step", {"values": {"type": "internal_exam"}}, {COORD, KODESH, SEC, SUPER}),
+    # חובות לפי ת"ז שנכתבה בחלונית: מרכזות, כמו פעולת check_debts
+    ("/api/assistant/student-debts", {"national_id": "000000000"}, {COORD, KODESH}),
+]
+
+
+@pytest.mark.parametrize("url,body,allowed", POST_MATRIX, ids=[m[0] for m in POST_MATRIX])
+@pytest.mark.parametrize("who", ALL)
+def test_post_role_matrix(client, as_, monkeypatch, url, body, allowed, who):
+    from app.config import settings
+    monkeypatch.setattr(settings, "ai_backend", "dummy")
+    r = client.post(url, json=body, headers=as_(who))
+    expected = 200 if who in allowed else 403
+    assert r.status_code == expected, f"{who} {url}: {r.status_code} {r.text[:200]}"
 
 
 # ---------- FIX36 (#289): מזכירה קובעת מתי יוצא צינתוק סוף השנה (ט62, החלטה 1060) ----------

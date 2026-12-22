@@ -406,6 +406,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Assistant
+         * @description משפט חופשי ← פעולה מותרת, קישור ושדות ממולאים. ארוך מ-200 תווים – 400. יותר מ-20 בקשות בדקה – 429.
+         *     שירות ה-AI לא זמין – 503.
+         */
+        post: operations["ask_assistant_api_assistant_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/event-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Event Step
+         * @description צעד בשיחה ליצירת אירוע: הערכים אחרי בדיקה מחדש מול ההרשאות, ואז השאלה הבאה (שדה חובה חסר, עם האפשרויות
+         *     המותרות) או הסיכום עם בדיקת ההתנגשויות. בלי AI ובלי שמירה.
+         */
+        post: operations["assistant_event_step_api_assistant_event_step_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/hello": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assistant Hello
+         * @description משפט הפתיחה בחלונית: "שלום <שם פרטי>! אני יכולה לעזור לך ..." – רק הפעולות שמותרות לה.
+         */
+        get: operations["assistant_hello_api_assistant_hello_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/student-debts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Student Debts
+         * @description בדיקת חובות לפי ת"ז שנכתבה בחלונית (כמו check_debts). הת"ז לא נשלחת ל-AI.
+         */
+        post: operations["assistant_student_debts_api_assistant_student_debts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -3336,7 +3418,8 @@ export interface paths {
         };
         /**
          * Health
-         * @description בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה.
+         * @description בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה. assistant_enabled – האם הלקוח מציג
+         *     את כפתור העוזרת (החלטה 1740).
          */
         get: operations["health_health_get"];
         put?: never;
@@ -3356,6 +3439,105 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** Answer */
+        Answer: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration";
+            /** Text */
+            text: string;
+        };
+        /** Ask */
+        Ask: {
+            /**
+             * All Options
+             * @default []
+             */
+            all_options: components["schemas"]["Option"][];
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration";
+            /** Key */
+            key: string;
+            /** Optional */
+            optional: boolean;
+            /** Options */
+            options: components["schemas"]["Option"][];
+            /** Reason */
+            reason?: string | null;
+            /** Reason Text */
+            reason_text?: string | null;
+            /** Said */
+            said?: string | null;
+        };
+        /** AssistantIn */
+        AssistantIn: {
+            /** Text */
+            text: string;
+        };
+        /** AssistantOut */
+        AssistantOut: {
+            /** Action */
+            action: string;
+            /**
+             * Ask Nid
+             * @default false
+             */
+            ask_nid: boolean;
+            /**
+             * Choices
+             * @default []
+             */
+            choices: components["schemas"]["StudentChoice"][];
+            /** Filled */
+            filled: string[];
+            /** Link */
+            link: string | null;
+            /** Message */
+            message: string;
+            /** Missing */
+            missing: string[];
+            /**
+             * Near
+             * @default []
+             */
+            near: components["schemas"]["NearFill"][];
+            prefill: components["schemas"]["AssistantPrefill"] | null;
+            /** @default {} */
+            said: components["schemas"]["Said"];
+        };
+        /**
+         * AssistantPrefill
+         * @description הערכים למסך היעד (עוברים ב-state של הניווט, לא בכתובת). רק מה שמולא מופיע.
+         */
+        AssistantPrefill: {
+            /** Date */
+            date?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Duration Hours */
+            duration_hours?: number | null;
+            /** Group */
+            group?: string | null;
+            /** On Behalf Of */
+            on_behalf_of?: number | null;
+            /** Search */
+            search?: string | null;
+            /** Subject Id */
+            subject_id?: number | null;
+            /** Teacher Name */
+            teacher_name?: string | null;
+            /** Time */
+            time?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Type */
+            type?: string | null;
+        };
         /**
          * AttStatus
          * @description מצב התלמידה במבחן המקורי, כמו בעסקי פרק 10 (שש האפשרויות). לא נשמר כעמודה: מחושב מ-exam_results
@@ -3363,6 +3545,18 @@ export interface components {
          * @enum {string}
          */
         AttStatus: "not_entered" | "present" | "absent" | "passed" | "failed" | "postponed";
+        /** AutoFilled */
+        AutoFilled: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration";
+            /** Label */
+            label: string | null;
+            /** Said */
+            said?: string | null;
+        };
         /** AvailabilityIn */
         AvailabilityIn: {
             /** Substitute Id */
@@ -3729,6 +3923,23 @@ export interface components {
              */
             urgent: boolean;
         };
+        /** CheckOut */
+        CheckOut: {
+            /** Alternatives */
+            alternatives: string[];
+            /** Approvers */
+            approvers: string[];
+            /** Exceptional Day */
+            exceptional_day: boolean;
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
+            /** Own Clash */
+            own_clash: boolean;
+            /** Same Day Hint */
+            same_day_hint: boolean;
+            /** Status */
+            status: string;
+        };
         /** ClassMessageIn */
         ClassMessageIn: {
             /** Body */
@@ -4006,11 +4217,64 @@ export interface components {
              */
             urgent: boolean;
         };
+        /** EventStepIn */
+        EventStepIn: {
+            answer?: components["schemas"]["Answer"] | null;
+            /** Change */
+            change?: ("type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration") | null;
+            /** @default {} */
+            said: components["schemas"]["Said"];
+            /**
+             * Skipped
+             * @default []
+             */
+            skipped: ("time" | "duration")[];
+            /** @default {} */
+            values: components["schemas"]["EventValues"];
+        };
+        /** EventStepOut */
+        EventStepOut: {
+            ask: components["schemas"]["Ask"] | null;
+            /** Auto */
+            auto: components["schemas"]["AutoFilled"][];
+            /** @default {} */
+            said: components["schemas"]["Said"];
+            /** Skipped */
+            skipped: string[];
+            summary: components["schemas"]["Summary"] | null;
+            values: components["schemas"]["EventValues"];
+        };
         /**
          * EventType
          * @enum {string}
          */
         EventType: "internal_exam" | "external_exam" | "submission" | "project" | "trip" | "activity";
+        /**
+         * EventValues
+         * @description מה שנאסף בשיחה עד עכשיו. אותם שמות כמו AssistantPrefill. השרת בודק כל ערך מחדש.
+         */
+        EventValues: {
+            /** Date */
+            date?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Duration Hours */
+            duration_hours?: number | null;
+            /** Group */
+            group?: string | null;
+            /** On Behalf Of */
+            on_behalf_of?: number | null;
+            /** Subject Id */
+            subject_id?: number | null;
+            /** Teacher Name */
+            teacher_name?: string | null;
+            /** Time */
+            time?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Type */
+            type?: string | null;
+        };
         /** FailedIn */
         FailedIn: {
             /**
@@ -4072,6 +4336,17 @@ export interface components {
             subject_id?: number | null;
             type: components["schemas"]["EventType"];
         };
+        /** FindingOut */
+        FindingOut: {
+            /** Clash */
+            clash: boolean;
+            /** Date */
+            date: string | null;
+            /** Label */
+            label: string;
+            /** Title */
+            title: string | null;
+        };
         /** ForgotPasswordIn */
         ForgotPasswordIn: {
             /**
@@ -4097,6 +4372,11 @@ export interface components {
          * @enum {string}
          */
         GroupType: "home_class" | "specialization" | "institution";
+        /** HelloOut */
+        HelloOut: {
+            /** Message */
+            message: string;
+        };
         /** HolidayOut */
         HolidayOut: {
             /** Date */
@@ -4187,6 +4467,26 @@ export interface components {
             /** Slot Id */
             slot_id: number;
         };
+        /**
+         * NearFill
+         * @description התאמה קרובה אחת שמולאה מהמשפט הראשון: "כתבת X, ומילאתי Y".
+         */
+        NearFill: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "subject" | "group";
+            /** Label */
+            label: string;
+            /** Said */
+            said: string;
+        };
+        /** NidIn */
+        NidIn: {
+            /** National Id */
+            national_id: string;
+        };
         /** NoteIn */
         NoteIn: {
             /** Text */
@@ -4206,6 +4506,13 @@ export interface components {
             reason_text?: string | null;
             /** Slot Id */
             slot_id: number;
+        };
+        /** Option */
+        Option: {
+            /** Label */
+            label: string | null;
+            /** Value */
+            value: string | number;
         };
         /** OwnerOut */
         OwnerOut: {
@@ -4393,6 +4700,16 @@ export interface components {
             /** Items */
             items: components["schemas"]["ResultItem"][];
         };
+        /**
+         * Said
+         * @description מה שנכתב במשפט הראשון ולא הותאם בדיוק (כמה מתאימים, או אף אחד). השיחה מתאימה בשרת, בלי AI.
+         */
+        Said: {
+            /** Group */
+            group?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
         /** SearchItemOut */
         SearchItemOut: {
             /** Date */
@@ -4513,6 +4830,15 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** StudentChoice */
+        StudentChoice: {
+            /** Label */
+            label: string;
+            /** Search */
+            search: string;
+            /** Sub */
+            sub: string | null;
+        };
         /** StudentEventOut */
         StudentEventOut: {
             /** Date */
@@ -4618,6 +4944,22 @@ export interface components {
             name: string;
             /** Specialization Id */
             specialization_id?: number | null;
+        };
+        /** Summary */
+        Summary: {
+            /** Changeable */
+            changeable: ("type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration")[];
+            check: components["schemas"]["CheckOut"] | null;
+            /** Items */
+            items: components["schemas"]["SummaryItem"][];
+            prefill: components["schemas"]["AssistantPrefill"];
+        };
+        /** SummaryItem */
+        SummaryItem: {
+            /** Field */
+            field: string;
+            /** Value */
+            value: string | number | null;
         };
         /** TargetIn */
         TargetIn: {
@@ -5451,6 +5793,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    ask_assistant_api_assistant_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assistant_event_step_api_assistant_event_step_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventStepIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventStepOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assistant_hello_api_assistant_hello_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelloOut"];
+                };
+            };
+            /** @description שגיאה בפורמט {code, message_he, details} */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assistant_student_debts_api_assistant_student_debts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NidIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantOut"];
                 };
             };
             /** @description שגיאה בפורמט {code, message_he, details} */

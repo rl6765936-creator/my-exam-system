@@ -5,6 +5,7 @@ import { Landing, RequireRole } from './access'
 import CoordinatorSetup from './components/CoordinatorSetup'
 import StaffNav from './components/StaffNav'
 import QuickSearch from './components/QuickSearch'
+import AssistantBox, { AssistantSummary } from './components/AssistantBox'
 import { useAuth } from './auth'
 import { long } from './dates'
 import { HDate } from './components/HDate'
@@ -256,11 +257,14 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="d-main st-sheet" id="main" tabIndex={-1} ref={mainRef}>
         {org && <div className="print-only print-org" data-testid="print-org">{org}</div>}
         <div className="st-notices">
+          <AssistantSummary />
           <Banners />
           {has('coordinator') && <CoordinatorSetup />}
         </div>
         <div className="st-content">{children}</div>
       </main>
+      {/* העוזרת: כפתור צף בפינה השמאלית התחתונה (אחרי התוכן גם בסדר המקלדת) */}
+      {has('coordinator', 'secretary', 'super_role') && <AssistantBox />}
     </div>
   )
 }

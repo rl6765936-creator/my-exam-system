@@ -74,6 +74,13 @@ projects:
                 sync: false
               - key: SMTP_FROM
                 sync: false
+              # עוזרת חכמה לצוות (החלטה 1740): ריק = dummy. AI_BACKEND=openai דורש OPENAI_API_KEY (בלעדיו השרת לא עולה)
+              - key: AI_BACKEND
+                sync: false
+              - key: OPENAI_API_KEY
+                sync: false
+              - key: OPENAI_MODEL
+                sync: false
               - key: SECRETARY_PHONE
                 value: 03-0000000
               - key: ENABLE_SCHEDULER
@@ -177,6 +184,13 @@ projects:
               - key: SMTP_PASSWORD
                 sync: false
               - key: SMTP_FROM
+                sync: false
+              # עוזרת חכמה לצוות (החלטה 1740): ריק = dummy. AI_BACKEND=openai דורש OPENAI_API_KEY (בלעדיו השרת לא עולה)
+              - key: AI_BACKEND
+                sync: false
+              - key: OPENAI_API_KEY
+                sync: false
+              - key: OPENAI_MODEL
                 sync: false
               - key: SECRETARY_PHONE
                 sync: false

@@ -248,7 +248,7 @@ def old_debts(subject_id: int | None = None, home_class_id: int | None = None, e
                      "event_date": d.event.date.isoformat(), "reason": DEBT_REASON_LABEL[d.reason.value],
                      "date": d.created_at.date().isoformat(), "status": DEBT_STATUS_LABEL[d.status.value]})
     if export:
-        data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "מבחן", "תאריך המבחן", "עילה", "נוצרה", "סטטוס"],
+        data = importer.template_xlsx(["תלמידה", "כיתה", "מקצוע", "מבחן", "תאריך המבחן", "סיבה", "נוצרה", "סטטוס"],
                                       [[r["student"], r["home_class"], r["subject"], r["event"], date.fromisoformat(r["event_date"]),
                                         r["reason"], date.fromisoformat(r["date"]), r["status"]] for r in rows])  # תאריך: עברי ולועזי (FIX80)
         return _xlsx(data, "old-debts.xlsx")
