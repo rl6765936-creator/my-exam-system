@@ -37,7 +37,10 @@ export default function EventForm() {
   const [checking, setChecking] = useState(false)
   const [urgent, setUrgent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [loaded, setLoaded] = useState(!id)
+  // "שכפול אירוע": /events/new?copy=<id> – אירוע חדש עם פרטי האירוע הקיים, בלי תאריך
+  const copyId = id ? null : sp.get('copy')
+  const loadId = id || copyId
+  const [loaded, setLoaded] = useState(!loadId)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editOwner, setEditOwner] = useState<number | null>(null) // בעריכה: המרכזת האחראית על האירוע
   const [findOpen, setFindOpen] = useState(false) // "מצאי לי יום" (U4 #409)
@@ -49,23 +52,28 @@ export default function EventForm() {
   const ownerId = id ? editOwner : secretaryMode ? (onBehalf || null) : me?.id
   const otherOwner = id ? editOwner !== null && editOwner !== me?.id : secretaryMode
 
-  // עריכה של אירוע קיים (לפני פרסום)
+  // עריכה של אירוע קיים (לפני פרסום), או שכפול שלו לאירוע חדש (בלי תאריך ובלי שינויי משתתפות)
   useEffect(() => {
-    if (!id) return
-    api(`/events/${id}`).then((e) => {
+    if (!loadId) return
+    api(`/events/${loadId}`).then((e) => {
       setF({
-        type: e.type, title: e.title, subject_id: e.subject_id ?? '', group: `${e.group_type}:${e.group_id ?? ''}`, date: sp.get('date') || e.date,
-        time: e.time, prep_start: e.prep_start || '', duration_hours: minutesToHours(e.duration_minutes), teacher_name: e.teacher_name || '',
+        type: e.type, title: e.title, subject_id: e.subject_id ?? '', group: `${e.group_type}:${e.group_id ?? ''}`, date: copyId ? '' : sp.get('date') || e.date,
+        time: e.time, prep_start: copyId ? '' : e.prep_start || '', duration_hours: minutesToHours(e.duration_minutes), teacher_name: e.teacher_name || '',
         description: e.description || '', internal_notes: e.internal_notes || '', fixed: e.fixed, blocked_before: e.blocked_before,
         blocked_after: e.blocked_after, postponable: e.postponable, max_postpone_days: e.max_postpone_days ?? '', allow_advance: e.allow_advance,
         max_advance_days: e.max_advance_days ?? '', partial_class: !!e.partial_class,
       })
-      setExclude((e.participants || []).filter((p: any) => p.manually_excluded).map((p: any) => p.student_id))
-      setAdd((e.participants || []).filter((p: any) => p.origin === 'manual' && !p.manually_excluded).map((p: any) => p.student_id))
-      setEditOwner(e.owner?.id ?? null)
+      if (copyId) {
+        // מזכירה שמשכפלת אירוע של מרכזת: האירוע החדש נפתח בשם אותה מרכזת, כדי שהקבוצה והמקצוע יוצעו
+        if (has('secretary') && e.owner?.id && e.owner.id !== me?.id) setOnBehalf(e.owner.id)
+      } else {
+        setExclude((e.participants || []).filter((p: any) => p.manually_excluded).map((p: any) => p.student_id))
+        setAdd((e.participants || []).filter((p: any) => p.origin === 'manual' && !p.manually_excluded).map((p: any) => p.student_id))
+        setEditOwner(e.owner?.id ?? null)
+      }
       setLoaded(true)
     }).catch((x) => setLoadError(errorText(x)))
-  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loadId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => {
     if (!base.data) return []
