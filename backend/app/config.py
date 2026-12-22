@@ -72,11 +72,15 @@ class Settings:
     smtp_timeout: int = 20
     # שם השולחת שמוצג בתיבת הדואר, כש-SMTP_FROM הוא כתובת בלבד
     email_from_name: str = "מערכת ניהול מבחנים"
-    # ספק שיחות: dummy (ברירת מחדל) או twilio
+    # ספק שיחות: dummy (ברירת מחדל), twilio או micropay
     caller_backend: str = field(default_factory=lambda: _env("CALLER_BACKEND", "dummy"))
     twilio_account_sid: str | None = field(default_factory=lambda: _env("TWILIO_ACCOUNT_SID"))
     twilio_auth_token: str | None = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
     twilio_from_number: str | None = field(default_factory=lambda: _env("TWILIO_FROM_NUMBER"))
+    micropay_token: str | None = field(default_factory=lambda: _env("MICROPAY_TOKEN"))
+    micropay_from: str | None = field(default_factory=lambda: _env("MICROPAY_FROM"))
+    micropay_voice: str = field(default_factory=lambda: (_env("MICROPAY_VOICE") or "male").lower())  # male / female
+    micropay_base_url: str = field(default_factory=lambda: _env("MICROPAY_BASE_URL") or "https://www.micropay.co.il")
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
     # משימות רקע (אפיון טכנולוגי §6). הן רצות בתהליך Worker נפרד: python -m app.worker
     # ENABLE_SCHEDULER=1 מריץ את המתזמן גם בתוך תהליך ה-API (רק כשאין Worker, למשל Render חינמי).
@@ -146,6 +150,14 @@ class Settings:
             for name in ("twilio_account_sid", "twilio_auth_token", "twilio_from_number"):
                 if not getattr(self, name):
                     errors.append(f"{name.upper()} חייב להיות מוגדר במשתני הסביבה (CALLER_BACKEND=twilio)")
+        if self.caller_backend == "micropay":
+            for name in ("micropay_token", "micropay_from"):
+                if not getattr(self, name):
+                    errors.append(f"{name.upper()} חייב להיות מוגדר במשתני הסביבה (CALLER_BACKEND=micropay)")
+            if self.micropay_voice not in ("male", "female"):
+                errors.append(f"MICROPAY_VOICE חייב להיות male או female: {self.micropay_voice}")
+            if not self.micropay_base_url.lower().startswith("https://"):
+                errors.append("MICROPAY_BASE_URL חייב להיות https")
         if self.email_backend not in ("console", "smtp"):
             errors.append(f"EMAIL_BACKEND לא מוכר: {self.email_backend} (console או smtp)")
         if self.email_backend == "smtp" and not self.smtp_host:

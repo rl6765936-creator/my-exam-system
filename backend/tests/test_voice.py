@@ -251,6 +251,182 @@ def test_twilio_place_call_failure_marks_failed(db, twilio, monkeypatch):
     assert voice.place_call(db, "+972501234567", "x") == voice.FAILED
 
 
+
+# ---- Micropay (HTTP ממוקם בלבד) ----
+@pytest.fixture()
+def micropay(monkeypatch):
+    monkeypatch.setattr(settings, "micropay_token", "SECRET-TOKEN-123")
+    monkeypatch.setattr(settings, "micropay_from", "035555555")
+    monkeypatch.setattr(settings, "micropay_voice", "female")
+    monkeypatch.setattr(settings, "micropay_base_url", "https://mp.test")
+    return voice.MicropayVoiceProvider()
+
+
+def _mp_ok(task="34556"):
+    return httpx.Response(200, json={"status": 1, "action": "sendvms", "message": "OK", "data": {"taskId": task}})
+
+
+def test_micropay_registered_and_requires_env(monkeypatch):
+    assert voice.PROVIDERS["micropay"] is voice.MicropayVoiceProvider
+    monkeypatch.setattr(settings, "micropay_token", None)
+    monkeypatch.setattr(settings, "micropay_from", "035555555")
+    with pytest.raises(voice.VoiceError, match="MICROPAY_TOKEN"):
+        voice.MicropayVoiceProvider()
+
+
+def test_micropay_schedule_call_sends_hebrew_tts_as_json(micropay, monkeypatch):
+    seen = {}
+
+    def fake_post(url, **kw):
+        seen.update(url=url, **kw)
+        return _mp_ok()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert micropay.schedule_call("+972-50-123-4567", "שלום & <b> 100%") == "34556"
+    assert seen["url"] == "https://mp.test/extApi/scheduleVms.php"
+    body = seen["json"]
+    assert body["list"] == "0501234567" and body["from"] == "035555555"
+    assert body["tts"] == "שלום & <b> 100%" and body["lang"] == "he" and body["gender"] == "female"
+    assert "token" in body and "dh" not in body  # בלי פרמטרי תזמון של הספק
+    assert seen["timeout"] and "SECRET" not in seen["url"]
+    # הגוף ב-JSON תקין (UTF-8) והטקסט שורד סיבוב
+    import json
+    assert json.loads(httpx.Request("POST", "https://x", json=body).content)["tts"] == body["tts"]
+
+
+def test_micropay_long_text_truncated_to_1000(micropay, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: seen.update(kw) or _mp_ok())
+    micropay.schedule_call("0501234567", "א" * 1500)
+    assert len(seen["json"]["tts"]) == 1000
+
+
+def test_micropay_api_error_response(micropay, monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, json={
+        "status": 0, "message": "ERROR", "data": {"description": "from parameter, invalid caller number"}}))
+    with pytest.raises(voice.VoiceError, match="invalid caller number") as ei:
+        micropay.schedule_call("0501234567", "x")
+    assert "SECRET" not in str(ei.value)
+
+
+def test_micropay_not_enough_credit_is_error_even_with_status_1(micropay, monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, json={
+        "status": 1, "message": "NOT_ENOUGH_CREDIT", "data": {}}))
+    with pytest.raises(voice.VoiceError, match="NOT_ENOUGH_CREDIT"):
+        micropay.schedule_call("0501234567", "x")
+
+
+def test_micropay_text_error_response_hides_token(micropay, monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, text="ERROR --> bad SECRET-TOKEN-123"))
+    with pytest.raises(voice.VoiceError) as ei:
+        micropay.schedule_call("0501234567", "x")
+    assert "SECRET-TOKEN-123" not in str(ei.value)
+
+
+def test_micropay_network_error_becomes_voice_error(micropay, monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ConnectTimeout("t https://mp.test SECRET-TOKEN-123")
+
+    monkeypatch.setattr(httpx, "post", boom)
+    with pytest.raises(voice.VoiceError) as ei:
+        micropay.schedule_call("0501234567", "x")
+    assert "SECRET" not in str(ei.value)
+
+
+def test_micropay_invalid_phone_or_empty_text(micropay):
+    with pytest.raises(voice.VoiceError):
+        micropay.schedule_call("12", "x")
+    with pytest.raises(voice.VoiceError):
+        micropay.schedule_call("0501234567", "  ")
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("+972501234567", "0501234567"), ("972-50-123-4567", "0501234567"), ("00972501234567", "0501234567"),
+    ("050-123-4567", "0501234567"), ("(050) 123 4567", "0501234567"), ("501234567", "0501234567"),
+    ("03-5555555", "035555555"), ("+97235555555", "035555555")])
+def test_micropay_phone_normalization(raw, expected):
+    assert voice.normalize_il_phone(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "abc", "+1555000111", "05012", "0501234567890", "+972"])
+def test_micropay_phone_normalization_rejects(raw):
+    with pytest.raises(voice.VoiceError):
+        voice.normalize_il_phone(raw)
+
+
+def test_micropay_hidden_sender_allowed_only_for_from():
+    assert voice.normalize_il_phone("0", allow_hidden=True) == "0"
+    with pytest.raises(voice.VoiceError):
+        voice.normalize_il_phone("0")
+
+
+@pytest.mark.parametrize("mp,expected", [
+    ("pending", "scheduled"), ("running", "scheduled"), ("stop", "scheduled"), ("done", "sent"),
+    ("empty", "failed"), ("cancel", "failed"), ("error", "failed"), ("noMsgLeft", "failed"),
+    ("abort", "failed"), ("na", "failed"), ("something-new", "scheduled")])
+def test_micropay_status_mapping(micropay, monkeypatch, mp, expected):
+    seen = {}
+
+    def fake_post(url, **kw):
+        seen.update(url=url, **kw)
+        return httpx.Response(200, json={"status": 1, "message": "OK", "data": {"taskStatus": mp}})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert micropay.get_status("34556") == expected
+    assert seen["url"] == "https://mp.test/extApi/taskStatus.php" and seen["json"]["tid"] == "34556"
+
+
+def test_micropay_status_errors_stay_scheduled(micropay, monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ReadTimeout("t")
+
+    monkeypatch.setattr(httpx, "post", boom)
+    assert micropay.get_status("1") == "scheduled"
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(500, text="oops"))
+    assert micropay.get_status("1") == "scheduled"
+
+
+def test_micropay_place_call_success_and_failure(db, micropay, monkeypatch):
+    monkeypatch.setattr(settings, "caller_backend", "micropay")
+
+    def fake_post(url, **kw):
+        if url.endswith("scheduleVms.php"):
+            return _mp_ok("77")
+        return httpx.Response(200, json={"status": 1, "message": "OK", "data": {"taskStatus": "pending"}})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert voice.place_call(db, "0501234567", "x") == voice.SCHEDULED
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, json={
+        "status": 0, "message": "ERROR", "data": {"description": "bad"}}))
+    assert voice.place_call(db, "0501234567", "x") == voice.FAILED
+    entry = db.query(CallLog).order_by(CallLog.id.desc()).first()
+    assert entry.attempts == 2 and "SECRET" not in (entry.error or "")
+
+
+def test_micropay_token_never_logged(micropay, monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(500, text="boom SECRET-TOKEN-123"))
+    with pytest.raises(voice.VoiceError):
+        micropay.schedule_call("0501234567", "x")
+    micropay.get_status("1")
+    assert "SECRET-TOKEN-123" not in caplog.text
+
+
+def test_micropay_deployment_errors(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "caller_backend", "micropay")
+    monkeypatch.setattr(settings, "micropay_token", None)
+    monkeypatch.setattr(settings, "micropay_from", None)
+    errs = " ".join(settings.deployment_errors())
+    assert "MICROPAY_TOKEN" in errs and "MICROPAY_FROM" in errs
+    monkeypatch.setattr(settings, "micropay_token", "t")
+    monkeypatch.setattr(settings, "micropay_from", "035555555")
+    assert "MICROPAY" not in " ".join(settings.deployment_errors())
+    monkeypatch.setattr(settings, "micropay_voice", "robot")
+    assert "MICROPAY_VOICE" in " ".join(settings.deployment_errors())
+
+
 # ---- שיחות מתוזמנות (deliver_due) ----
 def _later_clock(monkeypatch, hours):
     from datetime import timedelta

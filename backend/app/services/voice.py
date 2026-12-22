@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from xml.sax.saxutils import escape
 from abc import ABC, abstractmethod
@@ -137,10 +138,113 @@ class TwilioVoiceProvider(VoiceProvider):
             return SCHEDULED  # לא ידוע: נשאר מתוזמן ונבדק שוב
 
 
+def normalize_il_phone(raw: str, allow_hidden: bool = False) -> str:
+    """מספר ישראלי לפורמט שהממשק של Micropay מצפה לו: ספרות בלבד, פורמט מקומי (05XXXXXXXX), בלי +972.
+
+    מקבל +972-50-123-4567, 972501234567, 00972501234567, 050-123-4567 ו-501234567. מספר לא תקין: VoiceError.
+    allow_hidden: "0" = מספר חסוי (רק בשדה from).
+    """
+    digits = re.sub(r"[\s\-().]", "", raw or "")
+    if digits.startswith("+"):
+        digits = digits[1:]
+    if not digits.isdigit():
+        raise VoiceError("מספר טלפון לא תקין")
+    if allow_hidden and digits == "0":
+        return digits
+    if digits.startswith("00972"):
+        digits = digits[5:]
+    elif digits.startswith("972"):
+        digits = digits[3:]
+    if not digits.startswith("0"):
+        digits = "0" + digits
+    if not re.fullmatch(r"0\d{8,9}", digits):
+        raise VoiceError("מספר טלפון לא תקין")
+    return digits
+
+
+class MicropayVoiceProvider(VoiceProvider):
+    """Micropay (ישראלי): צינתוק עם הקראת טקסט בעברית (TTS), עובד גם בטלפון כשר. ההגדרות רק ממשתני סביבה.
+
+    MICROPAY_TOKEN (סוד; טוקן עם הרשאת "שירותי טלפוניה"), MICROPAY_FROM (מספר שולח מזוהה),
+    MICROPAY_VOICE (male/female, ברירת מחדל male), MICROPAY_BASE_URL (ברירת מחדל https://www.micropay.co.il).
+    שליחה: POST JSON (UTF-8, בלי קידוד URL) אל /extApi/scheduleVms.php עם tts. הטוקן נשלח בגוף הבקשה ולא בכתובת,
+    כדי שלא יופיע בלוגים. שאילתת סטטוס: /extApi/taskStatus.php לפי taskId שחזר בשליחה.
+    התזמון אצלנו (place_call שומרת, deliver_due שולחת כשהזמן מגיע): לא משתמשים בפרמטרי התזמון של Micropay.
+    """
+
+    name = "micropay"
+    send_path = "/extApi/scheduleVms.php"
+    status_path = "/extApi/taskStatus.php"
+    timeout = 15.0
+    max_tts_chars = 1000
+    desc = "צינתוק ממערכת ניהול המבחנים"
+
+    # סטטוס קמפיין ב-Micropay -> סטטוס פנימי. "done" = הקמפיין הסתיים (לא בהכרח שהיא ענתה: אין אצלם סטטוס לכל מספר)
+    _STATUS = {"pending": "scheduled", "running": "scheduled", "stop": "scheduled", "done": "sent",
+               "empty": "failed", "cancel": "failed", "error": "failed", "noMsgLeft": "failed",
+               "abort": "failed", "limit": "failed", "na": "failed"}
+
+    def __init__(self) -> None:
+        self.token = settings.micropay_token
+        self.from_number = settings.micropay_from
+        self.voice = (settings.micropay_voice or "male").lower()
+        self.base = (settings.micropay_base_url or "").rstrip("/")
+        missing = [n for n, v in (("MICROPAY_TOKEN", self.token), ("MICROPAY_FROM", self.from_number)) if not v]
+        if missing:
+            raise VoiceError("חסרים משתני סביבה: " + ", ".join(missing))
+        if self.voice not in ("male", "female"):
+            raise VoiceError("MICROPAY_VOICE חייב להיות male או female")
+        self.from_number = normalize_il_phone(str(self.from_number), allow_hidden=True)
+
+    def _post(self, path: str, body: dict) -> dict:
+        """POST JSON ל-Micropay ומחזיר את התשובה. כל תקלה הופכת ל-VoiceError (בלי הטוקן בהודעה)."""
+        try:
+            resp = httpx.post(self.base + path, json={"token": self.token, **body}, timeout=self.timeout)
+        except httpx.HTTPError as exc:
+            raise VoiceError(f"שגיאת רשת מול Micropay: {exc.__class__.__name__}") from None
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            # תשובת טקסט: "ERROR --> Description: ..." או תקלה בשרת
+            text = str(resp.text or "")[:200].replace(str(self.token), "***")
+            raise VoiceError(f"Micropay {resp.status_code}: תשובה לא תקינה {text}".strip())
+        info = data.get("data") if isinstance(data.get("data"), dict) else {}
+        if resp.status_code >= 400 or data.get("status") != 1 or data.get("message") != "OK":
+            desc = str(info.get("description") or data.get("message") or "")[:300].replace(str(self.token), "***")
+            raise VoiceError(f"Micropay {resp.status_code} {data.get('message')}: {desc}".strip())
+        return info
+
+    def schedule_call(self, phone: str, message: str, at: datetime | None = None) -> str:
+        text = (message or "").strip()
+        if not text:
+            raise VoiceError("אין טקסט להקראה")
+        if len(text) > self.max_tts_chars:
+            log.warning("micropay: text truncated from %s to %s chars", len(text), self.max_tts_chars)
+            text = text[:self.max_tts_chars]
+        info = self._post(self.send_path, {
+            "desc": self.desc, "from": self.from_number, "list": normalize_il_phone(phone),
+            "tts": text, "lang": "he", "gender": self.voice})
+        task_id = info.get("taskId")
+        if not task_id:
+            raise VoiceError("תשובה לא תקינה מ-Micropay: חסר taskId")
+        return str(task_id)
+
+    def get_status(self, provider_ref: str) -> str:
+        try:
+            info = self._post(self.status_path, {"tid": provider_ref})
+        except VoiceError as exc:
+            log.warning("micropay status check failed: %s", exc)
+            return SCHEDULED  # לא ידוע: נשאר מתוזמן ונבדק שוב
+        return self._STATUS.get(str(info.get("taskStatus")), SCHEDULED)
+
+
 # רישום הספקים. ספק אמיתי נוסף כאן, עם השם שלו כערך של CALLER_BACKEND.
 PROVIDERS: dict[str, type[VoiceProvider]] = {
     DummyVoiceProvider.name: DummyVoiceProvider,
     TwilioVoiceProvider.name: TwilioVoiceProvider,
+    MicropayVoiceProvider.name: MicropayVoiceProvider,
 }
 
 
