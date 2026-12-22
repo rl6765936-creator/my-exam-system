@@ -1,33 +1,45 @@
 // @vitest-environment jsdom
-// עוזרת חכמה לצוות (החלטה 1740): משפט ← מעבר לדף עם הערכים ב-state, שורת סיכום (מולאו / לא נמצאו),
-// הודעה בלי מעבר כשאין דף, ו"העוזרת לא זמינה כרגע" כשהשרת מחזיר 503.
+// עוזרת חכמה לצוות (החלטה 1740): חלונית שיחה. משפט פתיחה מהשרת; המשפט הראשון ל-POST /api/assistant, ומשם – בלי
+// AI: שאלה על שדה חסר, אפשרות אחת שמולאה לבד, סיכום עם בדיקת ההתנגשויות, "פתחי את הטופס", "לשנות משהו",
+// "התחילי מחדש", בחירת תלמידה, ת"ז לבדיקת חובות. השיחה לא נשמרת (סגירה מוחקת, בלי localStorage).
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import AssistantBox, { AssistantDialog, AssistantSummary } from './AssistantBox'
-import { applyAssistantPrefill, assistantExamples, navState } from '../assistant'
-import { AuthCtx } from '../auth'
+import AssistantBox, { AssistantSummary } from './AssistantBox'
+import { applyAssistantPrefill, navState, startValues } from '../assistant'
 import { emptyEventForm } from '../eventForm'
 import { T } from '../texts'
 
 const A = T.assistant
+const C = A.chat
+const HELLO = 'שלום מרים! אני יכולה לעזור לך לפתוח טופס אירוע ממולא ולעבור לדפים במערכת. מה תרצי?'
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 function Where() {
   const loc = useLocation()
   const st = loc.state as any
-  return <div data-testid="where">{loc.pathname}|{st?.prefill ?? ''}|{st?.assistantEvent ? JSON.stringify(st.assistantEvent) : ''}</div>
+  return <div data-testid="where">{loc.pathname}|{st?.prefill ?? ''}|{st?.assistantEvent ? JSON.stringify(st.assistantEvent) : ''}|{st?.assistantScroll ? 'scroll' : ''}</div>
 }
 
 const HEALTH = { status: 'ok', env: 'local', assistant_enabled: true }
+type Handler = Response | ((body: any) => Response)
+type Call = { path: string; body: any }
 
-/** answer – התשובה ל-/api/assistant. /health מחזיר health (ברירת מחדל: העוזרת מוצגת). */
-function setup(answer: Response | (() => Response), health: unknown = HEALTH) {
-  const calls: { url: string; body: any }[] = []
+/** handlers – לפי הנתיב אחרי /api (למשל '/assistant/event-step'). רשימה – תשובה אחת לכל קריאה, לפי הסדר. */
+function setup(handlers: Record<string, Handler | Handler[]>, health: unknown = HEALTH) {
+  const calls: Call[] = []
+  const queues: Record<string, Handler[]> = {}
+  for (const [k, v] of Object.entries(handlers)) queues[k] = Array.isArray(v) ? [...v] : [v]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).endsWith('/health')) return json(health)
-    calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null })
-    return typeof answer === 'function' ? answer() : answer.clone()
+    const path = String(url).replace(/^.*?\/api/, '')
+    const body = init?.body ? JSON.parse(String(init.body)) : null
+    calls.push({ path, body })
+    if (path === '/assistant/hello' && !queues[path]) return json({ message: HELLO })
+    const q = queues[path]
+    if (!q?.length) throw new Error('unexpected ' + path)
+    const h = q.length > 1 ? q.shift()! : q[0]
+    return typeof h === 'function' ? h(body) : h.clone()
   }))
   render(
     <MemoryRouter initialEntries={['/home']}>
@@ -39,96 +51,143 @@ function setup(answer: Response | (() => Response), health: unknown = HEALTH) {
   return calls
 }
 
-const openBox = async () => fireEvent.click(await screen.findByRole('button', { name: new RegExp(A.open) }))
-
-const ask = async (text: string) => {
-  await openBox()
-  fireEvent.change(screen.getByRole('textbox', { name: A.label }), { target: { value: text } })
+const openBox = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(A.open) }))
+  await screen.findByText(HELLO)
+}
+const type = (text: string) => {
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
   fireEvent.click(screen.getByRole('button', { name: A.send }))
 }
+const ask = async (text: string) => {
+  await openBox()
+  type(text)
+}
+const where = () => screen.getByTestId('where').textContent || ''
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
 
-const EVENT = {
-  action: 'create_event', link: '/events/new', message: 'פתחתי טופס אירוע חדש.',
+const reply = (r: Record<string, unknown>) => ({ link: null, prefill: null, filled: [], missing: [], message: '', choices: [], ask_nid: false, ...r })
+const CREATE = reply({ action: 'create_event', link: '/events/new', prefill: { type: 'internal_exam', time: '10:00' }, filled: ['סוג', 'שעה'], missing: ['מקצוע'] })
+
+const ask_ = (field: string, key: string, options: { value: string | number; label: string | null }[], optional = false, reason: string | null = null) =>
+  ({ field, key, options, optional, reason, reason_text: null })
+const stepOut = (values: Record<string, unknown>, extra: Record<string, unknown>) => ({ values, skipped: [], auto: [], ask: null, summary: null, ...extra })
+
+const SUMMARY = {
+  items: [{ field: 'type', value: 'מבחן פנימי' }, { field: 'subject', value: 'לקויות למידה' }, { field: 'group', value: 'חינוך מיוחד' },
+    { field: 'date', value: '2030-01-15' }, { field: 'time', value: null }, { field: 'duration', value: null }],
+  check: { status: 'free', findings: [], approvers: [], own_clash: false, alternatives: [], same_day_hint: false, exceptional_day: false },
   prefill: { type: 'internal_exam', subject_id: 1, title: 'לקויות למידה', group: 'specialization:3', date: '2030-01-15', time: '10:00' },
-  filled: ['סוג', 'מקצוע', 'קבוצה', 'תאריך', 'שעה'], missing: ['מורה'],
+  changeable: ['type', 'subject', 'group', 'date', 'time', 'duration'],
 }
+const V1 = { type: 'internal_exam', time: '10:00' }
+const V2 = { ...V1, subject_id: 1, title: 'לקויות למידה', group: 'specialization:3' }
+const V3 = { ...V2, date: '2030-01-15' }
 
-describe('עוזרת חכמה', () => {
-  it('שולחת רק את המשפט, ועוברת לטופס עם הערכים ב-state ושורת סיכום', async () => {
-    const calls = setup(json(EVENT))
-    await ask('לקבוע מבחן בלקויות למידה ביום שלישי בעשר')
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toContain('/events/new|'))
-    expect(calls[0].url).toContain('/api/assistant')
-    expect(calls[0].body).toEqual({ text: 'לקבוע מבחן בלקויות למידה ביום שלישי בעשר' })
-    expect(screen.getByTestId('where').textContent).toContain('"group":"specialization:3"')
+describe('עוזרת חכמה: פתיחה ופעולות מיידיות', () => {
+  it('משפט הפתיחה מהשרת, בלי כפתורי דוגמאות', async () => {
+    const calls = setup({})
+    await openBox()
+    expect(calls[0].path).toBe('/assistant/hello')
+    expect(screen.queryByTestId('assistant-examples')).toBeNull()
+  })
+
+  it('מעבר לדף: מיד, עם ה-state, בלי שאלות', async () => {
+    setup({ '/assistant': json(reply({ action: 'navigate', link: '/postpone', message: 'עברתי לדף' })) })
+    await ask('איפה מאשרים בקשות דחייה')
+    await waitFor(() => expect(where()).toContain('/postpone|'))
     expect(screen.queryByRole('dialog')).toBeNull()
-    const summary = screen.getByTestId('assistant-summary').textContent || ''
-    expect(summary).toContain(A.filled(EVENT.filled))
-    expect(summary).toContain(A.missing(['מורה']))
-    fireEvent.click(screen.getByRole('button', { name: A.dismiss }))
-    expect(screen.queryByTestId('assistant-summary')).toBeNull()
+    expect(screen.getByTestId('assistant-summary').textContent).toContain('עברתי לדף')
   })
 
-  it('חיפוש תלמידה: prefill כמחרוזת, כמו בחיפוש המהיר', async () => {
-    setup(json({ action: 'find_student', link: '/secretary/students', message: 'פתחתי', prefill: { search: 'שרה כהן' }, filled: ['תלמידה'], missing: [] }))
+  it('חיפוש תלמידה עם תוצאה אחת: ישר לדף, prefill כמחרוזת', async () => {
+    setup({ '/assistant': json(reply({ action: 'find_student', link: '/secretary/students', prefill: { search: 'שרה כהן' }, filled: ['תלמידה'] })) })
     await ask('איפה הפרטים של שרה כהן')
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/secretary/students|שרה כהן|'))
+    await waitFor(() => expect(where()).toBe('/secretary/students|שרה כהן||'))
   })
 
-  it('בלי דף מתאים: ההודעה בחלונית, בלי מעבר', async () => {
-    setup(json({ action: 'none', link: null, message: 'לא מצאתי דף מתאים מבין הדפים שלך.', prefill: null, filled: [], missing: ['דף'] }))
+  it('כמה תלמידות: בחירה עם הכיתה ליד כל שם, ואז מעבר', async () => {
+    setup({ '/assistant': json(reply({
+      action: 'find_student', link: '/coordinator/makeup-lookup', message: 'מצאתי כמה תלמידות. באיזו מהן מדובר?',
+      choices: [{ label: 'שרה כהן', sub: 'שנה א׳ – כיתה 1', search: '000000018' }, { label: 'שרה כהן', sub: 'שנה ב׳ – כיתה 2', search: '000000026' }],
+    })) })
+    await ask('החובות של שרה כהן')
+    expect(await screen.findByText('מצאתי כמה תלמידות. באיזו מהן מדובר?')).toBeTruthy()
+    expect(screen.getByText(/שנה ב׳ – כיתה 2/)).toBeTruthy()
+    expect(where()).toBe('/home|||')
+    fireEvent.click(screen.getByText(/שנה ב׳ – כיתה 2/).closest('button')!)
+    await waitFor(() => expect(where()).toBe('/coordinator/makeup-lookup|000000026||'))
+  })
+
+  it('בדיקת חובות בלי ת"ז: שואלת, והת"ז נשלחת לשרת (לא ל-AI) ומוצגת מוסתרת', async () => {
+    const calls = setup({
+      '/assistant': json(reply({ action: 'check_debts', ask_nid: true })),
+      '/assistant/student-debts': json(reply({ action: 'check_debts', link: '/coordinator/makeup-lookup', prefill: { search: '123456782' } })),
+    })
+    await ask('מה החובות')
+    expect(await screen.findByText(C.askNid)).toBeTruthy()
+    type('123456782')
+    await waitFor(() => expect(where()).toBe('/coordinator/makeup-lookup|123456782||'))
+    expect(calls.filter((c) => c.path === '/assistant')).toHaveLength(1)
+    expect(calls.find((c) => c.path === '/assistant/student-debts')!.body).toEqual({ national_id: '123456782' })
+  })
+
+  it('ת"ז בבועה – מוסתרת', async () => {
+    setup({
+      '/assistant': json(reply({ action: 'check_debts', ask_nid: true })),
+      '/assistant/student-debts': json(reply({ action: 'none', message: 'בדקתי' })),
+    })
+    await ask('מה החובות')
+    await screen.findByText(C.askNid)
+    type('123456782')
+    await screen.findByText('בדקתי')
+    expect(screen.getByTestId('assistant-chat').textContent).toContain('*****6782')
+    expect(screen.getByTestId('assistant-chat').textContent).not.toContain('123456782')
+  })
+
+  it('בלי דף מתאים: ההודעה בשיחה, בלי מעבר', async () => {
+    setup({ '/assistant': json(reply({ action: 'none', message: 'לא מצאתי דף מתאים מבין הדפים שלך.', missing: ['דף'] })) })
     await ask('משהו')
     expect(await screen.findByText('לא מצאתי דף מתאים מבין הדפים שלך.')).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/home||')
+    expect(where()).toBe('/home|||')
   })
 
-  it('השרת מחזיר 503: "העוזרת לא זמינה כרגע", והמערכת נשארת במקום', async () => {
-    setup(json({ code: 'assistant_unavailable', message_he: 'העוזרת לא זמינה כרגע' }, 503))
+  it.each([
+    ['503', json({ code: 'assistant_unavailable', message_he: 'העוזרת לא זמינה כרגע' }, 503), A.unavailable],
+    ['400', json({ code: 'text_too_long', message_he: 'אפשר לכתוב עד 200 תווים. כדאי לקצר את המשפט' }, 400), 'אפשר לכתוב עד 200 תווים. כדאי לקצר את המשפט'],
+    ['429', json({ code: 'too_many_requests', message_he: 'יותר מדי בקשות, אפשר לנסות שוב בעוד דקה' }, 429), 'יותר מדי בקשות, אפשר לנסות שוב בעוד דקה'],
+  ])('השרת מחזיר %s: ההודעה המתאימה, והמערכת נשארת במקום', async (_s, res, text) => {
+    setup({ '/assistant': res })
     await ask('לקבוע מבחן')
-    expect(await screen.findByText(A.unavailable)).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/home||')
+    expect(await screen.findByText(text)).toBeTruthy()
+    expect(where()).toBe('/home|||')
   })
 
-  it('תקלת רשת: אותה הודעה', async () => {
-    setup(() => { throw new TypeError('network') })
+  it('תקלת רשת: "העוזרת לא זמינה כרגע"', async () => {
+    setup({ '/assistant': () => { throw new TypeError('network') } })
     await ask('לקבוע מבחן')
     expect(await screen.findByText(A.unavailable)).toBeTruthy()
   })
 
   it('עד 200 תווים עם מונה, ושורת ההסבר מתחת לתיבה', async () => {
-    setup(json({}))
+    setup({})
     await openBox()
     const box = screen.getByRole('textbox', { name: A.label }) as HTMLTextAreaElement
     expect(box.maxLength).toBe(200)
-    expect(screen.getByTestId('assistant-count').textContent).toBe(A.chars(0, 200))
     fireEvent.change(box, { target: { value: 'לקבוע מבחן' } })
     expect(screen.getByTestId('assistant-count').textContent).toBe(A.chars(10, 200))
     expect(screen.getByText('כתבי רק מה תרצי לעשות. אין צורך בפרטים אישיים של תלמידות.')).toBeTruthy()
-    expect(box.getAttribute('aria-describedby')).toContain(screen.getByTestId('assistant-count').id)
-  })
-
-  it('השרת מחזיר 400 (ארוך מדי): ההודעה שלו, לא "לא זמינה"', async () => {
-    setup(json({ code: 'text_too_long', message_he: 'אפשר לכתוב עד 200 תווים. כדאי לקצר את המשפט' }, 400))
-    await ask('לקבוע מבחן')
-    expect(await screen.findByText('אפשר לכתוב עד 200 תווים. כדאי לקצר את המשפט')).toBeTruthy()
-  })
-
-  it('השרת מחזיר 429 (יותר מדי בקשות): ההודעה שלו', async () => {
-    setup(json({ code: 'too_many_requests', message_he: 'יותר מדי בקשות, אפשר לנסות שוב בעוד דקה' }, 429))
-    await ask('לקבוע מבחן')
-    expect(await screen.findByText('יותר מדי בקשות, אפשר לנסות שוב בעוד דקה')).toBeTruthy()
   })
 
   it.each([
     ['assistant_enabled=false (staging/production עם ספק הדמה)', { status: 'ok', assistant_enabled: false }],
     ['שרת ישן בלי השדה', { status: 'ok' }],
   ])('הכפתור לא מוצג: %s', async (_name, health) => {
-    const calls = setup(json(EVENT), health)
+    const calls = setup({}, health)
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringMatching(/\/health$/)))
     await new Promise((r) => setTimeout(r, 30))
     expect(screen.queryByRole('button', { name: new RegExp(A.open) })).toBeNull()
@@ -136,44 +195,126 @@ describe('עוזרת חכמה', () => {
   })
 })
 
-describe('דוגמאות בחלונית', () => {
-  const EX = A.examples
-  const renderAs = (roles: string[]) => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({})))
-    render(
-      <AuthCtx.Provider value={{ me: { roles } } as any}>
-        <MemoryRouter><AssistantDialog onClose={() => {}} /></MemoryRouter>
-      </AuthCtx.Provider>,
-    )
-  }
-  const shown = () => Array.from(screen.getByTestId('assistant-examples').querySelectorAll('button')).map((b) => b.textContent)
-
-  it('רק מפעולות שמותרות לה', () => {
-    expect(assistantExamples({ roles: ['coordinator'] })).toEqual([EX.create_event, EX.navigate, EX.find_student])
-    expect(assistantExamples({ roles: ['secretary'] })).toEqual([EX.create_event, EX.navigate, EX.find_student])
-    expect(assistantExamples({ roles: ['super_role'] })).toEqual([EX.add_user])
-    expect(assistantExamples({ roles: ['secretary', 'super_role'] }))
-      .toEqual([EX.create_event, EX.navigate, EX.find_student, EX.add_user])
-    expect(assistantExamples({ roles: ['student'] })).toEqual([])
-    expect(assistantExamples(null)).toEqual([])
+describe('עוזרת חכמה: שיחה ליצירת אירוע', () => {
+  const flow = () => setup({
+    '/assistant': json(CREATE),
+    '/assistant/event-step': [
+      json(stepOut(V1, { ask: ask_('subject', 'subject_id', [{ value: 1, label: 'לקויות למידה' }, { value: 2, label: 'דידקטיקה' }]) })),
+      json(stepOut(V2, { auto: [{ field: 'group', label: 'חינוך מיוחד' }], ask: ask_('date', 'date', [{ value: '2030-01-15', label: null }]) })),
+      json(stepOut(V3, { ask: ask_('duration', 'duration_hours', [{ value: 1, label: null }], true) })),
+      json(stepOut(V3, { skipped: ['duration'], summary: SUMMARY })),
+    ],
   })
 
-  it('לחיצה ממלאת את התיבה ולא שולחת', () => {
-    renderAs(['coordinator'])
-    expect(shown()).toEqual([EX.create_event, EX.navigate, EX.find_student])
-    fireEvent.click(screen.getByRole('button', { name: EX.navigate }))
-    expect((screen.getByRole('textbox', { name: A.label }) as HTMLTextAreaElement).value).toBe(EX.navigate)
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled()
+  it('שואלת על שדה חסר, מדלגת על אפשרות אחת, מסכמת ופותחת את הטופס – בלי שמירה', async () => {
+    const calls = flow()
+    await ask('לקבוע מבחן בעשר')
+    expect(await screen.findByText(C.notFound(['מקצוע']))).toBeTruthy()
+    expect(await screen.findByText(C.ask.subject)).toBeTruthy()
+    // המשפט הראשון ל-AI, ומשם רק event-step עם הערכים מהמשפט
+    expect(calls.find((c) => c.path === '/assistant/event-step')!.body).toEqual({ values: { type: 'internal_exam', time: '10:00' }, skipped: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'לקויות למידה' }))
+    expect(await screen.findByText(C.auto(C.fields.group, 'חינוך מיוחד'))).toBeTruthy()
+    expect(calls.at(-1)!.body.values).toMatchObject({ subject_id: 1 })
+    expect(screen.getByRole('button', { name: C.otherDate })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: /15\.1/ }))
+    await screen.findByText(C.ask.duration)
+    expect(calls.at(-1)!.body.values.date).toBe('2030-01-15')
+    fireEvent.click(screen.getByRole('button', { name: C.skip }))
+    const card = await screen.findByTestId('assistant-summary-card')
+    expect(calls.at(-1)!.body.skipped).toEqual(['duration'])
+    expect(card.textContent).toContain('לקויות למידה')
+    expect(card.textContent).toContain(C.free)
+    expect(card.textContent).toContain('09:00 (ברירת מחדל)') // דילגו על השעה
+    expect(card.textContent).toContain(C.none) // משך שלא נבחר
+    fireEvent.click(screen.getByRole('button', { name: C.openForm }))
+    await waitFor(() => expect(where()).toContain('/events/new|'))
+    expect(where()).toContain('"group":"specialization:3"')
+    expect(where()).toContain('|scroll')
+    expect(calls.some((c) => c.path === '/events')).toBe(false)
+    expect(calls.filter((c) => c.path === '/assistant')).toHaveLength(1)
+    expect(localStorage.length + sessionStorage.length).toBe(0)
   })
 
-  it('תפקיד-על: גם "משתמשת חדשה"', () => {
-    renderAs(['coordinator', 'super_role'])
-    expect(shown()).toEqual([EX.create_event, EX.navigate, EX.find_student, EX.add_user])
+  it('תשובה כתובה נשלחת לשרת כתשובה לשאלה, לא ל-AI', async () => {
+    const calls = flow()
+    await ask('לקבוע מבחן')
+    await screen.findByText(C.ask.subject)
+    type('לקויות')
+    await screen.findByText(C.auto(C.fields.group, 'חינוך מיוחד'))
+    expect(calls.at(-1)).toEqual({ path: '/assistant/event-step', body: { values: V1, skipped: [], answer: { field: 'subject', text: 'לקויות' } } })
+    expect(calls.filter((c) => c.path === '/assistant')).toHaveLength(1)
   })
 
-  it('בלי פעולות מתאימות – בלי שורת דוגמאות', () => {
-    renderAs(['student'])
-    expect(screen.queryByTestId('assistant-examples')).toBeNull()
+  it('אין התאמה: שואלת שוב', async () => {
+    setup({
+      '/assistant': json(CREATE),
+      '/assistant/event-step': [
+        json(stepOut(V1, { ask: ask_('subject', 'subject_id', [{ value: 1, label: 'לקויות למידה' }]) })),
+        json(stepOut(V1, { ask: ask_('subject', 'subject_id', [{ value: 1, label: 'לקויות למידה' }], false, 'no_match') })),
+      ],
+    })
+    await ask('לקבוע מבחן')
+    await screen.findByText(C.ask.subject)
+    type('אסטרונומיה')
+    expect(await screen.findByText(C.noMatch)).toBeTruthy()
+    expect(screen.getAllByText(C.ask.subject)).toHaveLength(2)
+  })
+
+  it('"לשנות משהו": בוחרים פרט וחוזרים לשאלה שלו', async () => {
+    const calls = setup({
+      '/assistant': json(CREATE),
+      '/assistant/event-step': [
+        json(stepOut(V3, { summary: SUMMARY })),
+        json(stepOut(V2, { ask: ask_('date', 'date', [{ value: '2030-01-20', label: null }]) })),
+      ],
+    })
+    await ask('לקבוע מבחן')
+    await screen.findByTestId('assistant-summary-card')
+    fireEvent.click(screen.getByRole('button', { name: C.change }))
+    fireEvent.click(screen.getByRole('button', { name: C.fields.date }))
+    expect(await screen.findByText(C.ask.date)).toBeTruthy()
+    expect(calls.at(-1)!.body).toEqual({ values: V3, skipped: [], change: 'date' })
+  })
+
+  it('התנגשות בסיכום: מה ההתנגשות, מי צריכה לאשר, הסבר על שעה ומשך ותאריכים אחרים', async () => {
+    const check = { status: 'clash', findings: [{ title: 'מבחן בהלכה', date: '2030-01-15', label: 'מבחן נוסף באותו יום', clash: true }],
+      approvers: ['ברכה שרייבר'], own_clash: false, alternatives: ['2030-01-20'], same_day_hint: true, exceptional_day: false }
+    setup({ '/assistant': json(CREATE), '/assistant/event-step': json(stepOut(V3, { summary: { ...SUMMARY, check } })) })
+    await ask('לקבוע מבחן')
+    const card = await screen.findByTestId('assistant-check')
+    expect(card.textContent).toContain(C.clash)
+    expect(card.textContent).toContain('מבחן בהלכה')
+    expect(card.textContent).toContain(C.approvers(['ברכה שרייבר']))
+    expect(card.textContent).toContain(C.sameDayHint)
+    expect(screen.getByRole('button', { name: /20\.1/ })).toBeTruthy()
+  })
+
+  it('"התחילי מחדש": חוזרת לפתיחה, והמשפט הבא שוב ל-AI', async () => {
+    const calls = setup({
+      '/assistant': json(CREATE),
+      '/assistant/event-step': json(stepOut(V1, { ask: ask_('subject', 'subject_id', [{ value: 1, label: 'לקויות למידה' }]) })),
+    })
+    await ask('לקבוע מבחן')
+    await screen.findByText(C.ask.subject)
+    fireEvent.click(screen.getByRole('button', { name: C.restart }))
+    expect(screen.queryByText(C.ask.subject)).toBeNull()
+    expect(screen.getByText(HELLO)).toBeTruthy()
+    type('לקבוע מבחן')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/assistant')).toHaveLength(2))
+  })
+
+  it('סגירת החלונית מוחקת את השיחה', async () => {
+    setup({
+      '/assistant': json(CREATE),
+      '/assistant/event-step': json(stepOut(V1, { ask: ask_('subject', 'subject_id', [{ value: 1, label: 'לקויות למידה' }]) })),
+    })
+    await ask('לקבוע מבחן')
+    await screen.findByText(C.ask.subject)
+    fireEvent.click(screen.getByRole('button', { name: 'סגירה' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await openBox()
+    expect(screen.queryByText(C.ask.subject)).toBeNull()
   })
 })
 
@@ -187,8 +328,10 @@ describe('הערכים לטופס', () => {
     expect(applyAssistantPrefill(f, null)).toBe(f)
   })
 
-  it('navState: ערכי אירוע רק ביצירת אירוע', () => {
-    expect(navState({ ...EVENT }).assistantEvent).toEqual(EVENT.prefill)
-    expect(navState({ ...EVENT, action: 'navigate', link: '/board', prefill: null }).assistantEvent).toBeUndefined()
+  it('navState: ערכי אירוע רק ביצירת אירוע; startValues בלי חיפוש', () => {
+    const r = { ...CREATE, prefill: { type: 'internal_exam' } } as any
+    expect(navState(r).assistantEvent).toEqual({ type: 'internal_exam' })
+    expect(navState({ ...r, action: 'navigate', link: '/board', prefill: null }).assistantEvent).toBeUndefined()
+    expect(startValues({ type: 'trip', search: 'x' })).toEqual({ type: 'trip' })
   })
 })

@@ -14,6 +14,98 @@
         "title": "ActiveIn",
         "type": "object"
       },
+      "Answer": {
+        "properties": {
+          "field": {
+            "enum": [
+              "type",
+              "subject",
+              "coordinator",
+              "title",
+              "group",
+              "date",
+              "time",
+              "duration"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 200,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "text"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
+      "Ask": {
+        "properties": {
+          "field": {
+            "enum": [
+              "type",
+              "subject",
+              "coordinator",
+              "title",
+              "group",
+              "date",
+              "time",
+              "duration"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          }
+        },
+        "required": [
+          "field",
+          "key",
+          "options",
+          "optional"
+        ],
+        "title": "Ask",
+        "type": "object"
+      },
       "AssistantIn": {
         "properties": {
           "text": {
@@ -33,6 +125,19 @@
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "ask_nid": {
+            "default": false,
+            "title": "Ask Nid",
+            "type": "boolean"
+          },
+          "choices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StudentChoice"
+            },
+            "title": "Choices",
+            "type": "array"
           },
           "filled": {
             "items": {
@@ -225,6 +330,41 @@
         ],
         "title": "AttStatus",
         "type": "string"
+      },
+      "AutoFilled": {
+        "properties": {
+          "field": {
+            "enum": [
+              "type",
+              "subject",
+              "coordinator",
+              "title",
+              "group",
+              "date",
+              "time",
+              "duration"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "field",
+          "label"
+        ],
+        "title": "AutoFilled",
+        "type": "object"
       },
       "AvailabilityIn": {
         "properties": {
@@ -1245,6 +1385,58 @@
         "title": "CheckIn",
         "type": "object"
       },
+      "CheckOut": {
+        "properties": {
+          "alternatives": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "approvers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
+          "exceptional_day": {
+            "title": "Exceptional Day",
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "own_clash": {
+            "title": "Own Clash",
+            "type": "boolean"
+          },
+          "same_day_hint": {
+            "title": "Same Day Hint",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "findings",
+          "approvers",
+          "own_clash",
+          "alternatives",
+          "same_day_hint",
+          "exceptional_day"
+        ],
+        "title": "CheckOut",
+        "type": "object"
+      },
       "ClassMessageIn": {
         "properties": {
           "body": {
@@ -1889,6 +2081,109 @@
         "title": "EventIn",
         "type": "object"
       },
+      "EventStepIn": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Answer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "anyOf": [
+              {
+                "enum": [
+                  "type",
+                  "subject",
+                  "coordinator",
+                  "title",
+                  "group",
+                  "date",
+                  "time",
+                  "duration"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "skipped": {
+            "default": [],
+            "items": {
+              "enum": [
+                "time",
+                "duration"
+              ],
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "values": {
+            "$ref": "#/components/schemas/EventValues",
+            "default": {}
+          }
+        },
+        "title": "EventStepIn",
+        "type": "object"
+      },
+      "EventStepOut": {
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ask"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto": {
+            "items": {
+              "$ref": "#/components/schemas/AutoFilled"
+            },
+            "title": "Auto",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Summary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "$ref": "#/components/schemas/EventValues"
+          }
+        },
+        "required": [
+          "values",
+          "skipped",
+          "auto",
+          "ask",
+          "summary"
+        ],
+        "title": "EventStepOut",
+        "type": "object"
+      },
       "EventType": {
         "enum": [
           "internal_exam",
@@ -1900,6 +2195,129 @@
         ],
         "title": "EventType",
         "type": "string"
+      },
+      "EventValues": {
+        "description": "מה שנאסף בשיחה עד עכשיו. אותם שמות כמו AssistantPrefill. השרת בודק כל ערך מחדש.",
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duration_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Hours"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Behalf Of"
+          },
+          "subject_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Id"
+          },
+          "teacher_name": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Name"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "title": "EventValues",
+        "type": "object"
       },
       "FailedIn": {
         "properties": {
@@ -2087,6 +2505,48 @@
         "title": "FindDayIn",
         "type": "object"
       },
+      "FindingOut": {
+        "properties": {
+          "clash": {
+            "title": "Clash",
+            "type": "boolean"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "date",
+          "label",
+          "clash"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
       "ForgotPasswordIn": {
         "properties": {
           "email": {
@@ -2146,6 +2606,19 @@
         ],
         "title": "GroupType",
         "type": "string"
+      },
+      "HelloOut": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "HelloOut",
+        "type": "object"
       },
       "HolidayOut": {
         "properties": {
@@ -2403,6 +2876,20 @@
         "title": "MakeupRequestIn",
         "type": "object"
       },
+      "NidIn": {
+        "properties": {
+          "national_id": {
+            "maxLength": 20,
+            "title": "National Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "national_id"
+        ],
+        "title": "NidIn",
+        "type": "object"
+      },
       "NoteIn": {
         "properties": {
           "text": {
@@ -2472,6 +2959,41 @@
           "slot_id"
         ],
         "title": "OnBehalfIn",
+        "type": "object"
+      },
+      "Option": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "Option",
         "type": "object"
       },
       "OwnerOut": {
@@ -3218,6 +3740,36 @@
         "title": "SpecIn",
         "type": "object"
       },
+      "StudentChoice": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "search": {
+            "title": "Search",
+            "type": "string"
+          },
+          "sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub"
+          }
+        },
+        "required": [
+          "label",
+          "sub",
+          "search"
+        ],
+        "title": "StudentChoice",
+        "type": "object"
+      },
       "StudentEventOut": {
         "properties": {
           "date": {
@@ -3548,6 +4100,83 @@
           "name"
         ],
         "title": "SubjectIn",
+        "type": "object"
+      },
+      "Summary": {
+        "properties": {
+          "changeable": {
+            "items": {
+              "enum": [
+                "type",
+                "subject",
+                "coordinator",
+                "title",
+                "group",
+                "date",
+                "time",
+                "duration"
+              ],
+              "type": "string"
+            },
+            "title": "Changeable",
+            "type": "array"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "prefill": {
+            "$ref": "#/components/schemas/AssistantPrefill"
+          }
+        },
+        "required": [
+          "items",
+          "check",
+          "prefill",
+          "changeable"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
+      "SummaryItem": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "title": "SummaryItem",
         "type": "object"
       },
       "TargetIn": {
@@ -4881,6 +5510,128 @@
           }
         ],
         "summary": "Ask Assistant"
+      }
+    },
+    "/api/assistant/event-step": {
+      "post": {
+        "description": "צעד בשיחה ליצירת אירוע: הערכים אחרי בדיקה מחדש מול ההרשאות, ואז השאלה הבאה (שדה חובה חסר, עם האפשרויות\nהמותרות) או הסיכום עם בדיקת ההתנגשויות. בלי AI ובלי שמירה.",
+        "operationId": "assistant_event_step_api_assistant_event_step_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventStepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventStepOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assistant Event Step"
+      }
+    },
+    "/api/assistant/hello": {
+      "get": {
+        "description": "משפט הפתיחה בחלונית: \"שלום <שם פרטי>! אני יכולה לעזור לך ...\" – רק הפעולות שמותרות לה.",
+        "operationId": "assistant_hello_api_assistant_hello_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelloOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assistant Hello"
+      }
+    },
+    "/api/assistant/student-debts": {
+      "post": {
+        "description": "בדיקת חובות לפי ת\"ז שנכתבה בחלונית (כמו check_debts). הת\"ז לא נשלחת ל-AI.",
+        "operationId": "assistant_student_debts_api_assistant_student_debts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NidIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "שגיאה בפורמט {code, message_he, details}"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assistant Student Debts"
       }
     },
     "/api/audit": {

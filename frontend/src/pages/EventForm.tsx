@@ -50,6 +50,7 @@ export default function EventForm() {
   // עוזרת חכמה (החלטה 1740): ערכים ב-state של הניווט ממלאים טופס חדש. רק ממלאים – השמירה והבדיקות כרגיל
   const loc = useLocation()
   const fromAssistant = id || copyId ? undefined : (loc.state as AssistantState | null)?.assistantEvent
+  const scrollToPublish = !!fromAssistant && !!(loc.state as AssistantState | null)?.assistantScroll
   useEffect(() => {
     if (!fromAssistant) return
     setF(applyAssistantPrefill({ ...emptyEventForm(), date: sp.get('date') || '' }, fromAssistant))
@@ -57,6 +58,11 @@ export default function EventForm() {
     setAnalysis(null)
     setTried(false)
   }, [loc.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // מהשיחה ("פתחי את הטופס"): גלילה לכפתור "בדיקה ופרסום" אחרי שהטופס נטען
+  const formReady = !!base.data && loaded
+  useEffect(() => {
+    if (scrollToPublish && formReady) document.getElementById('ef-publish')?.scrollIntoView?.({ block: 'center' })
+  }, [loc.key, formReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isCoord = has('coordinator')
   const secretaryMode = has('secretary') && (!isCoord || onBehalf !== '')
@@ -326,7 +332,7 @@ export default function EventForm() {
               <CheckStatus a={live} checking={checking} />
               {live && <Alternatives a={live} onPick={(d) => set('date', d)} />}
               <div className="row">
-                <button className="st-btn st-btn-primary big" disabled={busy} onClick={() => submit()}>{T.eventForm.checkAndPublish}</button>
+                <button id="ef-publish" className="st-btn st-btn-primary big" disabled={busy} onClick={() => submit()}>{T.eventForm.checkAndPublish}</button>
                 <button className="st-btn" disabled={busy} onClick={() => submit({ draft: true })}>{T.clash.saveDraft}</button>
               </div>
               <span className="faint">{T.draft.hint}</span>

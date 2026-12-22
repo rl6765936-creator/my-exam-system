@@ -19,13 +19,30 @@
 .as-under { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: -4px; }
 .as-privacy { margin: 0; font-size: 14px; color: var(--ink); }
 .as-count { font-family: var(--mono); font-size: 12px; white-space: nowrap; direction: rtl; }
-.as-examples { display: flex; flex-wrap: wrap; gap: 6px; }
-.as-example {
+/* השיחה: בועות, אפשרויות לבחירה, וכרטיס הסיכום */
+.as-chat { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-bottom: 10px; }
+.as-msg { margin: 0; padding: 8px 12px; border: 2px solid var(--ink); max-width: 85%; font-size: 15px; white-space: pre-line; }
+.as-bot { align-self: flex-start; background: #fff; }
+.as-me { align-self: flex-end; background: var(--marker-soft); }
+.as-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.as-option {
   font: inherit; font-size: 14px; padding: 4px 10px; cursor: pointer; text-align: start;
-  border: 2px solid var(--ink); background: #fff; color: var(--ink);
+  border: 2px solid var(--ink); background: #fff; color: var(--ink); box-shadow: var(--shadow-sm);
 }
-.as-example:hover { background: var(--marker-soft); }
-.as-example:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.as-option:hover { background: var(--marker-soft); }
+.as-option:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.as-option:disabled { opacity: .6; cursor: default; }
+.as-skip { font-style: italic; }
+.as-other-date { gap: 8px; align-items: center; }
+.as-card { border: 2px solid var(--ink); background: #fff; padding: 10px 12px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 8px; }
+.as-card-h { margin: 0; font-size: 16px; }
+.as-items { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.as-items > div { display: contents; }
+.as-items dt { font-weight: 600; }
+.as-items dd { margin: 0; }
+.as-check p, .as-check ul { margin: 0 0 4px; }
+.as-free { font-weight: 600; }
+.as-bad { font-weight: 600; }
 .as-status:empty { display: none; }
 .as-status .note { margin: 0; }
 .as-summary { align-items: flex-start; margin-bottom: 0; }

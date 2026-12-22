@@ -56,7 +56,8 @@ MATRIX = [
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
     ("/api/imports/templates/quiz.xlsx", {COORD, KODESH, SEC, SUPER}),  # בחנים וצפייה (052)
     ("/api/imports/templates/viewing.xlsx", {COORD, KODESH, SEC, SUPER}),
-    ("/api/quiz-records", {COORD, KODESH, SEC, SUPER, MGMT}),  # צפייה ברשומות; מרכזת – המקצועות שלה
+    ("/api/quiz-records", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/assistant/hello", {COORD, KODESH, SEC, SUPER, MGMT}),  # משפט הפתיחה של העוזרת (החלטה 1740)  # צפייה ברשומות; מרכזת – המקצועות שלה
     # רשימת משתתפות (018): /api/participant-candidates, /api/events/{id}/candidates ו-/api/events/{id}/participants
     # נבדקות לכל תפקיד ב-test_event_participants.py (מזכירה צריכה "בשם מרכזת", והאירוע צריך להיות קיים)
     # נוכחות ותוצאות (#144): /api/events/{id}/results[/template.xlsx|/import|/approve], PATCH /api/results/{id}
@@ -125,6 +126,10 @@ POST_MATRIX = [
     # עוזרת חכמה לצוות (החלטה 1740): כל הצוות; הפעולות המותרות לכל תפקיד – tests/test_assistant.py.
     # ספק הדמה (AI_BACKEND=dummy), בלי פנייה החוצה
     ("/api/assistant", {"text": "שלום"}, {COORD, KODESH, SEC, SUPER, MGMT}),
+    # השיחה ליצירת אירוע (בלי AI): מי שרשאית ליצור אירוע (WORKERS). בדיקת הערכים – tests/test_assistant_chat.py
+    ("/api/assistant/event-step", {"values": {"type": "internal_exam"}}, {COORD, KODESH, SEC, SUPER}),
+    # חובות לפי ת"ז שנכתבה בחלונית: מרכזות, כמו פעולת check_debts
+    ("/api/assistant/student-debts", {"national_id": "000000000"}, {COORD, KODESH}),
 ]
 
 

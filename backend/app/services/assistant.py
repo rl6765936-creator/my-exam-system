@@ -139,13 +139,28 @@ def allowed_actions(user: User) -> list[str]:
     return out
 
 
-def cannot_help(actions: list[str]) -> str:
-    """"על זה אני לא יכולה לעזור. אני יכולה X, Y, וZ." – רק הפעולות שמותרות למשתמשת."""
+def _can_list(actions: list[str]) -> str:
+    """"X, Y וZ" – רק הפעולות שמותרות למשתמשת. ריק – אין פעולות."""
     items = [CAN_DO[a] for a in actions]
     if not items:
-        return NOT_UNDERSTOOD
-    can = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " ו" + items[-1]
-    return f"על זה אני לא יכולה לעזור. אני יכולה {can}."
+        return ""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " ו" + items[-1]
+
+
+def cannot_help(actions: list[str]) -> str:
+    """"על זה אני לא יכולה לעזור. אני יכולה X, Y, וZ." – רק הפעולות שמותרות למשתמשת."""
+    can = _can_list(actions)
+    return f"על זה אני לא יכולה לעזור. אני יכולה {can}." if can else NOT_UNDERSTOOD
+
+
+def greeting(user: User) -> str:
+    """משפט הפתיחה בחלונית: השם הפרטי, ואותה רשימת פעולות כמו ב-cannot_help."""
+    first = (user.full_name or "").split()
+    hello = f"שלום {first[0]}!" if first else "שלום!"
+    can = _can_list(allowed_actions(user))
+    if not can:
+        return f"{hello} כרגע אין פעולות שאני יכולה לעזור בהן."
+    return f"{hello} אני יכולה לעזור לך {can}. מה תרצי?"
 
 
 # ---------- מה נשלח ל-AI ----------
@@ -238,12 +253,13 @@ def _pick(cands: list[tuple[Any, str]], said: str) -> Any:
     return part[0] if len(part) == 1 else None
 
 
-def _subject(db: Session, user: User, said: str) -> Subject | None:
-    """מקצוע פעיל מהמקצועות שהמשתמשת יכולה לקבוע בהם: שלה (מרכזת), ושל מרכזות שהיא משויכת אליהן (מזכירה)."""
+def subject_options(db: Session, user: User, said: str = "") -> list[Subject]:
+    """המקצועות הפעילים שהמשתמשת יכולה לקבוע בהם: שלה (מרכזת), ושל מרכזות שהיא משויכת אליהן (מזכירה).
+    כמו רשימת המקצועות בטופס (המקצועות של בעלת האירוע). said – רק מקצועות שמכילים את המילים."""
+    q = db.query(Subject).filter(Subject.active.is_(True), Subject.coordinator_id.isnot(None))
     terms = normalize(said).split()
-    if not terms:
-        return None
-    q = db.query(Subject).filter(Subject.active.is_(True), _match(Subject.name, terms))
+    if terms:
+        q = q.filter(_match(Subject.name, terms))
     owners: set[int] = set()
     if has_role(user, Role.coordinator):
         owners.add(user.id)
@@ -251,8 +267,13 @@ def _subject(db: Session, user: User, said: str) -> Subject | None:
         owners |= served_coordinator_ids(db, user)
     if not (is_secretary(user) and serves_all(user)):
         q = q.filter(Subject.coordinator_id.in_(owners or {-1}))
-    rows = q.filter(Subject.coordinator_id.isnot(None)).all()
-    return _pick([(s, s.name) for s in rows], said)
+    return q.order_by(Subject.name).all()
+
+
+def _subject(db: Session, user: User, said: str) -> Subject | None:
+    if not normalize(said):
+        return None
+    return _pick([(s, s.name) for s in subject_options(db, user, said)], said)
 
 
 def _group(db: Session, owner: User, said: str, etype: EventType | None) -> str | None:
@@ -329,6 +350,8 @@ class Result:
         self.prefill: dict[str, Any] = {}
         self.filled: list[str] = []
         self.missing: list[str] = []
+        self.choices: list[dict[str, Any]] = []  # כמה תלמידות מתאימות: בחירה בחלונית (שם, כיתה, ערך לחיפוש)
+        self.ask_nid = False  # בדיקת חובות בלי ת"ז: החלונית שואלת עליה
 
     def fill(self, key: str, field: str, value: Any) -> None:
         self.prefill[field] = value
@@ -341,7 +364,8 @@ class Result:
 
     def out(self) -> dict[str, Any]:
         return {"action": self.action, "link": self.link, "prefill": self.prefill or None,
-                "filled": self.filled, "missing": self.missing, "message": self.message}
+                "filled": self.filled, "missing": self.missing, "message": self.message,
+                "choices": self.choices, "ask_nid": self.ask_nid}
 
 
 def _create_event(db: Session, user: User, a: dict[str, Any], numbers: dict[str, str]) -> Result:
@@ -407,18 +431,26 @@ def _find_student(db: Session, user: User, a: dict[str, Any]) -> Result:
     name = str(a.get("student_name") or "").strip()[:100]
     r = Result("find_student", link)
     items = _student_items(db, user, name)
+    if len(items) > 1:
+        return _choose(r, items)
     if link == "/secretary/students":
-        # במסך התלמידות החיפוש מציג את כל ההתאמות: מספיק שנמצאה לפחות אחת
         if items:
-            r.fill("student", "search", items[0]["title"] if len(items) == 1 else name)
+            r.fill("student", "search", items[0]["title"])
             r.message = "פתחתי את מסך התלמידות עם החיפוש."
         else:
             if name:
                 r.miss("student")
             r.message = "לא מצאתי תלמידה כזו. פתחתי את מסך התלמידות."
         return r
-    # מרכזת: המסך מחפש לפי ת"ז, לכן רק כשנמצאה תלמידה אחת בדיוק
+    # מרכזת: המסך מחפש לפי ת"ז
     return _by_nid(r, items, name)
+
+
+def _choose(r: Result, items: list[dict]) -> Result:
+    """כמה תלמידות מתאימות: נשארים בחלונית, והמשתמשת בוחרת (שם וכיתה). הקישור – לאחר הבחירה."""
+    r.choices = [{"label": it["title"], "sub": it["sub"], "search": it["prefill"]} for it in items]
+    r.message = "מצאתי כמה תלמידות. באיזו מהן מדובר?"
+    return r
 
 
 def _by_nid(r: Result, items: list[dict], name: str) -> Result:
@@ -428,25 +460,44 @@ def _by_nid(r: Result, items: list[dict], name: str) -> Result:
     else:
         if name:
             r.miss("student")
-        r.message = ("נמצאה יותר מתלמידה אחת. אפשר להקליד ת\"ז במסך." if items
-                     else "לא מצאתי תלמידה כזו. אפשר להקליד ת\"ז במסך.")
+        r.message = "לא מצאתי תלמידה כזו. אפשר להקליד ת\"ז במסך."
     return r
 
 
 def _check_debts(db: Session, user: User, a: dict[str, Any], numbers: dict[str, str]) -> Result:
-    r = Result("check_debts", "/coordinator/makeup-lookup")
     if a.get("national_id"):
-        nid = _unmask(a.get("national_id"), numbers)  # מספר שלא הופיע במשפט – לא מתקבל
-        st = student_by_nid(db, nid) if nid else None
-        if st is not None:
-            r.fill("student", "search", st.national_id)
-            r.message = "פתחתי את בקשות ההשלמה של התלמידה."
-        else:
-            r.miss("student")
-            r.message = "לא מצאתי תלמידה עם ת\"ז הזו. אפשר לבדוק את המספר במסך."
-        return r
+        return debts_by_nid(db, _unmask(a.get("national_id"), numbers))  # מספר שלא הופיע במשפט – לא מתקבל
+    r = Result("check_debts", DEBTS_LINK)
     name = str(a.get("student_name") or "").strip()[:100]
-    return _by_nid(r, _student_items(db, user, name), name)
+    items = _student_items(db, user, name)
+    if len(items) > 1:
+        return _choose(r, items)
+    if len(items) == 1:
+        return _by_nid(r, items, name)
+    # בלי ת"ז, ובלי שם שנמצא: החלונית שואלת על הת"ז (POST /assistant/student-debts, לא דרך ה-AI)
+    r.link = None
+    r.ask_nid = True
+    r.message = "לא מצאתי תלמידה בשם הזה." if name else ""
+    if name:
+        r.miss("student")
+    return r
+
+
+DEBTS_LINK = "/coordinator/makeup-lookup"
+
+
+def debts_by_nid(db: Session, nid: str) -> Result:
+    """בדיקת חובות לפי ת"ז: תלמידה שנמצאה – למסך בקשות ההשלמה עם הת"ז. לא נמצאה – למסך, עם הודעה."""
+    r = Result("check_debts", DEBTS_LINK)
+    nid = str(nid or "").strip()[:20]
+    st = student_by_nid(db, nid) if nid else None
+    if st is not None:
+        r.fill("student", "search", st.national_id)
+        r.message = "פתחתי את בקשות ההשלמה של התלמידה."
+    else:
+        r.miss("student")
+        r.message = "לא מצאתי תלמידה עם ת\"ז הזו. אפשר לבדוק את המספר במסך."
+    return r
 
 
 def _navigate(user: User, a: dict[str, Any]) -> Result:

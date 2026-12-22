@@ -73,6 +73,16 @@ describe('טופס אירוע מהעוזרת', () => {
     await waitFor(() => expect(screen.getByDisplayValue('מרים')).toBeTruthy())
   })
 
+  it('מהשיחה ("פתחי את הטופס"): גלילה לכפתור "בדיקה ופרסום"', async () => {
+    auth.current = COORD
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id) } as any
+    renderWith({ assistantSummary: SUMMARY, assistantScroll: true, assistantEvent: { type: 'internal_exam', subject_id: 1, title: 'לקויות למידה' } })
+    await screen.findByText('אירוע חדש')
+    await waitFor(() => expect(scrolled).toContain('ef-publish'))
+    delete (Element.prototype as any).scrollIntoView
+  })
+
   it('בלי state: טופס ריק כרגיל', async () => {
     auth.current = COORD
     renderWith(null)
