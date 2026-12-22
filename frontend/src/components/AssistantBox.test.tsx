@@ -151,7 +151,10 @@ describe('דוגמאות בחלונית', () => {
   it('רק מפעולות שמותרות לה', () => {
     expect(assistantExamples({ roles: ['coordinator'] })).toEqual([EX.create_event, EX.navigate, EX.find_student])
     expect(assistantExamples({ roles: ['secretary'] })).toEqual([EX.create_event, EX.navigate, EX.find_student])
-    expect(assistantExamples({ roles: ['super_role'] })).toEqual([])
+    expect(assistantExamples({ roles: ['super_role'] })).toEqual([EX.add_user])
+    expect(assistantExamples({ roles: ['secretary', 'super_role'] }))
+      .toEqual([EX.create_event, EX.navigate, EX.find_student, EX.add_user])
+    expect(assistantExamples({ roles: ['student'] })).toEqual([])
     expect(assistantExamples(null)).toEqual([])
   })
 
@@ -163,8 +166,13 @@ describe('דוגמאות בחלונית', () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled()
   })
 
+  it('תפקיד-על: גם "משתמשת חדשה"', () => {
+    renderAs(['coordinator', 'super_role'])
+    expect(shown()).toEqual([EX.create_event, EX.navigate, EX.find_student, EX.add_user])
+  })
+
   it('בלי פעולות מתאימות – בלי שורת דוגמאות', () => {
-    renderAs(['super_role'])
+    renderAs(['student'])
     expect(screen.queryByTestId('assistant-examples')).toBeNull()
   })
 })

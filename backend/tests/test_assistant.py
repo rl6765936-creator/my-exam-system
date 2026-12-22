@@ -108,9 +108,9 @@ def test_forbidden_action_from_ai_is_refused(client, as_, fake):
     assert res["action"] == "none" and res["link"] is None and res["prefill"] is None
 
 
-CAN_COORD = ("על זה אני לא יכולה לעזור. אני יכולה לפתוח טופס מבחן ממולא, לחפש תלמידה, לבדוק חובות השלמה, "
+CAN_COORD = ("על זה אני לא יכולה לעזור. אני יכולה לפתוח טופס אירוע ממולא, לחפש תלמידה, לבדוק חובות השלמה "
              "ולעבור לדפים במערכת.")
-CAN_SEC = "על זה אני לא יכולה לעזור. אני יכולה לפתוח טופס מבחן ממולא, לחפש תלמידה, ולעבור לדפים במערכת."
+CAN_SEC = "על זה אני לא יכולה לעזור. אני יכולה לפתוח טופס אירוע ממולא, לחפש תלמידה ולעבור לדפים במערכת."
 
 
 @pytest.mark.parametrize(("who", "expected"), [(COORD, CAN_COORD), (SEC, CAN_SEC)])

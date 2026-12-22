@@ -25,18 +25,19 @@ export function navState(r: AssistantReply): AssistantState {
 
 /** הדוגמאות בחלונית: רק מפעולות שמותרות למשתמשת. אותם תנאים כמו allowed_actions בשרת (services/assistant.py):
  *  create_event – מי שרשאית ל-/events/new; find_student – מזכירה (מסך התלמידות) או מרכזת (לפי ת"ז);
- *  הדוגמה של navigate פותחת את /postpone, לכן רק למי שרשאית לדף הזה. */
+ *  הדוגמה של navigate פותחת את /postpone, לכן רק למי שרשאית לדף הזה; "משתמשת חדשה" – רק למי שרשאית ל-/admin
+ *  (תפקיד-על), בנוסף לדוגמאות של התפקיד הרגיל שלה. */
 const EXAMPLE_PAGES: Record<keyof typeof T.assistant.examples, string[]> = {
   create_event: ['/events/new'],
   navigate: ['/postpone'],
   find_student: ['/secretary/students', '/coordinator/makeup-lookup'],
+  add_user: ['/admin'],
 }
 
 export function assistantExamples(me: Pick<Me, 'roles'> | null): string[] {
   return (Object.keys(EXAMPLE_PAGES) as (keyof typeof EXAMPLE_PAGES)[])
     .filter((k) => EXAMPLE_PAGES[k].some((p) => canAccess(me, p)))
     .map((k) => T.assistant.examples[k])
-    .slice(0, 3)
 }
 
 const FORM_KEYS =['type', 'title', 'subject_id', 'group', 'date', 'time', 'duration_hours', 'teacher_name', 'description'] as const

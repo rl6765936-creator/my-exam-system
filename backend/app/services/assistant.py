@@ -80,7 +80,7 @@ ACTIONS: dict[str, str] = {
 
 # מה אפשר לבקש – להודעה כשהבקשה לא מתאימה לאף פעולה (או כשהמשפט ריק)
 CAN_DO: dict[str, str] = {
-    "create_event": "לפתוח טופס מבחן ממולא",
+    "create_event": "לפתוח טופס אירוע ממולא",
     "find_student": "לחפש תלמידה",
     "check_debts": "לבדוק חובות השלמה",
     "navigate": "לעבור לדפים במערכת",
@@ -144,7 +144,7 @@ def cannot_help(actions: list[str]) -> str:
     items = [CAN_DO[a] for a in actions]
     if not items:
         return NOT_UNDERSTOOD
-    can = items[0] if len(items) == 1 else ", ".join(items[:-1]) + ", ו" + items[-1]
+    can = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " ו" + items[-1]
     return f"על זה אני לא יכולה לעזור. אני יכולה {can}."
 
 
