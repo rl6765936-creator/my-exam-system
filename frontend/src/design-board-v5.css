@@ -22,8 +22,8 @@
 .v5-ar:hover:not(:disabled) { background: var(--d-hover-2) !important; }
 .v5-ar:disabled { color: var(--d-muted-2); cursor: not-allowed; }
 .v5-t { min-width: 170px; text-align: center; font-size: 0; }
-.v5-t-main { font-family: var(--d-serif); font-weight: 700; font-size: 24px; line-height: 1.2; color: var(--d-ink); display: block; }
-.v5-t small { display: block; font-size: 12px; line-height: 1.4; color: var(--d-text-3); font-family: var(--d-font); font-weight: 400; }
+.v5-t-main { font-family: var(--d-head); font-weight: 700; font-size: 24px; line-height: 1.2; color: var(--d-ink); display: block; }
+.v5-t small { display: block; font-size: 12px; line-height: 1.4; color: var(--d-text-3); font-family: var(--d-body); font-weight: 400; }
 .v5-today { color: var(--d-blue); font-size: 14px; text-decoration: underline; }
 .v5-acts { display: flex; gap: 18px; font-size: 14px; color: var(--d-text-2); }
 .v5-act { font-size: 14px; color: var(--d-text-2); display: inline-flex; align-items: center; gap: 4px; padding: 6px 2px !important; }

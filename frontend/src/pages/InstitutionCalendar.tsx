@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { del, post, put } from '../api'
 import { addDays } from '../dates'
+import CalendarImport from '../components/CalendarImport'
 import { DateInput, HDate } from '../components/HDate'
 import { useApi } from '../hooks'
 import { T } from '../texts'
@@ -97,6 +98,7 @@ export default function InstitutionCalendar() {
             </table>
           )}
           {periods.length > 0 && <StaffPager {...paged.pager} />}
+          <CalendarImport onSaved={reload} />
         </div>
         <div className="st-card sr-cal-form">
           <h2 className="st-section-h">{editing ? C.editTitle : C.addTitle}</h2>

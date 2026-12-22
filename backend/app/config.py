@@ -78,7 +78,7 @@ class Settings:
     twilio_auth_token: str | None = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
     twilio_from_number: str | None = field(default_factory=lambda: _env("TWILIO_FROM_NUMBER"))
     secretary_phone: str = field(default_factory=lambda: _env("SECRETARY_PHONE", "03-0000000"))
-    # עוזרת חכמה לצוות (services/ai.py, החלטה 1710): dummy (ברירת מחדל, לא פונה החוצה) או openai
+    # עוזרת חכמה לצוות (services/ai.py, החלטה 1740): dummy (ברירת מחדל, לא פונה החוצה) או openai
     ai_backend: str = field(default_factory=lambda: _env("AI_BACKEND") or "dummy")
     openai_api_key: str | None = field(default_factory=lambda: _env("OPENAI_API_KEY") or None)
     openai_model: str = field(default_factory=lambda: _env("OPENAI_MODEL") or "gpt-6.1-terra")

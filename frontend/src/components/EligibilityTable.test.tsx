@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // אישור זכאות (M3, #148 חלק 031): אישור מרוכז של המסומנות, דחייה עם נימוק חובה, ניסיונות קודמים.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { T } from '../texts'
 import { ToastProvider } from '../ui'
@@ -29,7 +29,7 @@ function setup() {
   const onDone = vi.fn()
   render(<ToastProvider><EligibilityTable rows={ROWS} onDone={onDone} /></ToastProvider>)
   const posts = () => fetchMock.mock.calls.map((c) => ({ url: String(c[0]), body: JSON.parse(String(c[1]?.body ?? '{}')) }))
-  return { posts, onDone }
+  return { posts, onDone, fetchMock }
 }
 
 describe('תור אישור הזכאות', () => {
@@ -41,25 +41,50 @@ describe('תור אישור הזכאות', () => {
     expect(screen.getByText(M.bySecretary)).toBeTruthy()
   })
 
-  it('אישור מרוכז שולח רק את המסומנות', async () => {
-    const { posts, onDone } = setup()
-    const btn = screen.getByRole('button', { name: M.approveSelected(0) }) as HTMLButtonElement
-    expect(btn.disabled).toBe(true)
+  it('אישור מרוכז שולח רק את המסומנות, כל אחת לחוד, ומציג סיכום (U9)', async () => {
+    const { posts, onDone, fetchMock } = setup()
+    // בלי בחירה אין פס פעולות
+    expect(screen.queryByRole('region', { name: T.bulk.bar })).toBeNull()
     fireEvent.click(screen.getByLabelText(M.select('דבורה כהן')))
     fireEvent.click(screen.getByLabelText(M.select('רחל לוי')))
+    expect(screen.getByText(T.bulk.selected(2))).toBeTruthy()
+    fetchMock.mockImplementationOnce(async () => json({ ok: true, done: 1, failed: 1,
+      results: [{ id: 11, ok: true, reason: null }, { id: 12, ok: false, reason: 'עבר המועד לאישור' }] }))
     fireEvent.click(screen.getByRole('button', { name: M.approveSelected(2) }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     const p = posts()[0]
     expect(p.url).toContain('/makeup-requests/eligibility')
-    expect(p.body).toEqual({ ids: [11, 12], approve: true })
+    expect(p.body).toEqual({ ids: [11, 12], approve: true, partial: true })
+    // "1 אושרו, 1 לא אושרו", והסיבה לזו שלא בוצעה
+    expect(await screen.findByText(T.bulk.approved(1, 1))).toBeTruthy()
+    expect(screen.getByText(/עבר המועד לאישור/)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: T.bulk.close }).at(-1)!)
+    // מה שאושר יצא מהרשימה; מה שנכשל נשאר
     expect(screen.queryByText('דבורה כהן')).toBeNull()
-    expect(screen.getByText('שרה אברהם')).toBeTruthy()
+    expect(screen.getByText('רחל לוי')).toBeTruthy()
   })
 
-  it('סימון הכול', () => {
+  it('סימון הכול, ו"בחירת כל ה-X שמתאימות"', () => {
     setup()
+    fireEvent.click(screen.getByLabelText(M.select('דבורה כהן')))
+    fireEvent.click(screen.getByRole('button', { name: T.bulk.selectAllMatching(3) }))
+    expect(screen.getByRole('button', { name: M.approveSelected(3) })).toBeTruthy()
+    fireEvent.click(screen.getByLabelText(M.selectAll))
+    expect(screen.queryByRole('region', { name: T.bulk.bar })).toBeNull()
     fireEvent.click(screen.getByLabelText(M.selectAll))
     expect(screen.getByRole('button', { name: M.approveSelected(3) })).toBeTruthy()
+  })
+
+  it('דחיית הנבחרות – נימוק אחד לכולן', async () => {
+    const { posts, fetchMock } = setup()
+    fireEvent.click(screen.getByLabelText(M.selectAll))
+    fireEvent.click(screen.getByRole('button', { name: T.bulk.reject }))
+    fetchMock.mockImplementationOnce(async () => json({ ok: true, done: 3, failed: 0, results: [] }))
+    fireEvent.change(screen.getByLabelText(T.bulk.rejectReason), { target: { value: 'חסר אישור' } })
+    fireEvent.click(within(screen.getByRole('region', { name: T.bulk.bar })).getByRole('button', { name: T.bulk.rejectSend }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0].body).toEqual({ ids: [11, 12, 13], approve: false, note: 'חסר אישור', show_note_to_student: false, partial: true })
+    expect(await screen.findByText(T.bulk.rejected(3, 0))).toBeTruthy()
   })
 
   it('דחייה – אחת, ואי אפשר בלי נימוק', async () => {

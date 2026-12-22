@@ -27,7 +27,7 @@ from ..models import ImportJob, Role, Specialization, Subject, User
 from ..security import bad, hash_password
 from . import app_settings, auth_security, files, importer, secretary_assignment
 from .history import record
-from .input_rules import InputProblem, optional_email, optional_phone, required_text
+from .input_rules import InputProblem, excel_phone, optional_email, optional_phone, required_text
 from .notify import notify
 
 KIND = "staff"
@@ -150,7 +150,7 @@ class StaffTemplate(importer.Template):
             raise InputProblem("שם המשתמש לא יכול להכיל רווחים")
         roles = parse_roles(row.get(ROLE))
         email = _check_email(str(row.get(EMAIL) or ""))
-        phone = _check_phone(str(row.get(PHONE) or ""))
+        phone = _check_phone(excel_phone(row.get(PHONE)))
         subjects = split_list(row.get(SUBJECTS))
         specs = split_list(row.get(SPECS))
         coords = split_list(row.get(COORDS))

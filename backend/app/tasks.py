@@ -143,6 +143,14 @@ def voice_deliver_due(db):
     return voice_provider.deliver_due(db)
 
 
+@job("class_messages.dispatch_calls", every_minutes=settings.voice_dispatch_minutes)
+def class_messages_dispatch_calls(db):
+    """צינתוקים של הודעות לכיתה (U10, #449): יוצאים רק בחלון השעות המותר ולא בשבת וחג, כמו שאר הצינתוקים.
+    אידמפוטנטית: נמענת שהצינתוק שלה יצא או נכשל לא מטופלת שוב."""
+    from .services.class_messages import dispatch_calls
+    return dispatch_calls(db)
+
+
 @job("postponements.expire_unhandled", daily_at=daily_jobs_time)
 def postponements_expire_unhandled(db):
     """בקשת דחייה שהמרכזת לא טיפלה בה עד יום המבחן מסומנת "לא טופלה", והמבחן מתקיים במועדו (P1, ממצא F2).
@@ -171,3 +179,29 @@ def pdf_session_kit(db, slot_id: int, user_id: int):
             forms[m.debt.event_id] = f
     f = store_bytes(db, build_kit(slot, exs, forms), ".pdf", f"ערכת-השלמה-{slot.date.isoformat()}.pdf", user)
     return {"file_id": f.id, "examinees": len(exs), "slot_id": slot_id}
+
+
+@job("pdf.day_print")
+def pdf_day_print(db, slot_id: int, user_id: int, parts: list[str] | None = None):
+    """הדפסה ליום ההשלמה (U8, #447): רשימות נוכחות, שלטים ומדבקות בקובץ PDF אחד, כמו ערכת ההשלמה.
+    מרכזת מקבלת רק את הנבחנות במבחנים שלה (in_scope); מזכירה ותפקיד-על – כולן."""
+    from sqlalchemy.orm import selectinload
+
+    from .models import Debt, MakeupRequest, MakeupSlot, MRStatus, Student, User
+    from .security import in_scope
+    from .services import institution
+    from .services.files import store_bytes
+    from .services.kit import DAY_PRINT_PARTS, build_day_print
+    slot, user = db.get(MakeupSlot, slot_id), db.get(User, user_id)
+    if slot is None or user is None:
+        return {"error": "missing"}
+    chosen = [p for p in DAY_PRINT_PARTS if p in (parts or DAY_PRINT_PARTS)]
+    debt = selectinload(MakeupRequest.debt)
+    rows = (db.query(MakeupRequest)
+            .options(debt.selectinload(Debt.student).selectinload(Student.home_class),
+                     debt.selectinload(Debt.event), debt.selectinload(Debt.subject))
+            .filter(MakeupRequest.slot_id == slot.id, MakeupRequest.status == MRStatus.placed).all())
+    exs = [m for m in rows if in_scope(db, user, m.debt.subject_id, m.debt.event.owner_id)]
+    data = build_day_print(slot, exs, chosen, institution.name(db))
+    f = store_bytes(db, data, ".pdf", f"הדפסה-ליום-ההשלמה-{slot.date.isoformat()}.pdf", user)
+    return {"file_id": f.id, "examinees": len(exs), "slot_id": slot_id, "parts": chosen}

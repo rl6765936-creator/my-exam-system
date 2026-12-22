@@ -13,6 +13,7 @@ import '../design-staff-makeups.css'
 import { Field, Icon, Loading, Modal, ReasonBox, useAct, useOnce } from '../ui'
 import FileUpload from '../components/FileUpload'
 import { KitButton, ResultActions, ResultsByIdCard } from '../components/SessionResults'
+import { DayPrintButton } from '../components/DayPrint'
 import { ImportPreview } from '../components/ImportPreview'
 import { maskNationalId } from '../nationalId'
 
@@ -243,6 +244,7 @@ export function SlotPage() {
         {s.reason && <span className="faint">{S.lastReason} {s.reason}</span>}
       </span>}>
         {has('coordinator', 'secretary') && <KitButton sessionId={s.id} />}
+        {has('coordinator', 'secretary', 'super_role') && <DayPrintButton sessionId={s.id} />}
         {has('coordinator', 'secretary') && <button className="btn" onClick={() => act(() => download(`/makeup-sessions/${s.id}/examinees.xlsx`, S.examineesFile(s.date)))}>{S.results.examineesExcel}</button>}
         {sec && s.editable && <button className="btn" onClick={() => setEdit(true)}>{S.change}</button>}
         {sec && s.editable && <button className="btn danger" onClick={() => setCancel(true)}>{S.cancel}</button>}

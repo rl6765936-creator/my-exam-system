@@ -1,14 +1,21 @@
 import { useState } from 'react'
-import { post } from '../api'
+import { errorText, post } from '../api'
 import { useAuth } from '../auth'
+import { BulkBar, BulkSummary, SelectAllBox, SelectBox, runBulk, useSelection, type BulkSummaryData } from '../components/BulkActions'
 import { HDate } from '../components/HDate'
 import { useApi } from '../hooks'
-import { Field, Loading, Modal, ReasonBox, Seg, useAct, useOnce } from '../ui'
+import { Field, Loading, Modal, ReasonBox, Seg, useAct, useOnce, useToast } from '../ui'
 import { Chip, StaffEmpty, StaffHead, StaffPanel, StaffRow, StatTiles, usePaged, type Tone } from '../components/StaffUI'
 import '../design-staff-students.css'
 import { maskNationalId } from '../nationalId'
 import { DayDialog, onBehalfApi } from './student/StudentMakeups'
 import { T } from '../texts'
+
+const B = T.bulk
+
+/** U9 (#448): חובה שהמזכירות יכולה לשבץ ליום – כמו הכפתורים הבודדים: בלי בקשה פעילה, או בוגרת שממתינה ליום */
+const assignable = (d: any) => (!d.active_request && ['open', 'in_progress'].includes(d.status)) ||
+  (d.student_status === 'graduate' && d.active_request?.status === 'awaiting_session_choice')
 
 export default function Debts({ mine }: { mine?: boolean }) {
   const { has, me } = useAuth()
@@ -25,6 +32,11 @@ export default function Debts({ mine }: { mine?: boolean }) {
   const [onBehalf, setOnBehalf] = useState<any>(null)  // FIX7: בשם התלמידה – יום וסיבה, כמו אצל התלמידה
   const subjects = (base.data?.subjects || []).filter((s: any) => !mine || me?.subjects.some((m) => m.id === s.id))
   const rows = (data || []).filter((d) => !q || d.student.includes(q) || d.national_id.includes(q))
+  const bulkOn = has('secretary')
+  const assignIds = bulkOn ? rows.filter(assignable).map((d) => d.id) : []
+  const sel = useSelection(assignIds)
+  const [bulkAssign, setBulkAssign] = useState(false)
+  const [summary, setSummary] = useState<BulkSummaryData | null>(null)
 
   const X = T.staffStudents
   const noReq = rows.filter((d) => !d.active_request).length
@@ -68,8 +80,9 @@ export default function Debts({ mine }: { mine?: boolean }) {
             { key: 'grads', label: X.debtsTabGrads, count: gradCount },
           ]}
           empty={<StaffEmpty title={T.debts.empty} />}>
+          {bulkOn && assignIds.length > 0 && <label className="st-item-all"><SelectAllBox sel={sel} ids={assignIds} /> {B.selectAll}</label>}
           {pageItems.length ? pageItems.map((d, i) => (
-            <StaffRow key={d.id} name={d.student} avatar={d.student.trim().charAt(0)} avatarIdx={i} hot={d.active_request?.status === 'awaiting_session_choice'}
+            <StaffRow key={d.id} name={bulkOn && assignIds.includes(d.id) ? <><SelectBox sel={sel} id={d.id} name={d.student} /> {d.student}</> : d.student} avatar={d.student.trim().charAt(0)} avatarIdx={i} hot={d.active_request?.status === 'awaiting_session_choice'}
               sub={<>
                 {[d.home_class, d.event, d.subject].filter(Boolean).join(' · ')} · <HDate d={d.event_date} />{' · '}{d.reason_label}
                 <span className="sx-id"> · {maskNationalId(d.national_id)}</span>
@@ -97,6 +110,17 @@ export default function Debts({ mine }: { mine?: boolean }) {
               </span>} />
           )) : undefined}
         </StaffPanel>
+      )}
+      <BulkBar sel={sel} matching={assignIds}>
+        <button className="btn sm mark" onClick={() => setBulkAssign(true)}>{B.assign}</button>
+      </BulkBar>
+      {bulkAssign && (
+        <BulkAssign ids={sel.ids} onClose={() => setBulkAssign(false)}
+          onDone={(res) => { setBulkAssign(false); setSummary(res); sel.clear(); reload() }} />
+      )}
+      {summary && (
+        <BulkSummary summary={summary} line={B.assigned} names={Object.fromEntries((data || []).map((d) => [d.id, `${d.student} · ${d.event}`]))}
+          onClose={() => setSummary(null)} />
       )}
       {onBehalf && (
         <DayDialog card={{ id: onBehalf.id, subject: onBehalf.subject || onBehalf.event, next_action: 'request' }} mode="request"
@@ -160,6 +184,55 @@ export function GradAssign({ d, onClose }: { d: any; onClose: () => void }) {
         <button className="btn primary" disabled={!slot} onClick={async () => {
           if (await act(() => post(`/graduates/${d.student_id}/assign`, { request_id: d.active_request.id, slot_id: slot }), T.debts.assigned)) onClose()
         }}>{T.debts.assign}</button>
+      </div>
+    </Modal>
+  )
+}
+
+/** U9 (#448): שיבוץ כל החובות הנבחרות ליום השלמה אחד. השרת בודק לכל חובה שהיום כולל את המבחן ושיש מקום פנוי. */
+function BulkAssign({ ids, onClose, onDone }: { ids: number[]; onClose: () => void; onDone: (r: BulkSummaryData) => void }) {
+  const toast = useToast()
+  const sessions = useApi<any[]>('/makeup-sessions?status=upcoming')
+  // רשימת הסיבות – כמו בבקשה בשם התלמידה (FIX7)
+  const opts = useApi<{ reasons: string[]; other_reason: string }>(`/makeup-requests/duties/${ids[0]}/slots`)
+  const [slot, setSlot] = useState('')
+  const [reason, setReason] = useState('')
+  const [text, setText] = useState('')
+  const [busy, once] = useOnce()
+  const needsText = !reason || reason === opts.data?.other_reason
+  const ready = !!slot && (!needsText || !!text.trim())
+  const send = () => once(async () => {
+    try {
+      onDone(await runBulk('/duties/bulk-assign', ids, { slot_id: Number(slot), reason: reason || null, reason_text: text.trim() || null }))
+    } catch (e) {
+      toast(errorText(e), true)
+    }
+  })
+  return (
+    <Modal title={B.assignTitle(ids.length)} onClose={onClose}>
+      <div className="stack-sm">
+        <div className="faint">{B.assignHint}</div>
+        <Field label={B.day}>
+          <select value={slot} onChange={(e) => setSlot(e.target.value)}>
+            <option value="">{B.chooseDay}</option>
+            {sessions.data?.map((s) => (
+              <option key={s.id} value={s.id}><HDate d={s.date} /> {s.time} · {[...s.subjects.map((x: any) => x.name), ...s.events.map((x: any) => x.title)].join(', ')}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label={B.reason}>
+          <select value={reason} onChange={(e) => setReason(e.target.value)}>
+            <option value="">{B.chooseReason}</option>
+            {opts.data?.reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </Field>
+        <Field label={B.reasonText}>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+        <div className="row">
+          <button className="btn sm primary" disabled={!ready || busy} onClick={send}>{busy ? B.working : B.assignSend}</button>
+          <button className="btn sm ghost" onClick={onClose}>{B.cancel}</button>
+        </div>
       </div>
     </Modal>
   )

@@ -45,7 +45,7 @@ errors.install(app)  # שגיאות בפורמט אחד: {code, message_he, deta
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
     """בדיקת חיים לספק הענן ולתהליך הפריסה: המסד זמין, ואיזו גרסה רצה. assistant_enabled – האם הלקוח מציג
-    את כפתור העוזרת (החלטה 1710)."""
+    את כפתור העוזרת (החלטה 1740)."""
     db.execute(text("SELECT 1"))
     return {"status": "ok", "env": settings.app_env, "commit": settings.release,
             "assistant_enabled": assistant_svc.enabled()}
@@ -80,6 +80,13 @@ from .routers import super_role as _super_router  # noqa: E402  R1 (#201): תפ�
 app.include_router(_approvals_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 app.include_router(_super_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 
+# הודעה לכל הכיתה (U10, #449)
+from .routers import class_messages as _class_messages_router  # noqa: E402
+
+app.include_router(_class_messages_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
+from .routers import home_classes as _home_classes_router  # noqa: E402  U11 (#452): ניהול כיתות אם
+
+app.include_router(_home_classes_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 from .routers import student_passwords as _student_passwords  # noqa: E402  U13 (#454): סיסמאות זמניות לכיתות
 app.include_router(_student_passwords.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 from .routers import institution as _institution_router  # noqa: E402  U16 (#457): שם הסמינר למסך הכניסה
@@ -93,5 +100,5 @@ app.include_router(_search_router.router, prefix="/api", responses=errors.ERROR_
 from .routers import staff_import as _staff_import_router  # noqa: E402  U14 (#455): ייבוא צוות מאקסל
 app.include_router(_staff_import_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)
 
-from .routers import assistant as _assistant_router  # noqa: E402  עוזרת חכמה לצוות (החלטה 1710)
+from .routers import assistant as _assistant_router  # noqa: E402  עוזרת חכמה לצוות (החלטה 1740)
 app.include_router(_assistant_router.router, prefix="/api", responses=errors.ERROR_RESPONSES)

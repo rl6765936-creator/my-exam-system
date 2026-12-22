@@ -24,6 +24,8 @@ MATRIX = [
     ("/api/makeup-requests/eligibility", {COORD, KODESH}),  # M3: תור הזכאות. POST נבדק ב-test_makeup_requests.py
     # R2 (#241): מה שהמזכירה רשאית לאשר בשם מרכזת. תפקיד-על לבדו (leah) אינו מזכירה
     ("/api/makeup-requests/on-behalf", {SEC, SUPER}),
+    # U9 (#448): POST /api/postpone/bulk-decide, POST /api/duties/bulk-assign ו-partial ב-POST /api/makeup-requests/eligibility
+    # נבדקות לכל תפקיד ב-test_bulk_actions.py
     # R2 (#241): POST /api/postpone/{id}/decide, POST /api/makeup-requests/eligibility, POST .../changes/{id}/decide
     # ו-POST /api/me/coordinator-settings/onboarding נבדקות לכל תפקיד ב-test_secretary_on_behalf.py
     ("/api/debts", {COORD, KODESH, SEC, SUPER, MGMT}),
@@ -44,10 +46,13 @@ MATRIX = [
     ("/api/makeup-payments/unpaid", {SEC, SUPER}),
     ("/api/makeup-payments/status", {COORD, KODESH, SUPER, MGMT}),
     ("/api/graduates", {SEC, SUPER}),
+    # U11 (#452): ניהול כיתות אם – מזכירות ותפקיד-על. POST/PUT/DELETE לכל תפקיד ב-test_home_classes.py
+    ("/api/home-classes", {SEC, SUPER, MGMT}),
     ("/api/graduates/suggested", {SEC, SUPER}),  # G1: שאר נקודות הבוגרות לכל תפקיד – test_graduates.py
     ("/api/graduates/reminders", {SEC, SUPER}),
     ("/api/imports/queue", {SEC, SUPER}),  # תור שורות לטיפול (011)
     ("/api/imports/templates/students.xlsx", {SEC, SUPER}),  # כמו IMPORT_ROLES: רק מי שמורשית לייבא
+    ("/api/imports/templates/student_roster.xlsx", {SEC, SUPER}),  # קליטת תלמידות (U12): כמו הוספת תלמידה ידנית
     ("/api/imports/templates/attendance.xlsx", {COORD, KODESH, SEC, SUPER}),
     ("/api/imports/templates/quiz.xlsx", {COORD, KODESH, SEC, SUPER}),  # בחנים וצפייה (052)
     ("/api/imports/templates/viewing.xlsx", {COORD, KODESH, SEC, SUPER}),
@@ -71,7 +76,10 @@ MATRIX = [
     # המזכירות שלי (U5, #412): רק המרכזת עצמה. PUT /api/me/secretaries ו-PUT /api/admin/users/{id}/secretaries
     # (תפקיד-על) נבדקות לכל תפקיד ב-test_secretary_assignment.py
     ("/api/me/secretaries", {COORD, KODESH}),
-    ("/api/me/subject-messages", {STUDENT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
+    ("/api/me/subject-messages", {STUDENT}),
+    # הודעה לכל הכיתה (U10, #449): כל הצוות. POST, /preview ו-/{id} נבדקים לכל תפקיד ב-test_class_messages.py
+    ("/api/class-messages", {COORD, KODESH, SEC, SUPER, MGMT}),
+    ("/api/class-messages/options", {COORD, KODESH, SEC, SUPER, MGMT}),  # המסרים הקבועים של מרכזות המקצועות שלי (U2)
     # מעטפת הצוות (013): בקשות ממתינות למרכזת, "מה מחכה לי היום" למזכירות, מונה התפריט לכל הצוות
     ("/api/home/coordinator", {COORD, KODESH}),
     ("/api/home/secretary", {SEC, SUPER}),
@@ -81,11 +89,14 @@ MATRIX = [
     # מועדי השלמה (M2): צפייה לכל הצוות, הבורר רק למזכירות. הכתיבה לכל תפקיד – tests/test_makeup_sessions.py
     ("/api/makeup-sessions", {COORD, KODESH, SEC, SUPER, MGMT}),
     ("/api/makeup-sessions/exam-options", {SEC, SUPER}),
+    # U8 (#447): POST/GET /api/makeup-sessions/{id}/day-print צריכות מועד; נבדקות לכל תפקיד ב-test_makeup_day_print.py
+    # (test_day_print_permissions: מזכירה, תפקיד-על גם לבדו ומרכזות – 200; תלמידה – 403; בלי התחברות – 401)
     # לוח עומס צבוע (E3 #150). POST /api/conflicts/check נבדקת לכל תפקיד ב-test_clash_in_form.py (צריכה גוף טופס)
     # POST /api/conflicts/find-day ("מצאי לי יום", U4 #409) נבדקת לכל תפקיד ב-test_find_day.py (צריכה גוף טופס)
     ("/api/conflicts/load-map?month=2027-03&group_type=specialization&group_id=1", {COORD, KODESH, SEC, SUPER}),
     # E8 (#157): ייבוא לוח המבחנים. דוח ההתנגשויות של ייבוא (/api/imports/{id}/clash-report) – test_board_import.py
     ("/api/imports/templates/board.xlsx", {SEC, SUPER}),
+    ("/api/imports/templates/calendar.xlsx", {SEC, SUPER}),  # U15 (#456): כמו עריכת לוח המוסד
     ("/api/import-clashes", {COORD, KODESH, SEC, SUPER}),  # המסך המרכז (F12); מרכזת – רק שלה
     # E5 (#151): הלוח המרכזי לצוות. התחום של כל תפקיד – tests/test_staff_calendar.py
     ("/api/calendar/central?start=2027-03-01&end=2027-04-11&with_load=true", {COORD, KODESH, SEC, SUPER, MGMT}),
@@ -111,7 +122,7 @@ def test_role_matrix(client, as_, url, allowed, who):
 
 # נקודות POST שלא צריכות נתונים מוכנים: (נתיב, גוף, מי מורשית)
 POST_MATRIX = [
-    # עוזרת חכמה לצוות (החלטה 1710): כל הצוות; הפעולות המותרות לכל תפקיד – tests/test_assistant.py.
+    # עוזרת חכמה לצוות (החלטה 1740): כל הצוות; הפעולות המותרות לכל תפקיד – tests/test_assistant.py.
     # ספק הדמה (AI_BACKEND=dummy), בלי פנייה החוצה
     ("/api/assistant", {"text": "שלום"}, {COORD, KODESH, SEC, SUPER, MGMT}),
 ]

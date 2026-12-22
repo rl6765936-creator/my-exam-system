@@ -471,7 +471,7 @@ def test_old_duties_excel_export_is_scoped(client, as_, db):
     assert len(rows) - 1 == len(expected)
     assert d["foreign"].event.title not in {row[3] for row in rows[1:]}
     # תאריך המבחן ותאריך היצירה: עמודה עברית ועמודה לועזית (תאריך אמיתי) לכל אחד (FIX80)
-    assert rows[0][4:8] == ("תאריך המבחן (עברי)", "תאריך המבחן (לועזי)", "עילה", "נוצרה (עברי)")
+    assert rows[0][4:8] == ("תאריך המבחן (עברי)", "תאריך המבחן (לועזי)", "סיבה", "נוצרה (עברי)")
     assert len(rows) > 1
     for row in rows[1:]:
         assert row[4] == heb_date(row[5].date()) and row[7] == heb_date(row[8].date())

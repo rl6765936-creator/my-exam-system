@@ -90,6 +90,26 @@ def optional_phone(model: Any, column: str = "phone") -> Callable[[Any], str | N
     return check
 
 
+_PHONE_SEPARATORS_RE = re.compile(r"[\s\-]")
+
+
+def excel_phone(v: Any) -> str:
+    """טלפון מתא באקסל, לפני הבדיקה של optional_phone. תא שנשמר כמספר מאבד את ה-0 שבהתחלה
+    (0501234567 נקרא 501234567), ולכן: מספר (int, או float שלם) הופך למחרוזת בלי ‎.0, ואם אחרי
+    הסרת רווחים ומקפים נשארות 8 או 9 ספרות שלא מתחילות ב-0, מוסיפים 0 בהתחלה."""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return str(v)
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    text = str(v).strip()
+    bare = _PHONE_SEPARATORS_RE.sub("", text)
+    if bare.isdigit() and len(bare) in (8, 9) and not bare.startswith("0"):
+        return "0" + text
+    return text
+
+
 def graduation_year(v: Any) -> int | None:
     if v is None:
         return None

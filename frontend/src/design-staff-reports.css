@@ -8,12 +8,12 @@
 .sr-cal-tiles .st-tiles { grid-template-columns: repeat(3, 1fr); }
 .sr-cal { display: grid; grid-template-columns: 1fr 360px; gap: 36px; align-items: start; }
 .sr-cal-form { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 14px; }
-.sr-cal-form .st-section-h { font-family: var(--d-serif); font-size: 22px; margin: 0; }
+.sr-cal-form .st-section-h { font-family: var(--d-head); font-size: 22px; margin: 0; }
 .sr-cal-form .st-actions { margin-top: 2px; }
 
 /* כלי דמו */
 .sr-demo { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: start; }
-.sr-demo .st-section-h { font-family: var(--d-serif); font-size: 24px; }
+.sr-demo .st-section-h { font-family: var(--d-head); font-size: 24px; }
 .sr-scroll { max-height: 600px; overflow-y: auto; }
 
 /* לוח מרכזי: דף לבן נקי. אותם שמות כיתות (week, day, month, ev) אבל בלי מסגרות דיו, צללים וקווקוו */
@@ -24,7 +24,7 @@
 .sr-board .seg button:focus-visible, .sr-cal-form .seg button:focus-visible { outline: 2px solid var(--d-blue); outline-offset: -3px; }
 .sr-board .week, .sr-board .month { border: 1px solid var(--st-sheet-line); border-radius: 8px; box-shadow: none; background: var(--d-white); overflow: hidden; }
 .sr-board .week .dh, .sr-board .month .mh { background: #F6F8FC; border-bottom: 1px solid var(--st-sheet-line); padding: 10px 12px; font-size: 14px; font-weight: 500; color: var(--d-text-3); }
-.sr-board .week .dh b { font-family: var(--d-font); font-weight: 700; font-size: 15px; color: var(--d-ink); }
+.sr-board .week .dh b { font-family: var(--d-body); font-weight: 700; font-size: 15px; color: var(--d-ink); }
 .sr-board .day, .sr-board .month .md { border-left: 1px solid var(--st-row-line); border-bottom: 1px solid var(--st-row-line); }
 .sr-board .week .day { border-bottom: 0; padding: 8px; gap: 6px; }
 .sr-board .day:last-child { border-left: 0; }
@@ -33,7 +33,7 @@
 .sr-board .day.today { outline: 0; box-shadow: inset 0 3px 0 var(--d-yellow); background: var(--st-hot-bg); }
 .sr-board .month .md[data-today] { outline: 0; box-shadow: inset 0 3px 0 var(--d-yellow); background: var(--st-hot-bg); }
 .sr-board .month .md.out, .sr-board .day.out { background: #FAFBFD; color: var(--d-text-3); }
-.sr-board .month .dn { font-family: var(--d-font); font-size: 14px; color: var(--d-text-2); }
+.sr-board .month .dn { font-family: var(--d-body); font-size: 14px; color: var(--d-text-2); }
 .sr-board .tag { background: #EEF0F4; color: var(--d-text-2); }
 .sr-board .ev { border: 1px solid var(--st-sheet-line); border-right: 4px solid var(--c, var(--d-blue)); border-radius: 6px; background: var(--d-white); padding: 5px 8px; font: inherit; font-size: 14px; color: var(--d-ink); box-shadow: none; }
 .sr-board .ev:hover { background: #F9FBFE; border-color: var(--d-line-strong); border-right-color: var(--c, var(--d-blue)); box-shadow: none; }
@@ -60,7 +60,7 @@
 
 /* ---------- לוח מרכזי רגוע: סרגל אחד, עמודות יום רכות, אירועי פסטל ---------- */
 .sr-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
-.sr-period { font-family: var(--d-serif); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.sr-period { font-family: var(--d-head); font-size: 24px; font-weight: 700; color: var(--d-ink); }
 .sr-period small, .sr-period .hdate small { font-size: 14px; font-weight: 400; color: var(--d-text-3); }
 .sr-bar { margin-top: -6px; }
 .sr-round { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--d-line-strong); background: var(--d-white); font-size: 20px; line-height: 1; cursor: pointer; color: var(--d-ink); }
@@ -81,7 +81,7 @@
 .sr-board .dcol.off { background: #F3F5F9; }
 .sr-board .dcol .dh { display: flex; flex-direction: column; align-items: center; gap: 0; background: none; border: 0; padding: 12px 8px 4px; text-align: center; }
 .sr-board .dcol .dh b { font-size: 14px; font-weight: 500; color: var(--d-text-3); }
-.sr-board .dcol .dh .num { font-family: var(--d-serif); font-size: 24px; font-weight: 700; color: var(--d-ink); }
+.sr-board .dcol .dh .num { font-family: var(--d-head); font-size: 24px; font-weight: 700; color: var(--d-ink); }
 .sr-board .dcol.today .dh .num { color: #B8860B; }
 .sr-board .dcol .dh .hdate small { display: none; }
 .sr-board .dcol .day { flex: 1; background: none !important; box-shadow: none !important; border: 0 !important; padding: 8px 10px 12px; gap: 8px; min-height: 0 !important; }

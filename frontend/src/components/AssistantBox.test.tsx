@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// עוזרת חכמה לצוות (החלטה 1710): משפט ← מעבר לדף עם הערכים ב-state, שורת סיכום (מולאו / לא נמצאו),
+// עוזרת חכמה לצוות (החלטה 1740): משפט ← מעבר לדף עם הערכים ב-state, שורת סיכום (מולאו / לא נמצאו),
 // הודעה בלי מעבר כשאין דף, ו"העוזרת לא זמינה כרגע" כשהשרת מחזיר 503.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'

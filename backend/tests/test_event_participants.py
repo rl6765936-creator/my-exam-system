@@ -7,24 +7,22 @@
 - הוספה רק מקבוצות שבאחריות המרכזת (origin=manual).
 - המנוע עובד רק עם manually_excluded=false.
 """
-from datetime import timedelta
 
 import pytest
 
-from app.clock import today
 from app.models import (
     Event, EventParticipant, GroupType, ParticipantOrigin, Specialization, Student, Subject, User,
 )
 from app.services import bus
 from app.services.groups import group_students, participant_ids
-from app.services.school_calendar import SchoolDays
+from tests.conftest import free_school_day
 
 STUDENT, COORD, KODESH, SEC, SUPER, MGMT = "talmida", "miriam", "bracha", "sara", "rivka", "leah"
 ALL = (STUDENT, COORD, KODESH, SEC, SUPER, MGMT)
 
 
 def _day(db, n: int):
-    return SchoolDays(db).next_school_day(today() + timedelta(days=n))
+    return free_school_day(db, n)  # יום פנוי, כדי ששני היסטים סמוכים לא ייפלו על אותו יום ראשון
 
 
 def _user(db, username: str) -> User:

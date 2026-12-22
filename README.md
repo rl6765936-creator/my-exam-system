@@ -54,6 +54,7 @@ cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 cd backend
 python -m app.seed          # ממלא רק אם המסד ריק
 python -m app.seed --reset  # מוחק הכול ובונה מחדש
+python -m app.seed --reset --demo-rich  # מוסד גדול ועסוק להצגה: כ-500 תלמידות, כ-220 אירועים, כל התהליכים מלאים (docs/demo-data.md)
 # בייצור (APP_ENV=production) שתי הפקודות מסרבות לרוץ. ב-staging חובה SEED_PASSWORD חזקה (החלטות 1361–1362)
 ```
 
