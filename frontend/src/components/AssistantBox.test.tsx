@@ -2,6 +2,7 @@
 // עוזרת חכמה לצוות (החלטה 1740): חלונית שיחה. משפט פתיחה מהשרת; המשפט הראשון ל-POST /api/assistant, ומשם – בלי
 // AI: שאלה על שדה חסר, אפשרות אחת שמולאה לבד, סיכום עם בדיקת ההתנגשויות, "פתחי את הטופס", "לשנות משהו",
 // "התחילי מחדש", בחירת תלמידה, ת"ז לבדיקת חובות. השיחה לא נשמרת (סגירה מוחקת, בלי localStorage).
+import { StrictMode } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -315,6 +316,68 @@ describe('עוזרת חכמה: שיחה ליצירת אירוע', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await openBox()
     expect(screen.queryByText(C.ask.subject)).toBeNull()
+  })
+})
+
+describe('עוזרת חכמה: תשובה בצורה לא צפויה לא מפילה את האתר', () => {
+  it('סיכום חסר (למשל שרת בגרסה אחרת): "העוזרת לא זמינה כרגע", ושאר הדף נשאר', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // check בלי findings: הכרטיס נופל בעיבוד, והגבול של העוזרת תופס
+    const summary = { ...SUMMARY, check: { status: 'clash' } }
+    setup({ '/assistant': json(CREATE), '/assistant/event-step': json(stepOut(V3, { summary })) })
+    await ask('לקבוע מבחן')
+    expect(await screen.findByText(A.unavailable)).toBeTruthy()
+    expect(where()).toBe('/home|||')
+    expect(screen.getByRole('button', { name: new RegExp(A.open) })).toBeTruthy()
+    quiet.mockRestore()
+  })
+
+  it('צעד בלי שאלה ובלי סיכום: הודעה, בלי קריסה', async () => {
+    setup({ '/assistant': json(CREATE), '/assistant/event-step': json({ values: V1 }) })
+    await ask('לקבוע מבחן')
+    expect(await screen.findByText(A.unavailable)).toBeTruthy()
+    expect(screen.getByTestId('assistant-chat')).toBeTruthy()
+  })
+
+  it('תשובה בלי choices ו-ask_nid (שרת ישן): ההודעה מוצגת כרגיל', async () => {
+    setup({ '/assistant': json({ action: 'none', link: null, prefill: null, filled: [], missing: [], message: 'הודעה מהשרת' }) })
+    await ask('משהו')
+    expect(await screen.findByText('הודעה מהשרת')).toBeTruthy()
+  })
+
+  it('state ישן אחרי ריענון (בלי filled): שורת הסיכום לא מפילה את הדף', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => json({})))
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/events/new', state: { assistantSummary: { message: 'ישן' } } }]}>
+        <AssistantSummary />
+        <Routes><Route path="*" element={<Where />} /></Routes>
+      </MemoryRouter>,
+    )
+    expect(where()).toContain('/events/new|')
+    quiet.mockRestore()
+  })
+})
+
+describe('עוזרת חכמה בדפדפן אמיתי', () => {
+  it('scrollIntoView שמחזירה Promise (Chrome/Edge חדשים), ב-StrictMode: החלונית נפתחת בלי ליפול', async () => {
+    const proto = Element.prototype as any
+    const had = 'scrollIntoView' in proto
+    const orig = proto.scrollIntoView
+    proto.scrollIntoView = () => Promise.resolve()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(String(url).endsWith('/health') ? HEALTH : { message: HELLO })))
+    try {
+      render(<StrictMode><MemoryRouter><AssistantBox /></MemoryRouter></StrictMode>)
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(A.open) }))
+      expect(await screen.findByText(HELLO)).toBeTruthy()
+      expect(screen.queryByText(A.unavailable)).toBeNull()
+      expect(errors).not.toHaveBeenCalled()
+    } finally {
+      errors.mockRestore()
+      if (had) proto.scrollIntoView = orig
+      else delete proto.scrollIntoView
+    }
   })
 })
 

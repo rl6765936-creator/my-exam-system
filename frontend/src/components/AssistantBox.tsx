@@ -3,7 +3,7 @@
 // יצירת אירוע שואלת רק מה שחסר (POST /api/assistant/event-step), חיפוש תלמידה עם כמה תוצאות – בחירה, וחובות בלי
 // ת"ז – שאלה על הת"ז. השיחה נשמרת רק כאן, בזיכרון: סגירת החלונית מוחקת אותה. העוזרת לא שומרת דבר: "פתחי את
 // הטופס" מעבירה לטופס האירוע עם הערכים, והשמירה – בטופס, בלחיצה של המשתמשת ועם כל הבדיקות הרגילות.
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Component, useEffect, useId, useRef, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { API, ApiError, api, post } from '../api'
 import {
@@ -47,6 +47,21 @@ function SparkIcon() {
   )
 }
 
+/** שגיאה בעוזרת (למשל תשובה בצורה לא צפויה מהשרת) לא מפילה את כל האתר: במקומה מוצג fallback. */
+export class AssistantGuard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    // השגיאה המלאה (הודעה, מחסנית ורכיבים) לקונסול, כדי שאפשר יהיה לראות מה נפל
+    console.error('העוזרת נפלה בתצוגה:', error, info.componentStack)
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
 /** הכפתור בסרגל העליון, והחלונית. */
 export default function AssistantBox() {
   const [open, setOpen] = useState(false)
@@ -58,7 +73,11 @@ export default function AssistantBox() {
         <SparkIcon />
         <span className="as-trigger-text">{A.open}</span>
       </button>
-      {open && <AssistantDialog onClose={() => setOpen(false)} />}
+      {open && (
+        <AssistantGuard fallback={<Modal title={A.title} onClose={() => setOpen(false)} className="as-modal"><p className="note bad">{A.unavailable}</p></Modal>}>
+          <AssistantDialog onClose={() => setOpen(false)} />
+        </AssistantGuard>
+      )}
     </>
   )
 }
@@ -126,7 +145,11 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
       alive = false
     }
   }, [])
-  useEffect(() => end.current?.scrollIntoView?.({ block: 'nearest' }), [msgs, stage])
+  // בסוגריים מסולסלים: בדפדפנים חדשים scrollIntoView מחזירה Promise, ו-useEffect שמחזיר משהו שאינו פונקציה
+  // נופל ב-StrictMode ("destroy is not a function")
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [msgs, stage])
 
   const restart = () => {
     setMsgs(hello ? [{ from: 'bot', text: hello }] : [])
@@ -160,8 +183,9 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
   const step = async (values: EventValues, skipped: string[], extra: Record<string, unknown> = {}) => {
     const s = await call(() => post<EventStep>('/assistant/event-step', { values, skipped, ...extra }))
     if (!s) return
+    if (!s.ask && !s.summary?.items) return setError(A.unavailable) // תשובה בצורה לא צפויה: לא ממשיכים
     setOtherDate(null)
-    const lines = s.auto.map((a) => C.auto(fieldLabel(a.field), a.label))
+    const lines = (s.auto ?? []).map((a) => C.auto(fieldLabel(a.field), a.label))
     const q = s.ask
     if (q) {
       if (q.reason === 'no_match') lines.push(C.noMatch)
@@ -181,10 +205,10 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
 
   const reply = (r: AssistantReply) => {
     if (r.action === 'create_event') {
-      if (r.missing.length) bot(C.notFound(r.missing))
+      if (r.missing?.length) bot(C.notFound(r.missing))
       return step(startValues(r.prefill), [])
     }
-    if (r.choices.length) {
+    if (r.choices?.length) {
       bot(r.message)
       setStage({ kind: 'choices', reply: r })
     } else if (r.ask_nid) {
@@ -206,7 +230,12 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
     const r = await call(() => (stage.kind === 'nid'
       ? post<AssistantReply>('/assistant/student-debts', { national_id: t })
       : post<AssistantReply>('/assistant', { text: t })))
-    if (r) await reply(r)
+    if (!r) return
+    try {
+      await reply(r)
+    } catch {
+      setError(A.unavailable) // תשובה בצורה לא צפויה מהשרת
+    }
   }
 
   const choose = (key: string, value: string | number, label: string) => {
@@ -373,6 +402,10 @@ function SummaryCard({ step, changing, busy, onOpen, onChange, onPickField, onPi
 
 /** שורת הסיכום מעל הדף שהעוזרת פתחה: מה מולא ומה לא נמצא. נעלמת במעבר לדף אחר. */
 export function AssistantSummary() {
+  return <AssistantGuard fallback={null}><SummaryBanner /></AssistantGuard>
+}
+
+function SummaryBanner() {
   const loc = useLocation()
   const s = (loc.state as AssistantState | null)?.assistantSummary
   const [hidden, setHidden] = useState<string | null>(null)
