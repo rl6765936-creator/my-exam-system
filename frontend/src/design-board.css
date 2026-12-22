@@ -8,11 +8,11 @@
 .d-board-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 14px; }
 .d-board-sub { font-size: 15px; color: var(--d-text-2); }
 .d-board-sub .hl { background: var(--d-yellow); padding: 1px 6px; border-radius: var(--d-r-sm); margin-right: 6px; color: var(--d-ink); }
-.student-ui .d-board .d-h1 { font-family: var(--d-serif); font-size: 36px; font-weight: 700; line-height: normal; margin: 0; }
+.student-ui .d-board .d-h1 { font-family: var(--d-head); font-size: 36px; font-weight: 700; line-height: normal; margin: 0; }
 
 /* ---------- הודעות המרכזות ---------- */
 .d-msgs { margin-bottom: 16px; display: flex; gap: 14px; align-items: flex-start; }
-.d-msgs h2.d-tag { flex: none; margin: 2px 0 0; font-family: var(--d-font); font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--d-white); }
+.d-msgs h2.d-tag { flex: none; margin: 2px 0 0; font-family: var(--d-body); font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--d-white); }
 .d-msgs-list { font-size: 14px; line-height: 1.5; }
 .d-msg-from { color: var(--d-text-3); }
 
