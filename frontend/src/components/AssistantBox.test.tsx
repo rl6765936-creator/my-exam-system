@@ -10,6 +10,7 @@ import AssistantBox, { AssistantSummary } from './AssistantBox'
 import { applyAssistantPrefill, navState, startValues } from '../assistant'
 import { emptyEventForm } from '../eventForm'
 import { T } from '../texts'
+import css from '../assistant.css?raw'
 
 const A = T.assistant
 const C = A.chat
@@ -52,8 +53,9 @@ function setup(handlers: Record<string, Handler | Handler[]>, health: unknown = 
   return calls
 }
 
+const robot = () => screen.findByRole('button', { name: A.open })
 const openBox = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(A.open) }))
+  fireEvent.click(await robot())
   await screen.findByText(HELLO)
 }
 const type = (text: string) => {
@@ -191,8 +193,130 @@ describe('עוזרת חכמה: פתיחה ופעולות מיידיות', () => 
     const calls = setup({}, health)
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringMatching(/\/health$/)))
     await new Promise((r) => setTimeout(r, 30))
-    expect(screen.queryByRole('button', { name: new RegExp(A.open) })).toBeNull()
+    expect(screen.queryByRole('button', { name: A.open })).toBeNull()
+    expect(screen.queryByTestId('assistant-dock')).toBeNull()
     expect(calls).toEqual([])
+  })
+})
+
+describe('עוזרת חכמה: הכפתור הצף והחלונית', () => {
+  it('כפתור עגול עם אייקון רובוט (SVG, לא אימוג\'י), aria-label ותווית "העוזרת"; לא מוצג בהדפסה', async () => {
+    setup({})
+    const fab = await robot()
+    expect(fab.className).toBe('as-fab')
+    expect(fab.getAttribute('aria-label')).toBe(A.open)
+    expect(fab.querySelector('svg')).toBeTruthy()
+    expect(fab.textContent).toBe('') // בלי אימוג'י או טקסט בתוך הכפתור
+    expect(fab.getAttribute('aria-expanded')).toBe('false')
+    const dock = screen.getByTestId('assistant-dock')
+    expect(dock.classList.contains('no-print')).toBe(true)
+    expect(dock.querySelector('.as-fab-label')!.textContent).toBe(A.open)
+    expect(dock.closest('header')).toBeNull() // לא בסרגל העליון
+  })
+
+  it('מיקום ועיצוב ב-assistant.css: קבוע בפינה השמאלית התחתונה, 56px, צבעי המערכת, מעל ההודעות, ומסך צר', () => {
+    const rule = (sel: string) => css.match(new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`))?.[2] ?? ''
+    expect(rule('.as-dock')).toMatch(/position: fixed; left: 24px; bottom: 24px/)
+    const fab = rule('.as-fab')
+    expect(fab).toMatch(/width: 56px; height: 56px; border-radius: 50%/)
+    expect(fab).toContain('background: var(--marker)')
+    expect(fab).toContain('border: 2px solid var(--ink)')
+    expect(css).toMatch(/\.as-fab:hover \+ \.as-fab-label, \.as-fab:focus-visible \+ \.as-fab-label \{ opacity: 1; \}/)
+    expect(css).toMatch(/\.toast-wrap \{ bottom: calc\(24px \+ 56px \+ 16px\); \}/) // ההודעות מעל הכפתור, בלי חפיפה
+    const panel = rule('.as-panel')
+    expect(panel).toMatch(/position: absolute; left: 0; bottom: calc\(100% \+ 12px\); width: 340px/)
+    expect(panel).toContain('max-height: 70vh')
+    expect(rule('.as-chat')).toMatch(/overflow-y: auto/)
+    expect(rule('.as-chat')).toContain('background: #fff')
+    expect(rule('.as-close')).toMatch(/width: 44px; height: 44px/)
+    expect(css).toMatch(/@media \(max-width: 700px\) \{\s*\.as-panel \{ position: fixed; left: 0; right: 0;/)
+    expect(css).toMatch(/@media print \{\s*\.as-dock \{ display: none !important; \}/)
+  })
+
+  it('לחיצה פותחת חלונית צמודה עם כותרת "העוזרת", תגית AI וסגירה; הפוקוס בתיבת הכתיבה; לחיצה נוספת סוגרת', async () => {
+    setup({})
+    await openBox()
+    const fab = await robot()
+    const panel = screen.getByRole('dialog', { name: A.open })
+    expect(panel.getAttribute('aria-modal')).toBeNull() // לא מודאלית: בלי שכבת רקע
+    expect(document.querySelector('.overlay')).toBeNull()
+    expect(fab.getAttribute('aria-expanded')).toBe('true')
+    expect(fab.getAttribute('aria-controls')).toBe(panel.id)
+    expect(panel.querySelector('.as-ai')!.textContent).toBe(A.ai)
+    expect(screen.getByRole('button', { name: A.close })).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: A.label }))
+    fireEvent.click(fab)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fab.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(fab)
+  })
+
+  it('Escape סוגר, והפוקוס חוזר לרובוט', async () => {
+    setup({})
+    await openBox()
+    fireEvent.keyDown(screen.getByRole('textbox', { name: A.label }), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(await robot())
+  })
+
+  it('כפתור הסגירה (X) סוגר, והפוקוס חוזר לרובוט', async () => {
+    setup({})
+    await openBox()
+    fireEvent.click(screen.getByRole('button', { name: A.close }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(await robot())
+  })
+
+  it('מונה התווים ושורות ההסבר מתחת לתיבת הכתיבה ו"שליחה"', async () => {
+    setup({})
+    await openBox()
+    const form = screen.getByRole('textbox', { name: A.label }).closest('form')!
+    const order = [...form.querySelectorAll('textarea, button[type="submit"], [data-testid="assistant-count"], .as-small')]
+    expect(order.map((e) => e.tagName)).toEqual(['TEXTAREA', 'BUTTON', 'SPAN', 'P', 'P'])
+  })
+})
+
+describe('עוזרת חכמה: לא שואלת שוב על מה שכבר נכתב', () => {
+  it('התאמה קרובה מהמשפט הראשון: "כתבת X, ומילאתי Y", ו-said עובר לשרת', async () => {
+    const calls = setup({
+      '/assistant': json({ ...CREATE, missing: [], near: [{ field: 'subject', said: 'לקויות', label: 'לקויות למידה' }], said: { subject: null, group: "שנה ב'" } }),
+      '/assistant/event-step': json(stepOut(V1, { ask: ask_('subject', 'subject_id', [{ value: 1, label: 'לקויות למידה' }]) })),
+    })
+    await ask('לקבוע מבחן')
+    expect(await screen.findByText(C.autoSaid('לקויות', C.fields.subject, 'לקויות למידה'))).toBeTruthy()
+    await screen.findByText(C.ask.subject)
+    expect(calls.find((c) => c.path === '/assistant/event-step')!.body).toEqual({ values: V1, skipped: [], said: { group: "שנה ב'" } })
+  })
+
+  it('כמה התאמות: "כתבת..., לאיזו מהן התכוונת?" עם הקרובות בלבד, ו"אחרת" מציגה את כל הרשימה', async () => {
+    const near = [{ value: 'home_class:3', label: "שנה ב' – כיתה 1" }, { value: 'home_class:4', label: "שנה ב' – כיתה 2" }]
+    const all = [{ value: 'home_class:1', label: "שנה א' – כיתה 1" }, ...near]
+    const calls = setup({
+      '/assistant': json({ ...CREATE, missing: [], said: { subject: null, group: "שנה ב'" } }),
+      '/assistant/event-step': [
+        json(stepOut(V1, { ask: { ...ask_('group', 'group', near, false, 'ambiguous'), said: "שנה ב'", all_options: all } })),
+        json(stepOut({ ...V1, group: 'home_class:4' }, { ask: ask_('date', 'date', []) })),
+      ],
+    })
+    await ask("מבחן לשנה ב'")
+    expect(await screen.findByText(C.whichOne("שנה ב'"))).toBeTruthy()
+    expect(screen.queryByText(C.ask.group)).toBeNull()
+    expect(screen.queryByRole('button', { name: "שנה א' – כיתה 1" })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: C.otherOption }))
+    expect(screen.getByRole('button', { name: "שנה א' – כיתה 1" })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: C.otherOption })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: "שנה ב' – כיתה 2" }))
+    await screen.findByText(C.noFreeDay)
+    expect(calls.at(-1)!.body).toEqual({ values: { ...V1, group: 'home_class:4' }, skipped: [] })
+  })
+
+  it('התאמה קרובה אחת בשיחה: "כתבת X, ומילאתי Y" במקום "האפשרות היחידה"', async () => {
+    setup({
+      '/assistant': json(CREATE),
+      '/assistant/event-step': json(stepOut(V2, { auto: [{ field: 'group', label: "שנה ב' – כיתה 1", said: "שנה ב'" }], ask: ask_('date', 'date', []) })),
+    })
+    await ask('לקבוע מבחן')
+    expect(await screen.findByText(C.autoSaid("שנה ב'", C.fields.group, "שנה ב' – כיתה 1"))).toBeTruthy()
   })
 })
 
@@ -312,7 +436,7 @@ describe('עוזרת חכמה: שיחה ליצירת אירוע', () => {
     })
     await ask('לקבוע מבחן')
     await screen.findByText(C.ask.subject)
-    fireEvent.click(screen.getByRole('button', { name: 'סגירה' }))
+    fireEvent.click(screen.getByRole('button', { name: A.close }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await openBox()
     expect(screen.queryByText(C.ask.subject)).toBeNull()
@@ -328,7 +452,7 @@ describe('עוזרת חכמה: תשובה בצורה לא צפויה לא מפי
     await ask('לקבוע מבחן')
     expect(await screen.findByText(A.unavailable)).toBeTruthy()
     expect(where()).toBe('/home|||')
-    expect(screen.getByRole('button', { name: new RegExp(A.open) })).toBeTruthy()
+    expect(screen.getByRole('button', { name: A.open })).toBeTruthy()
     quiet.mockRestore()
   })
 
@@ -369,7 +493,7 @@ describe('עוזרת חכמה בדפדפן אמיתי', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => json(String(url).endsWith('/health') ? HEALTH : { message: HELLO })))
     try {
       render(<StrictMode><MemoryRouter><AssistantBox /></MemoryRouter></StrictMode>)
-      fireEvent.click(await screen.findByRole('button', { name: new RegExp(A.open) }))
+      fireEvent.click(await screen.findByRole('button', { name: A.open }))
       expect(await screen.findByText(HELLO)).toBeTruthy()
       expect(screen.queryByText(A.unavailable)).toBeNull()
       expect(errors).not.toHaveBeenCalled()

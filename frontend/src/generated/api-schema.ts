@@ -3452,6 +3452,11 @@ export interface components {
         /** Ask */
         Ask: {
             /**
+             * All Options
+             * @default []
+             */
+            all_options: components["schemas"]["Option"][];
+            /**
              * Field
              * @enum {string}
              */
@@ -3466,6 +3471,8 @@ export interface components {
             reason?: string | null;
             /** Reason Text */
             reason_text?: string | null;
+            /** Said */
+            said?: string | null;
         };
         /** AssistantIn */
         AssistantIn: {
@@ -3494,7 +3501,14 @@ export interface components {
             message: string;
             /** Missing */
             missing: string[];
+            /**
+             * Near
+             * @default []
+             */
+            near: components["schemas"]["NearFill"][];
             prefill: components["schemas"]["AssistantPrefill"] | null;
+            /** @default {} */
+            said: components["schemas"]["Said"];
         };
         /**
          * AssistantPrefill
@@ -3540,6 +3554,8 @@ export interface components {
             field: "type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration";
             /** Label */
             label: string | null;
+            /** Said */
+            said?: string | null;
         };
         /** AvailabilityIn */
         AvailabilityIn: {
@@ -4206,6 +4222,8 @@ export interface components {
             answer?: components["schemas"]["Answer"] | null;
             /** Change */
             change?: ("type" | "subject" | "coordinator" | "title" | "group" | "date" | "time" | "duration") | null;
+            /** @default {} */
+            said: components["schemas"]["Said"];
             /**
              * Skipped
              * @default []
@@ -4219,6 +4237,8 @@ export interface components {
             ask: components["schemas"]["Ask"] | null;
             /** Auto */
             auto: components["schemas"]["AutoFilled"][];
+            /** @default {} */
+            said: components["schemas"]["Said"];
             /** Skipped */
             skipped: string[];
             summary: components["schemas"]["Summary"] | null;
@@ -4447,6 +4467,21 @@ export interface components {
             /** Slot Id */
             slot_id: number;
         };
+        /**
+         * NearFill
+         * @description התאמה קרובה אחת שמולאה מהמשפט הראשון: "כתבת X, ומילאתי Y".
+         */
+        NearFill: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "subject" | "group";
+            /** Label */
+            label: string;
+            /** Said */
+            said: string;
+        };
         /** NidIn */
         NidIn: {
             /** National Id */
@@ -4664,6 +4699,16 @@ export interface components {
         ResultsIn: {
             /** Items */
             items: components["schemas"]["ResultItem"][];
+        };
+        /**
+         * Said
+         * @description מה שנכתב במשפט הראשון ולא הותאם בדיוק (כמה מתאימים, או אף אחד). השיחה מתאימה בשרת, בלי AI.
+         */
+        Said: {
+            /** Group */
+            group?: string | null;
+            /** Subject */
+            subject?: string | null;
         };
         /** SearchItemOut */
         SearchItemOut: {

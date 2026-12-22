@@ -266,6 +266,142 @@ def test_check_debts_without_nid_asks_for_it(client, as_, db, fake):
     assert r["link"] == "/coordinator/makeup-lookup" and r["prefill"]["search"] == st.national_id
 
 
+# ---------- לא שואלים שוב על מה שכבר נכתב (החלטה 1741) ----------
+
+def _first(client, as_, who, text="לקבוע מבחן"):
+    """המשפט הראשון, ואז הצעד הראשון בשיחה – כמו בלקוח (startValues, ו-said רק עם מה שיש בו)."""
+    r = client.post("/api/assistant", json={"text": text}, headers=as_(who))
+    assert r.status_code == 200, r.text
+    res = r.json()
+    values = {k: v for k, v in (res["prefill"] or {}).items() if k != "search" and v is not None}
+    said = {k: v for k, v in res["said"].items() if v}
+    return res, _step(client, as_, who, values=values, said=said)
+
+
+def _home(db, name):
+    from app.models import HomeClass
+    return db.query(HomeClass).filter_by(name=name).one()
+
+
+B1, B2 = "שנה ב' – כיתה 1", "שנה ב' – כיתה 2"
+
+
+@pytest.fixture()
+def one_b_class(db):
+    """רק כיתה אחת בשנה ב': הכיתה השנייה נקראת זמנית בשם אחר."""
+    other = _home(db, B2)
+    other.name = "שנה ג' – כיתה 9"
+    db.commit()
+    yield
+    other.name = B2
+    db.commit()
+
+
+@pytest.mark.parametrize("who", [KODESH, SEC])
+def test_all_fields_from_first_sentence_not_asked_again(client, as_, db, fake, who):
+    """סוג, מקצוע, קבוצה, תאריך, שעה ומשך שזוהו בוודאות במשפט הראשון – אף אחד לא נשאל שוב: ישר לסיכום."""
+    # מזכירה: מקצוע של מרים (ששרה משויכת אליה), והקבוצה – מהקבוצות של מרים
+    subject, group = ('תנ"ך', B1) if who == KODESH else ("לקויות למידה", "חינוך מיוחד")
+    d = _day(db).isoformat()
+    fake(action="create_event", event_type="internal_exam", subject=subject, group=group, date=d, time="10:00",
+         duration_hours=2)
+    first, res = _first(client, as_, who)
+    assert first["missing"] == [] and first["near"] == [] and not any(first["said"].values())
+    assert res["ask"] is None and res["auto"] == [], res["ask"]
+    items = {i["field"]: i["value"] for i in res["summary"]["items"]}
+    assert items["subject"] == subject and items["group"] == group and items["date"] == d
+    assert items["time"] == "10:00" and items["duration"] == 2
+
+
+def test_example_tanakh_for_year_b(client, as_, db, fake, monkeypatch, one_b_class):
+    """"להוסיף מבחן בתנ"ך לשנה ב'" כשיש בשנה ב' כיתה אחת: לא שואלת מקצוע ולא קבוצה – שואלת תאריך.
+    הקבוצה מולאה בהתאמה קרובה, והחלונית מקבלת מה מולא (near)."""
+    fake(action="create_event", event_type="internal_exam", subject='תנ"ך', group="שנה ב'")
+    first, res = _first(client, as_, KODESH, "להוסיף מבחן בתנ\"ך לשנה ב'")
+    b1 = _home(db, B1)
+    assert first["prefill"]["group"] == f"home_class:{b1.id}"
+    assert first["near"] == [{"field": "group", "said": "שנה ב'", "label": B1}]
+
+    def no_ai():
+        raise AssertionError("אסור לפנות ל-AI בשיחה")
+    monkeypatch.setattr(ai, "provider", no_ai)
+    res = _step(client, as_, KODESH, values={k: v for k, v in first["prefill"].items() if v is not None})
+    assert res["ask"]["field"] == "date"
+    assert res["values"]["subject_id"] == db.query(Subject).filter_by(name='תנ"ך').one().id
+
+
+def test_example_tanakh_without_quotes(client, as_, db, fake):
+    """"מבחן בתנך" בלי גרשיים: המקצוע מזוהה (שם זהה אחרי נרמול) ולא נשאל; השאלה הבאה – הקבוצה."""
+    fake(action="create_event", event_type="internal_exam", subject="תנך")
+    first, res = _first(client, as_, KODESH, "מבחן בתנך")
+    tanakh = db.query(Subject).filter_by(name='תנ"ך').one()
+    assert first["prefill"]["subject_id"] == tanakh.id and first["near"] == []
+    assert res["ask"]["field"] == "group" and res["values"]["subject_id"] == tanakh.id
+
+
+def test_example_group_matches_several_asks_only_near(client, as_, db, fake, monkeypatch):
+    """"שנה ב'" כשיש שתי כיתות בשנה ב': שאלה עם שתיהן בלבד ("כתבת..."), וכל הרשימה ב-all_options ("אחרת").
+    ההתאמה בשרת, בלי AI. אחרי הבחירה – תאריך, והקבוצה לא נשאלת שוב."""
+    fake(action="create_event", event_type="internal_exam", subject='תנ"ך', group="שנה ב'")
+    first, _ = _first(client, as_, KODESH, "מבחן בתנ\"ך לשנה ב'")
+    assert first["said"]["group"] == "שנה ב'" and first["missing"] == []
+
+    def no_ai():
+        raise AssertionError("אסור לפנות ל-AI בשיחה")
+    monkeypatch.setattr(ai, "provider", no_ai)
+    values = {k: v for k, v in first["prefill"].items() if v is not None}
+    res = _step(client, as_, KODESH, values=values, said={"group": "שנה ב'"})
+    ask = res["ask"]
+    assert ask["field"] == "group" and ask["reason"] == "ambiguous" and ask["said"] == "שנה ב'"
+    b1, b2 = _home(db, B1), _home(db, B2)
+    assert _values(ask) == [f"home_class:{b1.id}", f"home_class:{b2.id}"]
+    assert len(ask["all_options"]) > 2 and set(_values(ask)) < {o["value"] for o in ask["all_options"]}
+    assert res["said"]["group"] is None  # נבדק פעם אחת
+    res = _step(client, as_, KODESH, values={**res["values"], "group": f"home_class:{b2.id}"})
+    assert res["ask"]["field"] == "date"
+
+
+def test_near_match_in_chat_fills_and_says_so(client, as_, db):
+    """התאמה קרובה אחת בשיחה: ממולאת, וב-auto מופיע מה שנכתב (לא "האפשרות היחידה")."""
+    tanakh = db.query(Subject).filter_by(name='תנ"ך').one()
+    res = _step(client, as_, KODESH, values={"type": "internal_exam", "subject_id": tanakh.id},
+                said={"group": "ב' כיתה 2"})
+    assert res["auto"] == [{"field": "group", "label": B2, "said": "ב' כיתה 2"}]
+    assert res["ask"]["field"] == "date"
+
+
+def test_said_no_match_asks_with_all_options(client, as_, db):
+    tanakh = db.query(Subject).filter_by(name='תנ"ך').one()
+    res = _step(client, as_, KODESH, values={"type": "internal_exam", "subject_id": tanakh.id},
+                said={"group": "כיתה יא"})
+    assert res["ask"]["field"] == "group" and res["ask"]["reason"] == "no_match" and res["ask"]["said"] == "כיתה יא"
+    assert len(res["ask"]["options"]) > 2
+
+
+def test_secretary_group_said_waits_for_coordinator(client, as_, db):
+    """מזכירה בטיול: הקבוצה שנכתבה נשמרת עד שנבחרה המרכזת, ורק אז מותאמת לקבוצות שלה."""
+    miriam = db.query(User).filter_by(username=COORD).one()
+    res = _step(client, as_, SEC, values={"type": "trip", "title": "טיול"}, said={"group": "מיוחד"})
+    assert res["ask"]["field"] == "coordinator" and res["said"]["group"] == "מיוחד"
+    res = _step(client, as_, SEC, values={**res["values"], "on_behalf_of": miriam.id}, said={"group": "מיוחד"})
+    assert res["ask"]["field"] == "date" and res["values"]["group"].startswith("specialization:")
+
+
+@pytest.mark.parametrize(("said", "expected"), [
+    ("שנה ב'", ["ב' 1", "ב' 2"]),  # "שנה" לא בשם: בלי המילה הכללית
+    ("לשנה ב'", ["ב' 1", "ב' 2"]),
+    ("ב' 2", ["ב' 2"]),
+    ("שנה ג'", []),
+    ("תנך", ['תנ"ך']),
+    ("בתנך", ['תנ"ך']),
+    ("", []),
+])
+def test_near_options(said, expected):
+    from app.services.assistant_chat import near_options
+    opts = [{"value": i, "label": n} for i, n in enumerate(["א' 1", "ב' 1", "ב' 2", 'תנ"ך', "חינוך מיוחד"])]
+    assert [o["label"] for o in near_options(opts, said)] == expected
+
+
 # ---------- פענוח תשובות כתובות ----------
 
 TUESDAY = date(2026, 12, 22)

@@ -1,40 +1,61 @@
-/* עוזרת חכמה לצוות (components/AssistantBox.tsx). צבעים וגופנים מ-styles.css: פינות חדות, דיו 2px, צל קשה. */
+/* עוזרת חכמה לצוות (components/AssistantBox.tsx, החלטות 1740–1741). צבעים וגופנים מ-styles.css (--ink, --marker...). */
 .staff-ui .d-topbar { display: flex; align-items: center; gap: 6px; }
-.as-trigger {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px;
-  border: 2px solid var(--ink); background: var(--marker); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer;
-  box-shadow: var(--shadow-sm);
+
+/* ---------- הכפתור הצף: עגול, 56px, בפינה השמאלית התחתונה ---------- */
+.as-dock { position: fixed; left: 24px; bottom: 24px; z-index: 40; } /* מתחת לחלוניות (50) ולהודעות (100) */
+.as-fab {
+  width: 56px; height: 56px; border-radius: 50%; padding: 0; display: grid; place-items: center; cursor: pointer;
+  border: 2px solid var(--ink); background: var(--marker); color: var(--ink); box-shadow: var(--shadow-sm);
 }
-.as-trigger:hover { background: var(--marker-soft); }
-.as-trigger:active { transform: translate(2px, 2px); box-shadow: none; }
-.as-trigger:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.as-modal { width: min(600px, 96vw); align-self: start; margin-top: 8vh; }
-.as-form { display: flex; flex-direction: column; gap: 10px; }
-.as-input {
-  width: 100%; box-sizing: border-box; font: inherit; font-size: 17px; padding: 10px 12px; resize: vertical;
-  border: 2px solid var(--ink); background: #fff;
+.as-fab:hover { background: var(--marker-soft); }
+.as-fab:active { transform: translate(2px, 2px); box-shadow: none; }
+.as-fab:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.as-fab[aria-expanded='true'] { background: var(--marker-soft); }
+.as-robot { width: 32px; height: 32px; }
+/* התווית ליד הכפתור: במעבר עכבר או בפוקוס מקלדת. הקורא מקבל את השם מ-aria-label */
+.as-fab-label {
+  position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
+  padding: 2px 10px; font-size: 14px; background: var(--ink); color: #fff; opacity: 0; transition: opacity .12s;
 }
-.as-input:focus { outline: 3px solid var(--marker); outline-offset: 0; }
-.as-hint { margin: 0; font-size: 13px; }
-.as-under { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: -4px; }
-.as-privacy { margin: 0; font-size: 14px; color: var(--ink); }
-.as-count { font-family: var(--mono); font-size: 12px; white-space: nowrap; direction: rtl; }
-/* השיחה: בועות, אפשרויות לבחירה, וכרטיס הסיכום */
-.as-chat { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-bottom: 10px; }
-.as-msg { margin: 0; padding: 8px 12px; border: 2px solid var(--ink); max-width: 85%; font-size: 15px; white-space: pre-line; }
-.as-bot { align-self: flex-start; background: #fff; }
-.as-me { align-self: flex-end; background: var(--marker-soft); }
+.as-fab:hover + .as-fab-label, .as-fab:focus-visible + .as-fab-label { opacity: 1; }
+/* ההודעות הקופצות באותה פינה (.toast-wrap, styles.css): עולות מעל הכפתור, בלי חפיפה */
+body:has(.as-dock) .toast-wrap { bottom: calc(24px + 56px + 16px); }
+
+/* ---------- החלונית: צמודה לכפתור, מעליו בצד שמאל ---------- */
+.as-panel {
+  position: absolute; left: 0; bottom: calc(100% + 12px); width: 340px; max-width: calc(100vw - 32px); max-height: 70vh;
+  display: flex; flex-direction: column; background: #fff; color: var(--ink);
+  border: 2px solid var(--ink); box-shadow: var(--shadow);
+}
+.as-head { display: flex; align-items: center; gap: 8px; padding: 4px; padding-inline-start: 14px; background: var(--ink); color: #fff; }
+.as-title { margin: 0; font-size: 18px; color: #fff; }
+.as-ai { font-size: 12px; font-weight: 700; line-height: 1; padding: 3px 6px; background: var(--marker); color: var(--ink); }
+.as-close {
+  margin-inline-start: auto; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  border: 0; background: transparent; color: #fff;
+}
+.as-close svg { width: 20px; height: 20px; }
+.as-close:hover { background: var(--ink-2); }
+.as-close:focus-visible { outline: 3px solid var(--marker); outline-offset: -3px; }
+.as-pad { margin: 12px; }
+
+/* השיחה: רקע לבן ונקי, גלילה פנימית */
+.as-chat { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #fff; }
+.as-msg { margin: 0; padding: 7px 11px; max-width: 85%; font-size: 15px; line-height: 1.45; white-space: pre-line; }
+.as-bot { align-self: flex-start; background: var(--sheet); border: 1px solid var(--rule); }
+.as-me { align-self: flex-end; background: var(--marker-soft); border: 1px solid var(--marker); }
 .as-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .as-option {
-  font: inherit; font-size: 14px; padding: 4px 10px; cursor: pointer; text-align: start;
-  border: 2px solid var(--ink); background: #fff; color: var(--ink); box-shadow: var(--shadow-sm);
+  min-height: 44px; font: inherit; font-size: 14px; padding: 4px 10px; cursor: pointer; text-align: start;
+  border: 1px solid var(--ink); background: #fff; color: var(--ink);
 }
 .as-option:hover { background: var(--marker-soft); }
 .as-option:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.as-option:disabled { opacity: .6; cursor: default; }
+.as-option:disabled { color: var(--ink-3); border-color: var(--ink-3); cursor: default; }
 .as-skip { font-style: italic; }
-.as-other-date { gap: 8px; align-items: center; }
-.as-card { border: 2px solid var(--ink); background: #fff; padding: 10px 12px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 8px; }
+.as-other-date { gap: 8px; align-items: center; flex-wrap: wrap; }
+.as-card { border: 1px solid var(--ink); background: #fff; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+.as-card .row { flex-wrap: wrap; gap: 8px; }
 .as-card-h { margin: 0; font-size: 16px; }
 .as-items { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
 .as-items > div { display: contents; }
@@ -43,12 +64,44 @@
 .as-check p, .as-check ul { margin: 0 0 4px; }
 .as-free { font-weight: 600; }
 .as-bad { font-weight: 600; }
+.as-status { padding: 0 12px; }
 .as-status:empty { display: none; }
-.as-status .note { margin: 0; }
+.as-status .note { margin: 0 0 8px; }
+
+/* תחתית: תיבת הכתיבה ו"שליחה", ומתחתיהן המונה ושורות ההסבר בקטן */
+.as-form { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-top: 2px solid var(--ink); background: #fff; }
+.as-compose { display: flex; gap: 6px; align-items: stretch; }
+.as-input {
+  flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; font: inherit; font-size: 15px; padding: 8px 10px; resize: none;
+  border: 2px solid var(--ink); background: #fff; color: var(--ink);
+}
+.as-input:focus { outline: 3px solid var(--marker); outline-offset: 0; }
+.as-send {
+  min-width: 64px; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  border: 2px solid var(--ink); background: var(--marker); color: var(--ink);
+}
+.as-send:hover:not(:disabled) { background: var(--marker-soft); }
+.as-send:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.as-send:disabled { background: var(--sheet-2); color: var(--ink-3); border-color: var(--ink-3); cursor: default; }
+.as-under { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.as-count { font-family: var(--mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; direction: rtl; }
+.as-restart {
+  min-height: 44px; padding: 0 6px; font: inherit; font-size: 13px; cursor: pointer; border: 0; background: transparent;
+  color: var(--green); text-decoration: underline; text-underline-offset: 3px;
+}
+.as-restart:focus-visible { outline: 3px solid var(--ink); outline-offset: 0; }
+.as-small { margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+
+/* ---------- שורת הסיכום מעל הדף שנפתח ---------- */
 .as-summary { align-items: flex-start; margin-bottom: 0; }
 .as-summary-lines { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; font-size: 14px; }
 .as-missing { font-weight: 600; }
 .as-summary .x { border: 0; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; color: var(--ink); padding: 0 4px; }
+
+/* מסך צר: החלונית ברוחב מלא בתחתית (מעל הכפתור), והכפתור נשאר בפינה */
 @media (max-width: 700px) {
-  .as-trigger-text { display: none; }
+  .as-panel { position: fixed; left: 0; right: 0; bottom: calc(24px + 56px + 12px); width: auto; max-width: none; max-height: calc(100vh - 110px); }
+}
+@media print {
+  .as-dock { display: none !important; }
 }

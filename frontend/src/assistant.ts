@@ -10,6 +10,14 @@ export type EventStep = components['schemas']['EventStepOut']
 export type EventValues = components['schemas']['EventValues']
 export type StepField = components['schemas']['Ask']['field']
 export type StepOption = components['schemas']['Option']
+// מקצוע / קבוצה שנכתבו במשפט הראשון ולא הותאמו בדיוק: עוברים בכל צעד, והשרת מתאים (החלטה 1741)
+export type Said = components['schemas']['Said']
+
+/** said לבקשה: רק שדות עם ערך. ריק – undefined (ואז השדה לא נשלח). */
+export function saidToSend(s: Said | null | undefined): Said | undefined {
+  const out = Object.fromEntries(Object.entries(s ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))
+  return Object.keys(out).length ? out : undefined
+}
 
 /** מה שעובר לדף ב-state: `prefill` (מחרוזת, כמו בחיפוש המהיר), ערכי הטופס, ושורת הסיכום. */
 export type AssistantState = {

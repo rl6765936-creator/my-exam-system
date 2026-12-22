@@ -25,7 +25,7 @@ from ..security import allowed_groups, has_role, is_secretary, served_coordinato
 from . import app_settings, create_flow
 from . import events as event_svc
 from .assistant import (
-    MAX_DESCRIPTION, MAX_TEACHER, SUBJECT_TYPES, _date, _duration, _pick, _time, subject_options,
+    MAX_DESCRIPTION, MAX_SAID, MAX_TEACHER, SUBJECT_TYPES, _date, _duration, _pick, _time, subject_options,
 )
 from .quick_search import normalize
 from .util import EVENT_TYPE_LABEL
@@ -33,6 +33,7 @@ from .util import EVENT_TYPE_LABEL
 # סדר השאלות. time ו-duration – לא חובה
 ORDER = ("type", "subject", "coordinator", "title", "group", "date", "time", "duration")
 OPTIONAL = ("time", "duration")
+SAID_FIELDS = ("subject", "group")  # שדות שהמשפט הראשון מעביר כמו שנכתבו, כשלא הותאמו בדיוק
 # השדה בשיחה ← המפתח בערכים (אותם שמות כמו AssistantPrefill, כדי שהערכים יעברו לטופס כמו שהם)
 KEY = {"type": "type", "subject": "subject_id", "coordinator": "on_behalf_of", "title": "title", "group": "group",
        "date": "date", "time": "time", "duration": "duration_hours"}
@@ -195,6 +196,44 @@ def _match(field: str, text: str, options: list[dict[str, Any]]) -> Any:
     return _pick([(o["value"], o["label"]) for o in options], text)
 
 
+# ---------- מה שנכתב במשפט הראשון ולא הותאם בדיוק ← האפשרויות הקרובות (בלי AI) ----------
+
+# מילים כלליות שלא חייבות להופיע בשם: "שנה ב'" מתאים גם לכיתה "ב' 1"
+GENERIC_WORDS = {_n(w) for w in ("שנה", "שנת", "כיתה", "כיתת", "קבוצה", "קבוצת", "שכבה", "שכבת", "מקצוע",
+                                   "התמחות", "מגמה", "מגמת")}
+PREFIXES = "בהלו"  # "לשנה" = "שנה", "בתנך" = "תנך"
+
+
+def _variants(term: str) -> set[str]:
+    return {term, term[1:]} if len(term) >= 3 and term[0] in PREFIXES else {term}
+
+
+def _in_name(term: str, words: list[str]) -> bool:
+    """אות אחת ("ב") – רק כמילה שלמה בשם; יותר – גם כחלק ממילה."""
+    return term in words if len(term) == 1 else any(term in w for w in words)
+
+
+def near_options(options: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
+    """האפשרויות הקרובות למה שנכתב: שם זהה (אחרי נרמול); אם אין – כל השמות שמכילים את כל המילים; ואם אין –
+    אותו דבר בלי המילים הכלליות (שנה, כיתה...) ובלי אות שימוש בתחילת מילה. אף אחת – רשימה ריקה."""
+    n = _n(said)
+    named = [o for o in options if o.get("label")]
+    if not n:
+        return []
+    exact = [o for o in named if _n(o["label"]) == n]
+    if exact:
+        return exact
+    terms = n.split()
+    for ts in (terms, [t for t in terms if not _variants(t) & GENERIC_WORDS]):
+        if not ts:
+            continue
+        found = [o for o in named
+                 if all(any(_in_name(v, _n(o["label"]).split()) for v in _variants(t)) for t in ts)]
+        if found:
+            return found
+    return []
+
+
 # ---------- הצעד ----------
 
 def _clean(values: dict[str, Any]) -> dict[str, Any]:
@@ -222,12 +261,15 @@ class _Step:
     """צעד אחד בשיחה. ask() מחזיר את השאלה הבאה, או None כשהכול מולא."""
 
     def __init__(self, db: Session, user: User, values: dict[str, Any], skipped: set[str],
-                 answer: tuple[str, str] | None, change: str | None):
+                 answer: tuple[str, str] | None, change: str | None, said: dict[str, str] | None = None):
         self.db, self.user = db, user
         self.v = _clean(values)
         self.skipped = set(skipped) - ({change} if change else set())
         self.answer = answer
         self.change = change
+        # מה שנכתב במשפט הראשון ולא הותאם בדיוק (מקצוע, קבוצה). נבדק פעם אחת, כשמגיעים לשדה, ואז נמחק
+        self.said = {f: " ".join(str(t).split())[:MAX_SAID] for f, t in (said or {}).items()
+                     if f in SAID_FIELDS and isinstance(t, str) and t.strip() and f != change}
         if change in KEY:
             self.v.pop(KEY[change], None)
             if change == "subject":
@@ -253,14 +295,27 @@ class _Step:
             elif found["label"] is not None:
                 self.labels[field] = found["label"]
         if key in self.v:
+            self.said.pop(field, None)
             return None
+        said = self.said.pop(field, None)
+        if said and options is not None:
+            near = near_options(options, said)
+            if len(near) == 1:  # התאמה קרובה אחת: ממלאים, והחלונית כותבת מה מולא
+                self.v[key] = near[0]["value"]
+                self.labels[field] = near[0]["label"] or ""
+                self.auto.append({"field": field, "label": near[0]["label"], "said": said})
+                return None
+            if near:  # כמה: "כתבת X, לאיזו מהן התכוונת?" – רק הקרובות, ו"אחרת" בלקוח מציגה את כל הרשימה
+                return {"field": field, "key": key, "options": near, "optional": field in OPTIONAL,
+                        "reason": "ambiguous", "said": said, "all_options": options}
+            reason = "no_match"
         if auto and options is not None and len(options) == 1 and field != self.change:
             self.v[key] = options[0]["value"]
             self.labels[field] = options[0]["label"] or ""
             self.auto.append({"field": field, "label": options[0]["label"]})
             return None
         return {"field": field, "key": key, "options": options or [], "optional": field in OPTIONAL,
-                "reason": reason}
+                "reason": reason, "said": said if reason == "no_match" else None}
 
     def ask(self) -> dict | None:
         db, user = self.db, self.user
@@ -387,9 +442,11 @@ def _as_time(s: str | None) -> Time | None:
 
 
 def event_step(db: Session, user: User, values: dict[str, Any], skipped: set[str] | None = None,
-               answer: tuple[str, str] | None = None, change: str | None = None) -> dict[str, Any]:
-    """צעד בשיחה: הערכים אחרי בדיקה, מה מולא לבד, והשאלה הבאה – או הסיכום כשהכול מולא."""
-    step = _Step(db, user, values, skipped or set(), answer, change)
+               answer: tuple[str, str] | None = None, change: str | None = None,
+               said: dict[str, str] | None = None) -> dict[str, Any]:
+    """צעד בשיחה: הערכים אחרי בדיקה, מה מולא לבד, והשאלה הבאה – או הסיכום כשהכול מולא.
+    said – מה שנכתב במשפט הראשון ולא הותאם בדיוק; מה שעוד לא נבדק חוזר בתשובה, והלקוח שולח אותו שוב."""
+    step = _Step(db, user, values, skipped or set(), answer, change, said)
     q = step.ask()
     return {"values": step.v, "skipped": sorted(step.skipped), "auto": step.auto, "ask": q,
-            "summary": None if q else step.summary()}
+            "summary": None if q else step.summary(), "said": step.said}

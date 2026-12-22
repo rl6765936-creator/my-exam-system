@@ -201,9 +201,9 @@ def schema(actions: list[str], pages: list[str]) -> dict[str, Any]:
         "properties": {
             "action": {"type": "string", "enum": [*actions, "none"]},
             "event_type": {"type": ["string", "null"], "enum": [*(t.value for t in EventType), None]},
-            "subject": s("שם המקצוע כפי שנאמר"),
+            "subject": s("המקצוע בדיוק כפי שנכתב, גם אם לא ברור איך הוא נקרא במערכת"),
             "title": s("שם האירוע, רק אם נאמר במפורש (למשל לטיול או לפעילות)"),
-            "group": s("הכיתה או הקבוצה כפי שנאמרה"),
+            "group": s("הכיתה או הקבוצה בדיוק כפי שנכתבה, גם אם לא ברור איך היא נקראת במערכת"),
             "date": s("תאריך בפורמט YYYY-MM-DD"),
             "time": s("שעה בפורמט HH:MM (24 שעות)"),
             "duration_hours": {"type": ["number", "null"], "description": "משך בשעות"},
@@ -227,6 +227,8 @@ def instructions(d: date, actions: list[str], pages: dict[str, str]) -> str:
         "- תאריך: מחשבים לפי היום (\"ביום שלישי\" = יום שלישי הקרוב שעוד לא עבר). תאריך שעבר או לא ברור – null.",
         "- שעה: \"בעשר\" = 10:00, \"בשמונה וחצי\" = 08:30 (שעות לימודים, בבוקר אלא אם נאמר אחרת).",
         "- מקצוע, קבוצה, מורה ותלמידה: מעתיקים בדיוק כפי שנכתבו, בלי לתקן ובלי להשלים.",
+        "- מקצוע או קבוצה שנכתבו – תמיד מחזירים את מה שנכתב, גם כשלא ברור איך הם נקראים במערכת או אם הם קיימים"
+        " (למשל \"שנה ב'\", \"תנך\"). ההתאמה לשמות במערכת נעשית אחר כך, לא כאן. null רק כשלא נכתב דבר.",
         "- מספרים ארוכים במשפט הוחלפו בסימן [מספרN]. מחזירים את הסימן כמו שהוא, בלי לשנות.",
         "- סוגי אירוע: " + ", ".join(f"{k} = {v}" for k, v in EVENT_TYPE_LABEL.items()) + ".",
         "- אם הבקשה לא מתאימה לאף פעולה – action = none.",
@@ -271,21 +273,37 @@ def subject_options(db: Session, user: User, said: str = "") -> list[Subject]:
 
 
 def _subject(db: Session, user: User, said: str) -> Subject | None:
+    """מקצוע: שם זהה ("תנך" = "תנ"ך") או מועמד יחיד. כמה או אף אחד – None, וההתאמה ממשיכה בשיחה."""
     if not normalize(said):
         return None
     return _pick([(s, s.name) for s in subject_options(db, user, said)], said)
 
 
-def _group(db: Session, owner: User, said: str, etype: EventType | None) -> str | None:
-    """הקבוצה בפורמט של הטופס (home_class:3 / specialization:2 / institution:), רק מהקבוצות שבעלת האירוע רשאית."""
+INSTITUTION_WORDS = ("כל המוסד", "המוסד", "כל הסמינר")
+
+
+def _group(db: Session, owner: User, said: str, etype: EventType | None) -> tuple[str, str] | None:
+    """הקבוצה בפורמט של הטופס (home_class:3 / specialization:2 / institution:) ושמה, רק מהקבוצות שבעלת האירוע
+    רשאית. כמה מתאימות ("שנה ב'" כשיש כמה כיתות) או אף אחת – None, וההתאמה ממשיכה בשיחה."""
     allowed = allowed_groups(db, owner, etype)
     n = normalize(said)
     if not n:
         return None
-    if n in ("כל המוסד", "המוסד", "כל הסמינר") and (GroupType.institution.value, None) in allowed:
-        return "institution:"
+    if n in INSTITUTION_WORDS and (GroupType.institution.value, None) in allowed:
+        return "institution:", "כל המוסד"
     items = [it for it in _groups(db, n.split()) if (it["sub"], it["id"]) in allowed]
-    return _pick([(f"{it['sub']}:{it['id']}", it["title"]) for it in items], said)
+    return _pick([((f"{it['sub']}:{it['id']}", it["title"]), it["title"]) for it in items], said)
+
+
+def _is_exact(name: str, said: str) -> bool:
+    return normalize(name) == normalize(said)
+
+
+MAX_SAID = 100
+
+
+def _said(raw: Any) -> str:
+    return " ".join(str(raw or "").split())[:MAX_SAID]
 
 
 MAX_TEACHER = 200  # כמו Event.teacher_name
@@ -352,6 +370,10 @@ class Result:
         self.missing: list[str] = []
         self.choices: list[dict[str, Any]] = []  # כמה תלמידות מתאימות: בחירה בחלונית (שם, כיתה, ערך לחיפוש)
         self.ask_nid = False  # בדיקת חובות בלי ת"ז: החלונית שואלת עליה
+        # מה שנכתב ולא הותאם בדיוק (מקצוע, קבוצה): עובר לשיחה, שמתאימה בלי AI (assistant_chat.near_options)
+        self.said: dict[str, str] = {}
+        # מה שהותאם בלי שם זהה (התאמה קרובה אחת): החלונית כותבת "כתבת X, ומילאתי Y"
+        self.near: list[dict[str, str]] = []
 
     def fill(self, key: str, field: str, value: Any) -> None:
         self.prefill[field] = value
@@ -365,7 +387,7 @@ class Result:
     def out(self) -> dict[str, Any]:
         return {"action": self.action, "link": self.link, "prefill": self.prefill or None,
                 "filled": self.filled, "missing": self.missing, "message": self.message,
-                "choices": self.choices, "ask_nid": self.ask_nid}
+                "choices": self.choices, "ask_nid": self.ask_nid, "said": self.said, "near": self.near}
 
 
 def _create_event(db: Session, user: User, a: dict[str, Any], numbers: dict[str, str]) -> Result:
@@ -379,25 +401,34 @@ def _create_event(db: Session, user: User, a: dict[str, Any], numbers: dict[str,
             r.miss("type")
     # בעלת האירוע: מרכזת – היא עצמה. מזכירה – המרכזת של המקצוע שנמצא (רק אם היא משויכת אליה)
     owner: User | None = user if has_role(user, Role.coordinator) else None
+    # מקצוע וקבוצה שנכתבו ולא הותאמו (כמה מתאימים, או אף אחד) לא נכנסים ל-missing: הם עוברים ב-said לשיחה,
+    # שמתאימה בשרת בלי AI – התאמה קרובה אחת ממולאת, כמה – שאלה עם הקרובות בלבד (assistant_chat.near_options)
     subject = None
-    if a.get("subject") and (etype is None or etype in SUBJECT_TYPES):
-        subject = _subject(db, user, a["subject"])
+    said_subject = _said(a.get("subject"))
+    if said_subject and (etype is None or etype in SUBJECT_TYPES):
+        subject = _subject(db, user, said_subject)
         if subject is None:
-            r.miss("subject")
+            r.said["subject"] = said_subject
         else:
             r.fill("subject", "subject_id", subject.id)
+            if not _is_exact(subject.name, said_subject):
+                r.near.append({"field": "subject", "said": said_subject, "label": subject.name})
             if subject.coordinator_id != user.id:
                 owner = subject.coordinator
                 r.fill("coordinator", "on_behalf_of", subject.coordinator_id)
     title = _restore(str(a.get("title") or "").strip(), numbers)[:200] or (subject.name if subject else "")
     if title:
         r.fill("title", "title", title)
-    if a.get("group"):
-        group = _group(db, owner, a["group"], etype) if owner is not None else None
+    said_group = _said(a.get("group"))
+    if said_group:
+        # מזכירה בלי מקצוע: בעלת האירוע עוד לא ידועה, וההתאמה – בשיחה, אחרי שנבחרה
+        group = _group(db, owner, said_group, etype) if owner is not None else None
         if group is None:
-            r.miss("group")
+            r.said["group"] = said_group
         else:
-            r.fill("group", "group", group)
+            r.fill("group", "group", group[0])
+            if not _is_exact(group[1], said_group):
+                r.near.append({"field": "group", "said": said_group, "label": group[1]})
     parsers: list[tuple[str, str, Callable[[Any], Any]]] = [
         ("date", "date", _date), ("time", "time", _time), ("duration", "duration_hours", _duration)]
     for key, field, parse in parsers:

@@ -45,6 +45,14 @@
       },
       "Ask": {
         "properties": {
+          "all_options": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "All Options",
+            "type": "array"
+          },
           "field": {
             "enum": [
               "type",
@@ -95,6 +103,17 @@
               }
             ],
             "title": "Reason Text"
+          },
+          "said": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Said"
           }
         },
         "required": [
@@ -168,6 +187,14 @@
             "title": "Missing",
             "type": "array"
           },
+          "near": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NearFill"
+            },
+            "title": "Near",
+            "type": "array"
+          },
           "prefill": {
             "anyOf": [
               {
@@ -177,6 +204,10 @@
                 "type": "null"
               }
             ]
+          },
+          "said": {
+            "$ref": "#/components/schemas/Said",
+            "default": {}
           }
         },
         "required": [
@@ -357,6 +388,17 @@
               }
             ],
             "title": "Label"
+          },
+          "said": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Said"
           }
         },
         "required": [
@@ -2114,6 +2156,10 @@
             ],
             "title": "Change"
           },
+          "said": {
+            "$ref": "#/components/schemas/Said",
+            "default": {}
+          },
           "skipped": {
             "default": [],
             "items": {
@@ -2152,6 +2198,10 @@
             },
             "title": "Auto",
             "type": "array"
+          },
+          "said": {
+            "$ref": "#/components/schemas/Said",
+            "default": {}
           },
           "skipped": {
             "items": {
@@ -2876,6 +2926,34 @@
         "title": "MakeupRequestIn",
         "type": "object"
       },
+      "NearFill": {
+        "description": "התאמה קרובה אחת שמולאה מהמשפט הראשון: \"כתבת X, ומילאתי Y\".",
+        "properties": {
+          "field": {
+            "enum": [
+              "subject",
+              "group"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "said": {
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "said",
+          "label"
+        ],
+        "title": "NearFill",
+        "type": "object"
+      },
       "NidIn": {
         "properties": {
           "national_id": {
@@ -3461,6 +3539,37 @@
           "items"
         ],
         "title": "ResultsIn",
+        "type": "object"
+      },
+      "Said": {
+        "description": "מה שנכתב במשפט הראשון ולא הותאם בדיוק (כמה מתאימים, או אף אחד). השיחה מתאימה בשרת, בלי AI.",
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "title": "Said",
         "type": "object"
       },
       "SearchItemOut": {

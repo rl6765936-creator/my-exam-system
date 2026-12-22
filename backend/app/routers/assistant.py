@@ -82,6 +82,19 @@ class StudentChoice(BaseModel):
     search: str  # הערך לחיפוש במסך (link): שם במסך התלמידות, ת"ז בבקשות ההשלמה
 
 
+class Said(BaseModel):
+    """מה שנכתב במשפט הראשון ולא הותאם בדיוק (כמה מתאימים, או אף אחד). השיחה מתאימה בשרת, בלי AI."""
+    subject: str | None = Field(default=None, max_length=svc.MAX_SAID)
+    group: str | None = Field(default=None, max_length=svc.MAX_SAID)
+
+
+class NearFill(BaseModel):
+    """התאמה קרובה אחת שמולאה מהמשפט הראשון: "כתבת X, ומילאתי Y"."""
+    field: Literal["subject", "group"]
+    said: str
+    label: str
+
+
 class AssistantOut(BaseModel):
     action: str  # create_event / find_student / check_debts / navigate / none
     link: str | None  # הנתיב בלקוח. None = נשארים במקום, ומציגים את message
@@ -91,6 +104,8 @@ class AssistantOut(BaseModel):
     message: str
     choices: list[StudentChoice] = []  # כמה תלמידות מתאימות: בוחרים בחלונית, ואז עוברים ל-link
     ask_nid: bool = False  # בדיקת חובות בלי ת"ז: החלונית שואלת עליה (POST /assistant/student-debts)
+    said: Said = Said()  # create_event: מקצוע / קבוצה שנכתבו ולא הותאמו – עוברים לשיחה (event-step)
+    near: list[NearFill] = []  # create_event: מה שמולא בהתאמה קרובה, לא בשם זהה
 
 
 class HelloOut(BaseModel):
@@ -124,6 +139,7 @@ class EventStepIn(BaseModel):
     skipped: list[Literal["time", "duration"]] = []  # "דלגי"
     answer: Answer | None = None  # תשובה כתובה לשאלה האחרונה (מותאמת לאפשרויות בלי AI)
     change: Field_ | None = None  # "לשנות משהו": לשאול שוב על השדה הזה
+    said: Said = Said()  # מה שנכתב במשפט הראשון ועוד לא הותאם (חוזר בכל תשובה, עד שמגיעים לשדה)
 
 
 class Option(BaseModel):
@@ -136,13 +152,16 @@ class Ask(BaseModel):
     key: str  # המפתח ב-values
     options: list[Option]
     optional: bool  # שעה ומשך: אפשר "דלגי"
-    reason: str | None = None  # no_match / past / not_school_day: למה נשאלת שוב
+    reason: str | None = None  # no_match / past / not_school_day / ambiguous: למה נשאלת שוב
     reason_text: str | None = None
+    said: str | None = None  # ambiguous / no_match: מה שנכתב במשפט הראשון
+    all_options: list[Option] = []  # ambiguous: כל האפשרויות ("אחרת"); options – רק הקרובות
 
 
 class AutoFilled(BaseModel):
     field: Field_
     label: str | None
+    said: str | None = None  # מולא מהתאמה קרובה למה שנכתב (ולא כי זו האפשרות היחידה)
 
 
 class SummaryItem(BaseModel):
@@ -180,6 +199,7 @@ class EventStepOut(BaseModel):
     auto: list[AutoFilled]  # מה שמולא לבד, כי הייתה אפשרות אחת
     ask: Ask | None
     summary: Summary | None
+    said: Said = Said()
 
 
 class NidIn(BaseModel):
@@ -212,7 +232,8 @@ def assistant_event_step(body: EventStepIn, user: User = Depends(require_roles(*
     """צעד בשיחה ליצירת אירוע: הערכים אחרי בדיקה מחדש מול ההרשאות, ואז השאלה הבאה (שדה חובה חסר, עם האפשרויות
     המותרות) או הסיכום עם בדיקת ההתנגשויות. בלי AI ובלי שמירה."""
     answer = (body.answer.field, body.answer.text) if body.answer else None
-    return chat.event_step(db, user, body.values.model_dump(), set(body.skipped), answer, body.change)
+    return chat.event_step(db, user, body.values.model_dump(), set(body.skipped), answer, body.change,
+                           body.said.model_dump(exclude_none=True))
 
 
 @router.post("/assistant/student-debts", response_model=AssistantOut)

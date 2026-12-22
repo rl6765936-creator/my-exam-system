@@ -236,7 +236,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="staff-ui d-shell">
       <a href="#main" className="skip-link no-print" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>{T.app.skipToContent}</a>
       <aside className="d-side no-print">
-        <header className="d-topbar no-print">{has('coordinator', 'secretary', 'super_role') && <AssistantBox />}<Bell /></header>
+        <header className="d-topbar no-print"><Bell /></header>
         <div className="d-brand">
           <b>{T.app.studentBrand}</b>
           <span>{T.app.staffTagline[role]}</span>
@@ -263,6 +263,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         <div className="st-content">{children}</div>
       </main>
+      {/* העוזרת: כפתור צף בפינה השמאלית התחתונה (אחרי התוכן גם בסדר המקלדת) */}
+      {has('coordinator', 'secretary', 'super_role') && <AssistantBox />}
     </div>
   )
 }

@@ -1,4 +1,5 @@
-// עוזרת חכמה לצוות (אפיון §8.9, החלטה 1740): כפתור בסרגל העליון שפותח חלונית שיחה.
+// עוזרת חכמה לצוות (אפיון §8.9, החלטות 1740–1741): כפתור עגול צף בפינה השמאלית התחתונה, שפותח חלונית שיחה צמודה
+// אליו (לא מודאלית: הדף נשאר זמין, לחיצה נוספת על הכפתור סוגרת, Escape סוגר והפוקוס חוזר לכפתור).
 // משפט הפתיחה מהשרת (GET /api/assistant/hello). המשפט הראשון עובר ל-AI (POST /api/assistant); אחר כך – בלי AI:
 // יצירת אירוע שואלת רק מה שחסר (POST /api/assistant/event-step), חיפוש תלמידה עם כמה תוצאות – בחירה, וחובות בלי
 // ת"ז – שאלה על הת"ז. השיחה נשמרת רק כאן, בזיכרון: סגירת החלונית מוחקת אותה. העוזרת לא שומרת דבר: "פתחי את
@@ -7,13 +8,13 @@ import { Component, useEffect, useId, useRef, useState, type ErrorInfo, type For
 import { useLocation, useNavigate } from 'react-router-dom'
 import { API, ApiError, api, post } from '../api'
 import {
-  navState, startValues, type AssistantReply, type AssistantState, type EventStep, type EventValues, type StepField, type StepOption,
+  navState, saidToSend, startValues, type AssistantReply, type AssistantState, type EventStep, type EventValues, type Said,
+  type StepField, type StepOption,
 } from '../assistant'
 import { dayName, short } from '../dates'
 import { durationText, emptyEventForm } from '../eventForm'
 import { maskNationalId } from '../nationalId'
 import { T } from '../texts'
-import { Modal } from '../ui'
 import { DateInput } from './HDate'
 import '../assistant.css'
 
@@ -62,23 +63,65 @@ export class AssistantGuard extends Component<{ fallback: ReactNode; children: R
   }
 }
 
-/** הכפתור בסרגל העליון, והחלונית. */
+/** פרצוף רובוט ידידותי: ראש מעוגל, שתי עיניים, חיוך ואנטנה. */
+function RobotIcon() {
+  return (
+    <svg className="as-robot" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M16 4v4" />
+      <circle cx="16" cy="3.5" r="1.6" fill="currentColor" stroke="none" />
+      <rect x="5" y="8" width="22" height="19" rx="7" />
+      <circle cx="11.5" cy="16" r="2" fill="currentColor" stroke="none" />
+      <circle cx="20.5" cy="16" r="2" fill="currentColor" stroke="none" />
+      <path d="M11.5 21.5q4.5 3.2 9 0" />
+    </svg>
+  )
+}
+
+/** הכפתור הצף, התווית לידו, והחלונית הצמודה. */
 export default function AssistantBox() {
   const [open, setOpen] = useState(false)
   const enabled = useAssistantEnabled()
+  const fab = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
   if (!enabled) return null
+  // סגירה (X, Escape, לחיצה על הכפתור או מעבר לדף): הפוקוס חוזר לכפתור
+  const close = () => {
+    setOpen(false)
+    fab.current?.focus()
+  }
   return (
-    <>
-      <button type="button" className="as-trigger" onClick={() => setOpen(true)} aria-haspopup="dialog" title={A.openHint}>
-        <SparkIcon />
-        <span className="as-trigger-text">{A.open}</span>
+    <div className="as-dock no-print" data-testid="assistant-dock"
+      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); close() } }}>
+      <button ref={fab} type="button" className="as-fab" aria-label={A.open} aria-haspopup="dialog" aria-expanded={open}
+        aria-controls={open ? panelId : undefined} onClick={() => (open ? close() : setOpen(true))}>
+        <RobotIcon />
       </button>
+      <span className="as-fab-label" aria-hidden="true">{A.open}</span>
       {open && (
-        <AssistantGuard fallback={<Modal title={A.title} onClose={() => setOpen(false)} className="as-modal"><p className="note bad">{A.unavailable}</p></Modal>}>
-          <AssistantDialog onClose={() => setOpen(false)} />
+        <AssistantGuard fallback={<Panel id={panelId} onClose={close}><p className="note bad as-pad">{A.unavailable}</p></Panel>}>
+          <AssistantDialog id={panelId} onClose={close} />
         </AssistantGuard>
       )}
-    </>
+    </div>
+  )
+}
+
+/** החלונית הצמודה לכפתור: כותרת כהה ("העוזרת", תגית AI, סגירה), ומתחתיה השיחה. לא מודאלית. */
+function Panel({ id, onClose, children }: { id: string; onClose: () => void; children: ReactNode }) {
+  const titleId = useId()
+  return (
+    <section id={id} className="as-panel" role="dialog" aria-labelledby={titleId} data-testid="assistant-panel">
+      <header className="as-head">
+        <h2 id={titleId} className="as-title">{A.open}</h2>
+        <span className="as-ai">{A.ai}</span>
+        <button type="button" className="as-close" aria-label={A.close} onClick={onClose}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </header>
+      {children}
+    </section>
   )
 }
 
@@ -115,7 +158,13 @@ function itemText(field: string, v: string | number | null | undefined): string 
 /** מספר ארוך (ת"ז) בבועה של המשתמשת – מוסתר, כמו בשאר המסכים. */
 const maskDigits = (s: string) => s.replace(/\d{5,}/g, (m) => maskNationalId(m))
 
-export function AssistantDialog({ onClose }: { onClose: () => void }) {
+/** said לבקשה הבאה: רק אם יש בו משהו (אחרת השדה לא נשלח). */
+const withSaid = (s: Said | null | undefined) => {
+  const said = saidToSend(s)
+  return said ? { said } : {}
+}
+
+export function AssistantDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const nav = useNavigate()
   const hintId = useId()
   const [hello, setHello] = useState('')
@@ -123,6 +172,7 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
   const [stage, setStage] = useState<Stage>({ kind: 'free' })
   const [text, setText] = useState('')
   const [otherDate, setOtherDate] = useState<string | null>(null) // "תאריך אחר": התאריך שנבחר בבורר
+  const [showAll, setShowAll] = useState(false) // "אחרת": כל האפשרויות במקום הקרובות בלבד
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -156,6 +206,7 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
     setStage({ kind: 'free' })
     setText('')
     setOtherDate(null)
+    setShowAll(false)
     setError('')
     input.current?.focus()
   }
@@ -185,13 +236,16 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
     if (!s) return
     if (!s.ask && !s.summary?.items) return setError(A.unavailable) // תשובה בצורה לא צפויה: לא ממשיכים
     setOtherDate(null)
-    const lines = (s.auto ?? []).map((a) => C.auto(fieldLabel(a.field), a.label))
+    setShowAll(false)
+    // מולא לבד: מהתאמה קרובה למה שנכתב ("כתבת X, ומילאתי Y"), או כי זו האפשרות היחידה
+    const lines = (s.auto ?? []).map((a) => (a.said ? C.autoSaid(a.said, fieldLabel(a.field), a.label ?? '') : C.auto(fieldLabel(a.field), a.label)))
     const q = s.ask
     if (q) {
-      if (q.reason === 'no_match') lines.push(C.noMatch)
+      if (q.reason === 'no_match') lines.push(q.said ? C.saidNoMatch(q.said) : C.noMatch)
       if (q.reason === 'past') lines.push(C.pastDate)
       if (q.reason === 'not_school_day' && q.reason_text) lines.push(q.reason_text)
-      if (q.field === 'date' && !q.options.length) lines.push(C.noFreeDay)
+      if (q.reason === 'ambiguous' && q.said) lines.push(C.whichOne(q.said)) // רק האפשרויות הקרובות, ו"אחרת"
+      else if (q.field === 'date' && !q.options.length) lines.push(C.noFreeDay)
       else if (!q.options.length && !['title', 'time', 'duration'].includes(q.field)) lines.push(C.ask[q.field], C.noOptions)
       else lines.push(C.ask[q.field])
     } else lines.push(C.summaryIntro)
@@ -202,11 +256,13 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
   const current = stage.kind === 'event' ? stage.step : null
   const values = current?.values ?? {}
   const skipped = current?.skipped ?? []
+  const said = withSaid(current?.said) // מה שנכתב ועוד לא הותאם – חוזר לשרת בכל צעד
 
   const reply = (r: AssistantReply) => {
     if (r.action === 'create_event') {
-      if (r.missing?.length) bot(C.notFound(r.missing))
-      return step(startValues(r.prefill), [])
+      const near = (r.near ?? []).map((n) => C.autoSaid(n.said, fieldLabel(n.field), n.label))
+      bot(...near, r.missing?.length ? C.notFound(r.missing) : '')
+      return step(startValues(r.prefill), [], withSaid(r.said))
     }
     if (r.choices?.length) {
       bot(r.message)
@@ -225,7 +281,7 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
     setText('')
     say({ from: 'me', text: stage.kind === 'nid' ? maskNationalId(t) : maskDigits(t) })
     if (stage.kind === 'event' && current?.ask) {
-      return step(values, skipped, { answer: { field: current.ask.field, text: t } })
+      return step(values, skipped, { answer: { field: current.ask.field, text: t }, ...said })
     }
     const r = await call(() => (stage.kind === 'nid'
       ? post<AssistantReply>('/assistant/student-debts', { national_id: t })
@@ -240,17 +296,17 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
 
   const choose = (key: string, value: string | number, label: string) => {
     say({ from: 'me', text: label })
-    return step({ ...values, [key]: value }, skipped)
+    return step({ ...values, [key]: value }, skipped, said)
   }
 
   const skip = (field: StepField) => {
     say({ from: 'me', text: C.skipped })
-    return step(values, [...skipped, field])
+    return step(values, [...skipped, field], said)
   }
 
   const change = (field: StepField) => {
     say({ from: 'me', text: fieldLabel(field) })
-    return step(values, skipped.filter((f) => f !== field), { change: field })
+    return step(values, skipped.filter((f) => f !== field), { change: field, ...said })
   }
 
   const openForm = () => {
@@ -266,9 +322,12 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
   const ask = current?.ask
   const summary = current?.summary
   const showInput = stage.kind !== 'choices' && !summary
+  // כמה התאמות קרובות: רק הן, ו"אחרת" מחליפה לכל הרשימה
+  const near = ask?.reason === 'ambiguous' && (ask.all_options?.length ?? 0) > 0
+  const options = ask ? (near && showAll ? ask.all_options! : ask.options) : []
 
   return (
-    <Modal title={A.title} onClose={onClose} className="as-modal">
+    <Panel id={id} onClose={onClose}>
       <div className="as-chat" role="log" aria-live="polite" data-testid="assistant-chat">
         {msgs.map((m, i) => (
           <p key={i} className={'as-msg as-' + m.from}>
@@ -291,10 +350,13 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
 
         {ask && (
           <div className="as-options" role="group" aria-label={C.ask[ask.field]}>
-            {ask.options.map((o) => (
+            {options.map((o) => (
               <button key={String(o.value)} type="button" className="as-option" disabled={busy}
                 onClick={() => choose(ask.key, o.value, optionText(ask.field, o))}>{optionText(ask.field, o)}</button>
             ))}
+            {near && !showAll && (
+              <button type="button" className="as-option" disabled={busy} onClick={() => setShowAll(true)}>{C.otherOption}</button>
+            )}
             {ask.field === 'date' && otherDate === null && (
               <button type="button" className="as-option" disabled={busy} onClick={() => setOtherDate('')}>{C.otherDate}</button>
             )}
@@ -321,26 +383,26 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
 
       {showInput && (
         <form onSubmit={submit} className="as-form">
-          <textarea ref={input} className="as-input" autoFocus value={text} maxLength={MAX} rows={2}
-            aria-label={stage.kind === 'nid' ? C.nidLabel : A.label}
-            aria-describedby={`${hintId}-privacy ${hintId}-count ${hintId}`}
-            placeholder={stage.kind === 'free' ? A.placeholder : C.answerPlaceholder} onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+          <div className="as-compose">
+            <textarea ref={input} className="as-input" autoFocus value={text} maxLength={MAX} rows={2}
+              aria-label={stage.kind === 'nid' ? C.nidLabel : A.label}
+              aria-describedby={`${hintId}-privacy ${hintId}-count ${hintId}`}
+              placeholder={stage.kind === 'free' ? A.placeholder : C.answerPlaceholder} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+            <button type="submit" className="as-send" disabled={busy || !text.trim()}>{busy ? A.sending : A.send}</button>
+          </div>
           <div className="as-under">
-            <p id={`${hintId}-privacy`} className="as-privacy">{A.privacy}</p>
-            <span id={`${hintId}-count`} className="as-count faint" data-testid="assistant-count">{A.chars(text.length, MAX)}</span>
+            <span id={`${hintId}-count`} className="as-count" data-testid="assistant-count">{A.chars(text.length, MAX)}</span>
+            <button type="button" className="as-restart" onClick={restart}>{C.restart}</button>
           </div>
-          <p id={hintId} className="as-hint faint">{A.hint}</p>
-          <div className="row">
-            <button type="submit" className="st-btn st-btn-primary" disabled={busy || !text.trim()}>{busy ? A.sending : A.send}</button>
-            <button type="button" className="st-btn" onClick={restart}>{C.restart}</button>
-          </div>
+          <p id={`${hintId}-privacy`} className="as-small">{A.privacy}</p>
+          <p id={hintId} className="as-small">{A.hint}</p>
         </form>
       )}
       {!showInput && (
-        <div className="row"><button type="button" className="st-btn" onClick={restart}>{C.restart}</button></div>
+        <div className="as-form as-under"><span /><button type="button" className="as-restart" onClick={restart}>{C.restart}</button></div>
       )}
-    </Modal>
+    </Panel>
   )
 }
 

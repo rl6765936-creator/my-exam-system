@@ -197,6 +197,7 @@ def test_create_event_matches_real_data(client, as_, fake, db):
 
 def test_create_event_unsure_stays_empty(client, as_, fake):
     """מקצוע של מרכזת אחרת, קבוצה שלא קיימת, תאריך שעבר, שעה לא תקינה, משך לא סביר – ריק.
+    מקצוע וקבוצה שנכתבו עוברים לשיחה כמו שנכתבו (said), ולא ל-missing.
     המורה – שדה חופשי: נכתבת כמו שנאמרה, גם כשאין לה אירועים קודמים."""
     past = (today() - timedelta(days=1)).isoformat()
     fake(action="create_event", event_type="internal_exam", subject="תכנות", group="יא 2", date=past,
@@ -206,7 +207,8 @@ def test_create_event_unsure_stays_empty(client, as_, fake):
     for k in ("subject_id", "group", "date", "time", "duration_hours"):
         assert p.get(k) is None, k
     assert p["teacher_name"] == "מורה שלא קיימת בכלל" and "מורה" in res["filled"]
-    assert set(res["missing"]) == {"מקצוע", "קבוצה", "תאריך", "שעה", "משך"}
+    assert set(res["missing"]) == {"תאריך", "שעה", "משך"}
+    assert res["said"] == {"subject": "תכנות", "group": "יא 2"}
 
 
 def test_create_event_restores_numbers_in_title_and_description(client, as_, fake):
@@ -253,17 +255,36 @@ def test_secretary_gets_coordinator_of_subject(client, as_, fake, db):
 
 
 def test_secretary_without_subject_group_empty(client, as_, fake):
-    """מזכירה בלי מקצוע: לא ידוע בשם איזו מרכזת – הקבוצה נשארת ריקה."""
+    """מזכירה בלי מקצוע: לא ידוע בשם איזו מרכזת – הקבוצה נשארת ריקה, ומה שנכתב עובר לשיחה."""
     fake(action="create_event", group="חינוך מיוחד")
     res = _ask(client, as_, SEC, "לקבוע אירוע")
-    assert (res["prefill"] or {}).get("group") is None and "קבוצה" in res["missing"]
+    assert (res["prefill"] or {}).get("group") is None and res["said"]["group"] == "חינוך מיוחד"
 
 
 def test_ambiguous_subject_empty(client, as_, fake):
-    """"ד" מתאים לשני מקצועות של מרים – לא מנחשים."""
+    """"ד" מתאים לשני מקצועות של מרים – לא מנחשים: ריק, ומה שנכתב עובר לשיחה."""
     fake(action="create_event", subject="ד")
     res = _ask(client, as_, COORD, "לקבוע מבחן")
-    assert (res["prefill"] or {}).get("subject_id") is None and res["missing"] == ["מקצוע"]
+    assert (res["prefill"] or {}).get("subject_id") is None and res["said"]["subject"] == "ד"
+    assert res["missing"] == []
+
+
+def test_partial_match_reported_as_near(client, as_, fake, db):
+    """התאמה קרובה אחת (לא שם זהה) ממולאת, ומדווחת ב-near כדי שהחלונית תכתוב מה מולא. שם זהה – לא."""
+    _, subj, _ = _ids(db)
+    fake(action="create_event", event_type="internal_exam", subject="לקויות", group="חינוך מיוחד")
+    res = _ask(client, as_, COORD, "לקבוע מבחן")
+    assert res["prefill"]["subject_id"] == subj.id
+    assert res["near"] == [{"field": "subject", "said": "לקויות", "label": subj.name}]
+
+
+def test_instructions_ask_for_written_text():
+    """ה-AI מתבקש להחזיר מקצוע וקבוצה כמו שנכתבו, גם כשלא ברור איך הם נקראים במערכת."""
+    from app.services import assistant as svc
+    text = svc.instructions(today(), ["create_event"], {})
+    assert "גם כשלא ברור איך הם נקראים במערכת" in text
+    props = svc.schema(["create_event"], [])["properties"]
+    assert "כפי שנכתב" in props["subject"]["description"] and "כפי שנכתבה" in props["group"]["description"]
 
 
 # ---------- תלמידה וחובות ----------
