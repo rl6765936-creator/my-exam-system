@@ -313,6 +313,23 @@ def summary(db: Session, extra: dict[str, int]) -> dict[str, int]:
     return {**out, **{k: v for k, v in extra.items() if k not in out}}
 
 
+NEW_BADGE_EXAMS = 2
+
+
+def limit_new_badges(db: Session, keep: int = NEW_BADGE_EXAMS) -> None:
+    """בכניסה ראשונה אין רשימה ארוכה של "חדש": רק `keep` המבחנים המפורסמים הקרובים נשארים לא נקראו, וכל השאר נקראו."""
+    from sqlalchemy import update
+    from .models import Event, EventParticipant, EventStatus, EventType
+    keep_ids = [i for (i,) in db.query(Event.id).join(EventParticipant, EventParticipant.event_id == Event.id)
+                .filter(Event.status == EventStatus.published, Event.type == EventType.internal_exam,
+                        Event.date >= today(), EventParticipant.seen_at.is_(None))
+                .group_by(Event.id, Event.date).order_by(Event.date, Event.id).limit(keep)]
+    q = update(EventParticipant).where(EventParticipant.seen_at.is_(None))
+    if keep_ids:
+        q = q.where(EventParticipant.event_id.notin_(keep_ids))
+    db.execute(q.values(seen_at=datetime.now()))
+
+
 def populate(db: Session, pw_hash: str) -> dict[str, int]:
     """נקראת אחרי נתוני הדמו הרגילים. מחזירה ספירות."""
     # בזמן הבנייה אין מייל או שיחה אמיתיים, גם אם בסביבה מוגדר SMTP או Twilio
@@ -330,5 +347,6 @@ def populate(db: Session, pw_hash: str) -> dict[str, int]:
     seed_requests.run(r)
     from . import seed_misc
     seed_misc.run(r)
+    limit_new_badges(db)
     db.commit()
     return summary(db, r.counts)

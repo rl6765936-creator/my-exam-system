@@ -115,3 +115,13 @@ def test_rich_seed_is_idempotent_without_reset(rich_db):
     proc = _run_seed(url, "--demo-rich")
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert _n(eng, "select count(*) from events") == before
+
+
+def test_only_two_exams_carry_the_new_badge(rich_db):
+    """בכניסה ראשונה לא רואים רשימה ארוכה של "חדש": לכל היותר שני מבחנים פנימיים מפורסמים לא נקראו."""
+    eng, _, _ = rich_db
+    with eng.connect() as c:
+        n = c.execute(text(
+            "SELECT count(DISTINCT p.event_id) FROM event_participants p JOIN events e ON e.id = p.event_id "
+            "WHERE p.seen_at IS NULL AND e.status = 'published'")).scalar()
+    assert n <= 2
